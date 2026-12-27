@@ -86,14 +86,14 @@ The report itself also prints the number of rules at each fork.
 <!-- generated: proof-coverage -->
 | Fork | Rules touched | Rules characterized |
 |------|------|------|
-| phase0 | 1506 | 102 |
-| altair | 1526 | 104 |
-| bellatrix | 1535 | 104 |
-| shapella | 1546 | 104 |
-| dencun | 1558 | 104 |
-| pectra | 1585 | 104 |
-| fusaka | 1594 | 104 |
-| glamsterdam | 1705 | 113 |
+| phase0 | 1509 | 102 |
+| altair | 1529 | 104 |
+| bellatrix | 1538 | 104 |
+| shapella | 1549 | 104 |
+| dencun | 1561 | 104 |
+| pectra | 1588 | 104 |
+| fusaka | 1597 | 104 |
+| glamsterdam | 1708 | 113 |
 <!-- end generated -->
 
 ### Merkle trees
@@ -8232,7 +8232,7 @@ The bound counts validators, not pending deposits: from Gloas a payload's deposi
 On mainnet the room of genesis reads `v + 528 H + 512 <= 2^40` for `v` validators at genesis and a horizon of `H` epochs (`genesisRegistryRoom_mainnet_iff`).
 A genesis registry of at most `2^20` validators leaves room for every horizon up to 2082406399 epochs, about 25,000 years at 12-second slots (`genesisRegistryRoom_mainnet`).
 For the call endpoint, whose room runs through the epoch after the horizon, that horizon is 2082406398 epochs.
-`Config.mainnet` schedules Gloas at epoch 505600, as consensus-specs `v1.7.0` does, so these premises matter on mainnet from that epoch.
+`Config.mainnet` schedules Gloas at epoch 505600, as consensus-specs `v1.7.3` does, so these premises matter on mainnet from that epoch.
 `anchorRegistryRoom_of_run` works from any first state of a run, not only a deposited genesis.
 A caller with a run to the same anchor, at least one slot per epoch, the bound on the anchor's epoch and the matching room at the first state can supply `room` to any theorem that takes it.
 Some theorems that take `room` have no such run in their own statements, such as `registryWithinLimit_of_anchorRoom`, `Run.registryWithinLimit_of_room`, `Store.ForwardReachable.registriesWithinLimit_of_room`, `Execution.heldState_registry_small`, `Execution.honestRegistries_of_room` and `Execution.isAncestor_getHead_of_duty_epoch`.
@@ -8643,9 +8643,27 @@ The sum of the secret keys for the selected seats must be nonzero.
 A key counts once for each of its selected seats, and each seat takes the first matching message, so duplicate messages add nothing.
 The gossip corollaries characterize acceptance of the aggregate's committee check and the contribution topic by their remaining conditions.
 These include the checks of time, membership and the aggregator's signatures.
-The corollaries assume that the head state of the receiver is the state of the construction.
+These corollaries, and the next theorem, assume that the head state of the receiver is the state of the construction.
 `validateContributionAndProof_eq_accept_of_getContributionAndProof` removes the two signature checks of the aggregator from the conditions of the contribution topic.
 It assumes instead that the aggregator made and signed the contribution and proof with the secret key of its registered public key.
+
+Gossip reads the state after the head block, and does not advance it to the slot of the message.
+So after a missed slot the receiver need not have the state that the member or the aggregator signs under.
+From Altair, two theorems take two runs of slots and blocks from one state, to the state of the duty and to the head state of the receiver, perhaps on two branches.
+`validateSyncCommitteeMessage_eq_accept_of_getSyncCommitteeMessage_of_runs` (`Consensus/Proofs/HonestSyncCommittee.lean`) shows that the topic accepts a message on a subnet of its member exactly when no valid one of the member was seen before for the slot and the subnet, and the clock is in the slot.
+`validateContributionAndProof_eq_accept_of_getContributionAndProof_of_runs` (`Consensus/Proofs/HonestContributionSignatures.lean`) shows the same for a contribution and proof.
+There the selection of the aggregator, the aggregator seen before and the bits of the contributions seen before stay conditions.
+It keeps the premise of `validateContributionAndProof_eq_accept_of_getContributionAndProof` on the sum of the secret keys.
+Only a message at the slot of the duty and on the block root, from a validator that the state of the duty holds, must be signed under that state.
+The contribution theorem does not assume that the domain and the signing root compute, since they always have a value.
+The subnets are those that the member or the aggregator computes under the state of the duty.
+The common state must hold the committee that signs in the slot, so it is in the sync committee period of the next slot or in the period before.
+The common state must also hold the validator in its registry, and the head state must be at most one slot after the duty.
+The three states of these two theorems are at one fork.
+No theorem covers a head state and a state of the duty on two sides of an upgrade, for example when the first block of a fork is missed.
+The common state must also be after the upgrade, so two branches that split before it are not covered either.
+No theorem shows that the head state of a store is reached by such a run.
+No theorem derives from the network model that two honest nodes have such a common state.
 
 The contribution takes the sync committee as an argument.
 The caller passes the committee of the next slot, which gossip and the next block check.
@@ -8681,7 +8699,7 @@ It is also at least the validator custody minimum, whenever that minimum is at m
 So the sum succeeds exactly when it is below `2^64` (`sumEffectiveBalances_eq_ok_iff`), and otherwise the error is overflow.
 A repeated index counts again.
 An index outside the registry adds nothing.
-That rule follows [consensus-specs#5918](https://github.com/ethereum/consensus-specs/pull/5918), at commit `029d4c8c8`, which the pinned release `v1.7.0` includes.
+That rule follows [consensus-specs#5918](https://github.com/ethereum/consensus-specs/pull/5918), at commit `029d4c8c8`, which the pinned release `v1.7.3` includes.
 Its test is a unit test of the specification, so the vectors of that release do not cover the rule.
 `getValidatorsCustodyRequirement_perm` shows that the order of the validators changes neither the requirement nor its error.
 `advertiseCustody` gives the metadata and the status of a node after it computes its custody requirement at a slot.
@@ -8878,7 +8896,8 @@ So, under its hypotheses, `validateMergeBlock_of_payloadHeadBlockHash_of_difficu
 On every network that EthLib configures, the check accepts and refuses the same blocks as before.
 Sepolia configures a terminal block hash, which is checked first, and Hoodi has the merge [at genesis](https://github.com/eth-clients/hoodi/blob/615af5e5c734f1515f1ee1b9f935220bb2601b50/README.md#L21), so it runs no merge check.
 The genesis block of mainnet has the difficulty `2^34` of the [Yellow Paper, Appendix I](https://github.com/ethereum/yellowpaper/blob/efc5f9a1f356cba376c978eedb63cb0363c2aa85/Paper.tex#L2822-L2829), far below the terminal total difficulty of mainnet, so the check still refuses it, now with `notTerminalPowBlock`.
-No theorem covers the payload that the execution layer builds, or the safe and finalized blocks, which come from the fork choice.
+No theorem covers the payload that the execution layer builds.
+The safe and finalized blocks come from the fork choice: from Gloas, the theorems below cover them under their hypotheses, and before Gloas no theorem covers them.
 
 The Python suite checks each case of the terminal block search, the configured terminal block hash, the withdrawals and the parent root against values worked out in the test from the guides.
 It also checks a terminal block whose parent hash is zero, below, at and above the terminal total difficulty (`test_merge_block_on_genesis`).
@@ -8904,6 +8923,36 @@ It rests on `applyParentExecutionPayload_latestExecutionPayloadBid`, which shows
 It shows that the bid passes the checks of its parent hash, its parent root and its mix in the bid step.
 It makes the assumptions of `latestBlockHash_of_prepareExecutionPayloadGloas`.
 It also assumes that the state of the proposer records the root of its latest block header as the root of the slot before.
+
+When the execution layer holds a valid head, it can check the safe and the finalized hash of an update.
+If it reaches these checks, it answers `-38002` when a nonzero hash is off the chain of that head, as [step 5 of `engine_forkchoiceUpdatedV1`](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/paris.md#engine_forkchoiceupdatedv1) requires.
+It gives the same error, for a state that is not valid, when a hash is zero and the finalized block that it knows is a payload.
+The [note of `ForkchoiceStateV1`](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/paris.md#forkchoicestatev1) allows a zero hash only until the transition block is finalized.
+From Gloas, `forkchoiceUpdated_ne_error_of_prepareExecutionPayloadGloas` (`Engine/Proofs/ForkchoiceConsistent.lean`) shows that these checks give no error to the update that a proposer prepares from its own store.
+The store names both hashes: that of the finalized block, and that of a safe block that the caller chooses.
+Each is the parent hash of the bid of its block (`Store.executionBlockHashAt`), as in the [Gloas fork choice](https://github.com/ethereum/consensus-specs/blob/2c9db45badf116acf6b96fb256cdeb47c04a9b1a/specs/gloas/fork-choice.md#modified-notify_forkchoice_updated) and its [safe block hash](https://github.com/ethereum/consensus-specs/blob/2c9db45badf116acf6b96fb256cdeb47c04a9b1a/specs/gloas/fast-confirmation.md#modified-get_safe_execution_block_hash).
+The theorem assumes that the execution layer holds each payload that the store verified for the head block or an ancestor of it, and the parent of that payload.
+`Node.AnsweredValid.holds_payload_and_parent` (same file) gives both in a node of the execution layer that is reached after a step that answers `VALID` to the payload (`Node.AnsweredValid`).
+Such an answer is for a step that runs the payload, on a node that did not know it as valid or invalid.
+An answer from the record of an earlier step does not count, and neither does a forkchoice update that ran the payload.
+The bids on the path from the head block to the safe or the finalized block link their payloads.
+So when the execution layer holds the head, both hashes are on its chain.
+The theorem keeps these hypotheses:
+
+- the handlers build the store from an anchor, and the anchor block is not after its state;
+- the state of the proposer is that of the head block after the empty slots up to the slot of the proposal;
+- the safe and the finalized block are the head block or ancestors of it, and neither is the anchor block;
+- the execution layer holds no block at the zero hash, which would be a Keccak-256 preimage of zero.
+
+With the last hypothesis, both hashes are nonzero whenever the checks read them, so the test of zero hashes passes too.
+By the third hypothesis, the theorem does not cover a store whose finalized block is its anchor block, as after a checkpoint sync until the next finalization.
+
+`forkchoiceUpdated_ne_error_of_getHead` (same file) derives the ancestry of the finalized block for the head that the fork choice selects, with some viable leaf, and assumes only that of the safe block.
+It reads `Store.isAncestor_finalized_of_getHead` (`Consensus/Proofs/ForkChoice/Ghost.lean`).
+The checks can still answer `SYNCING`, when the execution layer does not hold the head, or `INVALID`.
+They also answer `VALID` without applying the update when the head is a strict ancestor of the finalized block that the execution layer knows.
+The two theorems cover only these checks: a request can also fail on its format, its fork or its attributes.
+They do not show that the safe block is the one that the fast confirmation rule gives.
 
 The Python suite builds the store of a fork choice case and checks the update on the full and the empty parent at Gloas.
 
@@ -12091,7 +12140,7 @@ Then the untraced answer of the block is its traced answer after the logs from `
 `simulate_dropTransferLogs` (same file) gives the untraced answer of the whole simulation, including gap blocks.
 Start with the blocks of the traced simulation.
 Only before Glamsterdam, drop the logs from `0xee…ee` and assume no receipt log comes from that address.
-From Glamsterdam keep all logs, including any that code at that address emits.
+From Glamsterdam keep all logs, including any that code at that address emits, since there the flag [has no effect](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/docs-api/docs/ethsimulatev1-notes.mdx#L211-L212).
 Render the calls with tracing on, so the numbers use the remaining logs of each block.
 This gives the same JSON or the same error as the simulation with tracing off.
 
@@ -12119,10 +12168,10 @@ Each reward of a block with transactions, whose receipts match them, is the tip 
 A block without transactions has rewards of 0 (`BlockRecord.rewards_nil`), and the rewards of a block do not decrease along the percentiles (`BlockRecord.rewards_sorted`).
 
 `BlockRecord.getElem_rewards_le_iff` (same file) compares a reward with a bound using the tips in transaction order.
-Take a nonempty list of tips paired with gas and keep the pairs whose tips are at most the bound.
-If all pairs remain, the reward is at most the bound even when the threshold exceeds the total gas.
+Take the tips paired with gas and keep the pairs whose tips are at most the bound.
+If all pairs remain, the reward is at most the bound, even for a block without transactions or a threshold above the total gas.
 Otherwise the reward is at most the bound exactly when at least one pair remains and their gas reaches the threshold.
-The nonempty condition matters for a threshold of zero.
+At a threshold of zero, an empty set of pairs would reach the threshold, so the second case needs at least one pair.
 
 The source leaves several points of the fee history open, and EthLib decides them.
 EthLib takes the fork and the blob schedule of the next block at its number and at the time of the newest block (`BlockRecord.feeHistoryFork`).
@@ -12754,8 +12803,20 @@ This applies to gossip when its head state is reached in that way, which no theo
 `SyncCommitteeSubscription.subnetsAt_of_syncDuties` (same file) covers the subnets of a subscription built from a sync duty, before its end epoch.
 Take the state that answered the duties, and a slot whose next slot is below `2^64` and lies in the period of the duty epoch.
 The subscription then gives the subnets that gossip computes at that slot, as the same list in the same order.
-No theorem covers a sync subscription read against another state, or at a slot outside that period.
-The list of subnets that aggregators join and the aggregation decisions have no theorem of their own.
+`Run.computeSubnetsForSyncCommittee_eq` (`Consensus/Proofs/HonestSyncCommittee.lean`) shows that a run keeps those subnets, also across upgrades.
+Its first state must hold the validator and the committee that signs in the slot.
+Its last state must be at most one slot after the slot.
+The gossip theorem on sync committee messages that uses it stays within one fork.
+No theorem covers a sync subscription read against a state that no such run reaches, or at a slot outside that period.
+`mem_aggregatingDuties_iff` (`Consensus/Proofs/BeaconApi/Preparation.lean`) shows that a duty aggregates exactly when the first selection for its validator and slot exists and passes the aggregator test for its committee size.
+`aggregationSubnets_eq` (same file) shows that a failure to compute any subnet gives code 400, even for a validator that does not aggregate.
+That rejection of the whole request is EthLib's choice, since the source gives no rule for it.
+Otherwise the answer lists the subnet and slot of each aggregator in subscription order.
+`computeSubnetForAttestation_of_lt_committeeCountOf` (same file) shows that, with a nonzero subnet count, a committee index below a committee count gives the subnet formula without overflow.
+`aggregationSubnets_of_attesterDuties` (same file) takes one subscription per returned duty and marks the duties that aggregate.
+It assumes that the duty and head states descend from a state that fixes validator activity for the duty epoch, and that the configuration has an attestation subnet.
+The answer then lists the gossip subnet at the head and the slot of each selected duty, in duty order, with repeated pairs kept.
+`syncAggregatingSelections` has no theorem.
 No test checks these definitions against a client, since no vector exists for them.
 
 The answers that hand a validator its data are in `Consensus/BeaconApi/ValidatorData.lean`: attestation data, payload attestation data, aggregates and sync committee contributions.
@@ -13264,7 +13325,7 @@ Through Fulu, `preferLocalV3` is the rule of the v3 endpoint, and `preferLocalV3
 From Gloas, the containers of the builder configuration of the v4 endpoint are in `Consensus/Containers/BuilderConfig.lean`, with the terms that each gives to a bid.
 `selectPayload` first drops each bid that does not fit the proposer (`bidEligible`).
 A bid fits when it pays the proposer's fee recipient, and its gas limit is the step from the gas limit of its parent payload toward the proposer's target, by `isGasLimitTargetCompatible`.
-The honest validator guide of consensus-specs asks this of every external bid from its release `v1.7.0-beta.6` on, and the tests pin `v1.7.0`.
+The honest validator guide of consensus-specs asks this of every external bid from its release `v1.7.0-beta.6` on, and the tests pin `v1.7.3`.
 It asks it however the proposer obtained the bid, and also when the proposer sent no preferences.
 When it sent them, the fee recipient and the target are those of its preferences, and the caller of `selectPayload` passes them.
 `CandidateBid.ofBid` takes the gas limit of the parent payload from its caller, since it depends on the parent hash of each bid.
@@ -14393,7 +14454,19 @@ It reads the state that the client takes from its beacon node, which the call ta
 For a client whose keys have the public keys of their secret keys, a signed exit verifies under the key of its validator (`verify_of_signVoluntaryExit`, `Consensus/Proofs/KeymanagerApi/VoluntaryExit.lean`).
 It verifies against the signing root of the exit, under the domain of a voluntary exit in that state, which is the check that the processing of an exit makes.
 From Deneb, by [EIP-7044](https://eips.ethereum.org/EIPS/eip-7044#specification), the domain is fixed on the Capella fork version, so the exit verifies in every state of the same chain and configuration at a fork from Deneb on (`verify_of_signVoluntaryExit_of_dencun_le`).
-That theorem assumes that the validator at the index of the exit keeps its key in that state, which a chain does but the statement does not derive.
+That theorem assumes that the validator at the index of the exit keeps its key in that state, and that the two states have one genesis validators root.
+`processVoluntaryExit_ok_iff_of_signVoluntaryExit` (`Consensus/Proofs/KeymanagerApi/VoluntaryExitLater.lean`) derives both along a chain, and covers the other checks of the exit too.
+Like the signature theorem, it assumes that each key of the client holds the public key of its secret key.
+Steps of the chain lead from the signing state, at Deneb or later, to the state before a block, and may cross fork upgrades.
+The theorem applies the exit to the state that the block reaches after the first `j` entries of the exit list of its body, or after all entries if there are fewer.
+At that state the validator must have no exit and, from Electra, no pending partial withdrawal.
+The shard committee period must have passed since the activation epoch that the validator has in that state.
+If the client named an epoch for the exit, that epoch must have come.
+The exit then succeeds exactly when its last step, `initiateValidatorExit`, does, and with the same state.
+So no other check refuses an exit that can start.
+At one state, `processVoluntaryExit_ok_iff_of_checks` (same file) states the same for any exit whose signature verifies.
+Bounds on a state under which the exit can start come from `initiateValidatorExit_total_of_lt_electra` (`Consensus/Proofs/Transition/Totality/Registry.lean`) before Electra, and from `initiateValidatorExit_total_of_electra` (`Consensus/Proofs/Transition/Totality/RegistryElectra.lean`) from Electra.
+The theorem does not state that a block includes the exit, and it covers neither the gossip rules nor an exit signed before Deneb.
 That each key has the public key of its secret key holds after any run of calls from a client whose keys have it, in particular one that holds no key (`keyed_handleRequest`, `keyed_of_run`, `Consensus/Proofs/KeymanagerApi/Keyed.lean`).
 The import derives the public key from the decrypted secret, a delete only removes keys, and no other call changes them.
 So an exit that such a client signs after any run of calls verifies (`verify_of_signVoluntaryExit_of_run`).
@@ -15035,15 +15108,17 @@ It also keeps its key, its version and its deposit epoch: only its balance and i
 So no top-up in a block changes the address that a builder is paid at, as [EIP-8282](https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8282.md#one-request-for-deposits-and-top-ups) promises.
 The theorem assumes only that the chain starts at Gloas or later.
 
-For the upgrade itself, `upgradeToGloas_builder_registration` (same file) reads the pending deposits in queue order.
+For the upgrade itself, `upgradeToGloas_builder_registration` (same file) reads the pending deposits in queue order, as [the fork of the consensus specs](https://github.com/ethereum/consensus-specs/blob/36888ee87b0faa6ad7804b017a0184e8e6e6a1c6/specs/gloas/fork.md#new-onboard_builders_from_pending_deposits) does.
 Assume the upgrade succeeds and there are at least two slots per epoch.
 For a given key, take the first deposit with that key, builder credentials and a signature that the deposit check accepts.
 Without such a deposit the upgraded registry has no builder with the key.
 Otherwise it has exactly one.
 The credentials of that deposit supply the payout address, and its slot gives the deposit epoch.
 The builder has the payload builder version and a withdrawable epoch of `FAR_FUTURE_EPOCH`.
-Even a builder with zero balance cannot give up its position during the upgrade.
 Later deposits with the same key and builder credentials can change only the balance.
+A deposit for the key of an existing or pending validator counts too, since EthLib follows the consensus specs there.
+Under the text of [EIP-7732](https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7732.md#fork-transition), such a key gets no builder.
+The proof uses that no builder added during the upgrade loses its position, even with balance zero: its withdrawable epoch stays above the current epoch.
 
 `BuilderReplaced` (same file) states what holds when one step of the chain gives the position to a new builder.
 Just before that step, the old builder has a balance of 0.
@@ -15255,11 +15330,13 @@ With the quorum premises of the theorem above, exactly one of two outcomes then 
   The slot and this withdrawal stand at the same place of the list of released slots and the list of appended withdrawals.
   The release relation fixes the list of withdrawals that a step appends, not the order of its slots.
   So two slots that the end of that epoch releases with equal withdrawals can stand in either order of the list of slots.
-  For a single slot step, `advanceSlot_release_ordered` (`Consensus/Proofs/Transition/PaymentReleaseChain.lean`) gives a list in strictly increasing slot order.
+  For a single slot step, `advanceSlot_release_ordered` (`Consensus/Proofs/Transition/PaymentReleaseChain.lean`) gives the list of released slots in strictly increasing order.
   At an epoch boundary this list contains exactly the slots of the previous epoch whose payments reach quorum.
-  The queue gains their withdrawals in that order, even when two withdrawals agree.
+  The queue gains their withdrawals in that order.
   The order follows from `processBuilderPendingPayments_release_ordered` (`Consensus/Proofs/Transition/PaymentRelease.lean`) for the payment step inside the epoch transition.
-  The relation for the whole run still allows other lists for equal withdrawals.
+  The run theorem takes the list of its last step from the release theorem without the order.
+  It also holds for every chain of releases before that step, whose lists carry no order.
+  So it still allows other lists of slots for equal withdrawals.
 - No step releases the payment, and its proposer is slashed at the last state before that end.
   A proposer slashing or an attester slashing in a block of the run names the proposer.
   Slashing a validator cancels each pending payment that names it, as [EIP-7732](https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7732.md#builder-payments) specifies.
@@ -16885,6 +16962,6 @@ The setup raises three separate assumptions, and each use of KZG relies on a dif
 
 A client that tests against the vectors trusts whatever produced their expected values.
 `tests/generators.toml` names that program for each pinned set, where a record names one, and A1 says what a match with each kind of program shows.
-The KZG vectors match the consensus-specs `v1.7.0-alpha.12` general vectors byte for byte, and the `eth_*` BLS vectors match the general vectors of `v1.7.0`.
+The KZG vectors match the consensus-specs `v1.7.0-alpha.12` general vectors byte for byte, and the `eth_*` BLS vectors match the general vectors of `v1.7.3`.
 The other BLS vectors match `ethereum/bls12-381-tests` `v0.1.2`, and the hash-to-curve vectors come from RFC 9380.
 `v1.7.0-alpha.12` was the last release before consensus-specs removed its KZG specification, in ethereum/consensus-specs#5398.

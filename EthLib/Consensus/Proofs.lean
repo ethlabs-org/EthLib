@@ -120,6 +120,7 @@ public import EthLib.Consensus.Proofs.KeymanagerApi.Server
 public import EthLib.Consensus.Proofs.KeymanagerApi.Settings
 public import EthLib.Consensus.Proofs.KeymanagerApi.Types
 public import EthLib.Consensus.Proofs.KeymanagerApi.VoluntaryExit
+public import EthLib.Consensus.Proofs.KeymanagerApi.VoluntaryExitLater
 public import EthLib.Consensus.Proofs.Frames
 public import EthLib.Consensus.Proofs.LeakFinality
 public import EthLib.Consensus.Proofs.Mutators
@@ -274,6 +275,7 @@ public import EthLib.Consensus.Proofs.HonestSlotAggregate
 public import EthLib.Consensus.Proofs.OnChainAggregate
 public import EthLib.Consensus.Proofs.OnChainAggregateStore
 public import EthLib.Consensus.Proofs.VoteInclusion
+public import EthLib.Consensus.Proofs.HonestSyncCommittee
 public import EthLib.Consensus.Proofs.HonestValidator
 public import EthLib.Consensus.Proofs.HonestProposer
 public import EthLib.Consensus.Proofs.HonestBlockLimits
