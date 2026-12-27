@@ -9,6 +9,7 @@ public import EthLib.Consensus.Proofs.Transition.EffectiveKept
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HonestHeads
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.MarginDrift
 public import EthLib.Consensus.Proofs.ForkChoice.HeadTotality
+import EthLib.Consensus.Proofs.ForkChoice.AttestingSetsHold
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.Committees
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ConfirmedWalk
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalCoverage
@@ -86,7 +87,7 @@ def MemberObligations [DecidablePred (· ∈ J)] (u : ValidatorIndex) (n : ℕ) 
     -- The member's margin then exceeds the committee weight, the boost and the adversary's weight.
     --
     -- With a positive `shift`, the margin asks more than the rule's one-confirmation test.
-    ∃ shift opening churn departed fall,
+    ∃ shift opening churn fall,
       maximum.toNat + boost.toNat + 2 * adversary.toNat + shift <
         discount.toNat + 2 * support.toNat ∧
       -- The excess `shift` pays for the drift of each later window from the source's balances.
@@ -102,10 +103,13 @@ def MemberObligations [DecidablePred (· ∈ J)] (u : ValidatorIndex) (n : ℕ) 
         EarlyJustifiedReadsSource (e := e) block.parentRoot parent n limit checkpoint target) ∧
       -- From PQ the source's runs bound voters omitted when a set changes without an exit.
       --
-      -- The last two bounds ask only of updates where no honest validator is slashed.
+      -- The first two bound the budget that each update opens with and its churn.
+      --
+      -- The third bounds the effective balance that the source's voters lose by an update.
+      --
+      -- It asks only of updates where no honest validator is slashed.
       (.pq ≤ fork → RunCoreOpeningWithin config checks source opening ∧
         RunCoreChurnWithin config checks source churn ∧
-        RunCoreDepartedWithin config checks J source departed ∧
         RunUpdateFallWithin config checks J source fall) ∧
       -- From PQ the omission bound already includes exits; before PQ only near exits count.
       --
@@ -119,7 +123,7 @@ def MemberObligations [DecidablePred (· ∈ J)] (u : ValidatorIndex) (n : ℕ) 
         subChecked referenceSlot 1 = .ok finish →
         SourceWindowReserveWith (J := J) (config := config) ((e.world n).state u) head source
           first finish
-          (if .pq ≤ fork then nonExitOmitted source opening churn departed fall
+          (if .pq ≤ fork then nonExitOmitted source opening churn fall
            else exitReserveNear source)) ∧
       -- The late duty majority of the parent's epoch holds from the call to the horizon.
       --
@@ -2068,7 +2072,7 @@ theorem walk_holds [DecidablePred (· ∈ J)]
     Store.exists_stake_parentVotersOf_of_computeEmptySlotSupportDiscount blockOk parentOk
       firstOk (voters_of_adversarialWeight adversaryOk) discountOk
   -- The source window's reserve, at the reference store.
-  obtain ⟨_, _, _, _, _, -, -, -, -, reserveAll, -, -⟩ :=
+  obtain ⟨_, _, _, _, -, -, -, -, reserveAll, -, -⟩ :=
     members _ rootMem block parent first last beforeBlock boost maximum support discount adversary
       parentParticipants blockOk parentOk boostOk firstOk lastOk beforeOk maximumOk
       parentParticipantsOk supportOk discountOk adversaryOk
@@ -2366,7 +2370,7 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
   obtain ⟨beforeBlock, participants, -, beforeOk, participantsOk, -, -⟩ :=
     Store.exists_stake_parentVotersOf_of_computeEmptySlotSupportDiscount blockOk parentOk
       firstOk (voters_of_adversarialWeight adversaryOk) discountOk
-  obtain ⟨shift, opening, churn, departed, fall, margin, runReserve, earlyReads,
+  obtain ⟨shift, opening, churn, fall, margin, runReserve, earlyReads,
     omitted, reserveAll, late, newlyActive⟩ :=
     obligations m hm block parent first last beforeBlock boost maximum support discount
       adversary participants blockOk parentOk boostOk firstOk lastOk beforeOk maximumOk
@@ -2387,7 +2391,7 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
   have twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat := UInt64.lt_iff_toNat_lt.mp ctx.long
   have exits : ReceiverWindowExitsNearWith (e := e) (computeEpochAtSlot preset parent.slot)
       source first (e.world n).time T
-      (if .pq ≤ fork then nonExitOmitted source opening churn departed fall
+      (if .pq ≤ fork then nonExitOmitted source opening churn fall
        else exitReserveNear source) := by
     by_cases pq : .pq ≤ fork
     · have window := ctx.ringWindow pq
@@ -2400,8 +2404,8 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
         have := parent.slot.toNat_lt
         have := Nat.div_le_div_left twoSlots (by omega : 0 < 2) (a := parent.slot.toNat)
         omega
-      obtain ⟨o, c, d, f⟩ := omitted pq
-      -- The source follows from genesis, before PQ, so its sets are sized and repeat none.
+      obtain ⟨o, c, f⟩ := omitted pq
+      -- The source follows from genesis, before PQ, so its sets are well formed.
       have early : g.fork < .pq := by rw [ctx.genesis.phase0]; decide
       have sourceRun := Execution.run_to_checkpointState ctx.anchored ctx.start pre pq ctx.caller
         sourceOk
@@ -2409,10 +2413,10 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
       exact (Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq
         ctx.anchored ctx.start ctx.anchorSlot pq ctx.bls ctx.positive window
         (by have := ctx.ring; omega) anchorRing ctx.caller callerTime sourceOk
-        parentOk firstOk onChain parentCovers room o c d f
+        parentOk firstOk onChain parentCovers room ctx.exitWindow o c f
         (fun w hw k s le => ctx.unslashed w hw k s (le.trans hT))
-        (sourceRun.some.attestingSetsSized_of_lt early)
-        (sourceRun.some.attestingSetsNodup_of_lt early)).resolve_right noCollision
+        (AttestingSetsWellFormed.of_run_of_lt window.seedRoom sourceRun.some early)
+        ).resolve_right noCollision
     · have before : fork < .pq := Nat.lt_of_not_le pq
       rw [ite_eq_right pq]
       exact (Execution.receiverWindowExitsNear_of_sourceOnParentChain ctx.anchored ctx.start

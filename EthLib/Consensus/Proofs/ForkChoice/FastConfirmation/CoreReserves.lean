@@ -11,22 +11,19 @@ import Batteries.Data.UInt
 /-!
 # Proofs: the core run reserves of the near window, from a run from genesis
 
-From PQ the near window charges three reserves at each update input (`UpdateInputWithin`).
+From PQ the near window charges two reserves at each update input (`UpdateInputWithin`).
 
-They are the opening `core_entry_balance`, the core entry churn and the departed core stake.
+They are the opening `core_entry_balance` and the core entry churn.
 
 A source that a run from genesis reaches meets each of them at a fixed bound:
 - the opening balance is at most `3 * MAX_EFFECTIVE_BALANCE_IZAR`;
-- the churn is at most `coreEntryChurnCap`, read at a set of `CORE_SIZE + ORBIT_SIZE` at the cap;
-- the departed stake is at most a full core, `CORE_SIZE` times `MAX_EFFECTIVE_BALANCE_IZAR`.
+- the churn is at most `coreEntryChurnCap`, read at a set of `CORE_SIZE + ORBIT_SIZE` at the cap.
 
 From pq-orbit 5f07d0fe8 the update keeps less than a waiting entrant's cost.
 
 That cost is an effective balance, plus twice another for a displacement.
 
 In a leak the update keeps the budget unchanged.
-
-The departed bound is the whole core, since one block can slash many core validators.
 -/
 
 @[expose] public section
@@ -238,43 +235,5 @@ theorem runCoreChurnWithin_of_run (caps : CapOrder preset) (pq : .pq ≤ fork)
   rw [toNat_roundToIncrement rounded, coreEntryChurnCap, UInt64.toNat_max, UInt64.toNat_div]
   refine (Nat.sub_le _ _).trans (max_le_max (Nat.le_refl _) ?_)
   exact Nat.div_le_div_right totalLe
-
-/-- `RunCoreDepartedWithin` at a full core's stake, for a source reached from genesis.
-
-A full core weighs `CORE_SIZE` times `MAX_EFFECTIVE_BALANCE_IZAR`.
-
-The departed validators are members of the core that the update reads.
-
-That core has at most `CORE_SIZE` members. -/
-theorem runCoreDepartedWithin_of_run
-    -- The caps of the preset are in order.
-    (caps : CapOrder preset) {g : ForkedBeaconState preset}
-    -- The run from genesis starts at `g`.
-    (genesis : Genesis config checks g)
-    -- The largest effective balance does not fall at Izar.
-    (order : .izar ≤ fork →
-      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
-    {source : BeaconState preset fork} {J : Set ValidatorIndex}
-    -- It reaches the source.
-    (pre : Run config checks g ⟨fork, source⟩) :
-    -- Each update of a run from the source loses at most a full core.
-    RunCoreDepartedWithin config checks J source
-      (config.CORE_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) := by
-  intro update input _ pq previous readOk
-  have sized := input.sized (pre.attestingSetsSized_of_lt (by rw [genesis.phase0]; decide))
-  have capped := input.capped caps genesis order pre
-  have count : (previous.core.data.toList.toFinset.filter
-      (leftCandidates update (getCurrentEpoch update + 2) · = true)).card ≤
-        config.CORE_SIZE.toNat := by
-    have := Finset.card_filter_le previous.core.data.toList.toFinset
-      (leftCandidates update (getCurrentEpoch update + 2) · = true)
-    have := List.toFinset_card_le previous.core.data.toList
-    have := (sized pq _ _ readOk).1
-    simp only [Array.length_toList] at *
-    omega
-  refine (Finset.sum_le_card_nsmul _ _ preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat
-    fun index _ => ?_).trans (Nat.mul_le_mul_right _ count)
-  rw [effectiveBalanceNat_eq_balanceAt]
-  exact balanceAt_le_pq caps pq capped index.toNat
 
 end EthLib.Consensus.Models.Network

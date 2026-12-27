@@ -483,16 +483,16 @@ The pre-PQ clause holds vacuously. -/
 private theorem windowExitBoundWith_of_pq {config : Config} {checks : SignatureChecks}
     (store : Store preset fork) (source : BeaconState preset fork) (head : Root) (first last : Slot)
     (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
-    (three : preset.ATTESTING_SET_EPOCHS = 3) (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
+    (three : preset.ATTESTING_SET_EPOCHS = 3) (seed : preset.SeedLookaheadAtLeastThree)
+    (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     -- The source holds the sets of the window of its epoch.
     (sourceRing : RingHolds source (getCurrentEpoch source).toNat)
     (room : (getCurrentEpoch source).toNat + 3 < 2 ^ 64)
-    {opening churn departed fall : ℕ} {J : Set ValidatorIndex}
+    {opening churn fall : ℕ} {J : Set ValidatorIndex}
     (openings : RunCoreOpeningWithin config checks source opening)
     (churns : RunCoreChurnWithin config checks source churn)
-    (departs : RunCoreDepartedWithin config checks J source departed)
     (falls : RunUpdateFallWithin config checks J source fall)
-    (sized : AttestingSetsSized config source) (nodup : AttestingSetsNodup source)
+    (sets : AttestingSetsWellFormed source)
     (near : ∀ (epoch : Epoch) (start : Slot) (reference : BeaconState preset fork),
       first.toNat ≤ epoch.toNat * preset.SLOTS_PER_EPOCH.toNat →
       (epoch.toNat + 1) * preset.SLOTS_PER_EPOCH.toNat ≤ last.toNat + 1 →
@@ -510,7 +510,7 @@ private theorem windowExitBoundWith_of_pq {config : Config} {checks : SignatureC
             ∀ index, getBeaconCommittee shuffled slot index =
               getBeaconCommittee reference slot index) :
     WindowExitBoundWith (config := config) store source head first last
-      (nonExitOmitted source opening churn departed fall) := by
+      (nonExitOmitted source opening churn fall) := by
   refine ⟨fun before => absurd pq (Nat.not_le_of_lt before), fun _ => ?_⟩
   intro finish window members firstLe finishLe windowOk membersOk covered
   simp only [isFullValidatorSetCovered, bind_ok_iff, mapError_ok_iff, pure, Except.pure,
@@ -556,8 +556,8 @@ private theorem windowExitBoundWith_of_pq {config : Config} {checks : SignatureC
   obtain ⟨now, nowOk⟩ := (sourceRing pq (getCurrentEpoch source)).mpr ⟨by omega, by omega⟩
   refine Nat.le_trans (stake_mono (w := fun v : ValidatorIndex => balanceAt source v.toNat)
     (T := {v ∈ now.core.data.toList.toFinset | v ∉ getActiveValidatorIndices reference epoch}) ?_)
-    (Run.coreOmittedAt_le_nonExitOmitted lookahead three pq run sourceRing nowOk atReference
-      (by omega) highEpoch room openings churns departs falls clean sized nodup)
+    (Run.coreOmittedAt_le_nonExitOmitted lookahead three seed pq run sourceRing nowOk atReference
+      (by omega) highEpoch room openings churns falls clean sets)
   -- A counted member that the prefix lacks is a core member outside the reference's set.
   intro v member
   rw [Finset.mem_sdiff, Store.mem_countedMembers, Store.mem_countedMembers] at member
@@ -884,19 +884,22 @@ theorem Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq
     --
     -- Its epoch is therefore below 2^63, leaving room for the next three epochs.
     (room : checkpoint.epoch.toNat + 3 < 2 ^ 64)
-    {opening churn departed fall : ℕ}
+    -- The seed lookahead is at least three epochs.
+    --
+    -- So a run adds no near exit for a validator active at the source.
+    (seed : preset.SeedLookaheadAtLeastThree)
+    {opening churn fall : ℕ}
     (openings : RunCoreOpeningWithin config checks source opening)
     (churns : RunCoreChurnWithin config checks source churn)
-    (departs : RunCoreDepartedWithin config checks J source departed)
     (falls : RunUpdateFallWithin config checks J source fall)
     -- No honest validator is slashed in a state that an honest store counts by the horizon.
     (unslashed : HonestCountedStatesUnslashed (e := e) time)
-    -- The source's sets are within `CORE_SIZE` and `ORBIT_SIZE` and repeat no member.
+    -- The source's sets name validators active at their epochs.
     --
-    -- Every run from before PQ gives both.
-    (sourceSized : AttestingSetsSized config source) (sourceNodup : AttestingSetsNodup source) :
+    -- Every run from before PQ gives this.
+    (sourceSets : AttestingSetsWellFormed source) :
     ReceiverWindowExitsNearWith (e := e) (computeEpochAtSlot preset parent.slot) source first
-        (e.world n).time time (nonExitOmitted source opening churn departed fall) ∨
+        (e.world n).time time (nonExitOmitted source opening churn fall) ∨
       HonestCollision (e := e) time := by
   subst bls
   -- The honest stores by the horizon agree on their blocks, or two of them collide.
@@ -927,9 +930,7 @@ theorem Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq
     n u caller).ringHolds_of_checkpointState window anchorRing
     (Store.checkpointState_ok_iff.mp sourceOk)
   refine windowExitBoundWith_of_pq _ source head.root first finish pq window.lookahead window.three
-    positive sourceRing (by rw [sourceEpoch]; omega) openings churns departs falls sourceSized
-    sourceNodup
-    ?_
+    seed positive sourceRing (by rw [sourceEpoch]; omega) openings churns falls sourceSets ?_
   intro epoch epochStart reference firstLe lastLe startOk referenceOk
   have firstNat := (addChecked_ok_iff.mp firstOk).2
   have finishNat := subChecked_ok_iff.mp finishOk

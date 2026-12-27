@@ -7290,7 +7290,9 @@ Before PQ, under `Preset.SeedLookaheadAtLeastThree`, `Execution.receiverWindowEx
 An exit that starts at the source's epoch or later lands at least `MAX_SEED_LOOKAHEAD + 1` epochs after it.
 The near window reaches three epochs past the source, so the proof needs a lookahead of three to keep each such exit out of it.
 From PQ the reserve is `nonExitOmitted`, which bounds the core stake that the near window omits, exits included.
-`Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq` proves that bound from the four run bounds that `MemberObligations` assumes.
+It pays for the core turnover and the core exits that the source shows, for what entrants displace and for the fall of effective balances.
+`Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq` proves that bound from three run bounds that `MemberObligations` assumes: the entry balance and the churn at each core update, and the balance fall by it.
+The fall is asked of every run that slashes no honest validator, and no theorem gives a value for it.
 The margin's drift bound, `WindowMarginDriftNear`, compares the source's stakes with those of a near receiver's justified state.
 Outside the call step it remains an assumption on the run; the call step derives it below.
 It asks the bound only of the receivers that the proof reads, for every pair of honest sets.

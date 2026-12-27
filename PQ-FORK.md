@@ -554,9 +554,8 @@ The theorems now ask it only of the state that reads the core (`HonestUnslashed`
 The bounds on rises, falls, movements and credits ask only of runs whose last state meets it.
 A slashed flag never clears, so every earlier state of such a run meets it too.
 `RunDriftReserve` and the bounds next to it (`Proofs/ForkChoice/FastConfirmation/MarginDrift.lean`) already had this form.
-The core window bounds `RunCoreDepartedWithin`, `RunUpdateFallWithin` and `RunEffectiveFallWithin` (`CoreWindow.lean`, same folder) now have it too.
+The core window bounds `RunUpdateFallWithin` and `RunEffectiveFallWithin` (`CoreWindow.lean`, same folder) now have it too.
 So does `RunUpdateFallUpTo` (`CoreDrift.lean`), which runs up to any epoch and serves no headline theorem yet.
-`RunCoreDepartedWithin` counts a slashed core member as departed stake, so a run that slashes honest members could raise `departed` toward a full core.
 The fast confirmation theorems need no new premise for this: they already assume that no honest store counts a state where an honest validator is slashed.
 
 The other premises still range over every run.
@@ -636,11 +635,56 @@ new: coreTurnoverNext source + 2 · (opening + churn + 2 · departed + fall)
 
 `runFallWithin_of_pq` and `runDriftReserve_of_pq` drop the same amount over one more epoch, and keep their charge for the core.
 
+### The reserve charges booked exits, not departed stake
+
+**No premise bounds the stake that departs any more, and nothing charges slashed stake that leaves.**
+Each confirmed root assumed `RunCoreDepartedWithin`: at each core update of every run from the source, at most `departed` of core stake left the candidates.
+A run may carry slashings of any dishonest validators, and a slashed member is no candidate.
+So such a bound had to cover every dishonest member that some run can slash.
+
+The rule of the update needs no such charge.
+Slashing alone removes no core member, and an exit frees a seat and no budget.
+So a core member of the source leaves a later core of the window in one of three ways, and each one counts in one group:
+
+- the source's core of the next epoch already omits it (`coreTurnoverNext`);
+- it is in that core too, and the source has booked its exit within the window (`coreExitsWithin`): from PQ a run keeps each source validator's activity through the current epoch plus `MAX_SEED_LOOKAHEAD`, which covers the window (`activeKept_of_chainSteps_of_pq`);
+- an entrant displaces it, and the entrant pays twice for the balance that it displaces (`computeCoreIndicesFrom_active_removed`).
+
+```text
+MemberObligations, from PQ:
+old: RunCoreOpeningWithin ∧ RunCoreChurnWithin ∧ RunCoreDepartedWithin ∧ RunUpdateFallWithin
+new: RunCoreOpeningWithin ∧ RunCoreChurnWithin ∧ RunUpdateFallWithin
+
+nonExitOmitted, from PQ (the reserve of SourceWindowReserveWith):
+old: coreTurnoverNext source + 2 · (opening + churn + 2 · departed + fall)
+new: coreTurnoverNext source + coreExitsWithin source 3 + 2 · ((opening + churn) / 2 + fall)
+
+runFallWithin_of_pq, over one more epoch:
+old: coreTurnoverNext source + 3 · (opening + churn + 2 · departed + updateFall) + fall
+new: coreTurnoverNext source + coreExitsWithin source 4 + 3 · ((opening + churn) / 2 + updateFall) + fall
+```
+
+Before PQ the reserve is `exitReserveNear source`, as before.
+The turnover and the exits are read at the source.
+`runCoreOpeningWithin_of_run` and `runCoreChurnWithin_of_run` bound `opening` and `churn` for a source reached from genesis.
+
+**One assumption is left: `RunUpdateFallWithin`.**
+It asks that the source's voters lose at most `fall` of effective balance, summed over all of them, by each successful core update at the next three epoch ends.
+The voters are the core and the orbit of the source's epoch and of the next one, honest or not.
+It asks this of every run from the source that slashes no honest validator, so also of runs that slash all the others.
+A gain of one validator does not offset the loss of another.
+A balance can fall by a slashing, by missed duties, by a withdrawal that was already queued, or by rounding when it crosses a band.
+The slashing itself takes 1/4,096 of a validator's effective balance from its balance: 0.5 ETH at 2,048 ETH, and 2 ETH at the maximum of 8,192 ETH.
+Rounding can turn the first into 1 ETH of effective balance.
+A validator that was slashed about 4,096 epochs earlier and is still in the core can also pay the penalty for slashings near its own, which grows with the stake slashed.
+No theorem gives a value for `fall` yet.
+
 ### How much dishonest stake the premises allow
 
 **In this epoch, dishonest stake spread evenly over the slots may reach about 24.7% to 24.8% of the core.**
 That takes the joint target count and the whole-epoch window reserve of the last two parts of this section.
-It counts those two premises only.
+It counts those two premises only, with no exit booked for the core and no balance falls.
+The theorems hold for any value of those losses, and nothing here proves that a run keeps them at zero.
 The shares of the target count before it are those of `TargetCountBounds`, whose last slot allowed between about 17.4% and 20.0%.
 The figures here are for mainnet epoch 498,453 (25 December 2026), with Izar's rules applied to its validators.
 They are arithmetic from the Lean definitions, not Lean results.
@@ -795,8 +839,8 @@ The figures are arithmetic from the Lean definitions, not Lean results, and the 
 | Drift reserve, a window of one slot with 28 core members, if a run can displace one honest member | 96 ETH | at most 89.6 ETH |
 
 The window reserve is not settled by the example.
-Churn is at least 512 ETH an update, so `nonExitOmitted` is at least 1,024 ETH.
-The ceiling on dishonest stake over a whole epoch is therefore at most 5/28 (about 17.86%), and it equals 5/28 when `nonExitOmitted` is exactly 1,024 ETH.
+Churn is at least 512 ETH an update, so `nonExitOmitted` is at least 512 ETH.
+The ceiling on dishonest stake over a whole epoch is therefore at most 3/14 (about 21.43%), and it equals 3/14 when `nonExitOmitted` is exactly 512 ETH.
 This is a ceiling, and whole members of 32 ETH may not reach it.
 That it holds in every later window of a run is not shown.
 
@@ -9962,39 +10006,25 @@ The near exit bound of `ReceiverExits` charges the source stake that a window ep
 The source-read proofs, `ExitReserveBound`, `ConfirmedCalls` and `ReceiverExits` elaborate in the library build.
 `ConfirmedCallStep` was unbuilt on pq-ring ed90bb356 behind `PinDriftBound.Setting:781`; it is now imported and built (`EthLib/Consensus/Proofs/ConfirmationSafety/FastConfirmation.lean:10`).
 The `EthLib.Consensus.Proofs` import root was unbuilt on pq-ring ed90bb356 behind `PinDriftBound.Setting`, `ExitCarry` and `HonestProposalHead`; it is now imported and built (`EthLib/Proofs.lean:8`).
-`Run.omitted_le_nonExitOmitted` (CoreWindow) proves `omitted ≤ nonExitOmitted` for a state that a run from the source reaches at an epoch of `c .. c + 3`, so `omitted ≤ exitReserveWithin + nonExitOmitted` holds too.
-`nonExitOmitted` counts every omission, exits included: an exiting core voter leaves the candidates, and the departed stake pays for it.
-It is `turnoverNext + orbitStakeAt c + orbitStakeAt (c + 1) + 2 · (opening + churn + 2 · departed + fall)`, and 0 before PQ.
-`turnoverNext` and `orbitStakeAt` are read exactly at the source.
-The rest are four named run reserves, read at the update inputs (`UpdateInputWithin`): `RunCoreOpeningWithin`, `RunCoreChurnWithin`, `RunCoreDepartedWithin` and `RunUpdateFallWithin`.
-For a source that a run from genesis reaches, `FastConfirmation/CoreReserves.lean` produces three of them (FCR leaf L9), with `CapOrder` as the only other premise:
-- `runCoreOpeningWithin_of_run` gives `RunCoreOpeningWithin` at `MAX_EFFECTIVE_BALANCE_PQ` (8,192 ETH on mainnet), through `Run.coreEntryWithin`: the update keeps less than a waiting entrant's effective balance, or at most the cap in a leak, and the upgrade writes 0;
-- `runCoreChurnWithin_of_run` gives `RunCoreChurnWithin` at `coreEntryChurnCap`, from PQ: the churn reads the current attesting set of at most `CORE_SIZE + ORBIT_SIZE` members at the cap, so on mainnet 8,192 · 8,192 ETH / 65,536 / 2 = 512 ETH;
-- `runCoreDepartedWithin_of_run` gives `RunCoreDepartedWithin` at `CORE_SIZE · MAX_EFFECTIVE_BALANCE_PQ`, a full core (58,720,256 ETH on mainnet at 7,168 seats).
+`Run.coreOmittedAt_le_nonExitOmitted` (CoreWindow) bounds the source's core outside the set of a state that a run reaches at an epoch of `c .. c + 3`.
+The bound is `nonExitOmitted`, and [the reserve's entry](#the-reserve-charges-booked-exits-not-departed-stake) has its terms.
+Three named run reserves enter `nonExitOmitted`, read at the update inputs (`UpdateInputWithin`): `RunCoreOpeningWithin`, `RunCoreChurnWithin` and `RunUpdateFallWithin`.
+For a source that a run from genesis reaches, `FastConfirmation/CoreReserves.lean` proves the first two, with `CapOrder` and the order of the two caps as the only other premises:
+- `runCoreOpeningWithin_of_run` gives `RunCoreOpeningWithin` at `3 · MAX_EFFECTIVE_BALANCE_IZAR`: the update keeps less than a waiting entrant's cost, and the upgrade writes 0;
+- `runCoreChurnWithin_of_run` gives `RunCoreChurnWithin` at `coreEntryChurnCap`: the churn reads the current attesting set of at most `CORE_SIZE + ORBIT_SIZE` members at the cap.
 
-No churn limits the core stake that leaves the candidates in one update, since one block can slash many core validators, so a tighter departed bound needs a premise on the run.
-`RunCoreDepartedWithin` and `RunUpdateFallWithin` ask only of updates where no honest validator is slashed.
-So from slashings, such a bound must cover only those of other validators.
-The departed stake still counts every core member that is inactive at the epoch of the update's candidates, and the fall still counts balance losses with other causes.
-The three producers prove the bounds as the definitions state them.
-`RunUpdateFallWithin` stays an assumption; whether the drift `fall` may stay one is open.
+`RunUpdateFallWithin` asks only of updates where no honest validator is slashed.
+It stays an assumption; whether the drift `fall` may stay one is open.
 The only proved balance-fall bound, `runFallWithin_of_drift`, needs a fork before Glamsterdam, and no PQ counterpart exists.
 `UpdateInputWithin` reaches the update inputs by `c + 2`, so the `c .. c + 3` forms assume their reserves at the end of `c + 2`, although only the `c .. c + 4` forms read that update.
-`MemberObligations` in `ConfirmedCalls` supplies the four bounds to the PQ receiver-exit proof in `ReceiverExits`.
-The core displacement of one update is at most its budget (`admitEntrants_displaced_le`, `updateCore_removed_left`), and slashed core voters fall under the departed stake.
-At ring `bc90a2e25`, `updateCore_budget` banks departed stake without admitting entrants only during a leak with a nonempty retained core.
-If no previous core validator remains a candidate, the entry loop can refill the core even during a leak.
+`MemberObligations` in `ConfirmedCalls` supplies the three bounds to the PQ receiver-exit proof in `ReceiverExits`.
 Ring `get_core_rank` at `a8b0e5ed6` orders equal balances by the epoch-seeded hash and then by index.
 A displaced validator can weigh as much as its replacement, so the displacement bound uses a non-strict balance comparison.
-For MarginDrift (another lane): `Run.windowOmitted_le_nonExitOmitted` bounds the voters of `c` and `c + 1` (`windowVoters`) omitted from both sets of `e` and `e + 1`; `Run.coreOmitted_le` bounds the core of `c` outside a reached core by `coreTurnoverNext` plus two budgets; the `_four` forms (`nonExitOmittedFour`, `Run.omitted_le_nonExitOmittedFour`, `Run.windowOmitted_le_nonExitOmittedFour`, `Run.coreOmitted_le_four`) reach `c + 4` with three budgets.
+For MarginDrift: `Run.coreOmitted_le` bounds the core of `c` outside a reached core by `coreTurnoverNext`, `coreExitsWithin` and one share per update, for up to three updates.
 MarginDrift's fall counts honest unslashed stake only.
-A slashed non-honest voter therefore needs no term.
-Readers check "the source's orbit stake ≤ x" once, at the source; the 16,777,216 ETH figure is that check at `ORBIT_SIZE × MAX_EFFECTIVE_BALANCE_PQ`.
-Whether the ring caps the orbit, adds a near-window reserve, or accepts this is with fradamt (pq-cl).
-From PQ the near exit bound still depends on the four named run reserves above (group 1).
-`MemberObligations` pays `nonExitOmitted source opening churn departed fall` on the PQ reference window, since that bound includes exits.
-Adding `exitReserveNear source` is conservative: when it is positive, the sum demands strictly more reserve and can exclude otherwise covered PQ windows.
-Before PQ the reference window pays only `exitReserveNear source` and needs none of the four bounds.
+From PQ the near exit bound still depends on the three named run reserves above.
+`MemberObligations` pays `nonExitOmitted source opening churn fall` on the PQ reference window, since that bound includes exits.
+Before PQ the reference window pays only `exitReserveNear source` and needs none of the three bounds.
 **Public signatures:** `Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq` drops `lookahead`, `three` and `maxLookahead`; `Execution.sourceWindowReadsAbove_of_sourceOnParentChain_of_pq` drops `lookahead`.
 Both proofs read the laws from their `RingWindow` argument.
 The PQ source read needs no window stake ceiling: four sets at the PQ cap fit in 64 bits for mainnet and minimal.
