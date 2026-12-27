@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.ForkSchedule
 public import EthLib.Consensus.Proofs.Transition.Trace
+import EthLib.Consensus.Proofs.Transition.ForkVersions
 import EthLib.Consensus.Proofs.Transition.Genesis
 
 /-!
@@ -239,5 +240,53 @@ theorem Run.onForkSchedule_of_genesis (ordered : config.ForkEpochsOrdered)
   have zero := (initializeBeaconStateFromEth1_checkpoints initialized).1
   exact run.onForkSchedule ordered
     (processUpgrades_onForkSchedule_of_phase0 ordered phase0 zero upgraded)
+
+/-- When the forks start in order, a state on a run from genesis reads the scheduled version.
+
+It reads it at its current epoch, where the check of a builder's bid reads it.
+
+The run starts after the upgrades due at the slot of genesis. -/
+theorem Run.versionAt_currentEpoch_of_genesis (ordered : config.ForkEpochsOrdered)
+    {g launched x : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    (upgraded : processUpgrades config checks g = .ok launched)
+    (run : Run config checks launched x) :
+    x.state.forkVersions.versionAt (getCurrentEpoch x.state) =
+      config.computeForkVersion (getCurrentEpoch x.state) := by
+  have on := run.onForkSchedule_of_genesis ordered genesis upgraded
+  obtain ⟨_, _, _, phase0, initialized⟩ := genesis
+  -- A state holds the version of its fork as the current one, from the epoch of that fork.
+  let Entry := fun (fork : Fork) (versions : ForkVersions) =>
+    versions.currentVersion = config.forkVersion fork ∧
+      config.activationEpoch fork = some versions.epoch
+  have upgrade : ∀ {pre : ForkedBeaconState preset}
+      {post : {post : ForkedBeaconState preset // pre.fork < post.fork}},
+      upgradeNext config checks pre = .ok post → upgradeDue config pre = true →
+      Entry pre.fork pre.state.forkVersions → Entry post.val.fork post.val.state.forkVersions := by
+    intro pre post ok due _
+    have reached := upgradeNext_fork ok
+    cases scheduled : config.nextConsensusFork pre.fork with
+    | none => simp [upgradeDue, scheduled] at due
+    | some next =>
+      simp only [upgradeDue, scheduled, Option.any_some, Bool.and_eq_true, beq_iff_eq] at due
+      simp only [scheduled, Option.map_some, Option.some.injEq] at reached
+      rw [upgradeNext_forkVersions ok]
+      refine ⟨rfl, ?_⟩
+      rw [← reached, (Config.nextConsensusFork_activationEpoch scheduled).2, ← due.2]
+      rfl
+  have first : Entry g.fork g.state.forkVersions := by
+    rw [initializeBeaconStateFromEth1_forkVersions initialized, phase0]
+    exact ⟨rfl, rfl⟩
+  have start : Entry launched.fork launched.state.forkVersions :=
+    processUpgrades_induction_due (property := fun s => Entry s.fork s.state.forkVersions)
+      (fun due holds ok => upgrade ok due holds) first upgraded
+  obtain ⟨current, starts⟩ := chainSteps_forkVersions upgrade run.chainSteps start
+  -- The fork of the state has started, so the state reads its current version.
+  obtain ⟨begin, begins, started⟩ := Config.activationEpoch_consensusForkAtEpoch (config := config)
+    (getCurrentEpoch x.state)
+  have same : x.fork = config.consensusForkAtEpoch (getCurrentEpoch x.state) := on
+  rw [← same, starts, Option.some.injEq] at begins
+  subst begins
+  rw [ForkVersions.versionAt, ite_eq_right (UInt64.not_lt.mpr started), current,
+    Config.computeForkVersion, ← same]
 
 end EthLib.Consensus
