@@ -48,7 +48,11 @@ A signature of an honest validator is not forged, and it signs only by sending a
 
 The index that the run reads is the validator, and a store reachable from the anchor reads the vote.
 
-Such a vote cast before the start of the execution breaks it. -/
+A matching vote cast before the execution breaks this assumption in one case only.
+
+That is when no message sent in the execution contains its statement.
+
+It stands in for nobody else signing as that validator, which no theorem on signing proves. -/
 def HonestVotesSent {x y : ForkedBeaconState preset} (e : Execution (honestForkChoice config checks
     sources anchorState anchorBlock assignment genesisTimeMs) J) (run : Run config checks x y)
     (slot : Slot) (root : Root) : Prop :=

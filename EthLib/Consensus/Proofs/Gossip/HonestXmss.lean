@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.Gossip.Attestation
 public import EthLib.Consensus.Proofs.Gossip.Bid
+public import EthLib.Consensus.Proofs.Gossip.Block
 public import EthLib.Consensus.Proofs.Gossip.Payload
 public import EthLib.Consensus.Proofs.Gossip.ProposerPreferences
 public import EthLib.Consensus.Proofs.HonestXmssSigner
@@ -31,7 +32,7 @@ variable {preset : Preset} {fork : Fork} {config : Config} {seen : Seen}
 
 /-- An honest attester's single attestation is valid exactly when every other check passes.
 
-From `IZAR_FORK_EPOCH` on a state has the fork `Fork.pq`, and the topic runs this check.
+The schedule selects `Fork.pq` from `IZAR_FORK_EPOCH` on, and the topic runs this check there.
 
 The check of the intermediate `Fork.izar`, `validateSingleAttestationIzar`, has no such theorem yet.
 
@@ -332,5 +333,93 @@ theorem validateExecutionPayloadBid_eq_accept_of_xmssSign
     payload gas branch mix slots found activity bidLimit funds exit
     (verifyExecutionPayloadBidSignature_of_xmssSign izar key registered chain scheduled signedBy)]
   simp only [and_true]
+
+/-- The topic accepts an honest proposer's block exactly when every other check passes. -/
+theorem validateGloasBeaconBlock_eq_accept_of_xmssSign
+    -- The fork is Gloas or later.
+    {gloas : .glamsterdam ≤ fork} {signed : SignedBeaconBlock preset fork} {future : Bool}
+    {finalizedSlot : Slot} {parent : BeaconBlock preset fork}
+    {parentState signer state advanced : BeaconState preset fork} {proposer : Validator}
+    {finalizedBlock : Root} {expected : ValidatorIndex} {bid : ExecutionPayloadBid preset fork}
+    -- The fork is Izar or later.
+    (izar : .izar ≤ fork)
+    -- The test whether the slot of the block is in the future gives `future`.
+    (clock : store.isFutureSlot config signed.message.slot currentTimeMs = .ok future)
+    -- The first slot of the finalized epoch is `finalizedSlot`.
+    (start : computeStartSlotAtEpoch preset store.finalizedCheckpoint.epoch = .ok finalizedSlot)
+    -- The store holds the parent block `parent`.
+    (known : store.blocks[signed.message.parentRoot]? = some parent)
+    -- The store keeps the state `parentState` for the parent block.
+    (parentKnown : store.blockStates[signed.message.parentRoot]? = some parentState)
+    -- The state after the head of the fork choice is `state`.
+    (head : store.getHeadState config = .ok state)
+    -- The proposer index of the block names the validator `proposer` in `state`.
+    (found : state.validators.data[signed.message.proposerIndex.toNat]? = some proposer)
+    -- The registered key of the proposer is the encoding of the signer's public key.
+    (registered : bytesOfVector proposer.xmssPubkey = encodePublicKey (publicKey privkey leaves))
+    -- The state of the signer and `state` read the same fork version at the epoch of the block.
+    (version : signer.forkVersions.versionAt (computeEpochAtSlot preset signed.message.slot) =
+      state.forkVersions.versionAt (computeEpochAtSlot preset signed.message.slot))
+    -- The state of the signer and `state` have the same genesis validators root.
+    (chain : signer.genesisValidatorsRoot = state.genesisValidatorsRoot)
+    -- The block carries the signature that the signer makes for it.
+    (signedBy : getBlockXmssSignature config signer izar signed.message leaves privkey leafIndex =
+      .ok (signed.xmssSignature izar))
+    -- The ancestor of the parent at the first slot of the finalized epoch is `finalizedBlock`.
+    (checkpoint : store.getCheckpointBlock signed.message.parentRoot
+      store.finalizedCheckpoint.epoch = .ok finalizedBlock)
+    -- Processing the slots up to the slot of the block takes `parentState` to `advanced`.
+    (slots : processSlots config .bls parentState signed.message.slot = .ok advanced)
+    -- The proposer of the slot of the block in `advanced` is `expected`.
+    (proposerOf : getBeaconProposerIndex advanced = .ok expected)
+    -- The block carries the bid `bid`.
+    (bidOf : (signed.message.body.signedExecutionPayloadBid gloas).message = bid) :
+    -- The topic accepts the block exactly when every check below passes.
+    validateGloasBeaconBlock config .bls seen store gloas signed currentTimeMs = .ok accept ↔
+      -- No valid block had its slot and its proposer.
+      (signed.message.slot, signed.message.proposerIndex) ∉ seen.proposerSlots ∧
+        -- A block of `ATTESTER_SLASHINGS_DISABLED_EPOCH` or later has no attester slashing.
+        attesterSlashingsAllowed config signed.message = true ∧
+        -- The slot of the block is not in the future.
+        future = false ∧
+        -- The slot of the block is after `finalizedSlot`.
+        finalizedSlot < signed.message.slot ∧
+        -- From PQ, the signature counts of the block are within their limits.
+        (.pq ≤ fork → hasValidSignatureCounts signed.message.body = true) ∧
+        -- From PQ, each attestation has one signature for each set aggregation bit.
+        attestationSignaturesMatch signed.message.body = true ∧
+        -- From PQ, each slashing attestation has one signature for each attesting index.
+        attesterSlashingSignaturesOutcome signed.message.body = accept ∧
+        -- If the parent is full, the store holds a verified payload of it.
+        (Store.parentPayloadStatus signed.message parent = .full →
+          store.isPayloadVerified gloas signed.message.parentRoot = true) ∧
+        -- The parent is at an earlier slot than the block.
+        parent.slot < signed.message.slot ∧
+        -- The root of the finalized checkpoint is `finalizedBlock`.
+        finalizedBlock = store.finalizedCheckpoint.root ∧
+        -- The bid commits to at most the most blobs per block at the epoch of the block.
+        bid.blobKzgCommitments.data.size ≤
+          (config.getBlobParameters
+            (computeEpochAtSlot preset signed.message.slot)).maxBlobsPerBlock.toNat ∧
+        -- The parent block of the bid is the parent of the block.
+        bid.parentBlockRoot = signed.message.parentRoot ∧
+        -- The proposer of the block is `expected`.
+        signed.message.proposerIndex = expected ∧
+        -- If the parent is not full, the bid builds on the latest block hash of `advanced`.
+        (Store.parentPayloadStatus signed.message parent ≠ .full →
+          bid.parentBlockHash = advanced.latestBlockHash gloas) := by
+  have key : getValidatorXmssPubkey state (Nat.le_trans (by decide) izar)
+      signed.message.proposerIndex = proposer.xmssPubkey := by
+    simp only [getValidatorXmssPubkey, found]
+  -- The block is signed at the epoch of its slot, where the topic checks the signature.
+  obtain ⟨root, rootOf, verifies⟩ := xmssSignAtEpoch_verifies version chain registered signedBy
+  have valid : isValidForkSignatureAtSlot config .bls state DOMAIN_BEACON_PROPOSER
+      signed.message.slot signed.message proposer.pubkey signed.message.proposerIndex
+      signed.signature signed.xmssSignature = .ok true := by
+    simp only [isValidForkSignatureAtSlot, isValidForkSignatureAtEpoch, rootOf, izar, ↓reduceDIte,
+      key, SignatureChecks.bls, verifies, bind, Except.bind, pure, Except.pure]
+  rw [validateGloasBeaconBlock_eq_accept clock start known parentKnown head found valid checkpoint
+    slots proposerOf bidOf]
+  simp only [true_and]
 
 end EthLib.Consensus

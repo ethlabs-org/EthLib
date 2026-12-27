@@ -823,7 +823,9 @@ def Proposes {J : Set ValidatorIndex} (first last : Slot)
 
 Any validator may send such a block again once it was sent.
 
-It is an assumption on the adversary, in place of the signature of the proposer. -/
+It is an assumption on the adversary, in place of the signature of the proposer.
+
+It stands in for nobody else signing as that proposer, which no theorem on signing proves. -/
 def UnforgedProposals {J : Set ValidatorIndex}
     (e : Execution (honestForkChoice config checks sources anchorState anchorBlock assignment
       genesisTimeMs) J) : Prop :=
