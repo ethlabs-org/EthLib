@@ -2263,11 +2263,14 @@ def get_validator_signature(
 
     - reserve each leaf atomically and durably before releasing a signature;
     - make that reservation hold across all duties, concurrent calls, restarts and migrations;
-    - leaf 0 is used for a registered key's proof of possession;
-    - rotate the key once its leaves are exhausted;
-    - never share a key between a validator and a builder.
+    - rotate the key once its leaves are exhausted.
 
-    See ``get_next_xmss_leaf_index`` and "Protection best practices" in the PQ validator guide.
+    See ``get_next_xmss_leaf_index`` and "Protection best practices" in the Izar validator guide.
+
+    EthLib adds two pieces of advice, which are not in the guide:
+
+    - leave leaf 0 to the proof of possession of a registered key;
+    - never share a key between a validator and a builder.
     """
     return _native.consensus_get_validator_signature(
         name, fork, state, config, duty, obj, secret_key, leaf_index, key_leaves

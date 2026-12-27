@@ -253,11 +253,14 @@ That exposes the leaf, so leaf management is the caller's responsibility:
 
 - reserve each leaf atomically and durably before releasing a signature;
 - keep that reservation across all duties, concurrent calls, restarts and migrations;
-- leave leaf 0 to the proof of possession of a registered key;
-- rotate the key once its leaves are exhausted;
-- never share a key between a validator and a builder.
+- rotate the key once its leaves are exhausted.
 
 The validator guide gives this rule in `get_next_xmss_leaf_index` and "Protection best practices".
+
+EthLib adds two pieces of advice, which are not in the guide:
+
+- leave leaf 0 to the proof of possession of a registered key;
+- never share a key between a validator and a builder.
 
 The object comes as SSZ bytes, by duty:
 
