@@ -20,7 +20,7 @@ import sys
 import tarfile
 from pathlib import Path
 
-PIN = "2471fee582de72f3471b05d8d864a621015abe48"
+PIN = "619acc463042b1a20b65029ce1685999df11fc15"
 HERE = Path(__file__).resolve().parent
 SPEC_TESTS = "tests/core/pyspec/eth_consensus_specs"
 # The tests of EIP-8560 at the forks before Izar, and no other test.

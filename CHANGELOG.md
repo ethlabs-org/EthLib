@@ -9,7 +9,7 @@ Not yet released.
 
 ### Changed: Izar lets an unregistered validator register late
 
-The model of Izar follows consensus-specs `izar-late-registration` at `2471fee58`, the head of PR 6104.
+The model of Izar follows consensus-specs `izar-late-registration` at `619acc463`, the head of PR 6104.
 PQ-FORK.md describes the rules, what is proved and what is assumed.
 
 - Changed: from Izar a validator PQ registration request moves the whole balance of an unregistered validator to a pending deposit for its new key.

@@ -1,7 +1,7 @@
 """The leanXMSS signatures of the validator duties from Izar, through the signature export."""
 
 # The cases are those of `tests/consensus/pq/minimal/izar/signing`.
-# The Izar specification wrote them at `2471fee58`.
+# The Izar specification wrote them at `619acc463`.
 # `tests/consensus/pq/README.md` describes them.
 
 from pathlib import Path

@@ -6,9 +6,9 @@ The Izar specification has no released vectors yet, so its executable form wrote
 See [PQ-FORK](../../../PQ-FORK.md) for the implementation pin.
 In the Lean code the fork tag of Izar is `.pq`.
 
-## Izar cases at 2471fee58
+## Izar cases at 619acc463
 
-`minimal/izar/` and `mainnet/izar/` come from the Izar specification with late registration, ethlabs-org/consensus-specs `2471fee582de72f3471b05d8d864a621015abe48` (branch `izar-late-registration`).
+`minimal/izar/` and `mainnet/izar/` come from the Izar specification with late registration, ethlabs-org/consensus-specs `619acc463042b1a20b65029ce1685999df11fc15` (branch `izar-late-registration`).
 The exception is `minimal/izar/transition/`, which has its own pin below.
 Every fork before Izar is at epoch 0 and Izar is at epoch 2, on the minimal preset.
 The states come from `upgrade_to_izar` on 64 validators at slot 16.
@@ -147,7 +147,7 @@ Each script also asserts what its cases are for, such as whether a request is ap
 In a checkout of ethlabs-org/consensus-specs, with `$ETHLIB` the root of an EthLib checkout and `$OUT` an empty directory:
 
 ```bash
-git checkout --detach 2471fee582de72f3471b05d8d864a621015abe48
+git checkout --detach 619acc463042b1a20b65029ce1685999df11fc15
 make build
 for script in izar_vectors izar_transition_vectors izar_duty_vectors; do
   PYTHONPATH=tests/core/pyspec uv run python "$ETHLIB/tests/consensus/pq/generator/$script.py" "$OUT"
@@ -156,36 +156,44 @@ done
 
 Then copy `$OUT/minimal/izar` to `minimal/izar` and `$OUT/mainnet/izar` to `mainnet/izar`; two runs give the same bytes.
 
-## Reference tests at 2471fee58
+## Reference tests at 619acc463
 
 `pyspec/` holds files that the specification's own tests write, unchanged.
-They come from the specification of the Izar cases above, ethlabs-org/consensus-specs `2471fee582de72f3471b05d8d864a621015abe48`.
+They come from the specification of the Izar cases above, ethlabs-org/consensus-specs `619acc463042b1a20b65029ce1685999df11fc15`.
 The layout is that of consensus-specs, `<preset>/<fork>/<runner>/<handler>/<suite>/<case>/`.
 `lake exe known-answers` prints one family for each handler, and runs each case through EthLib's definitions.
 A case agrees when EthLib gives what the files give, and rejects a step that has no state after it.
 
 ### What changed
 
-The full set of the pin before had 7,884 Izar cases.
-PR 6104 then lets a validator register late only before its withdrawable epoch, and it changes one file of tests.
-At `2471fee58` the same method wrote the full set again.
+Before PR 6104 had a deadline for late registration, the full set had 7,884 Izar cases.
+At `619acc463` it has 7,892.
 Every file that the tree held has the same bytes in it.
 The test of a withdrawable validator, whose request was applied, is gone, and the tree did not hold its case.
-Four tests are new, and the tree holds the case of each.
+Nine tests are new, and the tree holds the case of each.
+
+Four are about late registration requests.
 `registration_in_last_epoch_before_withdrawable` is applied, and `registration_of_withdrawable_validator_ignored` is ignored.
 The two others are a sweep threshold above the maximum and a second request beside another pending deposit, and both are applied.
 
+Five are about the deposits that are pending at the upgrade.
+`fork_pending_top_up_deposit_with_bls_credentials` tops up a known validator, although the deposit has `0x00` credentials.
+`fork_pending_top_up_deposits_over_epoch_limit` applies one deposit more than an epoch of Heze would.
+In `fork_pending_top_up_deposits_after_consolidation` the source of a consolidation keeps its top-up, since the consolidation comes first.
+In `fork_pending_new_validator_deposits_with_same_credentials` two new keys with the same credentials give two validators.
+In `fork_pending_new_validator_deposit_with_unknown_credentials` credentials that start with `0x03` still give a validator with their address.
+
 ### A small set is here, and the full set is an archive
 
-The specification's tests write 7,887 Izar cases on the minimal preset, and the tree holds 550 of them.
-`lake exe known-answers` agreed with all 7,887 when it read the full set.
+The specification's tests write 7,892 Izar cases on the minimal preset, and the tree holds 555 of them.
+`lake exe known-answers` agreed with all 7,892 when it read the full set.
 
 | Runner | Cases written | Cases here |
 | --- | --- | --- |
 | `epoch_processing` | 132 | 20 |
 | `operations` | 371 | 96 |
 | `rewards` | 46 | 4 |
-| `fork` | 48 | 47 |
+| `fork` | 53 | 52 |
 | `transition` | 31 | 30 |
 | `sanity` | 79 | 12 |
 | `finality` | 5 | 1 |
@@ -196,18 +204,18 @@ The specification's tests write 7,887 Izar cases on the minimal preset, and the 
 | `ssz_static` | 6,603 | 130 |
 
 `generator/izar_select.py` keeps the cases that the tree holds, and adds what they do not cover yet.
-The four new cases above were copied into the tree first, and it then added none.
+The nine new cases above were copied into the tree first, and it then added none.
 Together the cases hold every handler, every outcome and reason of each gossip topic, and every limit of an SSZ list.
 They also run each line, branch and raise site of the specification that any Izar case runs after its setup.
 Every case of the changes after consensus-specs PR 6080 stays.
 
 `generator/izar_reftests.py` regenerates the full set and packs it into one archive, with the same bytes on every run.
-The archive is `izar-reftests-2471fee58-minimal.tar.gz`, 129,749,934 bytes, with sha256
-`920ecb8160c3f5ae9c80ad4eb2402dbcf4c59b0d7201f843d7e06bf72388e19a`.
+The archive is `izar-reftests-619acc463-minimal.tar.gz`, 129,761,264 bytes, with sha256
+`787df14d39c12ad27278388d25dbd93df1ffd4f4471f6f4a059f703928225f4c`.
 It is not published, so no test fetches it yet.
 To run it, unpack it into `$FULL` and run `lake exe known-answers . "$FULL/pyspec"`.
 
-To build both again, in a checkout of `2471fee58`, with `$ETHLIB` the root of an EthLib checkout:
+To build both again, in a checkout of `619acc463`, with `$ETHLIB` the root of an EthLib checkout:
 
 ```bash
 make build
@@ -216,7 +224,7 @@ python3 "$generator/izar_reftests.py" . "$OUT" --coverage "$COVERAGE"
 python3 "$generator/izar_select.py" "$OUT/tree" "$COVERAGE" "$ETHLIB/tests/consensus/pq/pyspec"
 ```
 
-`izar_reftests.py` checks that the checkout is a clean one of `2471fee58`.
+`izar_reftests.py` checks that the checkout is a clean one of `619acc463`.
 The coverage recorder needs Python 3.14.
 `izar_select.py` keeps the cases that the tree holds.
 So first remove each case that the full set no longer has, and replace each one that it changed.
@@ -242,12 +250,12 @@ The `bls`, `kzg` and `shuffling` cases depend on no fork, and other directories 
 ### Where the runner departs from the vector format
 
 A gossip case can give a `finalized_checkpoint`.
-The [format](https://github.com/ethlabs-org/consensus-specs/blob/2471fee582de72f3471b05d8d864a621015abe48/tests/formats/networking/gossip_validation.md#L144-L146) puts it in the store and in every state.
+The [format](https://github.com/ethlabs-org/consensus-specs/blob/619acc463042b1a20b65029ce1685999df11fc15/tests/formats/networking/gossip_validation.md#L144-L146) puts it in the store and in every state.
 At Izar the runner gives it only to the states of a later epoch than the checkpoint's.
 An earlier state cannot hold it: the finality delay of its next epoch transition falls below zero.
 Without this, 42 of the 49 `gossip_execution_payload_bid` cases disagree.
 
-The specification's own [test helper](https://github.com/ethlabs-org/consensus-specs/blob/2471fee582de72f3471b05d8d864a621015abe48/tests/core/pyspec/eth_consensus_specs/test/helpers/gloas/bid.py#L26-L45) sets it on the store and the head state, and on no other state.
+The specification's own [test helper](https://github.com/ethlabs-org/consensus-specs/blob/619acc463042b1a20b65029ce1685999df11fc15/tests/core/pyspec/eth_consensus_specs/test/helpers/gloas/bid.py#L26-L45) sets it on the store and the head state, and on no other state.
 So the format and the helper that writes the cases do not say the same.
 
 The exports `gossip_validation` and the Beacon API publish export follow the format, at every fork.
@@ -293,7 +301,7 @@ Upstream published no PR 6080 vectors.
 They come from ethlabs-org/consensus-specs (Izar transitions) at `6490624dadf655cbf52ea87a17d33854e78152a8`, the merge of that PR.
 These files are local outputs of the pinned upstream generator, not a release archive.
 Between the merged Izar specification and `6490624da`, only the tests and the package version (1.7.2 to 1.7.3) changed.
-At `2471fee58` the regenerated reference tests hold the same two cases with the same bytes, so the pin stays.
+At `619acc463` the regenerated reference tests hold the same two cases with the same bytes, so the pin stays.
 Each case holds a Heze state at slot 0 with 64 registered validators, `blocks_0` to `blocks_9`, `meta.yaml` and the Izar state after them.
 `blocks_0` to `blocks_6` are Heze blocks at slots 9 to 15, which carry the votes of slots 8 to 14.
 `blocks_7` to `blocks_9` are Izar blocks at slots 16, 17 and 25, after the upgrade at epoch 2.
@@ -310,10 +318,10 @@ make test reftests=true preset=minimal k=pre_fork_voter
 
 Then copy `reftests/minimal/izar/transition/core/pyspec_tests` to `minimal/izar/transition/core/pyspec_tests`.
 
-## Heze registrations at 2471fee58
+## Heze registrations at 619acc463
 
 `minimal/heze/operations/` holds the reference tests of the two registration requests of Heze, which the upgrade to Izar reads.
-They come from the specification of the Izar cases above, ethlabs-org/consensus-specs `2471fee582de72f3471b05d8d864a621015abe48`.
+They come from the specification of the Izar cases above, ethlabs-org/consensus-specs `619acc463042b1a20b65029ce1685999df11fc15`.
 They came from an earlier commit of the branch `pq-orbit` before, and the Heze rules and tests of the two requests changed since.
 So the same command at the new commit wrote other bytes, and these 60 cases replace the 55 of that commit.
 The family `heze-operations` runs each request and compares the state after it.

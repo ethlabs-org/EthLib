@@ -101,7 +101,7 @@ The backfill still stops there, since the source has the signature checked: a no
 ## Late registration in Izar
 
 A validator that registered no XMSS key before Izar can register one after it.
-The model follows [`izar-late-registration` at 2471fee58](https://github.com/ethlabs-org/consensus-specs/tree/2471fee582de72f3471b05d8d864a621015abe48/specs/izar), the head of consensus-specs PR 6104.
+The model follows [`izar-late-registration` at 619acc463](https://github.com/ethlabs-org/consensus-specs/tree/619acc463042b1a20b65029ce1685999df11fc15/specs/izar), the head of consensus-specs PR 6104.
 
 - **The upgrade settles the Heze deposit queue** (`processLegacyDeposits`). A deposit for a known BLS key tops up its validator. A deposit for an unknown key creates a validator that has already exited, so its amount is withdrawn later. With `0x00` credentials the amount is lost, since nobody could withdraw it.
 - **A late registration moves the whole balance** of an unregistered validator to a pending deposit for its new key (`processValidatorPqRegistrationRequestIzar`).
