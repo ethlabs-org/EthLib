@@ -973,6 +973,8 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
     (ctx : StepCtx (e := e) pre Δ anchor limit horizon anchorEpoch u events firstSlot)
     -- The facts that the walk reads hold up to the limit.
     (good : Good (e := e) horizon limit)
+    -- From PQ each source that a run from `g` reaches bounds its core's fall by `coreFall`.
+    (coreFalls : .pq ≤ fork → CoreFallsWithin config checks J g fork)
     -- No two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     (keys : NoLegacyKeyCollision pre)
     -- The horizon is before the first epoch of the next consensus fork, if there is one.
@@ -1060,7 +1062,7 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
     ctx.slots ctx.positive ctx.long ctx.window ctx.roots ctx.absent
     ctx.caller ctx.anchorEpochBefore ctx.atSlots calls nBound headOk slotOk selects checked walked
   -- Each walked member is covered from the call to the horizon, from the coverage of its parent.
-  rcases (walkMembers_cover ctx good forkWindow calls nBound pinned headOk slotOk selects
+  rcases (walkMembers_cover ctx good coreFalls forkWindow calls nBound pinned headOk slotOk selects
       checked sourceOk
       walked confirmedAll obligations startInv startCovers inputs holds onChainAll
       ).resolve_right keys with covers | bad
@@ -1480,6 +1482,8 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     --
     -- No theorem derives it from PQ.
     (pqDrift : .pq ≤ fork → QuorumDriftWithin (e := e) horizon limit)
+    -- From PQ each source that a run from `g` reaches bounds its core's fall by `coreFall`.
+    (coreFalls : .pq ≤ fork → CoreFallsWithin config checks J g fork)
     -- From PQ four attesting sets at the PQ cap fit the window weight in a Gwei value.
     --
     -- It holds on mainnet and minimal.
@@ -1580,7 +1584,8 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
   -- The call invariant holds at every call by the limit, by strong induction on the index.
   induction i using Nat.strong_induction_on generalizing n fcr after with
   | _ i earlier =>
-    rcases e.callInvariant_step ctx good keys forkWindow (pinnedRun i within n calls.1) calls
+    rcases e.callInvariant_step ctx good coreFalls keys forkWindow
+        (pinnedRun i within n calls.1) calls
       bound (obligations i n fcr after calls)
       -- The run's calls are ordered in time, so an earlier call is also by the limit.
       (fun i' lt n' fcr' after' prev => earlier i' lt prev
@@ -1705,6 +1710,8 @@ theorem Execution.segmentMembers_cover_of_run [DecidablePred (· ∈ J)] {Δ : �
     --
     -- No theorem derives it from PQ.
     (pqDrift : .pq ≤ fork → QuorumDriftWithin (e := e) horizon limit)
+    -- From PQ each source that a run from `g` reaches bounds its core's fall by `coreFall`.
+    (coreFalls : .pq ≤ fork → CoreFallsWithin config checks J g fork)
     -- From PQ four attesting sets at the PQ cap fit the window weight in a Gwei value.
     --
     -- It holds on mainnet and minimal.
@@ -1826,8 +1833,8 @@ theorem Execution.segmentMembers_cover_of_run [DecidablePred (· ∈ J)] {Δ : �
       pqFits izarCap band withdrawDelay delays caps activation forkWindow included stale reference
       caller confirmationEpoch anchorEpochBefore upToDate atSlots with
     ⟨ctx, good⟩ | bad
-  · exact segmentMembers_cover ctx good forkWindow calls bound headOk slotOk sourceOk walked
-      confirmedAll obligations onChainAll historicalBelow epochOk historicalEpochOk near
+  · exact segmentMembers_cover ctx good coreFalls forkWindow calls bound headOk slotOk sourceOk
+      walked confirmedAll obligations onChainAll historicalBelow epochOk historicalEpochOk near
       epochStartOk epochStartTimeOk historyCovers baseCovers viable
   · exact .inl (.inr bad)
 
@@ -1961,6 +1968,8 @@ theorem Execution.confirmedRoot_covers [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     --
     -- No theorem derives it from PQ.
     (pqDrift : .pq ≤ fork → QuorumDriftWithin (e := e) horizon limit)
+    -- From PQ each source that a run from `g` reaches bounds its core's fall by `coreFall`.
+    (coreFalls : .pq ≤ fork → CoreFallsWithin config checks J g fork)
     -- From PQ four attesting sets at the PQ cap fit the window weight in a Gwei value.
     --
     -- It holds on mainnet and minimal.
@@ -2068,7 +2077,7 @@ theorem Execution.confirmedRoot_covers [DecidablePred (· ∈ J)] {Δ : ℕ} {an
       anchorSlot anchorBoundary start anchorEpochOk increment bounded roots unslashed ceiling
       scoreFits parameters genesis enough terminal absent
       (fun window => (pinned window).walk caller _ _) pinOrGuard anchorHeader
-      anchorZero delay byzantine pqDrift pqFits izarCap band withdrawDelay delays caps
+      anchorZero delay byzantine pqDrift coreFalls pqFits izarCap band withdrawDelay delays caps
       activation forkWindow included stale reference caller confirmationEpoch anchorEpochBefore
       upToDate atSlots obligations calls (timeLe _ _ calls.1) with
       (holds | bad) | collision
@@ -2240,6 +2249,7 @@ theorem Execution.confirmedRoot_covers_of_lt_pq [DecidablePred (· ∈ J)] {Δ :
     scoreFits parameters genesis enough terminal absent
     (fun window => pinned fun altair => window ⟨altair, before⟩) (fun altair _ => pinOrGuard altair)
     anchorHeader anchorZero delay byzantine (fun pq => absurd pq (Nat.not_le_of_lt early))
+    (fun pq => absurd pq (Nat.not_le_of_lt early))
     (fun pq => absurd pq (Nat.not_le_of_lt early))
     (fun izar => absurd izar (Nat.not_le_of_lt before)) band withdrawDelay
     (fun izar => absurd izar (Nat.not_le_of_lt before)) caps activation

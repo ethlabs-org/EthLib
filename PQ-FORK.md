@@ -696,11 +696,11 @@ So a core member of the source leaves a later core of the window in one of three
 ```text
 MemberObligations, from PQ:
 old: RunCoreOpeningWithin ∧ RunCoreChurnWithin ∧ RunCoreDepartedWithin ∧ RunUpdateFallWithin
-new: RunCoreOpeningWithin ∧ RunCoreChurnWithin ∧ RunUpdateFallWithin
+new: RunCoreOpeningWithin ∧ RunCoreChurnWithin
 
 nonExitOmitted, from PQ (the reserve of SourceWindowReserveWith):
 old: coreTurnoverNext source + 2 · (opening + churn + 2 · departed + fall)
-new: coreTurnoverNext source + coreExitsWithin source 3 + 2 · ((opening + churn) / 2 + fall)
+new: coreTurnoverNext source + coreExitsWithin source 3 + 2 · ((opening + churn) / 2 + coreFall config J source)
 
 runFallWithin_of_pq, over one more epoch:
 old: coreTurnoverNext source + 3 · (opening + churn + 2 · departed + updateFall) + fall
@@ -711,8 +711,10 @@ Before PQ the reserve is `exitReserveNear source`, as before.
 The turnover and the exits are read at the source.
 `runCoreOpeningWithin_of_run` and `runCoreChurnWithin_of_run` bound `opening` and `churn` for a source reached from genesis.
 
-**One assumption is left: `RunUpdateFallWithin`.**
-It asks that the source's core lose at most `fall` of effective balance, summed over its members, by each successful core update at the next three epoch ends.
+**The balance fall is proved: `runUpdateFallWithin_coreFall`** (`CoreFallBound.lean`, in `Consensus/Proofs/ConfirmationSafety`).
+The headline theorems prove the bound for each source, so no call assumes it.
+A call that assumed a smaller `fall` now needs the reserve at the proved value, which can be larger.
+`RunUpdateFallWithin` asks that the source's core lose at most `fall` of effective balance, summed over its members, by each successful core update at the next three epoch ends.
 The core is that of the source's epoch, honest members or not (`sourceCore`).
 Orbit members and members of the next core alone don't count, since the window bounds only the core of the source (`Run.coreOmitted_le`).
 It asks this of every run from the source that slashes no honest validator, so also of runs that slash all the others.
@@ -721,14 +723,34 @@ A balance can fall by a slashing, by missed duties, by a withdrawal that was alr
 The slashing itself takes 1/4,096 of a validator's effective balance from its balance: 0.5 ETH at 2,048 ETH, and 2 ETH at the maximum of 8,192 ETH.
 Rounding can turn the first into 1 ETH of effective balance.
 A validator that was slashed about 4,096 epochs earlier and is still in the core can also pay the penalty for slashings near its own, which grows with the stake slashed.
-No theorem gives a value for `fall` yet.
+`coreFall` (`CoreFall.lean`) is a value for `fall` that the source and the honest set give.
+It takes the largest total of the next three epoch ends, over the members of the source's core:
+
+- a member that only misses duties usually costs nothing, since its effective balance falls only once its balance is more than 0.25 ETH below it; a long leak or a place in an orbit can cost it more;
+- a queued partial withdrawal costs its amount from the epoch in which it is due, plus up to one ETH of rounding for each epoch end;
+- a member outside the honest set can be slashed, so it costs 1/4,096 of its maximum effective balance plus 1.25 ETH, in whole ETH: 1 ETH at 2,048 ETH, and 3 ETH at 8,192 ETH;
+- a member that the source shows slashed costs its whole balance if its penalty for slashings near its own falls due by then, and otherwise nothing for the slashing.
+
+The bound is the stake of the whole core if the registry has no room for the deposits of two more epochs, which mainnet is far from.
+It is also that stake if `pinFloor` is 0, when the lower bounds on the steady balances don't add up to half of the steady stake.
+
+For mainnet epoch 498,453 the bound is 0 ETH for honest members and 1 ETH for each other member.
+So it is 1,434 ETH with 20% of the 7,168 members outside the honest set, and 7,168 ETH with all of them.
+That is arithmetic on the balances of that epoch, not a Lean result.
+It takes as the core the 7,168 largest validators that are not exiting, with inactivity scores of zero.
+It also takes no core member in the orbit of the epoch before or after.
+A member of 2,048 ETH that is in one of those orbits costs about 4 ETH, honest or not.
+The steady stake passes the test of `pinFloor` there, with every queued withdrawal taken off.
+No withdrawal was due in that window.
+As a scenario, take the costliest three epochs of the withdrawal queue: one core member's 1,800 ETH falls due, which would add about 1,803 ETH.
 
 ### How much dishonest stake the premises allow
 
 **In this epoch, dishonest stake spread evenly over the slots may reach about 24.7% to 24.8% of the core.**
 That takes the joint target count and the whole-epoch window reserve of the last two parts of this section.
 It counts those two premises only, with no exit booked for the core and no balance falls.
-The theorems hold for any value of those losses, and nothing here proves that a run keeps them at zero.
+The whole-epoch reserve also pays for the booked exits and for `coreFall`, so larger ones allow less.
+With 1 ETH of `coreFall` for each dishonest member, that reserve allows about 0.01 points less, and the target count stays the lower limit.
 The shares of the target count before it are those of `TargetCountBounds`, whose last slot allowed between about 17.4% and 20.0%.
 The figures here are for mainnet epoch 498,453 (25 December 2026), with Izar's rules applied to its validators.
 They are arithmetic from the Lean definitions, not Lean results.
@@ -736,7 +758,7 @@ Two premises of a confirming call hold the dishonest stake below 25%.
 
 **The window reserve is the lower limit before this change.**
 It allows about 9.4% in the mean slot of this epoch, with an empty entry carry, no departed stake and no balance falls.
-With the core alone it allows 24.85% there, and about 22.0% to 22.2% while an entrant waits with the largest entry carry below.
+With the core alone, and no balance falls, it allows 24.85% there, and about 22.0% to 22.2% while an entrant waits with the largest entry carry below.
 The tied validators below take it to about 23.4% at the lowest.
 
 **With separate bounds, the target count is the lower limit late in an epoch.**
@@ -10086,16 +10108,15 @@ For a source that a run from genesis reaches, `FastConfirmation/CoreReserves.lea
 - `runCoreChurnWithin_of_run` gives `RunCoreChurnWithin` at `coreEntryChurnCap`: the churn reads the current attesting set of at most `CORE_SIZE + ORBIT_SIZE` members at the cap.
 
 `RunUpdateFallWithin` asks only of updates where no honest validator is slashed.
-It stays an assumption; whether the drift `fall` may stay one is open.
-The only proved balance-fall bound, `runFallWithin_of_drift`, needs a fork before Glamsterdam, and no PQ counterpart exists.
+`runUpdateFallWithin_coreFall` proves it at `coreFall`, for a source that a run from genesis reaches.
 `UpdateInputWithin` reaches the update inputs by `c + 2`, so the `c .. c + 3` forms assume their reserves at the end of `c + 2`, although only the `c .. c + 4` forms read that update.
-`MemberObligations` in `ConfirmedCalls` supplies the three bounds to the PQ receiver-exit proof in `ReceiverExits`.
+`MemberObligations` in `ConfirmedCalls` supplies the first two bounds to the PQ receiver-exit proof in `ReceiverExits`, and the headline theorems prove the third.
 Ring `get_core_rank` at `a8b0e5ed6` orders equal balances by the epoch-seeded hash and then by index.
 A displaced validator can weigh as much as its replacement, so the displacement bound uses a non-strict balance comparison.
 For MarginDrift: `Run.coreOmitted_le` bounds the core of `c` outside a reached core by `coreTurnoverNext`, `coreExitsWithin` and one share per update, for up to three updates.
 MarginDrift's fall counts honest unslashed stake only.
 From PQ the near exit bound still depends on the three named run reserves above.
-`MemberObligations` pays `nonExitOmitted source opening churn fall` on the PQ reference window, since that bound includes exits.
+`MemberObligations` pays `nonExitOmitted source opening churn (coreFall config J source)` on the PQ reference window, since that bound includes exits.
 Before PQ the reference window pays only `exitReserveNear source` and needs none of the three bounds.
 **Public signatures:** `Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq` drops `lookahead`, `three` and `maxLookahead`; `Execution.sourceWindowReadsAbove_of_sourceOnParentChain_of_pq` drops `lookahead`.
 Both proofs read the laws from their `RingWindow` argument.

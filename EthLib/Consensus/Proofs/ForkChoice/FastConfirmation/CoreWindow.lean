@@ -518,7 +518,7 @@ abbrev windowVoters (source : BeaconState preset fork) : Finset ValidatorIndex :
 abbrev sourceCore (source : BeaconState preset fork) : Finset ValidatorIndex :=
   (justificationVoters source (getCurrentEpoch source)).toFinset
 
-/-- An assumption on the runs from a source: its core loses at most `fall` by each update.
+/-- A bound on the runs from a source: its core loses at most `fall` by each update.
 
 The core is that of the source's epoch `c` (`sourceCore`), honest or not.
 

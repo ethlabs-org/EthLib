@@ -335,7 +335,7 @@ theorem branch_moves (setup : Setup history state) (estimated : Estimated config
     have penalties := debit_le setup r tail short inside weighed
     by_cases core : v ∈ heldCoreSets fin (Nat.le_refl _)
     · obtain ⟨rises, falls⟩ : r.keyEndRise v.toNat ≤ _ ∧ r.keyEndFall v.toNat ≤ _ :=
-        member_moves setup estimated pre ok early short crossM inside (present.mono (by omega))
+        member_moves setup pre ok early short crossM inside (present.mono (by omega))
       rw [ite_eq_left core, ite_eq_left core]
       rw [← rEq] at rises falls
       beta_reduce

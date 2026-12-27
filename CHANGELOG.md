@@ -65,6 +65,18 @@ The whole-epoch reserve now counts the core exits that the source has booked, no
 - Added: `computeCoreIndicesFrom_active_removed`, in `CoreDisplacement.lean`, which replaces `computeCoreIndicesFrom_removed_left`. `processAttestingSetUpdate_core`, in `CoreWindow.lean`, replaces `processAttestingSetUpdate_removed`.
 - Removed: `UpdateInputWithin.nodup`, which no proof reads.
 
+### Changed: fast confirmation proves how much effective balance the core loses
+
+A confirming call assumed a bound on the effective balance that the core of its source loses by the next three core updates.
+The source and the honest set now give such a bound, and the headline theorems prove it.
+So the part of a window's reserve that pays for this loss is fixed, and the call no longer chooses it.
+
+- Added: `coreFall`, in `Consensus/Proofs/ForkChoice/FastConfirmation/CoreFall.lean`, that bound, and `CoreFallsWithin`, which says that it holds at each source of a run.
+- Added: `PinMove.runUpdateFallWithin_coreFall`, in `Consensus/Proofs/ConfirmationSafety/CoreFallBound.lean`, which proves `RunUpdateFallWithin` at `coreFall` from PQ, for a source on a run from genesis.
+- Changed: `MemberObligations` drops `RunUpdateFallWithin` and the value `fall`. Its window reserve uses `coreFall config J source`. The reserve grows with `fall`. So a caller that proved it with a `fall` of at least `coreFall` has the new one, and a caller with a smaller `fall` must prove more.
+- Changed: `segmentMembers_cover`, `walkMembers_cover`, `Execution.callInvariant_of_run`, `Execution.segmentMembers_cover_of_run` and `Execution.confirmedRoot_covers` take `coreFalls : .pq ≤ fork → CoreFallsWithin config checks J g fork`. The headline theorems supply it, so their own premises change only through `MemberObligations`.
+- Changed: `PinMove.member_moves` drops the premise `Estimated`, which it does not need.
+
 ### Changed: the core window bounds of fast confirmation skip runs that slash honest validators
 
 Some assumptions of the fast confirmation rule bound stake on every run from a source state.
