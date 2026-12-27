@@ -1085,7 +1085,7 @@ These bounds changed earlier, and the pin proofs read them:
 |---|---|
 | `effectiveFall_at_crossing_of_pq` | reads the fall at `balance − pen` alone; takes `CapOrder` |
 | `effectiveFall_le` and its `_of_scales` and `_of_scales_risers` forms | lose the charge for a maximum below the effective balance, and the premises `small`, `aligned` and `params` |
-| `effectiveRise_le_pq` and its `_risers`, `_risers_inside`, `_risers_split` and `_credits` forms | lose the charge for each validator marked `raised`, and the premises on the marks and on the maximum |
+| `effectiveRise_le_pq` and its `_risers`, `_risers_inside` and `_risers_split` forms | lose the charge for each validator marked `raised`, and the premises on the marks and on the maximum |
 
 `PinCapGap.lean` is deleted, with `gapTerm_le` and `gap_fall`.
 
@@ -1346,7 +1346,7 @@ The upgrade to Izar exits validators, so the conditions on the delays apply from
 
 | Statement | Old | New |
 |---|---|---|
-| `ChainHolds.of_chainReaches`, `ChainHolds.of_processUpgrades`, `ChainHolds.advanceSlotAcross`, ChainBlock, `Run.chainHolds_of_inputs`, `Store.Reachable.chainHolds_of_blockState`, `Run.pqBlocksCharged_of_floored`, the EffectiveRise, EffectiveFall and EffectiveRiseCredits theorems that take `delays`, `funding_step_of_run`, `funding_le_ceiling` | `UpgradeDelayFits` from `.pq ≤` | from `.izar ≤` |
+| `ChainHolds.of_chainReaches`, `ChainHolds.of_processUpgrades`, `ChainHolds.advanceSlotAcross`, ChainBlock, `Run.chainHolds_of_inputs`, `Store.Reachable.chainHolds_of_blockState`, `Run.pqBlocksCharged_of_floored`, the EffectiveRise and EffectiveFall theorems that take `delays`, `funding_step_of_run`, `funding_le_ceiling` | `UpgradeDelayFits` from `.pq ≤` | from `.izar ≤` |
 | `quorumDrift_le_quorumReserve`, `Execution.quorumDriftWithin`, `Execution.callInvariant_of_run`, `Execution.confirmedRoot_covers`, `Run.effectiveBalanceSum_le_of_depositBudget`, `ReachedWithinDepositBudget`, `effectiveRise_le` | | keep `fork < .pq` and gain `delays : .izar ≤ fork → UpgradeDelayFits`. The fast-confirmation safety headlines already take `UpgradeDelayFits` and are unchanged |
 | `funding_deposit_run_rate`, `funding_deposit_capacity_rate` | `.pq ≤ fork → 0 < MIN_VALIDATOR_WITHDRAWABILITY_DELAY` | from `.izar ≤`: Izar entrants of a legacy deposit exit at once |
 | `newly_slashed_unwithdrawable` | delay premise from `.pq ≤` | from `.izar ≤` |
@@ -8085,9 +8085,14 @@ The reach with the reward part is 5 · (256 + 793.351) = 5,246.753 ETH at d4, ab
 So the due summand charged a second time what the ends pay; pq-orbit-swarm task 333 removes it from both sides (8.975% of queue windows; see "From PQ within depth 4 the call's allowance no longer charges the partial-due keys").
 The tighter per-key room `cap − effective_fin + pinBridgeExposure` waits for task 331's OPEN non-partial fall bound.
 
-**Supporting results that the headline does not read today.** They justify `pinDueLanded`, which both sides read, and bound what a due key can gain outside the ends; task 333 is their intended consumer:
+**Supporting results.** They justified `pinDueLanded` and bounded what a due key can gain outside the ends:
 - `Run.consolidationsDue_subset_of_pq` and `Run.consolidationLanded_of_pq` (`FastConfirmation/PinConsolidationQueue.lean`): from PQ, a consolidation that lands within the withdrawal delay of a run's start was queued at that start, because a source booked later withdraws at least `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` after its exit;
-- `effectiveRise_le_pq_credits` (`Transition/EffectiveRiseCredits.lean`): a sibling of `effectiveRise_le_pq`, which it leaves unchanged; it charges the deposits an epoch processes, with the carry they leave, and takes each key's rise less the consolidations queued at the epoch's start that can land on it; a source slashed or queued later is proved to land nothing.
+- **Removed:** `effectiveRise_le_pq_credits`, a refinement of `effectiveRise_le_pq`.
+  It bounded the sum of the rises at an epoch end, each less the consolidations that can land on its key.
+  It charged the deposits processed, with the carry they leave.
+  Task 333 was to read it, and landed without it.
+  Within depth 4, `pinDue_bridge_allocation` bounds each admission or displacement of a due key by its positive fall, before the bridge weights it.
+  A rise makes no positive charge, so no bound on the rises is needed.
 
 ### From PQ the branch side of `BridgeFits` no longer charges the partial-due keys
 
