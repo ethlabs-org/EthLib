@@ -41,8 +41,16 @@ open Base Uint64
 
 /-- An active, non-exiting validator with effective balance `b` Gwei and a fixed key byte. -/
 def validatorWith (key : UInt8) (b : Gwei) : Validator :=
-  ⟨⟨Vector.replicate 48 key⟩, Vector.replicate 32 2, b, false, 0, 0, FAR_FUTURE_EPOCH,
-    FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey⟩
+  { pubkey := ⟨Vector.replicate 48 key⟩
+    withdrawalCredentials := Vector.replicate 32 2
+    effectiveBalance := b
+    slashed := false
+    activationEligibilityEpoch := 0
+    activationEpoch := 0
+    exitEpoch := FAR_FUTURE_EPOCH
+    withdrawableEpoch := FAR_FUTURE_EPOCH
+    xmssPubkey := Validator.zeroKey
+    vrfRoot := Validator.zeroKey }
 
 /-- The source of `OrbitRedrawControl` with validators of 32, 2048 and 64 ETH and carry `carry`.
 
