@@ -1897,7 +1897,7 @@ with no opening surplus at `x` and no cap-rise allowance. The proof splits at th
 
 ### The sibling headline
 
-- `headroomRiseAt` reads a present key's headroom at its cap at `x` and its fall to its least price, and adds its credits, a second window term and its opening surplus only if its cap rises. `riseCapRiseAt` is the smaller of it and task 494's `riseCapAt`, so it is at most `riseCapAt` (`riseCapRiseAt_le`), and `key_rise_capRise` proves it bounds the key's rise from its least held price.
+- `headroomRiseAt` reads a present key's headroom at its cap at `x` and an upper bound on its fall to its least price, and adds its credits, a second window term and its opening surplus only if its cap rises. `riseCapRiseAt` is the smaller of it and task 494's `riseCapAt`, so it is at most `riseCapAt` (`riseCapRiseAt_le`), and `key_rise_capRise` proves it bounds the key's rise from its least held price.
 - `balanceChargesCapRise` is `balanceChargesCap` with `riseCapRiseAt`; `balanceChargesCapRise_le` compares it with the landed charge.
 - `Run.balanceChargesCapRise_le_priced` is task 494's headline with `headroomRiseOf` (the headroom at `x`) and `capRiseChargesOf` in place of `headroomOf`. Its other terms are task 494's.
 - `capRiseChargesOf_le`: the cap-risers' charges are their credits, a window term each, and the opening surplus of `x` once. Their credits include the rewards of the blocks that they propose, so no separate block-credit term remains.
@@ -2958,7 +2958,7 @@ X_R = Cred,  X_F = Pen + Par
 - `B` is the part of `Cred` that blocks pay as rewards. The figures below set the rest of `Cred` to 0.
 - `blockCredits` is another count of what blocks pay: `blockFlagCredits` plus `blockWhistleblower` (`blockCredits_eq`). No theorem of the quorum uses it.
 - `flagCredit` is the largest credit `c` that a block's flags pay: `c · 448 + recentFlagSum s ≤ recentFlagSum t` at every weight that `s` reads, zero off its registry. A credit that the flags pay is at most that (`credit_le_flagCredit`).
-- The opening deficit is 0 at the first state of an epoch. From Izar the opening surplus can be positive there, since a balance above its maximum adds some.
+- The opening deficit is 0 at the first state of an epoch. From Izar the opening surplus can be positive there, for example, when the effective balance equals its cap and the actual balance exceeds the cap by more than the upward band.
 - `registrySweepExcess x` is 0 at every state `x` that the theorem covers, since a run from genesis has no effective balance above its stored maximum from Izar on (`Run.effectiveBalance_le_maxEffectiveBalance`).
 
 ### Mainnet figures
