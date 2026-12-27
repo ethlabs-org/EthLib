@@ -1900,7 +1900,7 @@ with no opening surplus at `x` and no cap-rise allowance. The proof splits at th
 - `headroomRiseAt` reads a present key's headroom at its cap at `x`, and adds its credits, a window term and its conversion excess only if its cap rises. `riseCapRiseAt` is the smaller of it and task 494's `riseCapAt`, so it is at most `riseCapAt` (`riseCapRiseAt_le`), and `key_rise_capRise` proves it bounds the key's rise from its least held price.
 - `balanceChargesCapRise` is `balanceChargesCap` with `riseCapRiseAt`; `balanceChargesCapRise_le` compares it with the landed charge.
 - `Run.balanceChargesCapRise_le_priced` is task 494's headline with `headroomRiseOf` (the headroom at `x`) and `capRiseChargesOf` in place of `headroomOf`. Its other terms are task 494's.
-- `capRiseChargesOf_le`: the cap-risers' charges are their credits and a window term each, plus task 457's `blockCredits` once for all their conversion excesses (`sum_conversionExcess_le`), since a block leaves an excess only at its proposer. `blockCredits` is the `flagCredit` sum plus the whistleblower part, for which the library keeps no price over a run. pq-orbit-swarm task 504 restates it over the actual proposer credits; the term is kept as `blockCredits` so that restatement applies here unchanged.
+- `capRiseChargesOf_le`: the cap-risers' charges are their credits, a window term each, and the opening surplus of `x` once. Their credits include the rewards of the blocks that they propose, so no separate block-credit term remains.
 
 ### At the capped reference state
 
@@ -2193,7 +2193,7 @@ Below the cap, credits stay in full, and the deposit and consolidation credits a
 Every row takes `floor` (T = 34,000,000 ETH) and `uplift` (U) at each state that splits the tail. Their values come from the row's reference registry, which does not bound later candidates, so the rows are conditional on them. At the row's own balance the scenario form derives `orbitBounded` from the assumed `OrbitBalanceScenario tail b`. Only the cap form needs no extra balance scenario. At `U = 1,036`, the capped ring's cap row is 81,782.61 ETH, 10.10% of its room, so it still fits.
 
 - Against task 481's rooms, the capped ring's proposer credits take 0.16% of 809,778 ETH and the 32 ETH orbit row's 24.75% of 371,506 ETH. Only this term is measured against those rooms; the other tail charges are pq-orbit-swarm task 494's.
-- The 32 ETH orbit row under the scenario is 2,043.84 ETH, 0.55% of its room, at its own `N = 1,060,864` and `U = 1,036` (`proposerTightScenario_mainnet`). The scenario fails as soon as any active validator outside the core holds more than 32 ETH during the tail. The proposer row assumes nothing about `BlockCreditWithin`, because it is task 492's bound on the credits blocks actually pay, not on task 457's `flagCredit`.
+- The 32 ETH orbit row under the scenario is 2,043.84 ETH, 0.55% of its room, at its own `N = 1,060,864` and `U = 1,036` (`proposerTightScenario_mainnet`). The scenario fails as soon as any active validator outside the core holds more than 32 ETH during the tail. The proposer row is task 492's bound on the credits blocks actually pay, not on task 457's `flagCredit`.
 
 ## The exited accountable keys count once in the a priori bound (pq-orbit-swarm task 490)
 
@@ -2806,52 +2806,53 @@ These are gaps in what is proved, not runs that break the quorum.
 | Figures | `B` | 32 ETH core: carry 0 | `E = 2,048 ETH` | `E = 24,576 ETH` (the carry bound) | Capped core: carry 0 | 2,048 ETH | carry bound |
 |---|---|---|---|---|---|---|---|
 | **headline** (`table`) | 7,533.27 ETH | **5,724, 79.85%** | 5,766, 80.44% | 6,229, 86.90% | **5,038, 70.28%** | 5,038, 70.28% | 5,040, 70.31% |
-| sensitivity assuming `BlockCreditWithin x 1518006697984` (`table_492`) | 1,518.01 ETH | 5,539, 77.27% | 5,581, 77.86% | 6,043, 84.31% | 5,037, 70.27% | 5,037, 70.27% | 5,039, 70.30% |
+| sensitivity at 1,518,006,697,984 Gwei of block rewards (`table_492`) | 1,518.01 ETH | 5,539, 77.27% | 5,581, 77.86% | 6,043, 84.31% | 5,037, 70.27% | 5,037, 70.27% | 5,039, 70.30% |
 
-Both rows charge task 459's headline penalty price `Pen` = 3,901,156,385,886 Gwei once and take `Cred`, `Par`, `openingSurplus` and `positionsDeficit` at 0.
-Both rows take `B` as a proposer price alone, so they need the whistleblower part of `BlockCreditWithin` at 0: nothing is newly slashed on any qualifying tail.
-The headline row also needs task 459's four-orbit coverage: `Orb` covers the tail's orbits with `4 · ORBIT_SIZE` positions, an input of `Run.stepSum_le_window_orbit`. The task 492 row assumes `BlockCreditWithin` directly, so it does not use `Orb`.
-The headline `B` is task 459's four-orbit price (`proposerWindow_mainnet`), taken as given. No theorem now bounds `blockFlagCredits` at it; [the credits of a core](#the-credits-of-a-core-over-two-epochs-are-bounded-on-the-run) prices the rewards that blocks actually pay.
-**The task 492 row is an arithmetic sensitivity assuming `BlockCreditWithin x 1518006697984`.**
+`B` is the part of `Cred` that blocks pay as rewards.
+Both rows charge task 459's headline penalty price `Pen` = 3,901,156,385,886 Gwei once, and take the rest of `Cred`, `Par`, `openingSurplus`, `positionsDeficit` and `registrySweepExcess` at 0.
+Both rows take `B` as a proposer price alone: they count no reward for a slashing.
+The headline row takes `B` at task 459's four-orbit price; deriving a price with `Run.stepSum_le_window_orbit` would also require orbit coverage. The task 492 row takes its figure as given too.
+`proposerWindow_mainnet` computes the headline price, which the row takes as given. No theorem now bounds `blockFlagCredits` at it; [the credits of a core](#the-credits-of-a-core-over-two-epochs-are-bounded-on-the-run) prices the rewards that blocks actually pay.
+**The task 492 row is an arithmetic sensitivity: it takes 1,518,006,697,984 Gwei of block rewards as given.**
 That figure is `proposerTight_mainnet`'s two-epoch attesting price at the cap with one orbit uplift.
 Task 492 bounds the reward events a run's blocks actually pay (`Run.proposerCredits_le_attesting_cap`), under its `floor` and `uplift` premises.
-`BlockCreditWithin` bounds task 457's `flagCredit`, the largest credit paid at every valid constant weight, and the proved comparison runs `credit ≤ flagCredit`, the wrong way to carry task 492's bound over.
-So `floor` and `uplift` alone do not give the premise at 1,518.01 ETH; a bound of `flagCredit` by task 492's price is task 504's.
+Those rewards are the part of `Cred` that `B` stands for, so `coreCreditsWithin_of_genesis` uses that bound through `Run.blockRewardCredits_le_price`.
 
 ### The margin
 
 ```text
 2·S(C₁) + 2(E + cc) + 3·Top + w·(2·(|C₁ \ H| + CORE_SIZE) + |H| + 3N)
-  + 3·(Cred + B + openingSurplus x) + (Pen + Par + positionsDeficit x) ≤ 3·S(H)
+  + 3·(Cred + openingSurplus x)
+  + (Pen + Par + positionsDeficit x + registrySweepExcess x) ≤ 3·S(H)
 ```
 
 Here `C₁` is `x`'s core of `e + 1`, `H` its honest members, `N` = 256 the members of a slot's committees and `w` = `StakeFall.windowTerm`, 1.5 ETH on mainnet.
 A member outside `H` pays twice its rise, a member of `H` once its fall, and a member of `H` in the last slot's committees three times its rise besides (`charge_le_dir`).
 The `CORE_SIZE` term counts the members the update at `e` may admit, whose identity `x` cannot know.
 
-**The window term is `w` per member and direction, not `2w`.** `upOf_le` bounds the rise over the two hops `x → s → t` by three bounds of `position_rise_converted`, each a rise to the end of a run with one window term: from `x`, from `s`, and from `x` to `s`.
+**The window term is `w` per member and direction, not `2w`.** `upOf_le` bounds the rise over the two hops `x → s → t` by three bounds of `position_rise`, each a rise to the end of a run with one window term: from `x`, from `s`, and from `x` to `s`.
 Whatever signs the hops have, the sum of their rises is one of those three or 0: a rise in both hops telescopes to the rise from `x`, and a rise in one hop is that hop's rise.
 `downOf_le` does the same for the fall with `position_fall_between`.
 Task 471's `d = 2w` bounds `natDist` per hop, which charges a member that rises in one hop and falls in the other for both; the directional form charges each member only the direction the quorum reads.
 
-**The coefficient on the aggregate rise terms is 3, on the fall terms 1.** `Cred`, `B` and the opening surplus bound the whole tail's credits, so they bound the rises of any set of members at once (`sum_riseCharge_le`).
+**The coefficient on the aggregate rise terms is 3, on the fall terms 1.** `Cred` and the opening surplus bound the whole tail's credits, so they bound the rises of any set of members at once (`sum_riseCharge_le`).
 The quorum reads the rises with coefficient 2 outside `H` and 3 for the honest members in the committees, on disjoint sets, so the aggregate is charged at the larger coefficient, 3.
 3 comes from the first hop of an honest committee member, which `quorum_of_genesis_band` also charges three times (its `charge_le`); a tighter split would need that hop's favorable movement carried.
-The falls are read only on `H`, once, so `Pen + Par + positionsDeficit` is charged once (`sum_fallCharge_le`).
+The falls are read only on `H`, once, so `Pen + Par + positionsDeficit + registrySweepExcess` is charged once (`sum_fallCharge_le`).
 
 ### Why task 457's aggregate bound and task 471's fixed-`d` form charge more
 
 `quorum_of_genesis_sums` (task 457) gives a 32 ETH core no share. It bounds `R` and `F` in aggregate over subsets and charges the band of the whole core 16 times in `quorum_of_genesis_top`'s margin: 16 × 10,752 ETH = 172,032 ETH.
 
 Task 471's `quorum_of_genesis_band` charges each member's band once but bounds each member's movement by `d v`, fixed before the run, so `d v` must cover that member's worst run and the margin adds every member's worst case. Two causes keep the fixed-`d` form from the priced terms:
-- Terms bounded only in aggregate over a tail, the proposer credits `B`, the whistleblower shares, the orbit uplift and `Cred`, have no per-member bound, so each member's `d v` takes them in full: 7,168 times where this form charges them three times.
+- Terms bounded only in aggregate over a tail, the credits `Cred` with their block rewards and slashing rewards, and the orbit uplift, have no per-member bound, so each member's `d v` takes them in full: 7,168 times where this form charges them three times.
 - `natDist` charges the falls of the members outside `H` as well as their rises, which the quorum does not need.
 
 This form takes the aggregate terms as task 457 does and charges each member's band once, at its coefficient, as task 471 does.
 
 ### Controls
 
-`review/pq-ring/PqRing/HonestCoreQuorumBandSumsControl.lean`: `sources` reads `B` and `Pen` from their theorems; `table` and `table_492` decide each cell's smallest honest count and the count below it, by `decide +kernel`.
+`review/pq-ring/PqRing/HonestCoreQuorumBandSumsControl.lean`: `sources` reads `B` and `Pen` from their theorems; `table`, `table_492` and `table_coreCredits` decide each cell's smallest honest count and the count below it, by `decide +kernel`.
 They check arithmetic only. No control witnesses that the premises hold together on a run.
 
 Old → new: no existing statement changes.
@@ -2925,16 +2926,16 @@ These are gaps in what is proved, not runs that break the quorum: no run is name
 With `R` and `F` discharged, the margin is `2C + 5E + 5·cc + 3·Top + 10R + 6F ≤ 3H`.
 A 32 ETH core (7,168 × 32 ETH) meets it only while `5E + 10·X_R + 6·X_F ≤ 22,528 ETH`.
 **The dominant charge is the hysteresis band.** `R` and `F` each hold `CORE_SIZE · windowTerm`, 10,752 ETH, so the margin charges it 16 times: 172,032 ETH, 75% of the 32 ETH core.
-The priced terms add the rest: the proposer term `B`, task 459's two-epoch union price of 7,533.27 ETH, charged ten times in `R` (75,333 ETH), and the penalty price six times in `F` (23,407 ETH). Each alone exceeds the slack of 22,528 ETH, so the 32 ETH core goes from 96.8% with the band alone to no share.
+The priced terms add the rest: `B`, the block rewards in `Cred`, at task 459's two-epoch union price of 7,533.27 ETH, charged ten times in `R` (75,333 ETH), and the penalty price six times in `F` (23,407 ETH). Each alone exceeds the slack of 22,528 ETH, so the 32 ETH core goes from 96.8% with the band alone to no share.
 Task 492 (landed at pq-ring bc8ca864d) reprices `B` per epoch over attesting-set members, at about 1,518 ETH over the same window by its arithmetic, and prices the capped row at the ring's own `N` and `U`.
-`Cred` and `Par` are premises counted as 0. `Par` is owned by task 495 ([entry](#the-partial-withdrawals-of-a-tail-from-pq-are-tied-to-the-run-and-priced-by-the-exit-churn-pq-orbit-swarm-task-495-part-1)); `Cred` is owned by task 495, part 2.
+`Cred` and `Par` are premises. The table counts `Par` and the rest of `Cred` as 0. `Par` is owned by task 495 ([entry](#the-partial-withdrawals-of-a-tail-from-pq-are-tied-to-the-run-and-priced-by-the-exit-churn-pq-orbit-swarm-task-495-part-1)); `Cred` is owned by task 495, part 2.
 
 | Figures | `B` | 32 ETH core, at any carry | Capped core: carry 0 | carry bound |
 |---|---|---|---|---|
 | **headline** (`proposer_price_mainnet`) | 7,533.27 ETH | **the bound gives no share** (111.1% at carry 0) | **70.4%** | 70.5% |
-| a sensitivity assuming `BlockCreditWithin` at 1,518.01 ETH (`proposer_price_492`) | 1,518.01 ETH | the bound gives no share (102.4% at carry 0) | 70.4% | 70.5% |
+| a sensitivity at 1,518.01 ETH of block rewards (`proposer_price_492`) | 1,518.01 ETH | the bound gives no share (102.4% at carry 0) | 70.4% | 70.5% |
 
-Both rows charge task 459's headline penalty price, `Pen` = 3,901,156,385,886 Gwei (about 3,901.16 ETH, `penHeadline_eq`), in full six times in `F`, and take no slashing in the window. The headline takes `B` at task 459's four-orbit size, which is conditional on orbit coverage for the tails priced (below); the sensitivity row assumes `BlockCreditWithin` at 1,518.01 ETH directly.
+Both rows charge task 459's headline penalty price, `Pen` = 3,901,156,385,886 Gwei (about 3,901.16 ETH, `penHeadline_eq`), in full six times in `F`, and take no slashing in the window. Both rows take `B` as given, the headline at task 459's four-orbit price.
 
 Here `C` is the core stake at `x`, `H` its honest part, `E` the carry `coreEntryBalance`, `cc` the churn cap `coreEntryChurnCap` and `Top` the largest 256 stakes of the core.
 `X_R` and `X_F` are the parts of `R` and `F` that task 459 prices.
@@ -2943,16 +2944,17 @@ The margin is task 458's ([entry](#the-honest-core-quorum-for-light-cores-reads-
 ### The rise and the fall
 
 ```text
-R = Cred + CORE_SIZE · windowTerm + B + openingSurplus x     (subsetRises_of_sums)
-F = Pen + Par + CORE_SIZE · windowTerm + positionsDeficit x  (falls_of_sums)
-B = blockFlagCredits + blockWhistleblower                    (blockCredits_eq)
-X_R = Cred + B,  X_F = Pen + Par
+R = Cred + CORE_SIZE · windowTerm + openingSurplus x     (subsetRises_of_sums)
+F = Pen + Par + CORE_SIZE · windowTerm + positionsDeficit x + registrySweepExcess x
+                                                         (falls_of_sums)
+X_R = Cred,  X_F = Pen + Par
 ```
 
 - `windowTerm` is the downward band plus the upward band, 1.5 ETH on mainnet. A member's effective balance can move by both bands while its balance does not, so every member of the core is charged it.
 - `Cred`, `Pen` and `Par` are the credits, penalties and partial withdrawals of the core members over the window (task 459's (1), (2) and (3)).
-- `B` charges the switches to compounding. From PQ a block leaves at most its proposer above `MIN_ACTIVATION_BALANCE` after a switch, by at most its flag credit and the whistleblower share of the validators it slashes (`processBlock_capChanged_le`). So `B` is charged once per block, not once per member.
-- `flagCredit` is the largest credit `c` that a block's flags pay: `c · 448 + recentFlagSum s ≤ recentFlagSum t` at every weight that `s` reads, zero off its registry. It bounds the block's attestation credit to its proposer (`credit_le_flagCredit`, from `BlockCredits.block_balances`).
+- `B` is the part of `Cred` that blocks pay as rewards. The figures below set the rest of `Cred` to 0.
+- `blockCredits` is another count of what blocks pay: `blockFlagCredits` plus `blockWhistleblower` (`blockCredits_eq`). No theorem of the quorum uses it.
+- `flagCredit` is the largest credit `c` that a block's flags pay: `c · 448 + recentFlagSum s ≤ recentFlagSum t` at every weight that `s` reads, zero off its registry. A credit that the flags pay is at most that (`credit_le_flagCredit`).
 - The opening surplus and deficit are 0 at the first state of an epoch.
 
 ### Mainnet figures
@@ -2992,17 +2994,17 @@ The first two rows need a premise on the orbit's actual weight. The last row is 
 
 **The proposer part of `X_R` is taken at a price** (`proposer_price_mainnet`).
 The price is that of task 459's `Run.stepSum_le_window_orbit`, with `Orb` the union of the four orbits that the window's states read. No theorem now shows that `blockFlagCredits` meets the premise of that theorem, so here the price is taken as given.
-**The four-orbit size is conditional on orbit coverage for the tails priced.** `Run.stepSum_le_window_orbit` takes `Orb` and the premise that it covers each orbit the tail's states read; it does not prove `Orb.card ≤ 4 · ORBIT_SIZE`. The 7,533.27 ETH figure takes `Orb.card = 4 · ORBIT_SIZE`.
+**Deriving that price would also need orbit coverage.** `Run.stepSum_le_window_orbit` takes `Orb` and the premise that it covers each orbit the tail's states read; it does not prove `Orb.card ≤ 4 · ORBIT_SIZE`. The 7,533.27 ETH figure takes `Orb.card = 4 · ORBIT_SIZE`.
 At the same inputs, with 1,060,864 positions, that is task 459's two-epoch price of 7,533.27 ETH (`proposerWindow_mainnet`). `R` charges it ten times:
 
 | `X_R` | `X_F` | 32 ETH core, at any carry | Capped core: carry 0 | carry bound |
 |---|---|---|---|---|
 | **headline:** `B` = 7,533.27 ETH | `Pen` = 3,901.16 ETH | **the bound gives no share** (111.1% at carry 0) | **70.4%** | 70.5% |
 
-The row takes no slashing in the window, so `B` has no whistleblower part, and `Cred` and `Par` count as 0.
+The row counts no reward for a slashing, and takes `Par` and the rest of `Cred` as 0.
 At full honesty and carry 0 the 32 ETH core misses the margin by about 76,212 ETH.
 The capped-core figures use the 32 ETH registry's `N` and `U`. Task 492 reprices them at the ring's own `N` and `U`.
-`proposer_price_492` decides the same margins with `B` at task 492's two-epoch figure of 1,518.01 ETH, as a sensitivity assuming `BlockCreditWithin` at that figure; the bound of `flagCredit` by task 492's price is task 504's.
+`proposer_price_492` decides the same margins with `B` at task 492's two-epoch figure of 1,518.01 ETH, as a sensitivity that takes this figure as given.
 
 The band alone, `16 × 7,168 × 1.5 ETH = 172,032 ETH`, is 75% of the 32 ETH core.
 The capped core keeps about 52.1 million ETH of slack at full honesty.
