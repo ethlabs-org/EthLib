@@ -1,6 +1,7 @@
 import PqRing.HonestCoreQuorumRiseFallControl
 import PqRing.HonestCoreQuorumBandControl
 import EthLib.Consensus.Proofs.AccountableSafetyPq.ProposerCreditTight
+import EthLib.Consensus.Proofs.CoreCredits
 
 /-!
 # Mainnet figures of the band form of the honest core quorum, read along the run
@@ -23,6 +24,8 @@ Task 471's `d = 2w` bounds `natDist`, which charges a rise in one hop and a fall
 
 An honest member in the committees pays its rise three times and its fall once, four terms.
 
+`table_coreCredits` does the same with the credits of `coreCreditPrice`, which a run bounds.
+
 They are arithmetic witnesses, not reached states.
 -/
 
@@ -32,11 +35,13 @@ open Base HonestCoreQuorumBandControl
 
 /-- Whether `h` honest members of a core at `eb` meet the margin at carry `E`.
 
-`B` is the proposer term, charged three times, and `Pen` the penalty term, charged once.
+`B` is the credit term, charged three times, and `Pen` the penalty term, charged once.
 
-`Cred`, `Par`, `openingSurplus` and `positionsDeficit` are zero.
+`Par`, `openingSurplus`, `positionsDeficit` and `registrySweepExcess` are zero.
 
-`B` is a proposer price alone, so the whistleblower part is zero: nothing is newly slashed. -/
+In `table` and `table_492` `B` is a proposer price alone, so there nothing is newly slashed.
+
+In `table_coreCredits` it is all of `coreCreditPrice`, with the slashing rewards. -/
 def meets (B Pen eb E h : Nat) : Bool :=
   decide (2 * (c * eb) + 2 * (E + cc) + 3 * (slotN * eb) +
     w * (2 * ((c - h) + c) + h + 3 * slotN) + 3 * B + Pen ≤ 3 * (h * eb))
@@ -127,8 +132,77 @@ theorem table_492 :
   rw [hB492, hPen]
   decide +kernel
 
+/-- The credits that `coreCreditPrice` charges, for a slashing term `slash`, in Gwei.
+
+`queued` sources with reserves of `due` in all can withdraw by epoch `x + 2`.
+
+The deposit churn left over at `x` is zero, and the orbits have 1,036 candidates a seat. -/
+def credited (members queued due slash : Nat) : Nat :=
+  windowRewardPrice Preset.mainnet Config.mainnet (34000000 * 10 ^ 9) 1036 2 (members + queued) +
+    slash + (2 * depositChurnCap Config.mainnet .pq + due)
+
+/-- The rewards that `coreCreditPrice` charges at 34 million ETH of total stake, in Gwei. -/
+theorem rewards_mainnet :
+    windowRewardPrice Preset.mainnet Config.mainnet (34000000 * 10 ^ 9) 1036 2 (14336 + 100) =
+        6863458050094 ∧
+      windowRewardPrice Preset.mainnet Config.mainnet (34000000 * 10 ^ 9) 1036 2 (7680 + 100) =
+        6830338698822 := by
+  have root : Nat.sqrt (34000000 * 10 ^ 9) = 184390889 :=
+    (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
+  simp only [windowRewardPrice, blockRewardPrice, epochRewardPrice, flagRewardPrice, capRewardAt,
+    root]
+  decide +kernel
+
+/-- **With its credits bounded on the run, a 32 ETH core needs 80.25% or 86.82% honest stake.**
+
+`coreCreditsWithin_card` charges 7,680 slashed validators at the cap, which is 15,360 ETH.
+
+The core then needs 6,223 of 7,168 members, 86.82%.
+
+`coreCreditsWithin_of_reserves` charges the 7,680 largest reserves of the registry at `x`.
+
+If those are 32 ETH each, the core needs 5,752 members, 80.25%.
+
+If they add up to 34 million ETH, it needs 6,006, 83.79%.
+
+That sum is an example, not a ceiling.
+
+100 consolidation sources with reserves of 1,000 ETH in all can withdraw by epoch `x + 2`.
+
+The entry budget and the deposit churn left over at `x` are zero, as in the first cell of `table`.
+
+A core at the cap needs 5,040 members, 70.31%, with each slashed validator at the cap.
+
+The other two cases do not apply to it: its members alone hold more than 34 million ETH. -/
+theorem table_coreCredits :
+    -- The units and the penalty price are those of `table`.
+    let e := 10 ^ 9
+    let cap := Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat
+    let Pen := HonestCoreQuorumRiseFallControl.penHeadline
+    -- The credits with each slashed validator at the cap.
+    let atCap := credited 14336 100 (1000 * e) (maxSlashedInWindow Preset.mainnet * (cap / 4096))
+    -- With the 7,680 largest reserves at 32 ETH each.
+    let at32 := credited 14336 100 (1000 * e)
+      ((7680 * (32 * e) + credited 7680 100 (1000 * e) 0) / 4095)
+    -- With those reserves adding up to 34 million ETH.
+    let atAll := credited 14336 100 (1000 * e)
+      ((34000000 * e + credited 7680 100 (1000 * e) 0) / 4095)
+    -- A 32 ETH core: the least honest count, and one less fails.
+    meets atCap Pen (32 * e) 0 6223 = true ∧ meets atCap Pen (32 * e) 0 6222 = false ∧
+      meets at32 Pen (32 * e) 0 5752 = true ∧ meets at32 Pen (32 * e) 0 5751 = false ∧
+      meets atAll Pen (32 * e) 0 6006 = true ∧ meets atAll Pen (32 * e) 0 6005 = false ∧
+      -- A core at the cap: the least honest count, and one less fails.
+      meets atCap Pen cap 0 5040 = true ∧ meets atCap Pen cap 0 5039 = false ∧
+      -- Its members alone hold more than the sum of the third case.
+      34000000 * e < c * cap := by
+  obtain ⟨-, -, hPen⟩ := sources
+  obtain ⟨one, two⟩ := rewards_mainnet
+  simp only [credited, one, two, hPen]
+  decide +kernel
+
 #print axioms sources
 #print axioms table
 #print axioms table_492
+#print axioms table_coreCredits
 
 end EthLib.Consensus.HonestCoreQuorumBandSumsControl

@@ -2720,6 +2720,7 @@ These are the least honest shares of a core of 7,168 equal members that meet the
 They take the opening surplus, the partial withdrawals, the position deficit and `registrySweepExcess` as 0, and the inputs of [task 497's headline row](#the-band-form-of-the-honest-core-quorum-reads-its-movement-along-the-run-pq-orbit-swarm-task-497) otherwise.
 One input is an assumption: the two prices hold only while the total active stake is at least 34 million ETH.
 They are gaps in what is proved, not runs that break the quorum.
+They also take the credits as given; [with the credits bounded on the run](#the-credits-of-a-core-over-two-epochs-are-bounded-on-the-run) a core of 32 ETH members needs 80.25% to 86.82% with no carry, in the examples there.
 
 The carry is the entry budget left over while a validator waits to enter the core.
 It nears 24,576 ETH only when an entrant of 8,192 ETH waits to displace a member of 8,192 ETH.
@@ -2855,6 +2856,59 @@ They check arithmetic only. No control witnesses that the premises hold together
 
 Old → new: no existing statement changes.
 
+## The credits of a core over two epochs are bounded on the run
+
+**Status: proved with open premises; `coreCreditsWithin_card` and `coreCreditsWithin_of_reserves` produce the credit premise of the three theorems below; `coreCreditsWithin_of_genesis` produces it from any bound on the slashing rewards, a premise that those two discharge; a floor on the total stake and a bound on the candidates for each orbit seat stay premises, at every state of every run over the two epochs; `PenaltiesWithin`, `PartialsWithin` and the margin stay premises of the three; not witnessed.**
+`Proofs/CoreCredits.lean` and `Proofs/SlashingCount.lean` (new) bound what core members are credited in the two epochs after a state `x`.
+
+`CreditsWithin` asks for a bound on the credits of any set of validators.
+A deposit to a validator that can withdraw skips the deposit churn, so that bound must cover all such deposits.
+The quorum reads only core members, and a core member exits after the epoch of its core.
+So `CoreCreditsWithin` asks only for validators whose exit epoch is the last epoch or later.
+
+### What the bound counts
+
+| Term | Bound | On mainnet |
+|---|---|---|
+| Rewards | the block price over two epochs, and two epoch prices for the members | about 6,863 ETH |
+| Slashing rewards | 1 / 4,096 of each slashed validator's effective balance just before its slashing | see below |
+| Deposits | the churn left over at `x`, and the churn cap of two epochs | 512 ETH, with no churn left over |
+| Consolidations | the reserves at `x` of the queued sources that can withdraw by epoch `x + 2` | 1,000 ETH, an example |
+
+A reserve is the larger of a validator's balance and its effective balance.
+The rewards take 34 million ETH as the floor on the total stake and 1,036 candidates for each orbit seat, which no theorem shows of a run.
+They price each member at the cap, and count 100 consolidation sources besides the two cores.
+A consolidation requested after `x` moves nothing in time, since its source first waits for the exit and the withdrawal delay.
+
+A block slashes at most 80 validators, so blocks of three epochs slash at most 7,680.
+`coreCreditsWithin_card` prices each at 8,192 ETH, which gives 15,360 ETH.
+`coreCreditsWithin_of_reserves` prices them at the 7,680 largest reserves of the registry at `x`, whoever is slashed, plus what the slashed validators are credited after it.
+That is about 62 ETH if those reserves are 32 ETH each, and about 8,305 ETH if they add up to 34 million ETH.
+The second figure is an example, not a ceiling: the floor on the total stake does not bound the reserves from above.
+
+### The honest share it needs
+
+The three theorems with the suffix `_of_coreCredits` have the margins of the theorems they are named after.
+The credits now have a proved value, where the figures of [task 497](#the-band-form-of-the-honest-core-quorum-reads-its-movement-along-the-run-pq-orbit-swarm-task-497) took a proposer price of about 7,533 ETH and no other credit.
+**So the new forms assume less, and a core of 32 ETH members needs a larger honest share.**
+
+| Credits | A 32 ETH core needs | A core at the cap needs |
+|---|---|---|
+| On record: about 7,533 ETH, given | 5,724 of 7,168, 79.85% | 5,038, 70.28% |
+| The 7,680 largest reserves are 32 ETH each: about 8,438 ETH | 5,752, 80.25% | does not apply |
+| The 7,680 largest reserves add up to 34 million ETH: about 16,680 ETH | 6,006, 83.79% | does not apply |
+| Each slashed validator at the cap: about 23,735 ETH | 6,223, 86.82% | 5,040, 70.31% |
+
+Two rows do not apply to a core at the cap, since its 7,168 members alone hold 58.7 million ETH.
+The last three rows take 1,000 ETH of queued reserves that can withdraw by epoch `x + 2`.
+All rows take no core entry budget and no deposit churn left over, no partial withdrawal, and no surplus, deficit or sweep excess at `x`.
+They use the margin of the band form.
+`quorum_of_genesis_sums_of_coreCredits` charges the credits ten times rather than three, and it gives a 32 ETH core no share, as before.
+`table_coreCredits`, in `review/pq-ring/PqRing/HonestCoreQuorumBandSumsControl.lean`, decides them.
+They check arithmetic only.
+
+Old → new: no theorem of the quorum or of the leak changes its statement. Two lemmas under them, `subsetRises_of_sums` and `sum_riseCharge_le`, take the weaker premise.
+
 ## With drift, the honest core quorum bound gives no share of a 32 ETH core (pq-orbit-swarm task 457)
 
 **Status: proved with open premises; `PenaltiesWithin` follows from task 459's `Run.penalties_sum_le_of_room` (`penaltiesWithin_of_genesis`) under its pricing inputs; `PartialsWithin` is a premise, owned by task 495 ([entry](#the-partial-withdrawals-of-a-tail-from-pq-are-tied-to-the-run-and-priced-by-the-exit-churn-pq-orbit-swarm-task-495-part-1)); `CreditsWithin` is a premise, owned by task 495, part 2; the flag part of `BlockCreditWithin` follows from task 459's `Run.stepSum_le_window_orbit` (`flagCreditsWithin_of_orbit`), and its whistleblower part from `blockWhistleblower_le` at the window's count of newly slashed; `AnchorRegistryRoom` is a premise, shared with task 381, discharged when task 448 lands; `HonestUnslashed` is the honesty model, not a protocol fact; the margin is a premise checked at `x`; not witnessed.**
@@ -2960,7 +3014,7 @@ With the priced terms read along the run, `quorum_of_genesis_band_sums` needs 79
 ### Premises
 
 - `PenaltiesWithin` bounds the penalties of any `K` registry positions unslashed at the end. `penaltiesWithin_of_genesis` gives it from task 459's `Run.penalties_sum_le_of_room` at `Pen = 2 · epochPenaltyPrice E O T U bound 2`. Its inputs are the scores at `x`, the base-reward floor `T`, the orbit uplift `U`, the eligible weight `E` of any `K` positions, their weight `O` in the previous orbit, and `AnchorRegistryRoom` at a horizon two epochs past `x`. `penaltiesWithin_card` discharges `E` at `K · MAX_EFFECTIVE_BALANCE_IZAR` and the orbit weight `O` at `ORBIT_SIZE · MAX_EFFECTIVE_BALANCE_IZAR`, through task 459's `eligibleWeight_le_max` and `orbitWeight_le_orbitSize`.
-- `PartialsWithin` and `CreditsWithin` bound the window sums over any `K` core members. They are premises: `PartialsWithin` is owned by task 495 ([entry](#the-partial-withdrawals-of-a-tail-from-pq-are-tied-to-the-run-and-priced-by-the-exit-churn-pq-orbit-swarm-task-495-part-1)), and `CreditsWithin` by task 495, part 2. `BlockCreditWithin` bounds the window's block credits. `blockCreditWithin_of_window` gives it from a flag bound and a whistleblower bound. `flagCreditsWithin_of_orbit` gives the flag bound from task 459's `Run.stepSum_le_window_orbit`, with its floor, uplift, registry size and orbit-union inputs. `blockWhistleblower_le` gives the whistleblower bound: at most `MAX_EFFECTIVE_BALANCE_ELECTRA / WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA` per position in task 459's `newlySlashed x t`, proved on the block ledger's states from `Run.slashedPersistence` and the cap on effective balances. The window's count of newly slashed stays an input.
+- `PartialsWithin` and `CreditsWithin` bound the window sums over any `K` core members. They are premises: `PartialsWithin` is owned by task 495 ([entry](#the-partial-withdrawals-of-a-tail-from-pq-are-tied-to-the-run-and-priced-by-the-exit-churn-pq-orbit-swarm-task-495-part-1)), and `CreditsWithin` by task 495, part 2. `CreditsWithin` must also cover deposits that the churn does not limit; the forms with the suffix `_of_coreCredits` take a premise that a run gives ([the credits of a core](#the-credits-of-a-core-over-two-epochs-are-bounded-on-the-run)). `BlockCreditWithin` bounds the window's block credits. `blockCreditWithin_of_window` gives it from a flag bound and a whistleblower bound. `flagCreditsWithin_of_orbit` gives the flag bound from task 459's `Run.stepSum_le_window_orbit`, with its floor, uplift, registry size and orbit-union inputs. `blockWhistleblower_le` gives the whistleblower bound: at most `MAX_EFFECTIVE_BALANCE_ELECTRA / WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA` per position in task 459's `newlySlashed x t`, proved on the block ledger's states from `Run.slashedPersistence` and the cap on effective balances. The window's count of newly slashed stays an input.
 - `AnchorRegistryRoom`: premise, shared with task 381. Task 448 [derives it on a run from genesis](#the-anchors-registry-room-follows-from-a-run-from-genesis), but adds no form of this theorem that uses it.
 - `HonestUnslashed`: honesty model: no honest validator is slashed in the state that reads the core; not a protocol fact. It covers only the honest set. The conclusions of `quorum_of_x`, `quorum_of_genesis`, `quorum_of_genesis_top`, `quorum_of_genesis_band` and the two sum forms ask it of that state, and their premises on rises, falls, movements and credits ask only of runs that end with it.
 
@@ -3988,6 +4042,7 @@ They are not kernel-checked, and they do not show that the premises of `upgradeT
 | [Cap rise by credits](#a-cap-rise-gains-a-key-no-more-than-its-credits-pq-orbit-swarm-task-500) (pq-orbit-swarm task 500) | `effectiveAt_le_of_capRise`, `key_rise_capRise`, `Run.balanceChargesCapRise_le_priced`, `capRiseChargesOf_eq_zero` | not yet witnessed; no new premise beyond task 494's headline |
 | [Rise side per key](#the-rise-side-priced-per-key-gains-no-tolerance-on-the-capped-ring-pq-orbit-swarm-task-505) (pq-orbit-swarm task 505) | `key_rise_credit`, `key_rise_min`, `Run.balanceChargesMin_le_perKey`, `Run.creditRises_le_sources` | not yet witnessed; no new premise beyond task 499's headline; `perKeyMinRow_noGain_mainnet` checks arithmetic only, and the sensitivity rows assume the pools at 0 |
 | [Honest core quorum, movement along the run](#the-band-form-of-the-honest-core-quorum-reads-its-movement-along-the-run-pq-orbit-swarm-task-497) (pq-orbit-swarm task 497) | `quorum_of_genesis_band_sums`, `quorum_next_epoch_charged`, `quorum_two_epochs_charged` | not yet witnessed; `CreditsWithin` and `PartialsWithin` are open premises, not produced by pq-orbit-swarm task 494; `sources`, `table` and `table_492` check arithmetic only |
+| [The credits of a core](#the-credits-of-a-core-over-two-epochs-are-bounded-on-the-run) | `coreCreditsWithin_of_genesis`, `quorum_of_genesis_band_sums_of_coreCredits`, `finalized_of_leakRun_included_pq_of_coreCredits` | not yet witnessed; the credits are proved from a floor on the total stake and a bound on the candidates for each orbit seat; `PartialsWithin` stays an open premise; `table_coreCredits` checks arithmetic only |
 | [Core balance law](#the-core-balance-law-holds-from-pq-with-its-tail-charges-observed-pq-orbit-swarm-task-381) (pq-orbit-swarm task 381) | `coreBalanceLaw`, `accountableDriftBoundPq_of_membership` | not yet witnessed; the witness is a follow-up under pq-orbit-swarm task 438. `OpeningSurplusControl` evaluates one surplus at a constructed state, not the law's premises |
 | [Weak subjectivity period at PQ](#the-weak-subjectivity-period-at-pq-is-covered-over-its-churn-epochs-pq-orbit-swarm-task-415) (pq-orbit-swarm task 415) | `accountable_safety_of_wsPeriodPq`, `accountable_share_direct` | not yet witnessed; the premises are those of `accountableDriftBoundPq`, with the period computed at `x` for the first. `wsHeavyOrbit_control`, `directShare_mainnet`, `directShare_fullPeriod_mainnet` and `periodShare_mainnet` check arithmetic only, and the `pq-ws-period` known answers evaluate the period, not the premises |
 | [Queue opening credit](#the-departure-churns-count-from-each-queues-opening-epoch-pq-orbit-swarm-task-483) (pq-orbit-swarm task 483) | `coreMembershipLawPqNet`, `accountableDriftBoundPqNet`, `accountable_share_direct_net` | not yet witnessed; the premises are those of `accountableDriftBoundPq`. `queueCredit_mainnet` and `queueOverfill_mainnet` check arithmetic only |

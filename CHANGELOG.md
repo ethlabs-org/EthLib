@@ -7,6 +7,25 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Added: the credits of a core over two epochs have a bound
+
+The honest core quorum, and finality after a leak at Izar, allow for what validators are credited in the next two epochs.
+They took a bound on the credits of any set of validators, including those that can withdraw.
+The deposit churn does not limit deposits to such a validator, and the bound had to cover them.
+A core member cannot withdraw yet, so its credits have a proved bound, and new forms of the theorems ask only for that.
+The new forms assume less, and they may need a larger honest share of the core.
+In the example of `PQ-FORK.md`, a core of 32 ETH members needs 80.25% if the 7,680 largest balances of the registry are 32 ETH each, and 86.82% if each slashed validator is priced at 8,192 ETH.
+The 79.85% on record took the credits as given.
+
+- Added: `coreCreditsWithin_of_genesis`, in `Consensus/Proofs/CoreCredits.lean`, bounds the credits of validators whose exit epoch is the last epoch or later, on a run from genesis. For the states of the two epochs it takes a floor on the total stake and a bound on the candidates for each orbit seat. It also takes a bound on the slashing rewards, which the next two theorems prove.
+- Added: `coreCreditsWithin_card` (same file) prices each slashed validator at the cap, 15,360 ETH of rewards on mainnet. `coreCreditsWithin_of_reserves` prices them at the 7,680 largest balances of the first state, plus what they are credited later.
+- Added: `Run.unwithdrawnCredits_le` (same file), the bound on one run, for any window shorter than the withdrawal delay.
+- Added: `CoreCreditsWithin`, in `Consensus/Proofs/HonestCoreQuorumRiseFall.lean`. `CreditsWithin.core` gives it from `CreditsWithin`.
+- Added: `quorum_of_genesis_sums_of_coreCredits` (same file), `quorum_of_genesis_band_sums_of_coreCredits`, in `HonestCoreQuorumBandSums.lean` (same folder), and `finalized_of_leakRun_included_pq_of_coreCredits`, in `LeakFinalityPq.lean` (same folder). Each takes `CoreCreditsWithin` in place of `CreditsWithin`. The theorems without the suffix keep their statements.
+- Changed: `subsetRises_of_sums` and `sum_riseCharge_le` take `CoreCreditsWithin`. A caller passes `credits.core`. `sum_riseCharge_le` also reads the replay through the epoch after `x`'s, and takes `late`: its validators exit in the last epoch or later.
+- Added: `Run.newlySlashed_card_le`, in `Consensus/Proofs/SlashingCount.lean`. From PQ a run slashes at most 80 validators a block on mainnet.
+- Added: `Run.slashingRewards_le` (same file). The slashing rewards of a run are at most 1 / 4,096 of each slashed validator's effective balance just before its slashing.
+
 ### Changed: the core window bounds of fast confirmation skip runs that slash honest validators
 
 Some assumptions of the fast confirmation rule bound stake on every run from a source state.

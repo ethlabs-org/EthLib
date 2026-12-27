@@ -71,6 +71,21 @@ theorem Run.core_lt_size {s t : BeaconState preset .pq}
   obtain ⟨_, foundS, -⟩ := isActiveAt_eq_true_iff.mp activeS
   exact (Array.getElem?_eq_some_iff.mp foundS).1
 
+/-- A member of the core of `t`'s epoch has not exited by that epoch. -/
+theorem core_exit_late {t : BeaconState preset .pq} (sets : AttestingSetsWellFormed t)
+    {attestingSet : AttestingSet preset}
+    (read : getAttestingSet t (by decide) (getCurrentEpoch t) = .ok attestingSet)
+    {v : ValidatorIndex} (member : v ∈ attestingSet.core.data) :
+    ∃ w, t.validators.data[v.toNat]? = some w ∧
+      (getCurrentEpoch t).toNat ≤ w.exitEpoch.toNat := by
+  have listed : v ∈ attestingSet.members := by
+    unfold AttestingSet.members
+    exact Base.mem_mergeSort.mpr (List.mem_append_left _ (by simpa using member))
+  have found := Array.getElem?_eq_getElem (sets.inRange (by decide) _ attestingSet read v listed)
+  have active := sets.active (by decide) _ attestingSet read v listed _ found
+  simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active
+  exact ⟨_, found, Nat.le_of_lt (UInt64.lt_iff_toNat_lt.mp active.2)⟩
+
 /-- Whether the validator at position `i` of `s` is slashed; no validator counts as unslashed. -/
 def slashedAt (s : ForkedBeaconState preset) (i : Nat) : Bool :=
   ((s.state.validators.data[i]?).map (·.slashed)).getD false
@@ -665,6 +680,35 @@ def CreditsWithin (config : Config) (checks : SignatureChecks) (x : BeaconState 
     HonestUnslashed honest t →
     ∀ S : Finset ValidatorIndex, S.card ≤ K → ∑ v ∈ S, StakeFall.credits v.toNat events ≤ Cred
 
+/-- `CreditsWithin` for validators whose exit epoch is the tail's last epoch or later.
+
+The deposit churn does not limit deposits to a validator that can withdraw.
+
+So a bound on every set must also cover all such deposits, and this one need not.
+
+A core member exits after that epoch, so the honest core quorum needs only this form.
+
+The replay is the one through the epoch after `x`'s, which covers every such tail.
+
+`coreCreditsWithin_card` and `coreCreditsWithin_of_reserves` prove it on a run from genesis. -/
+def CoreCreditsWithin (config : Config) (checks : SignatureChecks) (x : BeaconState preset .pq)
+    (honest : Finset ValidatorIndex) (K Cred : Nat) : Prop :=
+  ∀ {t : BeaconState preset .pq} (tail : Run config checks ⟨.pq, x⟩ ⟨.pq, t⟩)
+    {events : List (BalanceEvent preset)},
+    tail.balanceEvents ((getCurrentEpoch x).toNat + 1) = .ok events →
+    (getCurrentEpoch t).toNat ≤ (getCurrentEpoch x).toNat + 2 →
+    HonestUnslashed honest t →
+    ∀ S : Finset ValidatorIndex, S.card ≤ K →
+      (∀ v ∈ S, ∃ w, t.validators.data[v.toNat]? = some w ∧
+        (getCurrentEpoch t).toNat ≤ w.exitEpoch.toNat) →
+      ∑ v ∈ S, StakeFall.credits v.toNat events ≤ Cred
+
+/-- A bound on the credits of every set bounds those of the validators that exit late enough. -/
+theorem CreditsWithin.core {x : BeaconState preset .pq} {honest : Finset ValidatorIndex}
+    {K Cred : Nat} (credits : CreditsWithin config checks x honest K Cred) :
+    CoreCreditsWithin config checks x honest K Cred :=
+  fun tail _ replayed within clean S card _ => credits tail replayed within clean S card
+
 /-- **From PQ, `PenaltiesWithin` on a run from genesis.**
 
 It follows from task 459's `Run.penalties_sum_le_of_room`.
@@ -802,8 +846,8 @@ theorem subsetRises_of_sums (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     (genesis : Genesis (config := config) (checks := checks) g) {x : BeaconState preset .pq}
     -- It reaches `x`.
     (history : Run config checks g ⟨.pq, x⟩) {honest : Finset ValidatorIndex} {Cred : Nat}
-    -- The credits of a core's size of validators are at most `Cred`.
-    (credits : CreditsWithin config checks x honest config.CORE_SIZE.toNat Cred) :
+    -- A core's size of validators that exit in the last epoch or later gains at most `Cred`.
+    (credits : CoreCreditsWithin config checks x honest config.CORE_SIZE.toNat Cred) :
     -- Then each part of the core rises by at most the sum of these terms.
     ∀ (s u : BeaconState preset .pq), Nonempty (Run config checks ⟨.pq, x⟩ ⟨.pq, s⟩) →
       Nonempty (Run config checks ⟨.pq, s⟩ ⟨.pq, u⟩) →
@@ -831,7 +875,8 @@ theorem subsetRises_of_sums (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
   -- Each member of the core of `u` is a position of `x`'s registry.
   have inside : ∀ v ∈ S, v.toNat < x.validators.data.size := fun v member =>
     (pre.append rest).core_lt_size seedLookahead sets within read (by simpa using sub member)
-  have creditSum := credits (pre.append rest) replayed within clean S card
+  have creditSum := credits (pre.append rest) replayed within clean S card fun v member =>
+    core_exit_late sets read (by simpa using sub member)
   have surplus : ∑ v ∈ S, openingSurplusAt (⟨.pq, x⟩ : ForkedBeaconState preset) v.toNat ≤
       openingSurplus (⟨.pq, x⟩ : ForkedBeaconState preset) :=
     sum_toNat_le_range _ inside
@@ -920,6 +965,89 @@ theorem falls_of_sums (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     Finset.sum_add_distrib, Finset.sum_const, smul_eq_mul] at fall
   omega
 
+/-- **The honest core quorum for light cores, from the credits of its core members only.**
+
+This is `quorum_of_genesis_sums` with `CoreCreditsWithin` in place of `CreditsWithin`.
+
+`coreCreditsWithin_card` and `coreCreditsWithin_of_reserves` give it on a run from genesis.
+
+The deposit churn does not limit deposits to a validator that can withdraw.
+
+`CreditsWithin` must cover those deposits, and `CoreCreditsWithin` need not.
+
+The other terms and premises are those of `quorum_of_genesis_sums`. -/
+theorem quorum_of_genesis_sums_of_coreCredits (caps : CapOrder preset)
+    -- Balances at `x` are within Izar's maximum only if that is at least Electra's.
+    (raised : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    -- Seeds are fixed one epoch ahead, and the ring of attesting sets holds three epochs.
+    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (three : preset.ATTESTING_SET_EPOCHS = 3)
+    -- An exit takes effect at least two epochs later.
+    (seedLookahead : 2 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- The increment is at most the upward band, and an epoch has at least two slots.
+    (bands : preset.IncrementWithinUpwardBand) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    {g : ForkedBeaconState preset} (genesis : Genesis config .bls g)
+    {x : BeaconState preset .pq} (shared : Run config .bls g ⟨.pq, x⟩)
+    -- These are the honest validators.
+    (honest : Finset ValidatorIndex)
+    -- The registry of `x` has room for the deposits of the next two epochs.
+    (room : AnchorRegistryRoom preset x (getCurrentEpoch x + 2))
+    {Cred Pen Par R F : Nat}
+    -- A core's size of validators that exit in the last epoch or later gains at most `Cred`.
+    (credits : CoreCreditsWithin config .bls x honest config.CORE_SIZE.toNat Cred)
+    -- A core's size of unslashed validators pays at most `Pen` in penalties.
+    (penalties : PenaltiesWithin config .bls x config.CORE_SIZE.toNat Pen)
+    -- A core's size of validators withdraws at most `Par` in part.
+    (partials : PartialsWithin config .bls x config.CORE_SIZE.toNat Par)
+    -- `R` covers the credits, the window term and the opening surplus.
+    (riseBound : Cred + config.CORE_SIZE.toNat * StakeFall.windowTerm preset +
+      openingSurplus (⟨.pq, x⟩ : ForkedBeaconState preset) ≤ R)
+    -- `F` covers the penalties, the partial withdrawals and what is ready to fall at `x`.
+    (fallBound : Pen + Par + config.CORE_SIZE.toNat * StakeFall.windowTerm preset +
+      positionsDeficit (⟨.pq, x⟩ : ForkedBeaconState preset) +
+      StakeFall.registrySweepExcess (⟨.pq, x⟩ : ForkedBeaconState preset) ≤ F)
+    -- By the exits booked at `x`, the honest core members are active two epochs later.
+    (active : ∀ v ∈ honest.filter
+      (· ∈ Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)),
+      isActiveAt x (getCurrentEpoch x + 2) v.toNat = true)
+    -- At `x` they hold two thirds of the core and a margin for what changes in the two epochs.
+    (margin : 2 * stake (fun v => balanceAt x v.toNat)
+          (Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)) +
+        2 * ((x.coreEntryBalance (by decide)).toNat +
+          Models.Network.coreEntryChurnCap config preset) + (2 * R + 3 * F) +
+        (2 * R + 3 * F + 3 * (topStake (fun v => balanceAt x v.toNat)
+          (Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1))
+          ((config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat +
+            (preset.SLOTS_PER_EPOCH.toNat - 1)) / preset.SLOTS_PER_EPOCH.toNat) + 2 * R +
+          (x.coreEntryBalance (by decide)).toNat +
+          Models.Network.coreEntryChurnCap config preset)) ≤
+      3 * stake (fun v => balanceAt x v.toNat)
+        (honest.filter (· ∈ Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)))) :
+    -- Then take a run from `x` to one of the two next epochs that slashes none of them.
+    --
+    -- The honest members outside the last committees hold two thirds of the core there.
+    ∀ (t : BeaconState preset .pq) (_ : Run config .bls ⟨.pq, x⟩ ⟨.pq, t⟩),
+      (getCurrentEpoch x).toNat < (getCurrentEpoch t).toNat →
+      (getCurrentEpoch t).toNat ≤ (getCurrentEpoch x).toNat + 2 →
+      HonestUnslashed honest t →
+      ∀ (attestingSet : AttestingSet preset),
+        getAttestingSet t (by decide) (getCurrentEpoch t) = .ok attestingSet →
+      ∀ committees : List (Array ValidatorIndex), (List.range
+          (getCommitteeCountPerSlot t (getCurrentEpoch t)).toNat).mapM
+        (fun position => getBeaconCommittee t t.slot position.toUInt64) = .ok committees →
+      2 * stake (fun index => balanceAt t index.toNat) attestingSet.core.data.toList.toFinset ≤
+        3 * stake (fun index => balanceAt t index.toNat)
+          (honest.filter (· ∈ attestingSet.core.data) \
+            (committees.flatMap Array.toList).toFinset) :=
+  quorum_of_genesis_top caps raised lookahead three seedLookahead genesis shared honest
+    (fun s u first second within clean set read S sub =>
+      (subsetRises_of_sums lookahead seedLookahead caps bands genesis shared credits
+        s u first second within clean set read S sub).trans (Nat.add_le_add_left riseBound _))
+    (fun s u first second within clean set read =>
+      (falls_of_sums lookahead seedLookahead caps bands genesis shared honest twoSlots room
+        penalties partials s u first second within clean set read).trans
+        (Nat.add_le_add_left fallBound _))
+    active margin
+
 /-- **The honest core quorum for light cores, with its rise and fall premises discharged.**
 
 This is `quorum_of_genesis_top`, with `subsetRises` and `falls` proved from window sums.
@@ -982,14 +1110,7 @@ theorem quorum_of_genesis_sums (caps : CapOrder preset)
         3 * stake (fun index => balanceAt t index.toNat)
           (honest.filter (· ∈ attestingSet.core.data) \
             (committees.flatMap Array.toList).toFinset) :=
-  quorum_of_genesis_top caps raised lookahead three seedLookahead genesis shared honest
-    (fun s u first second within clean set read S sub =>
-      (subsetRises_of_sums lookahead seedLookahead caps bands genesis shared credits
-        s u first second within clean set read S sub).trans (Nat.add_le_add_left riseBound _))
-    (fun s u first second within clean set read =>
-      (falls_of_sums lookahead seedLookahead caps bands genesis shared honest twoSlots room
-        penalties partials s u first second within clean set read).trans
-        (Nat.add_le_add_left fallBound _))
-    active margin
+  quorum_of_genesis_sums_of_coreCredits caps raised lookahead three seedLookahead bands twoSlots
+    genesis shared honest room credits.core penalties partials riseBound fallBound active margin
 
 end EthLib.Consensus
