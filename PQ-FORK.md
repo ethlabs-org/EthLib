@@ -744,6 +744,62 @@ The steady stake passes the test of `pinFloor` there, with every queued withdraw
 No withdrawal was due in that window.
 As a scenario, take the costliest three epochs of the withdrawal queue: one core member's 1,800 ETH falls due, which would add about 1,803 ETH.
 
+### The drift reserve has a number
+
+**`driftBound` covers what the stakes of a confirmed call can drift: `runDriftReserve_driftBound`** (`CoreDriftBound.lean`, in `Consensus/Proofs/ConfirmationSafety`).
+A confirmed root needs votes to spare, since balances and the core change after the state that weighed the votes.
+`RunDriftReserve` says that the spare stake covers every run from that state over four epochs, except runs that slash an honest validator.
+It is an assumption about what later runs do.
+`driftBound config J source` (`DriftBound.lean`) is a number that the source and the honest set `J` give.
+It covers those runs for every source that a run from genesis reaches, with facts of the preset and the configuration that mainnet and minimal meet.
+
+The premise therefore has a second form, next to the first:
+
+```text
+MemberObligations:             RunDriftReserve source shift
+CallObligationsPriced:         driftBound config J source ≤ shift
+```
+
+`CallObligationsPriced.obligations` gives the first from the second, for each PQ form of the theorem.
+`Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_driftBound` is the mainnet theorem with the second.
+It replaces only this assumption: `RunCoreOpeningWithin`, `RunCoreChurnWithin` and `EarlyJustifiedReadsSource` stay, as do the other obligations of a call.
+The second form is sufficient, not necessary: a smaller excess can still meet the reserve.
+
+The bound is the largest over the next four epoch ends. For each it adds:
+
+- three times a bound on what honest voters lose: every member that the source's next core already lacks, every booked exit, and each honest member's own largest loss so far;
+- the stake that enters the core at the next epoch, already fixed in the source;
+- one and a half times what the core updates can pay for entrants, which is the source's `core_entry_balance` and the churn of the updates that count;
+- what the members of the later core can rise;
+- the rise of the proposer score that those entries and rises allow.
+
+An entrant pays twice for the balance that it displaces, so admitted stake plus twice the displaced stake is at most the budget.
+Three times the displaced stake plus the admitted stake is then at most one and a half budgets.
+
+The churn is read from the source too (`driftChurn`): the rule's share of the largest balances that fill every seat, with every credit of the window added, and at least the smallest churn of the configuration.
+
+**For mainnet epoch 498,453 the bound is 12,198 ETH while the core keeps its members, and 19,653 ETH if one seat of 1,858 ETH changes at the next epoch.**
+That is 2.7% and 4.4% of a slot's stake.
+With 24,576 ETH of booked exits and an entry balance of 11,907 ETH as well, it is 113,798 ETH, 25.5% of a slot.
+
+These are values of the definition on one example state, not theorems and not a forecast.
+A program with the same formulas computed them over all 2,426,840 validators, and it gave the same results as the Lean definitions on 600 small random states.
+The state has the balances, exits, withdrawals and consolidations of that epoch, with Izar's rules applied:
+
+- the core is the 7,168 largest validators that are not exiting, and each orbit is 1,024 of the others, drawn at random;
+- each validator keeps the maximum effective balance that its credentials give, 32 or 2,048 ETH, and has an inactivity score of 0;
+- every fifth core member and every validator already slashed are outside the honest set. The first changes nothing here, since no honest member loses balance, and the second changes nothing because no slashed validator is in the core.
+
+Some costs are easy to miss:
+
+- An honest core member that was in the orbit of the epoch before can lose about 5 ETH, and the bound charges it three times. In the example, one such member of 1,858 ETH raises the bound by 22 ETH.
+- A member that the core of the second epoch after the source lacks can be in that epoch's orbit. If it comes back, its rise is priced as an entrant's.
+- If a fact of the estimate fails, the bound is four full cores at the cap plus the score's rise, and no walked member has that much excess.
+
+Those facts are `DriftFacts`: a seed lookahead of 4 epochs, a withdrawability delay of 5, a slashings vector of 7, a whistleblower quotient of at least 2, a downward band of at most one increment, and room in the registry for the deposits of three epochs.
+Mainnet and minimal meet the first five.
+They are cases of the definition, so no theorem takes them as premises.
+
 ### How much dishonest stake the premises allow
 
 **In this epoch, dishonest stake spread evenly over the slots may reach about 24.7% to 24.8% of the core.**

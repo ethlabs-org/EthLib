@@ -7367,7 +7367,11 @@ The third is the rise of the proposer score.
 A window weighs at most its source weight plus that rise, whether it covers a whole epoch or reads its committees, and the two honest sets of the margin fall by at most the fall of their union.
 The falls count honest validators only, since Byzantine validators can slash themselves and drop any amount of stake in one epoch.
 Before Gloas, `runDriftReserve_of_guard` derives `RunDriftReserve` from the direct-safety guard at the source, apart from one assumption described below.
-`runDriftReserve_of_within` in the same file splits it into two assumptions on the same runs.
+From PQ, `PinMove.runDriftReserve_driftBound` proves it at `driftBound`, which the source and the honest set give, for a source on a run from genesis.
+`CallObligationsPriced` asks each member's excess to be at least `driftBound`, and `CallObligationsPriced.obligations` derives `CallObligations` from it.
+It replaces only `RunDriftReserve`: the other assumptions of `MemberObligations` stay, among them `RunCoreOpeningWithin`, `RunCoreChurnWithin` and `EarlyJustifiedReadsSource`.
+`Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_driftBound` takes this form; the other headline theorems keep the assumption.
+`runDriftReserve_of_within` in `MarginDrift.lean` splits `RunDriftReserve` into two assumptions on the same runs.
 `RunFallWithin` bounds the falls of the unslashed active balances of any set of honest validators, each counted alone.
 Those falls come from exits already scheduled, consolidations of honest sources, inactivity penalties and downward hysteresis.
 `RunRiseWithin` bounds the active rise.

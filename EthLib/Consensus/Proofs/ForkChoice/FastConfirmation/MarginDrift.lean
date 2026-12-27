@@ -493,6 +493,16 @@ def RunDriftReserve (source : BeaconState preset fork) (shift : ℕ) : Prop :=
         windowRiseOn (config := config) store source state W +
           (score.toNat - sourceScore.toNat) ≤ shift)
 
+/-- A larger reserve covers the same drift. -/
+theorem RunDriftReserve.mono {source : BeaconState preset fork} {small large : ℕ}
+    (reserve : RunDriftReserve (config := config) (checks := checks) (J := J) source small)
+    (le : small ≤ large) :
+    RunDriftReserve (config := config) (checks := checks) (J := J) source large := by
+  intro store state score sourceScore read run gap clean scoreOk sourceScoreOk p honest
+  obtain ⟨alone, joint⟩ :=
+    reserve store state score sourceScore read run gap clean scoreOk sourceScoreOk p honest
+  exact ⟨alone.trans le, fun W window sourceRead => (joint W window sourceRead).trans le⟩
+
 /-- A set's stake falls by at most the fall over any larger set. -/
 private theorem stake_le_add_fall (before after : ValidatorIndex → ℕ)
     {s t : Finset ValidatorIndex} (sub : s ⊆ t) :
@@ -508,7 +518,7 @@ private theorem stake_le_add_fall (before after : ValidatorIndex → ℕ)
 Before PQ that read always succeeds.
 
 From PQ the score binds `getForkChoiceIndices`, the read that `forkChoiceBalances` binds. -/
-private theorem forkChoiceBalances_exists_of_computeProposerScore
+theorem forkChoiceBalances_exists_of_computeProposerScore
     {state : BeaconState preset fork} {score : Gwei}
     (scoreOk : computeProposerScore config state = .ok score) :
     ∃ balances, Store.forkChoiceBalances state = .ok balances := by
@@ -813,7 +823,7 @@ private theorem score_total {state : BeaconState preset fork} {score : Gwei}
         Except.ok.inj ((mapError_ok_iff.mp read).symm.trans listOk)) rest
 
 /-- The proposer score rises by at most the bound that its stake's rise allows. -/
-private theorem score_sub_le {before after : BeaconState preset fork} {score sourceScore : Gwei}
+theorem score_sub_le {before after : BeaconState preset fork} {score sourceScore : Gwei}
     {rise : ℕ} (scoreOk : computeProposerScore config after = .ok score)
     (sourceScoreOk : computeProposerScore config before = .ok sourceScore)
     (stakeLe : scoreStake after ≤ scoreStake before + rise) :
@@ -1251,7 +1261,7 @@ theorem runDriftReserve_of_balances
 /-! ## The fall of the voters from PQ -/
 
 /-- A member of a voter list whose validator is in the registry and unslashed is counted. -/
-private theorem mem_unslashedBalancesOf_of_mem {state : BeaconState preset fork}
+theorem mem_unslashedBalancesOf_of_mem {state : BeaconState preset fork}
     {indices : List ValidatorIndex} {v : ValidatorIndex} {validator : Validator}
     (found : state.validators.data[v.toNat]? = some validator) (clean : validator.slashed = false)
     (member : v ∈ indices) :

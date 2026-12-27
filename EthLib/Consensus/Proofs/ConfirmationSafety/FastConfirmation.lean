@@ -62,6 +62,7 @@ public import EthLib.Consensus.Proofs.ConfirmationSafety.JustifiedPin
 public import EthLib.Consensus.Proofs.ConfirmationSafety.PinMoveActive
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveBand
 public import EthLib.Consensus.Proofs.ConfirmationSafety.CoreFallBound
+public import EthLib.Consensus.Proofs.ConfirmationSafety.CoreDriftBound
 public import EthLib.Consensus.Proofs.ConfirmationSafety.PinMoveBranch
 public import EthLib.Consensus.Proofs.ConfirmationSafety.PinMoveCall
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveCharge

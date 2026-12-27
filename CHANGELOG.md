@@ -77,6 +77,19 @@ So the part of a window's reserve that pays for this loss is fixed, and the call
 - Changed: `segmentMembers_cover`, `walkMembers_cover`, `Execution.callInvariant_of_run`, `Execution.segmentMembers_cover_of_run` and `Execution.confirmedRoot_covers` take `coreFalls : .pq ≤ fork → CoreFallsWithin config checks J g fork`. The headline theorems supply it, so their own premises change only through `MemberObligations`.
 - Changed: `PinMove.member_moves` drops the premise `Estimated`, which it does not need.
 
+### Added: a number for the drift that a confirmed root must survive
+
+A confirmed root needs votes to spare for what balances and the core do over the next four epochs.
+The theorems assumed that the spare votes cover it, on every run from the source.
+From PQ the source and the honest set now give an amount that covers it, for every source that a run from genesis reaches.
+The headline theorems keep their premises, and a new mainnet form asks for that amount instead.
+
+- Added: `driftBound`, in `Consensus/Proofs/ForkChoice/FastConfirmation/DriftBound.lean`, that amount, with its parts `driftAt`, `driftMoves`, `driftBudget`, `driftChurn`, `driftTotal` and `coreMostLoss`, the facts `DriftFacts`, and `CoreDriftsWithin`, which says that it covers each source of a run.
+- Added: `PinMove.runDriftReserve_driftBound`, in `Consensus/Proofs/ConfirmationSafety/CoreDriftBound.lean`, which proves `RunDriftReserve` at `driftBound` from PQ, for a source on a run from genesis.
+- Added: `CallObligationsPriced`, whose members need an excess of at least `driftBound`, `CallObligationsPriced.obligations`, which gives `CallObligations`, and `Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_driftBound`.
+- Changed: `MemberObligations` and `CallObligations` are `MemberObligationsWith` and `CallObligationsWith` at `RunDriftReserve`. They mean the same as before.
+- Now public: `forkChoiceBalances_exists_of_computeProposerScore`, `score_sub_le` and `mem_unslashedBalancesOf_of_mem`, in `MarginDrift.lean`.
+
 ### Changed: the move charge of the pin covers one more epoch and any entry budget
 
 The bounds on what balances can move after a finalized state covered three epoch ends.
