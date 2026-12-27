@@ -987,6 +987,40 @@ Mainnet and minimal meet all of these but the first.
 
 `inflowWeights_le` is now `jointKeyWeights_le`, which also bounds the fall weights.
 
+## Izar's maximum raises the bound on consecutive core entry stalls
+
+A core update *stalls* when it ranks a nonempty list of entrants, validators that could join, and admits none of them.
+`Run.admits_mainnet` and `Run.admits_minimal` bound how many updates in a row can stall before one admits some validator.
+They do not say which validator that is, so one validator can wait longer.
+In a leak, an update that keeps core members admits nobody, and it is not a stall.
+
+The theorems assumed that no effective balance is above `MAX_EFFECTIVE_BALANCE_ELECTRA`, 2,048 ETH.
+From Izar an effective balance can be 8,192 ETH, so that need not be true.
+They now take a parameter `cap`, which bounds every effective balance in the update's input registry.
+
+An entrant costs at most three times `cap`, or `cap` when the core kept no member.
+The least churn is 128 ETH an epoch on mainnet and 64 ETH on minimal.
+So, from any carry, this many stalls are enough for the next update to admit someone, if it meets the theorems' premises (`coreEntry_figures`, each count less one):
+
+| `cap` | Mainnet | Mainnet, empty retained core | Minimal | Minimal, empty retained core |
+| --- | --- | --- | --- | --- |
+| 8,192 ETH, for a run from genesis | 191 | 63 | 383 | 127 |
+| 2,048 ETH, when no effective balance is higher | 47 | 15 | 95 | 31 |
+
+Old → new, on mainnet:
+
+```lean
+old: bounded : … → balance.toNat ≤ Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
+     late : 47 ≤ epochAt y - epochAt x ∨ (15 ≤ epochAt y - epochAt x ∧ …)
+new: cap : Nat
+     bounded : … → balance.toNat ≤ cap
+     late : 3 * cap ≤ (epochAt y - epochAt x + 1) * Config.mainnet.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat ∨
+       (cap ≤ (epochAt y - epochAt x + 1) * Config.mainnet.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat ∧ …)
+```
+
+No run that stalls this often is shown.
+`coreEntry_figures` gives the counts at both maxima, and no longer the ones at a churn of 384 ETH.
+
 ## Review files that are removed
 
 The `PqRing` and `KernelControls` targets hold review files.
@@ -3781,19 +3815,22 @@ That budget is below the first entrant's cost.
   `RankedWithEntrant.of_candidate` builds the witness from the computation, a retained core (`coreRetained`) shorter than `CORE_SIZE`, and an actual non-exiting candidate outside it.
 - `Run.carry_of_stalls` (item 1): from PQ, over a run whose epoch updates all stall, the carry is the first carry plus the churns of the epochs crossed.
   Each churn read is at least `MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA` when that floor is aligned.
-  Along a run from genesis, `RunBounded.coreEntry` keeps every carry below `3 * MAX_EFFECTIVE_BALANCE_ELECTRA` or at 0 (`CoreEntryWithin`).
-  With a positive cap, as on mainnet and minimal (2,048 ETH on both), that is strictly below 6,144 ETH (`CoreEntryWithin.lt`).
+  Along a run from genesis, `RunBounded.coreEntry` keeps every carry below `3 * MAX_EFFECTIVE_BALANCE_IZAR` or at 0 (`CoreEntryWithin`).
+  With a positive cap, as on mainnet and minimal (8,192 ETH on both), that is strictly below 24,576 ETH (`CoreEntryWithin.lt`).
 - `Run.admits_of_stalls` (item 2): after such a run, the successful update stage evaluated from the run's endpoint admits once the carry it reads plus its churn reaches `3 * B`, or `B` when its retained core is empty.
   It reads that update from its stage output, at its own epoch, candidates and retained core (`coreRetained`); it is the next epoch's update when the next slot crosses an epoch.
   Its premises are local to that update: the retained core is short, the update is ranked, and an actual non-exiting candidate lies outside the retained core.
   The conclusion names an index of the computed core outside the retained core it read.
   This holds in a leak too, since a leak with an empty retained core is a ranked update.
-- `Run.admits_mainnet` and `Run.admits_minimal`: an entrant is admitted after at most 47 stalls on mainnet and 95 on minimal, or 15 and 31 when the update's retained core is empty.
-  The churn floors come from each update's own churn read, through `getCoreEntryChurnLimit_ge` and the decided alignment, and the last update reads balances within the Electra cap.
+- `Run.admits_mainnet` and `Run.admits_minimal`: at a maximum of 2,048 ETH, 47 stalls on mainnet and 95 on minimal are enough for the next update to admit an entrant, or 15 and 31 when its retained core is empty.
+  The theorems now take the maximum as a parameter ([at Izar's maximum](#izars-maximum-raises-the-bound-on-consecutive-core-entry-stalls)).
+  The churn floors come from each update's own churn read, through `getCoreEntryChurnLimit_ge` and the decided alignment, and the last update reads effective balances within that maximum.
   They take any configuration in the family of `Config.mainnet` or `Config.minimal` (`Config.ScheduledFrom`, pq-orbit-swarm task 436), since those two never start PQ.
 - `coreEntry_figures` (item 3), decided: the least count of updates that reaches the cost from zero at a uniform rate.
-  At `B` = 2,048 ETH that is 16 updates at 384 ETH, 48 at 128 ETH and 96 at 64 ETH, and 6, 16 and 32 with an empty retained core.
-  A starting carry, a cheaper entrant or a higher churn each admit sooner.
+  At `B` = 2,048 ETH that is 48 updates at 128 ETH and 96 at 64 ETH, or 16 and 32 with an empty retained core.
+  At 8,192 ETH it is 192 and 384, or 64 and 128.
+  It also gave 16 updates at 384 ETH, or 6, which it no longer does.
+  A starting carry, a cheaper entrant or a higher churn can reach the cost sooner.
 - `rankedEntrants_ne_nil` (item 5, a bridge): the entrant list is non-empty when the retained core has fewer than `CORE_SIZE` members and a non-exiting candidate lies outside it.
   That candidate is a premise here.
   pq-orbit-swarm task 422's `Run.coreEntrant_of_decay` (EthLib PR 188, not yet landed) supplies one along a run, and this bridge should cite it once it lands.

@@ -35,6 +35,18 @@ The direct upgrade records none, so the theorem now covers it.
 
 - Changed: `upgradeBalanceReplay_electra_nil`, in `Consensus/Proofs/DirectSafety/Apriori/Assembly.lean`, takes only the fork premise and the successful replay. `within` and the premise that `processUpgrades` succeeds are gone; a caller drops both arguments.
 
+### Changed: Izar's maximum raises the bound on consecutive core entry stalls
+
+A core update stalls when it ranks a nonempty list of entrants, validators that could join, and admits none of them.
+`Run.admits_mainnet` and `Run.admits_minimal` bound how many updates in a row can stall before one admits some validator.
+They do not say which validator that is, so one validator can wait longer.
+They assumed that no effective balance is above 2,048 ETH, but from Izar one can be 8,192 ETH.
+At that maximum, 191 prior stalls suffice on mainnet instead of 47, and 383 on minimal instead of 95.
+When the core kept no member, 63 suffice instead of 15, and 127 instead of 31.
+
+- Changed: both theorems, in `Consensus/Proofs/CoreEntryProgress.lean`, take a bound `cap` on the effective balances of the update's input registry, and `late` asks that the least churns of the run and one more epoch reach three times `cap`, or `cap` with an empty retained core. A caller passes 8,192 ETH for a run from genesis. A caller whose effective balances are at most 2,048 ETH passes that as `cap` and keeps 47, 15, 95 and 31.
+- Changed: `coreEntry_figures` (same file) gives the counts at both maxima through `LeastUpdates`. The counts at a churn of 384 ETH are gone.
+
 ### Changed: the honest core quorum charges surplus only below the maximum
 
 The opening surplus is the balance that a validator holds above its effective balance and the upward band, 1.25 ETH on mainnet.
