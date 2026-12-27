@@ -166,7 +166,7 @@ theorem proposer_price_mainnet :
 
 #print axioms proposer_price_mainnet
 
-/-- **A sensitivity taking `blockCredits` at most 1,518.01 ETH: a 32 ETH core gets no share.**
+/-- **A sensitivity at 1,518.01 ETH of block rewards: a 32 ETH core gets no share.**
 
 That holds even with no carry.
 
@@ -176,7 +176,7 @@ Its arithmetic gives 1,518.01 ETH over the two-epoch window, against task 459's 
 
 That is the figure of `proposerTight_mainnet`.
 
-This row is a sensitivity row, not a proved price: it takes `B` at that figure.
+`B` stands for the block rewards in `Cred`. The row takes it at that figure, and the rest as zero.
 
 A capped core needs 70.4%, and 70.5% at the carry bound. -/
 theorem proposer_price_492 :

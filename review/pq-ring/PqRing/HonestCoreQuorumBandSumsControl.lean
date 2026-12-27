@@ -95,19 +95,15 @@ theorem table :
   rw [hB, hPen]
   decide +kernel
 
-/-- **Sensitivity, `blockCredits` at most 1518006697984 Gwei: a 32 ETH core needs 77.27%.**
+/-- **Sensitivity, 1518006697984 Gwei of block rewards: a 32 ETH core needs 77.27%.**
 
 The figure is `Run.proposerCredits_le_attesting_cap` over two epochs at `U = 1,036`, 1,518.01 ETH.
 
-That bounds actual reward events, while `blockCredits` sums task 457's `flagCredit`.
+That theorem bounds the rewards that a run's blocks pay, which are a part of `Cred`.
 
-The proved comparison is `credit ≤ flagCredit`, so this price does not bound `blockCredits`.
+The row takes the figure as given, and the rest of `Cred` as zero.
 
-The row takes the figure as given, so it does not use task 459's four-orbit coverage.
-
-Read as a proposer price alone, it takes no position newly slashed.
-
-The bound of `flagCredit` by this price is task 504's.
+So it counts no reward for a slashing.
 
 The 32 ETH core needs 5,539, 5,581 and 6,043 members at carry 0, 2,048 ETH and 24,576 ETH.
 
