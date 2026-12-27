@@ -4133,7 +4133,7 @@ With no slashing, no cheap booking and no carry, at `p = 16 ETH`, the draws fill
 
 | Caps per epoch | Validators per epoch | N = 8,192 | N = 100,000 |
 |---|---|---|---|
-| 512 + 256 ETH (this base, Electra's maximum effective balance of 2,048 ETH) | 48 | 170 epochs (about 18 hours) | 2,082 epochs (about 9.3 days) |
+| 2,048 + 1,024 ETH (Izar's maximum effective balance of 8,192 ETH) | 192 | 42 epochs (about 4.5 hours) | 520 epochs (about 2.3 days) |
 
 These are worst cases, when the attesting set holds its maximum total; each block's slashings remove at most 80 more.
 `candidateHorizon_mainnet` checks the figures from `pinExitChurn` and `pinConsolidationChurn`, so a cap change breaks it.
@@ -4552,6 +4552,7 @@ The steady 512-compounding row is positive at depth 2 and 90%, but its reserve i
 - **Changed:** `EntryCreditControl` now banks `min(2 · 2,048, 2,048) = 2,048` ETH for two departures of 2,048 ETH (4,096 ETH under the old bank), and ranks a 257 ETH candidate at a deficit of 1,791 ETH (7,935 ETH under the old rank).
   Its spend is `2,048 + 257 = 2,305` ETH.
 - **Changed:** `TargetExitControl`'s PQ half keeps credentials whose bytes 1 and 2 hold 8,192: `pqTarget_cap_2048` shows the cap is 2,048 ETH, and `pq_target_active_at_2048` that the consolidation raises the balance to 8,192 ETH and the effective balance only to 2,048 ETH.
+  From Izar the record stores the maximum, so they are now `pqTarget_cap_8192` and `pq_target_active_at_8192`, both at 8,192 ETH.
 - **Changed:** `BoundaryControl` and `NoMergeControl` hold their validators at 2,048 ETH, the cap of the draws; `DrawSyncControl`'s `pqV` is at the Electra cap; `RetainedGain.mainnet_core_headroom` is 0 for a core of 2,048 ETH members, from 37,748,736 ETH.
 - **Retired:** `StoredCapCrossingControl`, whose state needs a stored cap.
   `reservedReplay_upgrades_storedCap_fails` showed that `reservedReplay_upgrades` needs `within`; with no stored cap that witness is gone, and `within` stays, since the upgrade still exits unregistered validators.
