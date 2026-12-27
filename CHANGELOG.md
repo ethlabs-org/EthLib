@@ -102,6 +102,8 @@ A confirmed root needs votes to spare for what balances and the core do over the
 The theorems assumed that the spare votes cover it, on every run from the source.
 From PQ the source and the honest set now give an amount that covers it, for every source that a run from genesis reaches.
 The headline theorems keep their premises, and a new mainnet form asks for that amount instead.
+That form also asks for a genesis registry of at most `2^20` validators and a horizon below `2^30` epochs, not for room in the anchor's registry.
+A caller that knows only the room of its anchor passes `CallObligationsPriced.obligations` to `Execution.confirmedWalk_end_on_honest_heads_pq_mainnet`.
 
 - Added: `driftBound`, in `Consensus/Proofs/ForkChoice/FastConfirmation/DriftBound.lean`, that amount, with its parts `driftAt`, `driftMoves`, `driftBudget`, `driftChurn`, `driftTotal` and `coreMostLoss`, the facts `DriftFacts`, and `CoreDriftsWithin`, which says that it covers each source of a run.
 - Added: `PinMove.runDriftReserve_driftBound`, in `Consensus/Proofs/ConfirmationSafety/CoreDriftBound.lean`, which proves `RunDriftReserve` at `driftBound` from PQ, for a source on a run from genesis.

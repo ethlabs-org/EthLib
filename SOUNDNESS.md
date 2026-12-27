@@ -7379,6 +7379,7 @@ From PQ, `PinMove.runDriftReserve_driftBound` proves it at `driftBound`, which t
 `CallObligationsPriced` asks each member's excess to be at least `driftBound`, and `CallObligationsPriced.obligations` derives `CallObligations` from it.
 It replaces only `RunDriftReserve`: the other assumptions of `MemberObligations` stay, among them `EarlyJustifiedReadsSource` and the source window reserve.
 `Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_driftBound` takes this form; the other headline theorems keep the assumption.
+It also takes a genesis registry of at most `2^20` validators and a horizon below `2^30` epochs in place of `AnchorRegistryRoom`.
 `runDriftReserve_of_within` in `MarginDrift.lean` splits `RunDriftReserve` into two assumptions on the same runs.
 `RunFallWithin` bounds the falls of the unslashed active balances of any set of honest validators, each counted alone.
 Those falls come from exits already scheduled, consolidations of honest sources, inactivity penalties and downward hysteresis.

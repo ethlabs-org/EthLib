@@ -803,7 +803,11 @@ CallObligationsPriced:         driftBound config J source ≤ shift
 
 `CallObligationsPriced.obligations` gives the first from the second, for each PQ form of the theorem.
 `Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_driftBound` is the mainnet theorem with the second.
-It replaces only this assumption: `EarlyJustifiedReadsSource`, the window reserve and the other obligations of a call stay.
+Among the obligations of a call it replaces only this one: `EarlyJustifiedReadsSource`, the window reserve and the others stay.
+That theorem also derives the anchor's registry room, from a genesis registry of at most `2^20` validators and a horizon below `2^30` epochs.
+It needs no bound on the anchor's epoch: the calls come after it, and honest stores stay within the horizon.
+The two bounds give the room, but the room does not give them.
+A caller that knows only the room uses `CallObligationsPriced.obligations` with the form that takes `room`.
 The second form is sufficient, not necessary: a smaller excess can still meet the reserve.
 
 The bound is the largest over the next four epoch ends. For each it adds:

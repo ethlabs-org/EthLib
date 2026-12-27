@@ -1706,6 +1706,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
 
 Each walked member's excess has to be at least `driftBound`, which the source and `J` give.
 
+It also derives the anchor's registry room from the run from genesis.
+
 The rest is as in `confirmedWalk_end_on_honest_heads_pq_mainnet`.
 
 `CallObligationsPriced.obligations` gives the same for every other form from PQ. -/
@@ -1748,8 +1750,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_driftBound
     (sync : e.Synchronous Δ) (delaySmall : Δ < 9000) (admitted : BlocksAdmitted e 0 Δ limit)
     (votes : ValidatedDutyVotes (e := e) limit) (prompt : Prompt e limit)
     (windows : AssignmentWindowAgreement (e := e) limit)
-    -- An assumption on the anchor: its registry leaves room up to the horizon.
-    (room : AnchorRegistryRoom Preset.mainnet anchorState horizon)
+    -- The genesis registry has at most `2^20` validators, and the horizon is below `2^30` epochs.
+    (genesisSize : g.state.validators.data.size ≤ 2 ^ 20) (small : horizon.toNat < 2 ^ 30)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
     -- An assumption on the anchor: no honest validator is slashed in its state.
@@ -1808,6 +1810,23 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_driftBound
     PinSlashOver (e := e) g limit margin u events i ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys := by
+  -- A receiver after the limit is not asked about, so a late following slot is vacuous.
+  by_cases late : limit < following.toNat
+  · exact .inl (.inl fun _ _ _ _ low high _ _ =>
+      absurd (low.trans high) (Nat.not_le_of_lt late))
+  -- Otherwise the call is by the limit, so its epoch is within the horizon.
+  have bound : T n ≤ limit :=
+    (callTime_le_following atSlots calls.1 slotOk nextOk followingOk).trans (Nat.le_of_not_lt late)
+  obtain ⟨called, -, calledOk, calledAt, -, -⟩ := atSlots i n calls.1
+  -- The anchor is before the first call's epoch, so it is within the horizon too.
+  have anchorWithin : getCurrentEpoch anchorState ≤ horizon := by
+    have within := bounded u caller n (computeEpochAtSlot Preset.mainnet called) bound
+      (by simp [Store.getCurrentStoreEpoch, calledOk, bind, Except.bind, pure, Except.pure])
+    refine UInt64.le_trans (UInt64.le_of_lt anchorEpochBefore) (UInt64.le_trans ?_ within)
+    rw [UInt64.le_iff_toNat_le]
+    exact epoch_le_of_slot_le _ _ (by omega)
+  have room : AnchorRegistryRoom Preset.mainnet anchorState horizon :=
+    .of_genesis_mainnet genesis pre genesisSize anchorWithin small
   have delays : config.UpgradeDelayFits := by
     obtain ⟨-, -, _, _, _, _, _, _, _, _, _, rfl⟩ := scheduled
     exact ⟨Config.upgradeDelayFits_mainnet.1, Config.upgradeDelayFits_mainnet.2⟩
