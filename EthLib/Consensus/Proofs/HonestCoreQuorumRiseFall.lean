@@ -719,38 +719,56 @@ The scores at `x` are at most `bound`, and the eligible weight of `K` positions 
 
 The registry of `x` leaves room for the deposits up to `horizon`, two epochs or more past `x`.
 
-At each state from `x` the base-reward total is at least `T > 0`.
+At each state until epoch `x + 2` the base-reward total is at least `T > 0`.
 
 There the previous set has at most `U ≥ 1` candidates a seat. -/
 theorem penaltiesWithin_of_genesis {g : ForkedBeaconState preset} {x : BeaconState preset .pq}
+    -- A run from a genesis state reaches `x`.
     (genesis : Genesis config checks g) (history : Run config checks g ⟨.pq, x⟩)
+    -- An exit takes effect after the seeds that are already fixed.
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- The registry has room for the deposits until `horizon`, two epochs or more past `x`.
     {horizon : Epoch} (room : AnchorRegistryRoom preset x horizon)
     (inHorizon : (getCurrentEpoch x).toNat + 2 ≤ horizon.toNat)
+    -- The scores at `x` are at most `bound`. The next four premises end at epoch `x + 2`.
     {K bound E O T U : Nat} (scored : ScoresAtMost bound ⟨.pq, x⟩) (positive : 0 < T)
+    -- Any `K` validators have an eligible weight of at most `E`.
     (weight : ∀ {m : ForkedBeaconState preset}, Run config checks ⟨.pq, x⟩ m →
+      (getCurrentEpoch m.state).toNat ≤ (getCurrentEpoch x).toNat + 2 →
       ∀ S : Finset ValidatorIndex, S.card ≤ K →
         ∑ v ∈ S, Apriori.Internal.eligibleWeight m.state v.toNat ≤ E)
+    -- They weigh at most `O` in the previous orbit.
     (orbitLe : ∀ {m : ForkedBeaconState preset}, Run config checks ⟨.pq, x⟩ m →
+      (getCurrentEpoch m.state).toNat ≤ (getCurrentEpoch x).toNat + 2 →
       ∀ S : Finset ValidatorIndex, S.card ≤ K → ∀ (late : .pq ≤ m.fork) set,
         getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
           orbitWeight m.state set (S.image UInt64.toNat) ≤ O)
+    -- The total stake that sets the base reward is at least `T`.
     (floor : ∀ {m : ForkedBeaconState preset}, Run config checks ⟨.pq, x⟩ m →
+      (getCurrentEpoch m.state).toNat ≤ (getCurrentEpoch x).toNat + 2 →
       ∀ total, getBaseRewardTotal config m.state = .ok total → T ≤ total.toNat)
+    -- The previous orbit was drawn from at most `U` candidates a seat.
     (uplift : ∀ {m : ForkedBeaconState preset}, Run config checks ⟨.pq, x⟩ m →
+      (getCurrentEpoch m.state).toNat ≤ (getCurrentEpoch x).toNat + 2 →
       ∀ (late : .pq ≤ m.fork) set,
         getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
           set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size) :
+    -- Then `K` unslashed validators pay at most two epoch prices.
     PenaltiesWithin config checks x K (2 * epochPenaltyPrice preset config E O T U bound 2) := by
   intro t tail high events replayed within S card inside unslashed
+  -- A state from which the tail goes on is in the window too.
+  have early : ∀ {m : ForkedBeaconState preset}, Run config checks m ⟨.pq, t⟩ →
+      (getCurrentEpoch m.state).toNat ≤ (getCurrentEpoch x).toNat + 2 := fun rest =>
+    Nat.le_trans (UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps rest.chainSteps)) within
   have sum := Run.penalties_sum_le_of_room genesis history tail lookahead room
     (UInt64.le_iff_toNat_le.mpr (by omega)) replayed S inside (fun v member flagged => by
       unfold slashedFlagAt at flagged
       obtain ⟨w, found, isSlashed⟩ := Option.map_eq_some_iff.mp flagged
       rw [unslashed v member w found] at isSlashed
       cases isSlashed)
-    scored positive (fun pre _ _ => weight pre S card) (fun pre _ _ => orbitLe pre S card)
-    (fun pre _ _ => floor pre) (fun pre _ _ => uplift pre)
+    scored positive (fun pre rest _ => weight pre (early rest) S card)
+    (fun pre rest _ => orbitLe pre (early rest) S card)
+    (fun pre rest _ => floor pre (early rest)) (fun pre rest _ => uplift pre (early rest))
   have epochs : epochAt (⟨.pq, t⟩ : ForkedBeaconState preset) -
       epochAt (⟨.pq, x⟩ : ForkedBeaconState preset) ≤ 2 := by
     simp only [epochAt]
@@ -765,20 +783,30 @@ The previous orbit has at most `ORBIT_SIZE` members, so `O` is `ORBIT_SIZE` caps
 
 That is task 459's `eligibleWeight_le_max`. -/
 theorem penaltiesWithin_card {g : ForkedBeaconState preset} {x : BeaconState preset .pq}
+    -- A run from a genesis state reaches `x`.
     (genesis : Genesis config checks g) (history : Run config checks g ⟨.pq, x⟩)
+    -- The caps of the preset are in order.
     (caps : CapOrder preset)
     -- Balances from `x` on are within Izar's maximum only if that is at least Electra's.
     (raised : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    -- An exit takes effect after the seeds that are already fixed.
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- The registry has room for the deposits until `horizon`, two epochs or more past `x`.
     {horizon : Epoch} (room : AnchorRegistryRoom preset x horizon)
     (inHorizon : (getCurrentEpoch x).toNat + 2 ≤ horizon.toNat)
+    -- The scores at `x` are at most `bound`. The next two premises end at epoch `x + 2`.
     {K bound T U : Nat} (scored : ScoresAtMost bound ⟨.pq, x⟩) (positive : 0 < T)
+    -- The total stake that sets the base reward is at least `T`.
     (floor : ∀ {m : ForkedBeaconState preset}, Run config checks ⟨.pq, x⟩ m →
+      (getCurrentEpoch m.state).toNat ≤ (getCurrentEpoch x).toNat + 2 →
       ∀ total, getBaseRewardTotal config m.state = .ok total → T ≤ total.toNat)
+    -- The previous orbit was drawn from at most `U` candidates a seat.
     (uplift : ∀ {m : ForkedBeaconState preset}, Run config checks ⟨.pq, x⟩ m →
+      (getCurrentEpoch m.state).toNat ≤ (getCurrentEpoch x).toNat + 2 →
       ∀ (late : .pq ≤ m.fork) set,
         getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
           set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size) :
+    -- Then `K` unslashed validators pay at most two epoch prices.
     PenaltiesWithin config checks x K
       (2 * epochPenaltyPrice preset config (K * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat)
         (config.ORBIT_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) T U bound 2) := by
@@ -790,8 +818,8 @@ theorem penaltiesWithin_card {g : ForkedBeaconState preset} {x : BeaconState pre
   intro t tail
   refine penaltiesWithin_of_genesis (K := K) (E := K * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat)
     (O := config.ORBIT_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) genesis history
-    lookahead room inHorizon scored positive (fun {m} run S card => ?_)
-    (fun {m} run S _ late set read => orbitWeight_le_orbitSize genesis (history.append run) caps
+    lookahead room inHorizon scored positive (fun {m} run _ S card => ?_)
+    (fun {m} run _ S _ late set read => orbitWeight_le_orbitSize genesis (history.append run) caps
       (fun _ => raised) late read _) floor uplift tail
   · calc ∑ v ∈ S, Apriori.Internal.eligibleWeight m.state v.toNat
         ≤ ∑ _v ∈ S, preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat :=

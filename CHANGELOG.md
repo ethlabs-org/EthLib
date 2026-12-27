@@ -26,6 +26,15 @@ The 79.85% on record took the credits as given.
 - Added: `Run.newlySlashed_card_le`, in `Consensus/Proofs/SlashingCount.lean`. From PQ a run slashes at most 80 validators a block on mainnet.
 - Added: `Run.slashingRewards_le` (same file). The slashing rewards of a run are at most 1 / 4,096 of each slashed validator's effective balance just before its slashing.
 
+### Changed: the bound on a core's penalties asks for its premises over two epochs only
+
+`PenaltiesWithin` bounds what validators pay in the two epochs after a state.
+Its proof took a floor on the total stake, and a limit on the candidates for each orbit seat, on every run from that state.
+A long run of empty slots leaks stake and ejects validators, so a floor such as 34 million ETH cannot hold on every such run.
+They now end two epochs after the state.
+
+- Changed: `penaltiesWithin_of_genesis` and `penaltiesWithin_card`, in `Consensus/Proofs/HonestCoreQuorumRiseFall.lean`. `floor` and `uplift` ask only of states whose epoch is at most two after `x`'s, and in the first theorem so do `weight` and `orbitLe`. A caller with the old premises discards the new hypothesis.
+
 ### Changed: the core window bounds of fast confirmation skip runs that slash honest validators
 
 Some assumptions of the fast confirmation rule bound stake on every run from a source state.
