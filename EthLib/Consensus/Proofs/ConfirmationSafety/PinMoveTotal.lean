@@ -106,7 +106,7 @@ private theorem paid_le (setup : Setup history state) {m y : ForkedBeaconState p
   omega
 
 /-- The largest of some balances, by count, bound the sum over any set of that size. -/
-private theorem sum_le_top (S : Finset ℕ) {count : ℕ}
+theorem sum_le_top (S : Finset ℕ) {count : ℕ}
     (inside : ∀ i ∈ S, i < fin.validators.data.size) (few : S.card ≤ count) :
     ∑ i ∈ S, pinReachedBalance fin i ≤ pinTopBalances fin count := by
   classical
@@ -178,7 +178,10 @@ theorem stepEarned_eq (i : ℕ) {x y : ForkedBeaconState preset} (step : Step co
 theorem gains_le (setup : Setup history state) {y : ForkedBeaconState preset}
     (run : Run config checks ⟨.pq, fin⟩ y)
     (short : (getCurrentEpoch y.state).toNat ≤ (getCurrentEpoch state).toNat + 1) {i : ℕ}
-    (inside : i < fin.validators.data.size) :
+    -- The validator is in the registry of `fin`.
+    (inside : i < fin.validators.data.size)
+    -- No orbit that the window writes holds the validator at a later end.
+    (apart : Apart run i) :
     runSum (stepGain i) run ≤ pinOwnGain (Nat.le_refl _) fin
       (pinFloor config (Nat.le_refl _) state fin) (pinDepth state fin - 1) i := by
   have shallow := setup.shallow
@@ -187,7 +190,7 @@ theorem gains_le (setup : Setup history state) {y : ForkedBeaconState preset}
       (getCurrentEpoch state).toNat + 1 - (getCurrentEpoch fin).toNat := by
     unfold pinDepth
     omega
-  have votes := (own_votes setup run (ends := pinDepth state fin - 1) inside (by omega) (by omega)
+  have votes := (own_votes setup run (ends := pinDepth state fin - 1) inside (by omega) apart
     fun {m} pre _ lt total based => floor_le_total setup pre (by
       have := UInt64.lt_iff_toNat_lt.mp lt
       omega) based).1
@@ -287,7 +290,8 @@ theorem whistle_total (setup : Setup history state) (estimated : Estimated confi
       ∑ i ∈ Finset.range fin.validators.data.size, pinOwnGain (Nat.le_refl _) fin
         (pinFloor config (Nat.le_refl _) state fin) (pinDepth state fin - 1) i :=
     (Finset.sum_le_sum fun i member =>
-      gains_le setup pre (by dsimp only; omega) (insideB i member)).trans
+      gains_le setup pre (by dsimp only; omega) (insideB i member)
+        (Apart.of_short (by dsimp only; omega))).trans
         (Finset.sum_le_sum_of_subset fun i member => Finset.mem_range.mpr (insideB i member))
   have sharedB : ∑ i ∈ B, runSum (stepShared i) pre ≤
       pinPaid config (Nat.le_refl _) state fin (pinDepth state fin - 1) +

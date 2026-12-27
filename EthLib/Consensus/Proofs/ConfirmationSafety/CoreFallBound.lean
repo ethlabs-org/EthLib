@@ -103,12 +103,14 @@ theorem coreMember_fall {k : ℕ}
     -- The validator is active at the source's epoch.
     {v : ValidatorIndex} (active : isActiveAt source (getCurrentEpoch source) v.toNat = true)
     -- An honest validator is unslashed at the end.
-    (clean : v ∈ J → (slashedFlagAt y v.toNat).getD false = false) :
+    (clean : v ∈ J → (slashedFlagAt y v.toNat).getD false = false)
+    -- No orbit that the window writes holds it at a later end.
+    (apart : Apart run v.toNat) :
     -- Its effective balance falls by at most the price.
     balanceAt source v.toNat - balanceAt y v.toNat ≤
       coreMemberLoss config J (Nat.le_refl _) source k v := by
   have shallow := setup.shallow
-  obtain ⟨m, z, pre, ok, tail, -, next, same⟩ := last_end run (by dsimp only; omega)
+  obtain ⟨m, z, pre, ok, tail, joined, next, same⟩ := last_end run (by dsimp only; omega)
   obtain ⟨mf, m⟩ := m
   obtain ⟨zf, z⟩ := z
   obtain rfl : mf = .pq := fork_eq_pq_of_le (Setup.pq pre)
@@ -120,7 +122,12 @@ theorem coreMember_fall {k : ℕ}
   have present := (present_of_active setup (Nat.le_refl _) (by omega) active).mono
     (sooner := (getCurrentEpoch z).toNat) (by omega)
   have moves := (member_moves setup pre ok (by omega) (by omega)
-    (UInt64.lt_iff_toNat_lt.mpr (by omega)) inside present).2
+    (UInt64.lt_iff_toNat_lt.mpr (by omega)) inside present fun first second closed lt far =>
+      apart first (second.append tail) (by rw [joined, closed, Run.append_assoc])
+        (UInt64.lt_iff_toNat_lt.mpr (by
+          have := UInt64.lt_iff_toNat_lt.mp lt
+          dsimp only at this ⊢
+          omega)) far).2
   have net := (pre.snoc (.slot ok)).effectiveAt_sub_le_keyEndFall (Nat.le_refl _) v.toNat
   have slashed := slashings_le (J := J) setup (pre.snoc (.slot ok)) (by dsimp only; omega) inside
     fun honest => by
@@ -238,6 +245,11 @@ theorem runUpdateFallWithin_coreFall
     epochsLater_epoch (by omega) reached
   have setup : Setup history (epochsLater source k) :=
     { genesis, caps, activation, order, window, bands, delays, delay, twoSlots, seed, vector, apart
+      seedReach := by
+        have : 3 ≤ preset.MAX_SEED_LOOKAHEAD.toNat := seed
+        rw [later]; omega
+      delayReach := by rw [later]; omega
+      vectorReach := by rw [later]; omega
       positive := history.epoch_pos_of_altair genesis (show Fork.altair ≤ Fork.pq by decide)
       call := by rw [later]; omega
       shallow := by rw [later]; omega
@@ -261,6 +273,6 @@ theorem runUpdateFallWithin_coreFall
     unfold coreSetAt
     split at member <;> simp_all
   exact coreMember_fall setup aligned params whole (by rw [later]; exact reached) ends
-    active (clean v)
+    active (clean v) (Apart.of_short (by dsimp only; omega))
 
 end EthLib.Consensus.PinMove

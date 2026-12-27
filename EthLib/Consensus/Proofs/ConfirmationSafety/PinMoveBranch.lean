@@ -200,36 +200,54 @@ theorem debit_le (setup : Setup history state) {y last : BeaconState preset .pq}
 
 Either the branch ends by the call's epoch, or an earlier state of it holds those cores.
 
-A core member of `fin` has its own terms, and any other validator has shares `up` and `down`.
+`own` are core members of `fin` that no later orbit holds, and each has its own terms.
+
+Any other validator has shares `up` and `down`, as an entrant.
 
 Each also has its share of the landings, its other shared credits `sh`, and its penalties. -/
 theorem branch_moves (setup : Setup history state) (estimated : Estimated config state fin)
+    -- Each core update of the window reads a churn of at most `churn`.
+    {churn : ℕ} (limited : LimitsWithin config checks state fin churn)
+    -- The outside terms of the entrants skip `skip`.
+    {own skip : Finset ValidatorIndex} (skipped : skip ⊆ own)
+    -- The validators of `own` are core members of `fin`.
+    (held : own ⊆ heldCoreSets fin (Nat.le_refl _))
     {split last call : BeaconState preset .pq}
     (fromFin : Run config checks ⟨.pq, fin⟩ ⟨.pq, split⟩)
     (run : Run config checks ⟨.pq, split⟩ ⟨.pq, last⟩)
     (low : (getCurrentEpoch last).toNat ≤ (getCurrentEpoch call).toNat)
     (high : (getCurrentEpoch call).toNat ≤ (getCurrentEpoch state).toNat + 1)
     (K : Finset ValidatorIndex)
+    -- A core member of `fin` that is not in `own` came back by one of the last two updates.
     (support : ((getCurrentEpoch last).toNat ≤ (getCurrentEpoch state).toNat ∧
-        K ⊆ heldCoreSets last (Nat.le_refl _)) ∨
-      ∀ m : BeaconState preset .pq, Nonempty (Run config checks ⟨.pq, split⟩ ⟨.pq, m⟩) →
-        Nonempty (Run config checks ⟨.pq, m⟩ ⟨.pq, last⟩) →
+        K ⊆ heldCoreSets last (Nat.le_refl _) ∧
+          ∀ v ∈ K, v ∈ heldCoreSets fin (Nat.le_refl _) → v ∈ own) ∨
+      ∀ (m : BeaconState preset .pq) (head : Run config checks ⟨.pq, split⟩ ⟨.pq, m⟩)
+        (rest : Run config checks ⟨.pq, m⟩ ⟨.pq, last⟩), run = head.append rest →
         (getCurrentEpoch m).toNat + 1 = (getCurrentEpoch last).toNat →
-          K ⊆ heldCoreSets m (Nat.le_refl _)) :
+          K ⊆ heldCoreSets m (Nat.le_refl _) ∧
+            ∀ v ∈ K, v ∈ heldCoreSets fin (Nat.le_refl _) → v ∈ own ∨
+              (getCurrentEpoch fin).toNat + 2 ≤ (getCurrentEpoch m).toNat ∧
+                v ∈ coreSetAt m (Nat.le_refl _) (getCurrentEpoch m + 1) ∧
+                v ∉ coreSetAt m (Nat.le_refl _) (getPreviousEpoch m))
+    -- No orbit that the window writes holds a validator of `own` at a later end.
+    (apart : ∀ v ∈ K, v ∈ own → Apart (fromFin.append run) v.toNat) :
     ∃ up down sh : ValidatorIndex → ℕ,
       (∀ v ∈ K,
-        run.keyEndRise v.toNat ≤ (if v ∈ heldCoreSets fin (Nat.le_refl _) then
+        run.keyEndRise v.toNat ≤ (if v ∈ own then
             pinMemberRise config (Nat.le_refl _) state fin (pinDepth state fin - 1) v.toNat
             else up v) + pinInflowShare call fin v.toNat + sh v ∧
-        run.keyEndFall v.toNat ≤ (if v ∈ heldCoreSets fin (Nat.le_refl _) then
+        run.keyEndFall v.toNat ≤ (if v ∈ own then
             pinMemberFall config (Nat.le_refl _) state fin (pinDepth state fin - 1) v.toNat
             else down v) + duePenalty state fin v + newPenalty fin last v) ∧
       ∑ v ∈ K, sh v ≤
         pinSharedRise config (Nat.le_refl _) state fin (pinDepth state fin - 1) ∧
-      ∑ v ∈ K.filter (· ∉ heldCoreSets fin (Nat.le_refl _)), up v ≤
-        (pinEntrantMoves config (Nat.le_refl _) state fin (pinDepth state fin - 1)).1 ∧
-      ∑ v ∈ K.filter (· ∉ heldCoreSets fin (Nat.le_refl _)), down v ≤
-        (pinEntrantMoves config (Nat.le_refl _) state fin (pinDepth state fin - 1)).2 := by
+      -- The entrants' rises are within `entrantMoves`.
+      ∑ v ∈ K.filter (· ∉ own), up v ≤
+        (entrantMoves config (Nat.le_refl _) state fin (pinDepth state fin - 1) churn skip).1 ∧
+      -- So are their falls.
+      ∑ v ∈ K.filter (· ∉ own), down v ≤
+        (entrantMoves config (Nat.le_refl _) state fin (pinDepth state fin - 1) churn skip).2 := by
   classical
   have shallow := setup.shallow
   have callLow := setup.call
@@ -260,53 +278,69 @@ theorem branch_moves (setup : Setup history state) (estimated : Estimated config
       Run.keyEndFall_append]
     omega
   -- The cores come from a start of that run, within the call's epoch.
-  obtain ⟨x, part, rest, parts, inWindow, held⟩ : ∃ (x : BeaconState preset .pq)
+  obtain ⟨x, part, rest, parts, inWindow, cores, back⟩ : ∃ (x : BeaconState preset .pq)
       (part : Run config checks ⟨.pq, fin⟩ ⟨.pq, x⟩) (rest : Run config checks ⟨.pq, x⟩ ⟨.pq, y⟩),
       r = part.append rest ∧ (getCurrentEpoch x).toNat ≤ (getCurrentEpoch state).toNat ∧
-        K ⊆ heldCoreSets x (Nat.le_refl _) := by
-    rcases support with ⟨inside, held⟩ | held
-    · refine ⟨y, r, .nil, rfl, by omega, ?_⟩
+        K ⊆ heldCoreSets x (Nat.le_refl _) ∧
+          ∀ v ∈ K, v ∈ heldCoreSets fin (Nat.le_refl _) → v ∈ own ∨
+            (getCurrentEpoch fin).toNat + 2 ≤ (getCurrentEpoch x).toNat ∧
+              v ∈ coreSetAt x (Nat.le_refl _) (getCurrentEpoch x + 1) ∧
+              v ∉ coreSetAt x (Nat.le_refl _) (getPreviousEpoch x) := by
+    rcases support with ⟨inside, cores, back⟩ | support
+    · refine ⟨y, r, .nil, rfl, by omega, ?_, fun v inK old => .inl (back v inK old)⟩
       rw [← held_same_epoch setup.window tail (by omega)]
-      exact held
-    · exact ⟨m, pre, Run.nil.snoc (.slot ok), rfl, early,
-        held m ⟨head⟩ ⟨(Run.nil.snoc (.slot ok)).append tail⟩ (by omega)⟩
+      exact cores
+    · obtain ⟨cores, back⟩ :=
+        support m head ((Run.nil.snoc (.slot ok)).append tail)
+          (by rw [joined, Run.append_assoc]; rfl) (by omega)
+      exact ⟨m, pre, Run.nil.snoc (.slot ok), rfl, early, cores, back⟩
   obtain ⟨up, down, others, ups, downs⟩ : ∃ up down : ValidatorIndex → ℕ,
-      (∀ v ∈ K, v ∉ heldCoreSets fin (Nat.le_refl _) →
+      (∀ v ∈ K, v ∉ own →
         (∃ o, fin.validators.data[v.toNat]? = some o ∧ o.slashed = false) ∧
-        Present config ⟨.pq, fin⟩ v.toNat ((getCurrentEpoch fin).toNat + 3) ∧
+        Present config ⟨.pq, fin⟩ v.toNat ((getCurrentEpoch state).toNat + 1) ∧
         r.keyEndRise v.toNat ≤ up v + runSum (stepShared v.toNat) r ∧
         r.keyEndFall v.toNat ≤ down v + runSum (stepDebit v.toNat) r) ∧
-      ∑ v ∈ K.filter (· ∉ heldCoreSets fin (Nat.le_refl _)), up v ≤
-        (pinEntrantMoves config (Nat.le_refl _) state fin (pinDepth state fin - 1)).1 ∧
-      ∑ v ∈ K.filter (· ∉ heldCoreSets fin (Nat.le_refl _)), down v ≤
-        (pinEntrantMoves config (Nat.le_refl _) state fin (pinDepth state fin - 1)).2 := by
+      ∑ v ∈ K.filter (· ∉ own), up v ≤
+        (entrantMoves config (Nat.le_refl _) state fin (pinDepth state fin - 1) churn skip).1 ∧
+      ∑ v ∈ K.filter (· ∉ own), down v ≤
+        (entrantMoves config (Nat.le_refl _) state fin (pinDepth state fin - 1) churn skip).2 := by
     by_cases several : 2 ≤ pinDepth state fin - 1
-    · obtain ⟨E, up, down, cover, facts, ups, downs⟩ := entrants_total setup estimated several pre
-        ok early short crossM part rest parts inWindow
-      have sub : K.filter (· ∉ heldCoreSets fin (Nat.le_refl _)) ⊆ E := fun v member => by
+    · obtain ⟨E, up, down, cover, returns, facts, ups, downs⟩ := entrants_total setup estimated
+        limited skipped several pre ok early short crossM part rest parts inWindow
+      have sub : K.filter (· ∉ own) ⊆ E := fun v member => by
         obtain ⟨inK, out⟩ := Finset.mem_filter.mp member
-        exact (cover v (held inK)).resolve_left out
+        rcases cover v (cores inK) with old | mine | inE
+        · rcases back v inK old with mine | ⟨late, inNext, outPrevious⟩
+          · exact absurd mine out
+          · exact (returns late v inNext outPrevious).resolve_left out
+        · exact absurd mine out
+        · exact inE
       exact ⟨up, down, fun v inK out => facts v (sub (Finset.mem_filter.mpr ⟨inK, out⟩)),
         (Finset.sum_le_sum_of_subset sub).trans ups,
         (Finset.sum_le_sum_of_subset sub).trans downs⟩
     · -- With one epoch end the branch holds only the cores of `fin`.
       have fx := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps part.chainSteps)
       dsimp only at fx
-      have none : ∀ v ∈ K, v ∈ heldCoreSets fin (Nat.le_refl _) := fun v inK => by
-        rw [← held_same_epoch setup.window part (by unfold pinDepth at several; omega)]
-        exact held inK
-      have empty : K.filter (· ∉ heldCoreSets fin (Nat.le_refl _)) = ∅ :=
+      have none : ∀ v ∈ K, v ∈ own := fun v inK => by
+        have old : v ∈ heldCoreSets fin (Nat.le_refl _) := by
+          rw [← held_same_epoch setup.window part (by unfold pinDepth at several; omega)]
+          exact cores inK
+        rcases back v inK old with mine | ⟨late, -⟩
+        · exact mine
+        · unfold pinDepth at several
+          omega
+      have empty : K.filter (· ∉ own) = ∅ :=
         Finset.filter_eq_empty_iff.mpr fun v inK out => out (none v inK)
       exact ⟨fun _ => 0, fun _ => 0, fun v inK out => absurd (none v inK) out,
         by simp, by simp⟩
-  -- Every validator of `K` is in the registry of `fin`, and it can't withdraw in the window.
+  -- Each validator of `K` is in the registry of `fin`, and it can't withdraw in the window.
   have here : ∀ v ∈ K, v.toNat < fin.validators.data.size ∧
       Present config ⟨.pq, fin⟩ v.toNat (getCurrentEpoch call).toNat ∧
       (v ∈ heldCoreSets fin (Nat.le_refl _) ∨ (slashedFlagAt fin v.toNat).getD false = false) := by
     intro v inK
-    by_cases core : v ∈ heldCoreSets fin (Nat.le_refl _)
-    · obtain ⟨inside, present⟩ := core_present setup estimated core
-      exact ⟨inside, present.mono high, .inl core⟩
+    by_cases core : v ∈ own
+    · obtain ⟨inside, present⟩ := core_present setup estimated (held core)
+      exact ⟨inside, present.mono high, .inl (held core)⟩
     · obtain ⟨⟨o, found, clean⟩, present, -⟩ := others v inK core
       exact ⟨(Array.getElem?_eq_some_iff.mp found).1, present.mono (by omega),
         .inr (by simp [slashedFlagAt, found, clean])⟩
@@ -333,9 +367,15 @@ theorem branch_moves (setup : Setup history state) (estimated : Estimated config
     have landed := landed_le_share setup r (last := call) (by omega) high estimated.deep
       (not_charged setup present)
     have penalties := debit_le setup r tail short inside weighed
-    by_cases core : v ∈ heldCoreSets fin (Nat.le_refl _)
+    by_cases core : v ∈ own
     · obtain ⟨rises, falls⟩ : r.keyEndRise v.toNat ≤ _ ∧ r.keyEndFall v.toNat ≤ _ :=
         member_moves setup pre ok early short crossM inside (present.mono (by omega))
+          fun first second closed lt far => apart v inK core first (second.append tail)
+            (by rw [joined, Run.append_assoc, Run.append_assoc, ← closed]; rfl)
+            (UInt64.lt_iff_toNat_lt.mpr (by
+              have := UInt64.lt_iff_toNat_lt.mp lt
+              dsimp only at this ⊢
+              omega)) far
       rw [ite_eq_left core, ite_eq_left core]
       rw [← rEq] at rises falls
       beta_reduce

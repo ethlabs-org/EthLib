@@ -40,11 +40,12 @@ variable {g : ForkedBeaconState preset} {fin state : BeaconState preset .pq}
 
 /-- A validator active in `fin`'s epoch or later can't withdraw in the window. -/
 theorem present_of_active (setup : Setup history state) {i : ℕ} {t : Epoch}
-    (low : (getCurrentEpoch fin).toNat ≤ t.toNat) (high : t.toNat ≤ (getCurrentEpoch fin).toNat + 3)
+    (low : (getCurrentEpoch fin).toNat ≤ t.toNat)
+    (high : t.toNat ≤ (getCurrentEpoch state).toNat + 1)
     (active : isActiveAt fin t i = true) :
-    Present config ⟨.pq, fin⟩ i ((getCurrentEpoch fin).toNat + 3) := by
-  have seed := setup.seed
-  have delay := setup.delay
+    Present config ⟨.pq, fin⟩ i ((getCurrentEpoch state).toNat + 1) := by
+  have seed := setup.seedReach
+  have delay := setup.delayReach
   refine ⟨t, ?_, active, by omega⟩
   rw [UInt64.le_iff_toNat_le, activityFixedEpoch_toNat]
   have := t.toNat_lt
@@ -71,28 +72,42 @@ theorem steady_facts {i : ℕ} (steady : i ∈ pinSteady fin) :
 
 /-- What a present validator loses up to the call's epoch, slashings aside. -/
 theorem losses_le (setup : Setup history state) {y : ForkedBeaconState preset}
+    -- A run from `fin` ends at `y`.
     (run : Run config checks ⟨.pq, fin⟩ y) {i T ends : ℕ}
-    (inside : i < fin.validators.data.size) (deep : ends ≤ 3)
+    -- The validator is in the registry of `fin`.
+    (inside : i < fin.validators.data.size)
+    -- The run has at most three epoch ends.
+    (deep : (getCurrentEpoch y.state).toNat ≤ (getCurrentEpoch fin).toNat + 3)
+    -- It has at most `ends` of them.
     (short : (getCurrentEpoch y.state).toNat ≤ (getCurrentEpoch fin).toNat + ends)
+    -- It ends no later than the call's epoch.
     (early : (getCurrentEpoch y.state).toNat ≤ (getCurrentEpoch state).toNat)
+    -- The base reward reads at least `T` before each epoch end.
     (active : ∀ {m : ForkedBeaconState preset} (_pre : Run config checks ⟨.pq, fin⟩ m)
       (_rest : Run config checks m y), getCurrentEpoch m.state < getCurrentEpoch y.state →
       ∀ total, getBaseRewardTotal config m.state = .ok total → T ≤ total.toNat) :
+    -- The losses are within its own votes and the withdrawals due.
     runSum (stepLoss i) run ≤
       pinOwnLoss config (Nat.le_refl _) fin T ends i + pinDueByCall state fin i := by
   rw [← runSum_add (stepMissed i) (stepPaid i) (stepLoss i) (stepMissed_add_stepPaid i) run]
-  exact Nat.add_le_add (own_votes setup run inside deep short active).2
+  exact Nat.add_le_add (own_votes setup run inside short (Apart.of_short deep) active).2
     (paid_le_due setup run early (setup.small inside))
 
 /-- **A present, unslashed validator keeps its low balance up to the call's epoch.** -/
 theorem low_of_present (setup : Setup history state) {m : ForkedBeaconState preset}
+    -- A run from `fin` ends at `m`.
     (run : Run config checks ⟨.pq, fin⟩ m) {i T : ℕ} {v : Validator}
+    -- `fin` shows the validator unslashed.
     (found : fin.validators.data[i]? = some v) (clean : v.slashed = false)
-    (present : Present config ⟨.pq, fin⟩ i ((getCurrentEpoch fin).toNat + 3))
+    -- It can't withdraw in the window.
+    (present : Present config ⟨.pq, fin⟩ i ((getCurrentEpoch state).toNat + 1))
+    -- The run ends no later than the call's epoch.
     (early : (getCurrentEpoch m.state).toNat ≤ (getCurrentEpoch state).toNat)
+    -- The base reward reads at least `T` before each epoch end.
     (active : ∀ {k : ForkedBeaconState preset} (_pre : Run config checks ⟨.pq, fin⟩ k)
       (_rest : Run config checks k m), getCurrentEpoch k.state < getCurrentEpoch m.state →
       ∀ total, getBaseRewardTotal config k.state = .ok total → T ≤ total.toNat) :
+    -- Its effective balance is at least its low balance.
     pinLowBalance config (Nat.le_refl _) state fin T i ≤ effectiveAt m i := by
   have inside := (Array.getElem?_eq_some_iff.mp found).1
   have shallow := setup.shallow
@@ -103,7 +118,7 @@ theorem low_of_present (setup : Setup history state) {m : ForkedBeaconState pres
   have capped : effectiveAt ⟨.pq, fin⟩ i ≤ capAt ⟨.pq, fin⟩ i :=
     setup.effective_le_cap .nil inside
   have low := (path.low setup.bands.1 capped).2
-  have lost := losses_le setup run inside (ends := 3) (Nat.le_refl _) (by omega) early active
+  have lost := losses_le setup run inside (ends := 3) (by omega) (by omega) early active
   have taken := (debit_unslashed setup run (by omega) found clean).1
   have debit : runSum (stepDebit i) run ≤ capAt ⟨.pq, fin⟩ i /
       (parameters preset .pq).MIN_SLASHING_PENALTY_QUOTIENT.toNat := by
@@ -129,7 +144,7 @@ theorem low_effective (setup : Setup history state) {m : ForkedBeaconState prese
     pinLowBalance config (Nat.le_refl _) state fin T i ≤ effectiveAt m i := by
   obtain ⟨live, v, found, clean, -⟩ := steady_facts steady
   exact low_of_present setup run found clean
-    (present_of_active setup (Nat.le_refl _) (by omega) live) early active
+    (present_of_active setup (Nat.le_refl _) (by have := setup.call; omega) live) early active
 
 /-- **Up to the call's epoch, the base reward reads at least the floor.** -/
 theorem floor_le_total (setup : Setup history state) {m : ForkedBeaconState preset}

@@ -182,7 +182,10 @@ private theorem epoch_of_held (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
   · exact ⟨_, after, by omega, by omega⟩
 
 /-- A state in the epoch before the counted one already holds the cores of the counted branch. -/
-theorem counted_held (setup : Setup history state) {split counted m : BeaconState preset .pq}
+theorem counted_held (setup : Setup history state)
+    -- The call is at most two epochs after `fin`.
+    (three : (getCurrentEpoch state).toNat ≤ (getCurrentEpoch fin).toNat + 2)
+    {split counted m : BeaconState preset .pq}
     (finSplit : (getCurrentEpoch fin).toNat ≤ (getCurrentEpoch split).toNat)
     (near : (getCurrentEpoch counted).toNat ≤ (getCurrentEpoch state).toNat + 1)
     (first : Run config checks ⟨.pq, split⟩ ⟨.pq, m⟩)
@@ -344,7 +347,10 @@ A validator has a weight on a branch only if that branch weighs a core with it.
 The charge reads only `fin` and `state`.
 
 The correlation penalties and the slashings after the split have their own terms. -/
-theorem call_moves (setup : Setup history state) {split counted : BeaconState preset .pq}
+theorem call_moves (setup : Setup history state)
+    -- The call is at most two epochs after `fin`, so the window has at most three ends.
+    (three : (getCurrentEpoch state).toNat ≤ (getCurrentEpoch fin).toNat + 2)
+    {split counted : BeaconState preset .pq}
     (fromFin : Run config checks ⟨.pq, fin⟩ ⟨.pq, split⟩)
     (runA : Run config checks ⟨.pq, split⟩ ⟨.pq, state⟩)
     (runB : Run config checks ⟨.pq, split⟩ ⟨.pq, counted⟩)
@@ -414,16 +420,21 @@ theorem call_moves (setup : Setup history state) {split counted : BeaconState pr
   have estimated : Estimated config state fin := ⟨gate.1, gate.2.1, gate.2.2⟩
   obtain ⟨ra, a, b, bounds, sharedLe, fallLe⟩ := weights_le (n := n) (d := pinDepth state fin)
     (by unfold pinDepth; omega) (by unfold pinDepth; omega)
+  have limited := limitsWithin_pinCoreChurn setup
+  have whole := Finset.Subset.refl (heldCoreSets fin (Nat.le_refl _))
   -- The branches, one by one.
   obtain ⟨upA, downA, shA, movesA, shASum, upASum, downASum⟩ :=
-    branch_moves setup estimated fromFin runA (call := counted) later near
+    branch_moves setup estimated limited whole whole fromFin runA (call := counted) later near
       (U.filter (· ∈ heldCoreSets state (Nat.le_refl _)))
-      (.inl ⟨Nat.le_refl _, fun v member => (Finset.mem_filter.mp member).2⟩)
+      (.inl ⟨Nat.le_refl _, fun v member => (Finset.mem_filter.mp member).2, fun _ _ old => old⟩)
+      fun _ _ _ => Apart.of_short (by dsimp only; omega)
   obtain ⟨upB, downB, shB, movesB, shBSum, upBSum, downBSum⟩ :=
-    branch_moves setup estimated fromFin runB (call := counted) (Nat.le_refl _) near
-      (U.filter (· ∈ countedCores split counted))
-      (.inr fun m ⟨first⟩ ⟨second⟩ before => fun v member =>
-        counted_held setup finSplit near first second before (Finset.mem_filter.mp member).2)
+    branch_moves setup estimated limited whole whole fromFin runB (call := counted)
+      (Nat.le_refl _) near (U.filter (· ∈ countedCores split counted))
+      (.inr fun m first second _ before => ⟨fun v member =>
+        counted_held setup three finSplit near first second before (Finset.mem_filter.mp member).2,
+          fun _ _ old => .inl old⟩)
+      fun _ _ _ => Apart.of_short (by dsimp only; omega)
   -- Without an epoch end the call's branch has no rise, so its rise weight counts as zero.
   have flat : n = 0 → ∀ i, runA.keyEndRise i = 0 := fun zero i =>
     (keyEnd_zero runA (by dsimp only; omega) i).1

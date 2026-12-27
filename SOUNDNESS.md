@@ -7171,7 +7171,7 @@ A call qualifies only if its support also covers that charge, so a very large ch
 The charge reads the finalized state.
 What happens later can change it only through the call's epoch, its cores and its slashed flags.
 One validator whose lower bound on its balance is zero no longer forces the whole registry into the count of entrants.
-With the other inputs fixed it adds at most one to that count (`pinEntrantCount_le`).
+With the other inputs fixed it adds at most one to that count (`entrantCount_le`).
 Its falls from queued withdrawals cost at most its stored maximum at each epoch end, times a weight of at most 10.
 On mainnet that term is at most 245,760 ETH at depth 4.
 That caps the direct term only: the queue also enters the entrants' stake and votes, and the floor below.

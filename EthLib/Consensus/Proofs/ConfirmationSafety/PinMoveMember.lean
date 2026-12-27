@@ -80,7 +80,9 @@ theorem member_moves (setup : Setup history state)
     (cross : getCurrentEpoch m < getCurrentEpoch y) {i : ℕ}
     -- The validator is in the registry of `fin` and can't withdraw by then.
     (inside : i < fin.validators.data.size)
-    (present : Present config ⟨.pq, fin⟩ i (getCurrentEpoch y).toNat) :
+    (present : Present config ⟨.pq, fin⟩ i (getCurrentEpoch y).toNat)
+    -- No orbit that the window writes holds it at a later end.
+    (apart : Apart (pre.snoc (.slot ok)) i) :
     -- Its rises are within its own rise, its shared credits and their tolls.
     (pre.snoc (.slot ok)).keyEndRise i ≤
         pinMemberRise config (Nat.le_refl _) state fin (pinDepth state fin - 1) i +
@@ -101,10 +103,10 @@ theorem member_moves (setup : Setup history state)
     tolls, fines⟩ := closed_path setup pre ok early short cross inside present
   have capped : effectiveAt ⟨.pq, fin⟩ i ≤ capAt ⟨.pq, fin⟩ i :=
     setup.effective_le_cap .nil inside
-  have own := gains_le setup (pre.snoc (.slot ok)) short inside
+  have own := gains_le setup (pre.snoc (.slot ok)) short inside apart
   have missed := (own_votes setup (pre.snoc (.slot ok)) (ends := pinDepth state fin - 1)
-    (floor := pinFloor config (Nat.le_refl _) state fin) inside (by omega)
-    (by dsimp only; omega) fun {k} head _ lt total based => floor_le_total setup head (by
+    (floor := pinFloor config (Nat.le_refl _) state fin) inside
+    (by dsimp only; omega) apart fun {k} head _ lt total based => floor_le_total setup head (by
       have := UInt64.lt_iff_toNat_lt.mp lt
       dsimp only at this
       omega) based).2

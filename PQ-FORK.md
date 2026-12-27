@@ -1002,7 +1002,7 @@ It asks for a withdrawal of 4,064 ETH, and the sweep then pays 2,048 ETH before 
 The queue still holds 4,064 ETH, more than the 2,048 ETH that are left.
 The payment itself leaves 32 ETH, but the bound subtracts the whole request.
 
-So `pinEntrantCount` counts validators with a small bound one by one, and only the others through the entry budget.
+So `entrantCount` counts validators with a small bound one by one, and only the others through the entry budget.
 With the other inputs fixed, one such validator adds at most one to the count.
 The direct charge for its queued withdrawals is at most its stored maximum at each epoch end.
 The queue also enters the entrants' stake and votes, and the floor of the reward rate.

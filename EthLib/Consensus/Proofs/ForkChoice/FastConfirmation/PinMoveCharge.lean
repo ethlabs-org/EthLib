@@ -235,11 +235,11 @@ def pinSharedRise (config : Config) (pq : .pq ≤ fork) (state fin : BeaconState
     ends * (preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat + preset.SLOTS_PER_EPOCH.toNat +
       (pinLandings state fin).length) * preset.upwardBand
 
-/-- How far credits from before `fin` can still lift validators outside its cores.
+/-- How far credits from before `fin` can still lift the validators outside `skip`.
 
 It counts the validators active in the window, each past its upward band. -/
-def pinOutsideRise (pq : .pq ≤ fork) (state fin : BeaconState preset fork) : ℕ :=
-  ∑ i ∈ (pinWindowActive state fin).filter (fun i => UInt64.ofNat i ∉ heldCoreSets fin pq),
+def outsideRise (state fin : BeaconState preset fork) (skip : Finset ValidatorIndex) : ℕ :=
+  ∑ i ∈ (pinWindowActive state fin).filter (fun i => UInt64.ofNat i ∉ skip),
     (pinReachedBalance fin i - balanceAt fin i - preset.upwardBand)
 
 /-- What the same validators can still lose to due withdrawals and to losses from before `fin`.
@@ -249,8 +249,8 @@ Each loss from before `fin` counts past the downward band.
 A queued withdrawal can ask for more than the validator holds.
 
 So each validator counts at most its stored maximum at each end. -/
-def pinOutsideFall (pq : .pq ≤ fork) (state fin : BeaconState preset fork) : ℕ :=
-  ∑ i ∈ (pinWindowActive state fin).filter (fun i => UInt64.ofNat i ∉ heldCoreSets fin pq),
+def outsideFall (state fin : BeaconState preset fork) (skip : Finset ValidatorIndex) : ℕ :=
+  ∑ i ∈ (pinWindowActive state fin).filter (fun i => UInt64.ofNat i ∉ skip),
     min (pinDueByCall state fin i +
         (balanceAt fin i - actualBalanceAt ⟨fork, fin⟩ i - preset.downwardBand))
       ((pinDepth state fin - 1) * PinTerms.capAt ⟨fork, fin⟩ i)
@@ -269,10 +269,11 @@ def pinVoteMoves (config : Config) (pq : .pq ≤ fork) (state fin : BeaconState 
     ends * (pinTopScale config pq state fin * pinVotePrice preset 41 stake floor +
       stake * score / (bias * (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat)))
 
-/-- What the core updates of the window can pay for entrants on one branch. -/
-def pinEntryBudget (config : Config) (pq : .pq ≤ fork) (fin : BeaconState preset fork)
-    (ends : ℕ) : ℕ :=
-  (fin.coreEntryBalance pq).toNat + (ends - 1) * pinCoreChurn config preset
+/-- What the core updates of a window can pay for entrants, with at most `churn` for each update.
+
+The window has `ends` epoch ends, and the update of its last one comes too late to count. -/
+def entryBudget (pq : .pq ≤ fork) (fin : BeaconState preset fork) (ends churn : ℕ) : ℕ :=
+  (fin.coreEntryBalance pq).toNat + (ends - 1) * churn
 
 /-- A bound on the number of validators that enter a core on one branch.
 
@@ -285,26 +286,26 @@ Take any amount `b`: the validators with a lower bound under `b` count one by on
 The others each cost at least `b`, so the budget pays for few of them.
 
 The count takes the best `b`, so one validator with a small bound adds at most one. -/
-def pinEntrantCount (config : Config) (pq : .pq ≤ fork) (state fin : BeaconState preset fork)
-    (ends : ℕ) : ℕ :=
+def entrantCount (config : Config) (pq : .pq ≤ fork) (state fin : BeaconState preset fork)
+    (ends churn : ℕ) : ℕ :=
   let clean := (pinWindowActive state fin).filter fun i =>
     (fin.validators.data[i]?).any fun v => !v.slashed
   let low := pinLowBalance config pq state fin (pinFloor config pq state fin)
   (insert 0 (clean.image low)).inf' (Finset.insert_nonempty _ _) fun b =>
     if b = 0 then clean.card
-    else (clean.filter (low · < b)).card + pinEntryBudget config pq fin ends / b
+    else (clean.filter (low · < b)).card + entryBudget pq fin ends churn / b
 
 /-- **Take any positive amount `b`. Only validators with a lower bound under `b` count one by one.**
 
 So the count is small if few unslashed validators active in the window have so small a bound. -/
-theorem pinEntrantCount_le (config : Config) (pq : .pq ≤ fork) (state fin : BeaconState preset fork)
-    (ends : ℕ) {b : ℕ} (positive : 0 < b) :
-    pinEntrantCount config pq state fin ends ≤
+theorem entrantCount_le (config : Config) (pq : .pq ≤ fork) (state fin : BeaconState preset fork)
+    (ends churn : ℕ) {b : ℕ} (positive : 0 < b) :
+    entrantCount config pq state fin ends churn ≤
       (((pinWindowActive state fin).filter fun i =>
         (fin.validators.data[i]?).any fun v => !v.slashed).filter fun i =>
           pinLowBalance config pq state fin (pinFloor config pq state fin) i < b).card +
-        pinEntryBudget config pq fin ends / b := by
-  unfold pinEntrantCount
+        entryBudget pq fin ends churn / b := by
+  unfold entrantCount
   dsimp only
   set clean := (pinWindowActive state fin).filter fun i =>
     (fin.validators.data[i]?).any fun v => !v.slashed
@@ -333,28 +334,40 @@ theorem pinEntrantCount_le (config : Config) (pq : .pq ≤ fork) (state fin : Be
 /-- A bound on the stake of these entrants at any time in the window.
 
 It is the budget, every credit and debt, and each entrant's own moves at the largest balance. -/
-def pinEntrantStake (config : Config) (pq : .pq ≤ fork) (state fin : BeaconState preset fork)
-    (ends : ℕ) : ℕ :=
+def entrantStake (config : Config) (pq : .pq ≤ fork) (state fin : BeaconState preset fork)
+    (ends churn : ℕ) (skip : Finset ValidatorIndex) : ℕ :=
   let one := pinVoteMoves config pq state fin ends preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat
-  pinEntryBudget config pq fin ends + pinPaid config pq state fin ends +
+  entryBudget pq fin ends churn + pinPaid config pq state fin ends +
     pinSlashingRise config pq state fin ends + pinLandingMass state fin +
-    pinOutsideRise pq state fin + pinOutsideFall pq state fin +
-    pinEntrantCount config pq state fin ends *
+    outsideRise state fin skip + outsideFall state fin skip +
+    entrantCount config pq state fin ends churn *
       (one.1 + one.2 + preset.EFFECTIVE_BALANCE_INCREMENT.toNat + preset.upwardBand +
         preset.downwardBand + preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat /
           (parameters preset fork).MIN_SLASHING_PENALTY_QUOTIENT.toNat)
 
 /-- All rises, and all falls, of the validators that enter a core on one branch.
 
+The credits and debts that `fin` already holds for a validator of `skip` are left out.
+
 At each end an entrant can cross a band, so each end costs it one increment. -/
-def pinEntrantMoves (config : Config) (pq : .pq ≤ fork) (state fin : BeaconState preset fork)
-    (ends : ℕ) : ℕ × ℕ :=
+def entrantMoves (config : Config) (pq : .pq ≤ fork) (state fin : BeaconState preset fork)
+    (ends churn : ℕ) (skip : Finset ValidatorIndex) : ℕ × ℕ :=
   if ends ≤ 1 then (0, 0) else
     let inc := preset.EFFECTIVE_BALANCE_INCREMENT.toNat
-    let votes := pinVoteMoves config pq state fin ends (pinEntrantStake config pq state fin ends)
-    let count := pinEntrantCount config pq state fin ends
-    (votes.1 + count * (ends * inc + preset.upwardBand) + pinOutsideRise pq state fin,
-      votes.2 + count * (ends * inc + preset.downwardBand) + pinOutsideFall pq state fin)
+    let votes := pinVoteMoves config pq state fin ends
+      (entrantStake config pq state fin ends churn skip)
+    let count := entrantCount config pq state fin ends churn
+    (votes.1 + count * (ends * inc + preset.upwardBand) + outsideRise state fin skip,
+      votes.2 + count * (ends * inc + preset.downwardBand) + outsideFall state fin skip)
+
+/-- The moves of the entrants of the pin.
+
+Each update has the largest churn of the configuration.
+
+The members of the cores of `fin` have their own terms, so they are left out here. -/
+abbrev pinEntrantMoves (config : Config) (pq : .pq ≤ fork) (state fin : BeaconState preset fork)
+    (ends : ℕ) : ℕ × ℕ :=
+  entrantMoves config pq state fin ends (pinCoreChurn config preset) (heldCoreSets fin pq)
 
 /-- The weights at depth `depth`: a member's fall, a shared rise and an entrant's fall.
 

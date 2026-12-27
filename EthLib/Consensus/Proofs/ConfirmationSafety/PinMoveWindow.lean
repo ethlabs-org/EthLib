@@ -11,7 +11,7 @@ import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreWindow
 /-!
 # The window of the move charge
 
-`Setup` collects what a call at depth 4 or less gives about the runs from its finalized state.
+`Setup` collects what a call at depth 5 or less gives about the runs from its finalized state.
 
 `votes_run` adds up what the votes of a set of validators can earn and cost along such a run.
 -/
@@ -24,7 +24,7 @@ open Base DirectSafety DirectSafety.Apriori.Internal StakeFall Models.Network
 
 variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
-/-- A call's state `state` and its finalized state `fin`, at depth 4 or less from PQ. -/
+/-- A call's state `state` and its finalized state `fin`, at most three epochs apart, from PQ. -/
 structure Setup {g : ForkedBeaconState preset} {fin : BeaconState preset .pq}
     (history : Run config checks g ⟨.pq, fin⟩) (state : BeaconState preset .pq) : Prop where
   genesis : Genesis config checks g
@@ -41,7 +41,16 @@ structure Setup {g : ForkedBeaconState preset} {fin : BeaconState preset .pq}
   apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat
   positive : 0 < (getCurrentEpoch fin).toNat
   call : (getCurrentEpoch fin).toNat ≤ (getCurrentEpoch state).toNat
-  shallow : (getCurrentEpoch state).toNat ≤ (getCurrentEpoch fin).toNat + 2
+  shallow : (getCurrentEpoch state).toNat ≤ (getCurrentEpoch fin).toNat + 3
+  /-- `fin` fixes who is active up to the epoch after the call's. -/
+  seedReach : (getCurrentEpoch state).toNat + 1 ≤
+    (getCurrentEpoch fin).toNat + preset.MAX_SEED_LOOKAHEAD.toNat
+  /-- A validator that exits after `fin` can't withdraw by the epoch after the call's. -/
+  delayReach : (getCurrentEpoch state).toNat + 1 ≤
+    (getCurrentEpoch fin).toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat
+  /-- A new slashing's delayed penalty comes after the window. -/
+  vectorReach : 2 * (getCurrentEpoch state).toNat + 1 ≤
+    2 * (getCurrentEpoch fin).toNat + preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat
   /-- Up to the call's epoch each later state has its registry within the limit. -/
   within : ∀ z : ForkedBeaconState preset, Nonempty (Run config checks ⟨.pq, fin⟩ z) →
     (getCurrentEpoch z.state).toNat ≤ (getCurrentEpoch state).toNat →
@@ -329,13 +338,36 @@ theorem active_le_total {f : Fork} {s : BeaconState preset f} {total : Gwei}
   simp only [getElem?_markIndices, lt, ↓reduceIte, Option.getD_some, listed]
   exact le_rfl
 
+/-- After the third epoch end from `fin`, no set whose votes the run pays has `i` in its orbit.
+
+`fin` holds the sets of the first three ends. -/
+def Apart {y : ForkedBeaconState preset} (run : Run config checks ⟨.pq, fin⟩ y) (i : ℕ) : Prop :=
+  ∀ {m : ForkedBeaconState preset} (pre : Run config checks ⟨.pq, fin⟩ m)
+    (rest : Run config checks m y), run = pre.append rest →
+    getCurrentEpoch m.state < getCurrentEpoch y.state →
+    (getCurrentEpoch fin).toNat + 2 < (getCurrentEpoch m.state).toNat →
+    ∀ (late : .pq ≤ m.fork) set,
+      getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
+        UInt64.ofNat i ∉ set.orbit.data
+
+/-- A run of at most three epoch ends reads only sets that `fin` holds. -/
+theorem Apart.of_short {y : ForkedBeaconState preset} {run : Run config checks ⟨.pq, fin⟩ y}
+    {i : ℕ}
+    (short : (getCurrentEpoch y.state).toNat ≤ (getCurrentEpoch fin).toNat + 3) :
+    Apart run i := fun _ _ _ lt far => by
+  have := UInt64.lt_iff_toNat_lt.mp lt
+  omega
+
 /-- **What a validator earns and misses by its own votes is within its charge.**
 
 `floor` is a lower bound on the active stake before each epoch end of the run. -/
 theorem own_votes (setup : Setup history state) {y : ForkedBeaconState preset}
     (run : Run config checks ⟨.pq, fin⟩ y) {i floor ends : ℕ}
-    (inside : i < fin.validators.data.size) (deep : ends ≤ 3)
+    -- The validator is in the registry of `fin`.
+    (inside : i < fin.validators.data.size)
     (short : (getCurrentEpoch y.state).toNat ≤ (getCurrentEpoch fin).toNat + ends)
+    -- No orbit that the window writes holds the validator at a later end.
+    (apart : Apart run i)
     (active : ∀ {m : ForkedBeaconState preset} (_pre : Run config checks ⟨.pq, fin⟩ m)
       (_rest : Run config checks m y), getCurrentEpoch m.state < getCurrentEpoch y.state →
       ∀ total, getBaseRewardTotal config m.state = .ok total → floor ≤ total.toNat) :
@@ -347,15 +379,19 @@ theorem own_votes (setup : Setup history state) {y : ForkedBeaconState preset}
     (fun j member altair s found => by
       obtain rfl := Finset.mem_singleton.mp member
       simp [pinScore, found])
-    (by omega) fun {m} pre rest _ lt => by
+    (by omega) fun {m} pre rest joined lt => by
       have ltNat := UInt64.lt_iff_toNat_lt.mp lt
       refine ⟨by simpa using setup.effective_le_cap pre inside, fun total totalOk => ?_,
         fun late set read => ?_⟩
       · exact Nat.max_le.mpr ⟨(active_le_total setup.bands.1 (Setup.pq pre)
           totalOk ∅ nofun).1, active pre rest lt total totalOk⟩
-      · obtain ⟨t, listed, held⟩ := set_of_fin setup pre (by omega) late read
-        by_cases member : set.orbit.data.contains (UInt64.ofNat i) = true
-        · refine .inr ⟨?_, fun _ => le_pinScale listed held member⟩
+      · by_cases member : set.orbit.data.contains (UInt64.ofNat i) = true
+        · have near : (getCurrentEpoch m.state).toNat ≤ (getCurrentEpoch fin).toNat + 2 := by
+            by_contra far
+            exact apart pre rest joined lt (Nat.not_le.mp far) late set read
+              (Array.contains_iff_mem.mp member)
+          obtain ⟨t, listed, held⟩ := set_of_fin setup pre near late read
+          refine .inr ⟨?_, fun _ => le_pinScale listed held member⟩
           simp only [orbitWeight, Finset.sum_singleton]
           split
           · exact (eligibleWeight_le _ _).trans (setup.effective_le_cap pre inside)

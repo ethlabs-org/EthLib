@@ -184,17 +184,22 @@ private theorem flag_step {F G : Bool} {a b c : ℕ} (before : a ≤ if F = true
 
 It pays nothing if the last state still shows it unslashed. -/
 theorem debit_unslashed (setup : Setup history state) {y : ForkedBeaconState preset}
+    -- A run from `fin` ends at `y`.
     (run : Run config checks ⟨.pq, fin⟩ y)
-    (short : (getCurrentEpoch y.state).toNat ≤ (getCurrentEpoch fin).toNat + 3) {i : ℕ}
+    -- It ends at most one epoch after the call's.
+    (short : (getCurrentEpoch y.state).toNat ≤ (getCurrentEpoch state).toNat + 1) {i : ℕ}
+    -- `fin` shows the validator unslashed.
     {v : Validator} (found : fin.validators.data[i]? = some v) (clean : v.slashed = false) :
+    -- The debits are within one initial penalty.
     runSum (stepDebit i) run ≤ (if (slashedFlagAt y.state i).getD false = true then
         capAt ⟨.pq, fin⟩ i / (parameters preset .pq).MIN_SLASHING_PENALTY_QUOTIENT.toNat
       else 0) ∧
+      -- The rounding that they cause is within one increment and one band.
       runSum (stepFine i) run ≤ if (slashedFlagAt y.state i).getD false = true then
         preset.EFFECTIVE_BALANCE_INCREMENT.toNat + preset.downwardBand else 0 := by
   have inside := (Array.getElem?_eq_some_iff.mp found).1
   have small : i < 2 ^ 64 := Nat.lt_of_lt_of_le inside (setup.indexable .nil)
-  have vector := setup.vector
+  have vector := setup.vectorReach
   have delay := setup.delay
   induction run with
   | nil => simp [runSum]

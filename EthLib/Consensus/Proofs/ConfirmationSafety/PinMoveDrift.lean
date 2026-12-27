@@ -51,7 +51,10 @@ theorem pinUplift_le_pinCohort {split pulled fin : BeaconState preset fork}
 `voters` are members of the call's current core.
 
 The runs `branchA` and `branchB` are the core updates of the two branches after the split. -/
-theorem call_drift_le (setup : Setup history state) {split counted : BeaconState preset .pq}
+theorem call_drift_le (setup : Setup history state)
+    -- The call is at most two epochs after `fin`.
+    (three : (getCurrentEpoch state).toNat ≤ (getCurrentEpoch fin).toNat + 2)
+    {split counted : BeaconState preset .pq}
     (fromFin : Run config checks ⟨.pq, fin⟩ ⟨.pq, split⟩)
     (later : (getCurrentEpoch state).toNat ≤ (getCurrentEpoch counted).toNat)
     (near : (getCurrentEpoch counted).toNat ≤ (getCurrentEpoch state).toNat + 1)
@@ -92,7 +95,7 @@ theorem call_drift_le (setup : Setup history state) {split counted : BeaconState
   set e := (getCurrentEpoch split).toNat with eEq
   have twoNonneg : ∀ (f : ℕ → ℤ), 0 ≤ topTwo f e := fun f => le_max_right _ _
   have threeNonneg : ∀ (f : ℕ → ℤ), 0 ≤ topThree f e := fun f => le_max_right _ _
-  have moves := call_moves setup fromFin runA runB later near U
+  have moves := call_moves setup three fromFin runA runB later near U
     (fun v => (topTwo (cA v) e).toNat) (fun v => (topTwo (-cA v) e).toNat)
     (fun v => (topThree (cB v) e).toNat) (fun v => (topThree (-cB v) e).toNat)
     (fun v => by
@@ -196,9 +199,15 @@ theorem pinBalanceDriftWithin_of_pq {anchor : Store preset fork}
     { genesis, caps, activation, order, window := ringWindow, bands, delays, delay := withdrawDelay
       twoSlots, seed := exitWindow, vector, apart := by omega, positive, call := finPulled
       shallow := by unfold pinDepth at shallow; omega
+      seedReach := by
+        have : 3 ≤ preset.MAX_SEED_LOOKAHEAD.toNat := exitWindow
+        unfold pinDepth at shallow; omega
+      delayReach := by unfold pinDepth at shallow; omega
+      vectorReach := by unfold pinDepth at shallow; omega
       within }
-  have drift := call_drift_le setup fromFin (UInt64.le_iff_toNat_le.mp laterE) near voters
-    (fun v member => (voting v member).2.1) branchA branchB
+  have drift := call_drift_le setup (by unfold pinDepth at shallow; omega) fromFin
+    (UInt64.le_iff_toNat_le.mp laterE) near voters (fun v member => (voting v member).2.1)
+    branchA branchB
   have allowance : pinMoveCharge config pulled fin +
       pinCohortCoeff (pinDepth pulled fin) * pinCohort pulled fin + 9 * pinCorrelation pulled fin ≤
         pinCallAllowance config pulled anc fin := by

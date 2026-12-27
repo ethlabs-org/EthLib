@@ -77,6 +77,17 @@ So the part of a window's reserve that pays for this loss is fixed, and the call
 - Changed: `segmentMembers_cover`, `walkMembers_cover`, `Execution.callInvariant_of_run`, `Execution.segmentMembers_cover_of_run` and `Execution.confirmedRoot_covers` take `coreFalls : .pq ≤ fork → CoreFallsWithin config checks J g fork`. The headline theorems supply it, so their own premises change only through `MemberObligations`.
 - Changed: `PinMove.member_moves` drops the premise `Estimated`, which it does not need.
 
+### Changed: the move charge of the pin covers one more epoch and any entry budget
+
+The bounds on what balances can move after a finalized state covered three epoch ends.
+They now cover four, and price entrants at any bound on the churn.
+Outside `PinMove` only the entrants' definitions and `pinEntrantCount_le` change, and the charge keeps its value.
+
+- Changed: `PinMove.Setup` covers a call up to three epochs after the finalized state, with the new fields `seedReach`, `delayReach` and `vectorReach`. `PinMove.call_moves`, `PinMove.call_drift_le` and `PinMove.counted_held` take the old limit of two epochs as `three`.
+- Changed: `entryBudget`, `entrantCount`, `entrantStake`, `entrantMoves`, `outsideRise` and `outsideFall` replace `pinEntryBudget`, `pinEntrantCount`, `pinEntrantStake`, `pinOutsideRise` and `pinOutsideFall`, and take the churn or the validators to leave out. `pinEntrantMoves` keeps its value. `entrantCount_le` replaces `pinEntrantCount_le`.
+- Changed: `own_votes`, `gains_le`, `losses_le`, `low_of_present`, `present_of_active`, `member_moves`, `branch_moves`, `entrants_total`, `debit_unslashed` and `coreMember_fall`, all in `PinMove`, have new premises or arguments for the longer window, the churn or the validators to leave out.
+- Now public: `PinMove.sum_le_top`.
+
 ### Changed: the core window bounds of fast confirmation skip runs that slash honest validators
 
 Some assumptions of the fast confirmation rule bound stake on every run from a source state.

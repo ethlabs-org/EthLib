@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.ConfirmationSafety.PinMoveMember
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinCoreLedger
 import EthLib.Consensus.Proofs.AccountableSafetyPq.CapRise
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinSlashCharge
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreWindow
@@ -13,7 +14,7 @@ import all EthLib.Consensus.Proofs.ConfirmationSafety.PinMoveOrbit
 /-!
 # What the validators that enter a core can move
 
-The core updates of the window pay for each entrant from the budget `pinEntryBudget`.
+The core updates of the window pay for each entrant from the budget `entryBudget`.
 
 So the entrants are few, and their stake stays small.
 
@@ -125,41 +126,106 @@ private structure Entrant (config : Config) (checks : SignatureChecks)
     (part : Run config checks ⟨.pq, fin⟩ ⟨.pq, x⟩) (i price : ℕ) : Prop where
   active : i ∈ pinWindowActive state fin
   clean : ∃ v, fin.validators.data[i]? = some v ∧ v.slashed = false
-  present : Present config ⟨.pq, fin⟩ i ((getCurrentEpoch fin).toNat + 3)
+  present : Present config ⟨.pq, fin⟩ i ((getCurrentEpoch state).toNat + 1)
   priced : ∃ (z : BeaconState preset .pq) (head : Run config checks ⟨.pq, fin⟩ ⟨.pq, z⟩)
     (rest : Run config checks ⟨.pq, z⟩ ⟨.pq, x⟩), part = head.append rest ∧
       price = effectiveAt ⟨.pq, z⟩ i
 
-/-- The entrants of a run from `fin`, with their prices. -/
-private theorem entrants (setup : Setup history state) {x : BeaconState preset .pq}
-    (part : Run config checks ⟨.pq, fin⟩ ⟨.pq, x⟩)
+/-- Each core update that a run from `fin` makes before the call's epoch reads at most `churn`. -/
+def LimitsWithin (config : Config) (checks : SignatureChecks) (state fin : BeaconState preset .pq)
+    (churn : ℕ) : Prop :=
+  ∀ ⦃x mid u : BeaconState preset .pq⦄ (run : Run config checks ⟨.pq, fin⟩ ⟨.pq, x⟩),
+    Run.UpdateAt run mid u → Nonempty (Run config checks ⟨.pq, fin⟩ ⟨.pq, mid⟩) →
+      (getCurrentEpoch mid).toNat + 1 ≤ (getCurrentEpoch state).toNat →
+        coreEntryLimitAt config u ≤ churn
+
+/-- The largest churn of the configuration bounds the churn of every update. -/
+theorem limitsWithin_pinCoreChurn (setup : Setup history state) :
+    LimitsWithin config checks state fin (pinCoreChurn config preset) := by
+  rintro x mid u run ⟨slotRun, next, computed, -, -, epochOk, head, updated⟩ ⟨toMid⟩ -
+  rw [pinCoreChurn_eq_coreEntryChurnCap]
+  unfold coreEntryLimitAt
+  split
+  · rename_i limit read
+    exact runCoreChurnWithin_of_run setup.caps (Nat.le_refl _) setup.genesis
+      (fun _ => setup.order) (history.append toMid) u
+      ⟨mid, slotRun, next, ⟨.nil⟩, Nat.le_add_right _ _, epochOk, head, updated⟩ limit read
+  · exact Nat.zero_le _
+
+/-- The entrants of a run from `fin`, with their prices.
+
+`own` are validators that the caller prices in another way, so they are left out. -/
+private theorem entrants (setup : Setup history state) {churn : ℕ}
+    (limited : LimitsWithin config checks state fin churn) (own : Finset ValidatorIndex)
+    {x : BeaconState preset .pq} (part : Run config checks ⟨.pq, fin⟩ ⟨.pq, x⟩)
     (early : (getCurrentEpoch x).toNat ≤ (getCurrentEpoch state).toNat) :
     ∃ (E : Finset ValidatorIndex) (price : ValidatorIndex → ℕ),
       (∀ v ∈ heldCoreSets x (Nat.le_refl _),
-        v ∈ heldCoreSets fin (Nat.le_refl _) ∨ v ∈ E) ∧
-      (∀ v ∈ E, v ∉ heldCoreSets fin (Nat.le_refl _) ∧
-        Entrant config checks state fin part v.toNat (price v)) ∧
-      ∑ v ∈ E, price v ≤
-        pinEntryBudget config (Nat.le_refl _) fin (pinDepth state fin - 1) := by
+        v ∈ heldCoreSets fin (Nat.le_refl _) ∨ v ∈ own ∨ v ∈ E) ∧
+      -- A member of the next core that is not in the previous one was admitted by an update.
+      ((getCurrentEpoch fin).toNat + 2 ≤ (getCurrentEpoch x).toNat →
+        ∀ v ∈ coreSetAt x (Nat.le_refl _) (getCurrentEpoch x + 1),
+          v ∉ coreSetAt x (Nat.le_refl _) (getPreviousEpoch x) → v ∈ own ∨ v ∈ E) ∧
+      (∀ v ∈ E, v ∉ own ∧ Entrant config checks state fin part v.toNat (price v)) ∧
+      ∑ v ∈ E, price v ≤ entryBudget (Nat.le_refl _) fin (pinDepth state fin - 1) churn := by
   classical
   have positive := setup.positive
   have shallow := setup.shallow
-  have seed := setup.seed
+  have seed := setup.seedReach
   have fx := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps part.chainSteps)
   dsimp only at fx
   obtain ⟨updates, ledger, -, -⟩ := Run.coreLedger_of_genesis setup.caps setup.window.lookahead
     setup.window.three (Nat.le_refl _) setup.genesis (fun _ => setup.order) history part
   obtain ⟨price, small, named⟩ := admitted_prices (config := config) (Nat.le_refl _) updates
-  refine ⟨coreAdmittedSet config (Nat.le_refl _) updates \ heldCoreSets fin (Nat.le_refl _), price,
-    fun v held => ?_, fun v member => ?_, ?_⟩
+  refine ⟨coreAdmittedSet config (Nat.le_refl _) updates \ own, price,
+    fun v held => ?_, fun late v inNext outPrevious => ?_, fun v member => ?_, ?_⟩
   · by_cases old : v ∈ heldCoreSets fin (Nat.le_refl _)
     · exact .inl old
-    refine .inr (Finset.mem_sdiff.mpr ⟨?_, old⟩)
+    by_cases mine : v ∈ own
+    · exact .inr (.inl mine)
+    refine .inr (.inr (Finset.mem_sdiff.mpr ⟨?_, mine⟩))
     rw [PinSlashCharge.heldCoreSets_eq_heldCores _ (by omega)] at held
     rcases ledger.covered v held with before | ⟨u, listed, admitted⟩
     · rw [← PinSlashCharge.heldCoreSets_eq_heldCores _ positive] at before
       exact absurd before old
     · exact mem_coreAdmittedSet listed admitted
+  · by_cases mine : v ∈ own
+    · exact .inl mine
+    refine .inr (Finset.mem_sdiff.mpr ⟨?_, mine⟩)
+    have length := ledger.length
+    obtain ⟨n, count⟩ : ∃ n, updates.length = n + 2 := ⟨updates.length - 2, by omega⟩
+    have one : n < updates.length := by omega
+    have two : n + 1 < updates.length := by omega
+    -- The last update but one reads the previous epoch's core, which `x` still holds.
+    have first : updateRead (Nat.le_refl _) updates[n] =
+        coreSetAt x (Nat.le_refl _) (getPreviousEpoch x) := by
+      obtain ⟨mid, input, midEpoch, -⟩ := ledger.onRun n one
+      obtain ⟨epochU, sets, -, -, ⟨toLast⟩⟩ := input.facts (Nat.le_refl _)
+      have epochN := ledger.epochAt n one
+      have midNat := congrArg UInt64.toNat midEpoch
+      have previous := getPreviousEpoch_toNat x
+      have same : getCurrentEpoch updates[n] + 1 = getPreviousEpoch x := UInt64.toNat_inj.mp (by
+        have := (getCurrentEpoch x).toNat_lt
+        rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]
+        omega)
+      rw [coreSetAt_kept setup.window (Nat.le_refl _) toLast (hi := (getCurrentEpoch x).toNat)
+        (fun E low high => by omega) (Nat.le_refl _), ← same]
+      exact heldCore_congr (sets _)
+    have second : updateRead (Nat.le_refl _) updates[n + 1] =
+        updateWritten config (Nat.le_refl _) updates[n] := by
+      rw [ledger.readAt (n + 1) two]
+      simp [chainRead, List.getElem?_eq_getElem one]
+    have third : coreSetAt x (Nat.le_refl _) (getCurrentEpoch x + 1) =
+        updateWritten config (Nat.le_refl _) updates[n + 1] := by
+      rw [coreSetAt_eq_heldCore, ledger.lastNext, count]
+      simp [chainRead, List.getElem?_eq_getElem two]
+    rw [← first] at outPrevious
+    rw [third] at inNext
+    by_cases between : v ∈ updateWritten config (Nat.le_refl _) updates[n]
+    · exact mem_coreAdmittedSet (List.getElem_mem one)
+        (Finset.mem_sdiff.mpr ⟨between, outPrevious⟩)
+    · exact mem_coreAdmittedSet (List.getElem_mem two)
+        (Finset.mem_sdiff.mpr ⟨inNext, second ▸ between⟩)
   · obtain ⟨admitted, outside⟩ := Finset.mem_sdiff.mp member
     refine ⟨outside, ?_⟩
     obtain ⟨u, listed, here, priceEq⟩ := named v admitted
@@ -211,18 +277,24 @@ private theorem entrants (setup : Setup history state) {x : BeaconState preset .
       rw [priceEq]
       omega
   · refine (Finset.sum_le_sum_of_subset Finset.sdiff_subset).trans (small.trans ?_)
-    have limits := ledger.limits
     have popped := ledger.popped
     have length := ledger.length
-    unfold pinEntryBudget
-    rw [pinCoreChurn_eq_coreEntryChurnCap]
+    have limits : coreEntryLimitSum config updates ≤ updates.length * churn := by
+      refine (List.sum_le_length_nsmul _ churn fun limit member => ?_).trans (by simp)
+      obtain ⟨u, listed, rfl⟩ := List.mem_map.mp member
+      obtain ⟨j, bound, rfl⟩ := List.mem_iff_getElem.mp listed
+      obtain ⟨mid, input, midEpoch, toMid⟩ := ledger.onRun j bound
+      have midNat := congrArg UInt64.toNat midEpoch
+      have epochJ := ledger.epochAt j bound
+      exact limited part input toMid (by omega)
+    unfold entryBudget
     have count : updates.length ≤ pinDepth state fin - 1 - 1 := by
       unfold pinDepth
       omega
-    have churn := Nat.mul_le_mul_right (coreEntryChurnCap config preset) count
+    have churns := Nat.mul_le_mul_right churn count
     omega
 
-/-- **All entrants of a branch, against `pinEntrantMoves`.**
+/-- **All entrants of a branch, against `entrantMoves`.**
 
 `part` is the closed run or a start of it, and it ends no later than the call's epoch.
 
@@ -230,32 +302,56 @@ Each entrant's rises are its share `up` and its shared credits.
 
 Its falls are its share `down` and its slashing debits.
 
-`fin` shows it unslashed, and it can't withdraw in the window. -/
+`fin` shows it unslashed, and it can't withdraw in the window.
+
+`own` are validators that the caller prices in another way, and the outside terms skip `skip`. -/
 theorem entrants_total (setup : Setup history state) (estimated : Estimated config state fin)
+    -- Each core update of the window reads a churn of at most `churn`.
+    {churn : ℕ} (limited : LimitsWithin config checks state fin churn)
+    -- The outside terms skip only validators of `own`.
+    {own skip : Finset ValidatorIndex} (skipped : skip ⊆ own)
+    -- The window has at least two epoch ends.
     (several : 2 ≤ pinDepth state fin - 1) {m y : BeaconState preset .pq}
+    -- A run from `fin` leads to `m`, and the next slot step ends an epoch at `y`.
     (pre : Run config checks ⟨.pq, fin⟩ ⟨.pq, m⟩)
+    -- That step is a slot step.
     (ok : advanceSlotAcross config checks ⟨.pq, m⟩ = .ok ⟨.pq, y⟩)
+    -- The run is at `m` no later than the call's epoch.
     (early : (getCurrentEpoch m).toNat ≤ (getCurrentEpoch state).toNat)
+    -- It ends at most one epoch after the call's.
     (short : (getCurrentEpoch y).toNat ≤ (getCurrentEpoch state).toNat + 1)
+    -- The step ends an epoch.
     (cross : getCurrentEpoch m < getCurrentEpoch y) {x : BeaconState preset .pq}
+    -- The run passes `x`.
     (part : Run config checks ⟨.pq, fin⟩ ⟨.pq, x⟩) (tail : Run config checks ⟨.pq, x⟩ ⟨.pq, y⟩)
+    -- Its two parts join to the closed run.
     (split : pre.snoc (.slot ok) = part.append tail)
+    -- `x` is no later than the call's epoch.
     (inWindow : (getCurrentEpoch x).toNat ≤ (getCurrentEpoch state).toNat) :
+    -- There are entrants with shares.
     ∃ (E : Finset ValidatorIndex) (up down : ValidatorIndex → ℕ),
+      -- They cover the cores of `x`, up to the cores of `fin` and `own`.
       (∀ v ∈ heldCoreSets x (Nat.le_refl _),
-        v ∈ heldCoreSets fin (Nat.le_refl _) ∨ v ∈ E) ∧
+        v ∈ heldCoreSets fin (Nat.le_refl _) ∨ v ∈ own ∨ v ∈ E) ∧
+      -- They cover each member that came back after the previous epoch.
+      ((getCurrentEpoch fin).toNat + 2 ≤ (getCurrentEpoch x).toNat →
+        ∀ v ∈ coreSetAt x (Nat.le_refl _) (getCurrentEpoch x + 1),
+          v ∉ coreSetAt x (Nat.le_refl _) (getPreviousEpoch x) → v ∈ own ∨ v ∈ E) ∧
+      -- Each is unslashed and present, and its shares cover its moves.
       (∀ v ∈ E, (∃ o, fin.validators.data[v.toNat]? = some o ∧ o.slashed = false) ∧
-        Present config ⟨.pq, fin⟩ v.toNat ((getCurrentEpoch fin).toNat + 3) ∧
+        Present config ⟨.pq, fin⟩ v.toNat ((getCurrentEpoch state).toNat + 1) ∧
         (pre.snoc (.slot ok)).keyEndRise v.toNat ≤
           up v + runSum (stepShared v.toNat) (pre.snoc (.slot ok)) ∧
         (pre.snoc (.slot ok)).keyEndFall v.toNat ≤
           down v + runSum (stepDebit v.toNat) (pre.snoc (.slot ok))) ∧
+      -- The shares are within `entrantMoves`.
       ∑ v ∈ E, up v ≤
-        (pinEntrantMoves config (Nat.le_refl _) state fin (pinDepth state fin - 1)).1 ∧
+        (entrantMoves config (Nat.le_refl _) state fin (pinDepth state fin - 1) churn skip).1 ∧
+      -- So are the falls.
       ∑ v ∈ E, down v ≤
-        (pinEntrantMoves config (Nat.le_refl _) state fin (pinDepth state fin - 1)).2 := by
+        (entrantMoves config (Nat.le_refl _) state fin (pinDepth state fin - 1) churn skip).2 := by
   classical
-  obtain ⟨E, price, cover, facts, spend⟩ := entrants setup part inWindow
+  obtain ⟨E, price, cover, returns, facts, spend⟩ := entrants setup limited own part inWindow
   have shallow := setup.shallow
   have call := setup.call
   have depth : pinDepth state fin - 1 =
@@ -276,24 +372,24 @@ theorem entrants_total (setup : Setup history state) (estimated : Estimated conf
       obtain ⟨v, listed, rfl⟩ := ofS i member
       obtain ⟨t, fixed, active, late⟩ := (facts v listed).2.present
       exact ⟨t, fixed, active, by omega⟩
-  -- The gaps of each entrant are terms of `pinOutsideRise` and `pinOutsideFall`.
+  -- The gaps of each entrant are terms of `outsideRise` and `outsideFall`.
   set above : ℕ → ℕ := fun i => pinReachedBalance fin i - balanceAt fin i - preset.upwardBand
   set below : ℕ → ℕ := fun i => min (pinDueByCall state fin i +
     (balanceAt fin i - actualBalanceAt ⟨.pq, fin⟩ i - preset.downwardBand))
       (ends * capAt ⟨.pq, fin⟩ i)
   have outside : S ⊆ (pinWindowActive state fin).filter
-      fun i => UInt64.ofNat i ∉ heldCoreSets fin (Nat.le_refl _) := fun i member => by
+      fun i => UInt64.ofNat i ∉ skip := fun i member => by
     obtain ⟨v, listed, rfl⟩ := ofS i member
     exact Finset.mem_filter.mpr ⟨(facts v listed).2.active, by
-      rw [UInt64.ofNat_toNat]; exact (facts v listed).1⟩
-  have aboves : ∑ i ∈ S, above i ≤ pinOutsideRise (Nat.le_refl _) state fin :=
+      rw [UInt64.ofNat_toNat]; exact fun inSkip => (facts v listed).1 (skipped inSkip)⟩
+  have aboves : ∑ i ∈ S, above i ≤ outsideRise state fin skip :=
     Finset.sum_le_sum_of_subset outside
-  have belows : ∑ i ∈ S, below i ≤ pinOutsideFall (Nat.le_refl _) state fin :=
+  have belows : ∑ i ∈ S, below i ≤ outsideFall state fin skip :=
     Finset.sum_le_sum_of_subset outside
   -- The entrants are few.
-  have count : S.card ≤ pinEntrantCount config (Nat.le_refl _) state fin ends := by
+  have count : S.card ≤ entrantCount config (Nat.le_refl _) state fin ends churn := by
     rw [SEq, Finset.card_image_of_injective _ fun _ _ same => UInt64.toNat_inj.mp same]
-    unfold pinEntrantCount
+    unfold entrantCount
     dsimp only
     set clean := (pinWindowActive state fin).filter fun i =>
       (fin.validators.data[i]?).any fun v => !v.slashed
@@ -372,7 +468,7 @@ theorem entrants_total (setup : Setup history state) (estimated : Estimated conf
     exact UInt64.lt_iff_toNat_lt.mp later
   have capped : ∀ i ∈ S, effectiveAt ⟨.pq, fin⟩ i ≤ capAt ⟨.pq, fin⟩ i :=
     fun i member => setup.effective_le_cap .nil (inside i member)
-  -- The stake of the entrants stays within `pinEntrantStake` at each state of the run.
+  -- The stake of the entrants stays within `entrantStake` at each state of the run.
   set largestPenalty := preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat /
     (parameters preset .pq).MIN_SLASHING_PENALTY_QUOTIENT.toNat
   have stakeOf : ∀ v ∈ E, ∀ {k : ForkedBeaconState preset} (head : Run config checks ⟨.pq, fin⟩ k)
@@ -427,26 +523,26 @@ theorem entrants_total (setup : Setup history state) (estimated : Estimated conf
     omega
   have total : ∀ {k : ForkedBeaconState preset} (head : Run config checks ⟨.pq, fin⟩ k)
       (rest : Run config checks k ⟨.pq, y⟩), r = head.append rest →
-      ∑ i ∈ S, effectiveAt k i ≤ pinEntrantStake config (Nat.le_refl _) state fin ends := by
+      ∑ i ∈ S, effectiveAt k i ≤ entrantStake config (Nat.le_refl _) state fin ends churn skip := by
     intro k head rest joined
     have each := Finset.sum_le_sum fun v (listed : v ∈ E) => stakeOf v listed head rest joined
     simp only [Finset.sum_add_distrib, Finset.sum_const, smul_eq_mul] at each
     rw [sum_toNat_image E (fun i => effectiveAt k i), sum_toNat_image E above,
       sum_toNat_image E below,
       sum_toNat_image E (fun i => runSum (stepShared i) r), ← SEq] at each
-    have few : E.card ≤ pinEntrantCount config (Nat.le_refl _) state fin ends := by
+    have few : E.card ≤ entrantCount config (Nat.le_refl _) state fin ends churn := by
       rw [← Finset.card_image_of_injective E (f := UInt64.toNat)
         fun _ _ same => UInt64.toNat_inj.mp same]
       exact count
     have many := Nat.mul_le_mul_right (one.1 + one.2 + inc + preset.upwardBand +
       preset.downwardBand + largestPenalty) few
-    have stake : pinEntrantStake config (Nat.le_refl _) state fin ends =
-        pinEntryBudget config (Nat.le_refl _) fin ends +
+    have stake : entrantStake config (Nat.le_refl _) state fin ends churn skip =
+        entryBudget (Nat.le_refl _) fin ends churn +
           pinPaid config (Nat.le_refl _) state fin ends +
           pinSlashingRise config (Nat.le_refl _) state fin ends + pinLandingMass state fin +
-          pinOutsideRise (Nat.le_refl _) state fin +
-          pinOutsideFall (Nat.le_refl _) state fin +
-          pinEntrantCount config (Nat.le_refl _) state fin ends * (one.1 + one.2 + inc +
+          outsideRise state fin skip +
+          outsideFall state fin skip +
+          entrantCount config (Nat.le_refl _) state fin ends churn * (one.1 + one.2 + inc +
             preset.upwardBand + preset.downwardBand + largestPenalty) := rfl
     rw [stake]
     simp only [Nat.mul_add] at many ⊢
@@ -454,27 +550,27 @@ theorem entrants_total (setup : Setup history state) (estimated : Estimated conf
   -- The votes of all entrants, at that stake.
   have votes : ∑ j ∈ S, runSum (stepEarned j) r ≤
         (pinVoteMoves config (Nat.le_refl _) state fin ends
-          (pinEntrantStake config (Nat.le_refl _) state fin ends)).1 ∧
+          (entrantStake config (Nat.le_refl _) state fin ends churn skip)).1 ∧
       ∑ j ∈ S, runSum (stepMissed j) r ≤
         (pinVoteMoves config (Nat.le_refl _) state fin ends
-          (pinEntrantStake config (Nat.le_refl _) state fin ends)).2 :=
+          (entrantStake config (Nat.le_refl _) state fin ends churn skip)).2 :=
     votes_total setup r short S inside
       (fun i member => (Finset.mem_filter.mp (outside member)).1) fun head rest joined _ =>
       total head rest joined
-  have moves : pinEntrantMoves config (Nat.le_refl _) state fin ends =
+  have moves : entrantMoves config (Nat.le_refl _) state fin ends churn skip =
       ((pinVoteMoves config (Nat.le_refl _) state fin ends
-          (pinEntrantStake config (Nat.le_refl _) state fin ends)).1 +
-          pinEntrantCount config (Nat.le_refl _) state fin ends *
-            (ends * inc + preset.upwardBand) + pinOutsideRise (Nat.le_refl _) state fin,
+          (entrantStake config (Nat.le_refl _) state fin ends churn skip)).1 +
+          entrantCount config (Nat.le_refl _) state fin ends churn *
+            (ends * inc + preset.upwardBand) + outsideRise state fin skip,
         (pinVoteMoves config (Nat.le_refl _) state fin ends
-          (pinEntrantStake config (Nat.le_refl _) state fin ends)).2 +
-          pinEntrantCount config (Nat.le_refl _) state fin ends *
-            (ends * inc + preset.downwardBand) + pinOutsideFall (Nat.le_refl _) state fin) := by
-    unfold pinEntrantMoves
+          (entrantStake config (Nat.le_refl _) state fin ends churn skip)).2 +
+          entrantCount config (Nat.le_refl _) state fin ends churn *
+            (ends * inc + preset.downwardBand) + outsideFall state fin skip) := by
+    unfold entrantMoves
     rw [ite_eq_right (by omega)]
   refine ⟨E, fun v => runSum (stepEarned v.toNat) r + (ends * inc + preset.upwardBand) +
       above v.toNat, fun v => runSum (stepMissed v.toNat) r + (ends * inc + preset.downwardBand) +
-      below v.toNat, cover, fun v listed => ?_, ?_, ?_⟩
+      below v.toNat, cover, returns, fun v listed => ?_, ?_, ?_⟩
   · have member : v.toNat ∈ S := Finset.mem_image_of_mem _ listed
     obtain ⟨rises, falls, most⟩ : r.keyEndRise v.toNat ≤
           (pinReachedBalance fin v.toNat - balanceAt fin v.toNat) +
