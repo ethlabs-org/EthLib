@@ -2,7 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.SlashingCount
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.RefillTargets
-public import EthLib.Consensus.Proofs.AccountableSafetyPq.RingFunded
+public import EthLib.Consensus.Proofs.ConfirmationSafety.RingFunded
 public import EthLib.Consensus.Proofs.HonestCoreQuorumRiseFall
 import EthLib.Consensus.Proofs.AccountableSafetyPq.NewKeysCredited
 
