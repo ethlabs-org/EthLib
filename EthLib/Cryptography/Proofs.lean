@@ -99,6 +99,7 @@ public import EthLib.Cryptography.Proofs.Xmss.Serialization
 public import EthLib.Cryptography.Proofs.Xmss.SingleTreeReject
 public import EthLib.Cryptography.Proofs.Models.XmssHonestSigner
 public import EthLib.Cryptography.Proofs.Xmss.HonestSigner
+public import EthLib.Cryptography.Proofs.Xmss.Leaves
 
 /-!
 # `EthLib.Cryptography.Proofs`
