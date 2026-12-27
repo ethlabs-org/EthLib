@@ -7,6 +7,17 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Changed: fast confirmation proves that honest validators stay unslashed
+
+The headline theorems of fast confirmation assumed that no honest store counts a state where an honest validator is slashed.
+Honest votes never conflict, so attester slashings cannot do that, and the theorems now prove it.
+What stays assumed is about the anchor state and about proposer slashings, since the network model does not track who signed a block.
+
+**What to change.** In place of `unslashed`, pass `clean`, that the anchor state shows no honest validator slashed, and `proposers : HonestProposersNotNamed limit`.
+
+- Added: `HonestProposersNotNamed` and `Execution.honestCountedStatesUnslashed`, in `Consensus/Proofs/ForkChoice/FastConfirmation/HonestUnslashed.lean`.
+- Changed: each `Execution.confirmedWalk_…` theorem of `FastConfirmationSafety.lean` and `FastConfirmationUncharged.lean`, in `Consensus/Proofs/ConfirmationSafety`, takes `clean` and `proposers` in place of `unslashed`.
+
 ### Changed: the source window reserve asks only for the windows that the proof reads
 
 The premise bounded dishonest stake in every window after a block's parent, single slots included.

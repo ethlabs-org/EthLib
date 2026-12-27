@@ -388,7 +388,10 @@ theorem Execution.confirmedWalk_mainnet_windowsRead_uncharged
     (room : AnchorRegistryRoom Preset.mainnet anchorState horizon)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
-    (unslashed : HonestCountedStatesUnslashed (e := e) limit)
+    -- An assumption on the anchor: no honest validator is slashed in its state.
+    (clean : ∀ v ∈ J, (slashedFlagAt anchorState v.toNat).getD false = false)
+    -- An assumption on the run: no held block has a proposer slashing of an honest validator.
+    (proposers : HonestProposersNotNamed (e := e) limit)
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
@@ -458,7 +461,7 @@ theorem Execution.confirmedWalk_mainnet_windowsRead_uncharged
   rcases Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead (margin := 0)
       scheduled pq pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
       initial anchorHeader anchorZero sync delaySmall admitted votes prompt windows
-      room bounded roots absent unslashed enough terminal
+      room bounded roots absent clean proposers enough terminal
       byzantine included windowsRead reference caller counts anchorEpochBefore
       (fun m member => upToDate m (List.mem_of_mem_take member)) cutSlots cut charged slotOk nextOk
       followingOk with
@@ -515,7 +518,10 @@ theorem Execution.confirmedWalk_mainnet_uncharged [DecidablePred (· ∈ J)]
     (room : AnchorRegistryRoom Preset.mainnet anchorState horizon)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
-    (unslashed : HonestCountedStatesUnslashed (e := e) limit)
+    -- An assumption on the anchor: no honest validator is slashed in its state.
+    (clean : ∀ v ∈ J, (slashedFlagAt anchorState v.toNat).getD false = false)
+    -- An assumption on the run: no held block has a proposer slashing of an honest validator.
+    (proposers : HonestProposersNotNamed (e := e) limit)
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
@@ -578,7 +584,7 @@ theorem Execution.confirmedWalk_mainnet_uncharged [DecidablePred (· ∈ J)]
   rcases Execution.confirmedWalk_end_on_honest_heads_pq_mainnet (margin := 0)
       scheduled pq pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
       initial anchorHeader anchorZero sync delaySmall admitted votes prompt windows
-      room bounded roots absent unslashed enough terminal
+      room bounded roots absent clean proposers enough terminal
       byzantine included heldAdvance reference caller anchorEpochBefore
       (fun m member => upToDate m (List.mem_of_mem_take member)) cutSlots cut charged slotOk nextOk
       followingOk with
@@ -657,7 +663,10 @@ theorem Execution.confirmedWalk_minimal_windowsRead_uncharged
     (room : AnchorRegistryRoom Preset.minimal anchorState horizon)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
-    (unslashed : HonestCountedStatesUnslashed (e := e) limit)
+    -- An assumption on the anchor: no honest validator is slashed in its state.
+    (clean : ∀ v ∈ J, (slashedFlagAt anchorState v.toNat).getD false = false)
+    -- An assumption on the run: no held block has a proposer slashing of an honest validator.
+    (proposers : HonestProposersNotNamed (e := e) limit)
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
@@ -727,7 +736,7 @@ theorem Execution.confirmedWalk_minimal_windowsRead_uncharged
   rcases Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead (margin := 0)
       scheduled pq pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
       initial anchorHeader anchorZero sync delaySmall admitted votes prompt windows
-      room bounded roots absent unslashed enough terminal
+      room bounded roots absent clean proposers enough terminal
       byzantine included windowsRead reference caller counts anchorEpochBefore
       (fun m member => upToDate m (List.mem_of_mem_take member)) cutSlots cut charged slotOk nextOk
       followingOk with
@@ -790,7 +799,10 @@ theorem Execution.confirmedWalk_minimal_uncharged [DecidablePred (· ∈ J)]
     (room : AnchorRegistryRoom Preset.minimal anchorState horizon)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
-    (unslashed : HonestCountedStatesUnslashed (e := e) limit)
+    -- An assumption on the anchor: no honest validator is slashed in its state.
+    (clean : ∀ v ∈ J, (slashedFlagAt anchorState v.toNat).getD false = false)
+    -- An assumption on the run: no held block has a proposer slashing of an honest validator.
+    (proposers : HonestProposersNotNamed (e := e) limit)
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
@@ -853,7 +865,7 @@ theorem Execution.confirmedWalk_minimal_uncharged [DecidablePred (· ∈ J)]
   rcases Execution.confirmedWalk_end_on_honest_heads_pq_minimal (margin := 0)
       scheduled pq pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
       initial anchorHeader anchorZero sync delaySmall admitted votes prompt windows
-      room bounded roots absent unslashed enough terminal
+      room bounded roots absent clean proposers enough terminal
       byzantine included heldAdvance reference caller anchorEpochBefore
       (fun m member => upToDate m (List.mem_of_mem_take member)) cutSlots cut charged slotOk nextOk
       followingOk with

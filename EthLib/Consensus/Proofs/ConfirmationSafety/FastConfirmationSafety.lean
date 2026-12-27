@@ -5,6 +5,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinBalanceDrif
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJustifiedPq
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinCarriesDrain
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ExitReserveBound
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HonestUnslashed
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ReceiverWindowsRead
 import EthLib.Consensus.Proofs.ForkChoice.AnchorRegistryRoomRun
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CallerSourcesAdvance
@@ -166,8 +167,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads [DecidablePred (· ∈ J)]
     (roots : HeldBlockStateRootsNonzero (e := e) limit)
     -- By the limit, no honest store holds the parent of the anchor block.
     (absent : AnchorParentAbsent (e := e) limit)
-    -- By the limit, no honest validator is slashed in a counted state.
-    (unslashed : HonestCountedStatesUnslashed (e := e) limit)
+    -- An assumption on the anchor: no honest validator is slashed in its state.
+    (clean : ∀ v ∈ J, (slashedFlagAt anchorState v.toNat).getD false = false)
+    -- An assumption on the run: no held block has a proposer slashing of an honest validator.
+    (proposers : HonestProposersNotNamed (e := e) limit)
     -- Each honest checkpoint state read by the limit has active stake at most 2·10^17 Gwei.
     (ceiling : CheckpointStakeCeiling (e := e) (2 * 10 ^ 17) limit)
     -- The proposer score fits in 64 bits for every active stake up to 2·10^17 Gwei.
@@ -238,6 +241,9 @@ theorem Execution.confirmedWalk_end_on_honest_heads [DecidablePred (· ∈ J)]
       CrossStoreJustifiedEvidence (e := e) pre limit ∨
         -- Or an honest finality conflicts with a held state's justification, with evidence.
         HeldStateFinalityEvidence (e := e) pre limit := by
+  -- No honest validator is slashed in a state that an honest store counts.
+  have unslashed : HonestCountedStatesUnslashed (e := e) limit :=
+    e.honestCountedStatesUnslashed slots anchored initial clean proposers
   -- A receiver after the limit is not asked about, so a late following slot is vacuous.
   by_cases late : limit < following.toNat
   · exact .inl fun _ _ _ _ low high _ _ => absurd (low.trans high) (Nat.not_le_of_lt late)
@@ -372,8 +378,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_of_genesisRoom [DecidablePre
     (roots : HeldBlockStateRootsNonzero (e := e) limit)
     -- By the limit, no honest store holds the parent of the anchor block.
     (absent : AnchorParentAbsent (e := e) limit)
-    -- By the limit, no honest validator is slashed in a counted state.
-    (unslashed : HonestCountedStatesUnslashed (e := e) limit)
+    -- An assumption on the anchor: no honest validator is slashed in its state.
+    (clean : ∀ v ∈ J, (slashedFlagAt anchorState v.toNat).getD false = false)
+    -- An assumption on the run: no held block has a proposer slashing of an honest validator.
+    (proposers : HonestProposersNotNamed (e := e) limit)
     -- Each honest checkpoint state read by the limit has active stake at most 2·10^17 Gwei.
     (ceiling : CheckpointStakeCeiling (e := e) (2 * 10 ^ 17) limit)
     -- The proposer score fits in 64 bits for every active stake up to 2·10^17 Gwei.
@@ -452,7 +460,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_of_genesisRoom [DecidablePre
     before pre genesis anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader
     anchorZero sync slots fits admitted votes prompt windows fit minLookahead exitWindow ring
     weights supply long parameters half maxAligned increment band delay withdrawDelay caps
-    activation forkWindow bounded roots absent unslashed ceiling scoreFits enough terminal pinned
+    activation forkWindow bounded roots absent clean proposers ceiling scoreFits enough terminal
+    pinned
     pinOrGuard byzantine included stale reference caller confirmationEpoch anchorEpochBefore
     upToDate atSlots calls obligations slotOk nextOk followingOk
 
@@ -573,7 +582,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
     (room : AnchorRegistryRoom preset anchorState horizon)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
-    (unslashed : HonestCountedStatesUnslashed (e := e) limit)
+    -- An assumption on the anchor: no honest validator is slashed in its state.
+    (clean : ∀ v ∈ J, (slashedFlagAt anchorState v.toNat).getD false = false)
+    -- An assumption on the run: no held block has a proposer slashing of an honest validator.
+    (proposers : HonestProposersNotNamed (e := e) limit)
     -- The attesting sets at the PQ cap hold at most this stake, as on mainnet and minimal.
     --
     -- With the run it bounds the active stake of honest checkpoint states.
@@ -659,6 +671,9 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
     exact fun source ⟨history⟩ => PinMove.runCoreOmittedWithin_coreOmitted history genesis
       caps activation (izarCap (by decide)) ringWindow band delays
       (UInt64.lt_iff_toNat_lt.mp long) (by omega) maxAligned params
+  -- No honest validator is slashed in a state that an honest store counts.
+  have unslashed : HonestCountedStatesUnslashed (e := e) limit :=
+    e.honestCountedStatesUnslashed slots anchored initial clean proposers
   -- A receiver after the limit is not asked about, so a late following slot is vacuous.
   by_cases late : limit < following.toNat
   · exact .inl (.inl fun _ _ _ _ low high _ _ =>
@@ -800,7 +815,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead_of_genesis
       preset.VALIDATOR_REGISTRY_LIMIT.toNat)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
-    (unslashed : HonestCountedStatesUnslashed (e := e) limit)
+    -- An assumption on the anchor: no honest validator is slashed in its state.
+    (clean : ∀ v ∈ J, (slashedFlagAt anchorState v.toNat).getD false = false)
+    -- An assumption on the run: no held block has a proposer slashing of an honest validator.
+    (proposers : HonestProposersNotNamed (e := e) limit)
     -- The attesting sets at the PQ cap hold at most this stake, as on mainnet and minimal.
     --
     -- With the run it bounds the active stake of honest checkpoint states.
@@ -866,7 +884,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead_of_genesis
     pq delays pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
     initial anchorHeader anchorZero sync fits admitted votes prompt windows fit exitWindow ring
     long parameters half maxAligned params increment band delay withdrawDelay caps activation
-    ringWindow pqFits izarCap vector weights bounded roots absent unslashed stakeFits scoreFits
+    ringWindow pqFits izarCap vector weights bounded roots absent clean proposers stakeFits
+    scoreFits
     enough terminal byzantine included windowsRead reference caller counts anchorEpochBefore
     upToDate atSlots calls obligations slotOk nextOk followingOk
 
@@ -994,7 +1013,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     (room : AnchorRegistryRoom preset anchorState horizon)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
-    (unslashed : HonestCountedStatesUnslashed (e := e) limit)
+    -- An assumption on the anchor: no honest validator is slashed in its state.
+    (clean : ∀ v ∈ J, (slashedFlagAt anchorState v.toNat).getD false = false)
+    -- An assumption on the run: no held block has a proposer slashing of an honest validator.
+    (proposers : HonestProposersNotNamed (e := e) limit)
     -- The attesting sets at the PQ cap hold at most this stake, as on mainnet and minimal.
     --
     -- With the run it bounds the active stake of honest checkpoint states.
@@ -1067,7 +1089,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     possessed genesis anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader
     anchorZero sync fits admitted votes prompt windows fit exitWindow ring long parameters half
     maxAligned params increment band delay withdrawDelay caps activation ringWindow pqFits izarCap
-    vector weights room bounded roots absent unslashed stakeFits scoreFits enough terminal
+    vector weights room bounded roots absent clean proposers stakeFits scoreFits enough terminal
     byzantine included
     (heldAdvance.receiverCommitteeWindowsRead setting forkWindow pq ringWindow fit
       slots pre genesis anchored initial anchorSlot bounded room absent)
@@ -1152,7 +1174,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_genesisRoom [Decidable
       preset.VALIDATOR_REGISTRY_LIMIT.toNat)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
-    (unslashed : HonestCountedStatesUnslashed (e := e) limit)
+    -- An assumption on the anchor: no honest validator is slashed in its state.
+    (clean : ∀ v ∈ J, (slashedFlagAt anchorState v.toNat).getD false = false)
+    -- An assumption on the run: no held block has a proposer slashing of an honest validator.
+    (proposers : HonestProposersNotNamed (e := e) limit)
     -- The attesting sets at the PQ cap hold at most this stake, as on mainnet and minimal.
     --
     -- With the run it bounds the active stake of honest checkpoint states.
@@ -1212,7 +1237,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_genesisRoom [Decidable
     initial anchorHeader anchorZero sync fits admitted votes prompt windows fit exitWindow ring
     long parameters half maxAligned params increment band delay withdrawDelay caps activation
     ringWindow pqFits izarCap vector projection orbit activationIncrement weights bounded roots
-    absent unslashed stakeFits scoreFits enough terminal byzantine included heldAdvance reference
+    absent clean proposers stakeFits scoreFits enough terminal byzantine included heldAdvance
+    reference
     caller anchorEpochBefore upToDate atSlots calls obligations slotOk nextOk followingOk
 end
 
@@ -1339,7 +1365,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
     (room : AnchorRegistryRoom Preset.mainnet anchorState horizon)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
-    (unslashed : HonestCountedStatesUnslashed (e := e) limit)
+    -- An assumption on the anchor: no honest validator is slashed in its state.
+    (clean : ∀ v ∈ J, (slashedFlagAt anchorState v.toNat).getD false = false)
+    -- An assumption on the run: no held block has a proposer slashing of an honest validator.
+    (proposers : HonestProposersNotNamed (e := e) limit)
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
@@ -1413,7 +1442,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
     ActivationWithinMaxEffective.mainnet RingWindow.mainnet windowVoterStakeFits_mainnet (fun _ =>
     Preset.electraCap_le_izarCap_mainnet) Preset.slashingsVector_ge_five_mainnet
     ⟨Config.headWeightsFit_mainnet.1, Config.headWeightsFit_mainnet.2⟩ room bounded roots absent
-    unslashed checkpointStakeFits_mainnet ⟨Config.proposerScoreFits_mainnet.1,
+    clean proposers checkpointStakeFits_mainnet ⟨Config.proposerScoreFits_mainnet.1,
     Config.proposerScoreFits_mainnet.2⟩ enough terminal byzantine included windowsRead reference
     caller counts anchorEpochBefore upToDate atSlots calls obligations slotOk nextOk followingOk
 
@@ -1463,7 +1492,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead_of
     (anchorWithin : getCurrentEpoch anchorState ≤ horizon) (small : horizon.toNat < 2 ^ 30)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
-    (unslashed : HonestCountedStatesUnslashed (e := e) limit)
+    -- An assumption on the anchor: no honest validator is slashed in its state.
+    (clean : ∀ v ∈ J, (slashedFlagAt anchorState v.toNat).getD false = false)
+    -- An assumption on the run: no held block has a proposer slashing of an honest validator.
+    (proposers : HonestProposersNotNamed (e := e) limit)
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
@@ -1521,7 +1553,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead_of
     (room := AnchorRegistryRoom.of_genesis_mainnet genesis pre genesisSize anchorWithin small)
     scheduled pq pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
     initial anchorHeader anchorZero sync delaySmall admitted votes prompt windows bounded roots
-    absent unslashed enough terminal byzantine included windowsRead reference caller counts
+    absent clean proposers enough terminal byzantine included windowsRead reference caller counts
     anchorEpochBefore upToDate atSlots calls obligations slotOk nextOk followingOk
 
 /-- On mainnet, from PQ the root stored by an honest call lies on each up-to-date honest head.
@@ -1586,7 +1618,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
     (room : AnchorRegistryRoom Preset.mainnet anchorState horizon)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
-    (unslashed : HonestCountedStatesUnslashed (e := e) limit)
+    -- An assumption on the anchor: no honest validator is slashed in its state.
+    (clean : ∀ v ∈ J, (slashedFlagAt anchorState v.toNat).getD false = false)
+    -- An assumption on the run: no held block has a proposer slashing of an honest validator.
+    (proposers : HonestProposersNotNamed (e := e) limit)
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
@@ -1657,7 +1692,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
       fresh := anchorHeader.1.trans anchorSlot }
   exact Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead scheduled pq
     pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader
-    anchorZero sync delaySmall admitted votes prompt windows room bounded roots absent unslashed
+    anchorZero sync delaySmall admitted votes prompt windows room bounded roots absent clean
+    proposers
     enough terminal byzantine included
     (heldAdvance.receiverCommitteeWindowsRead setting forkWindow pq RingWindow.mainnet fit
       slots pre genesis anchored initial anchorSlot bounded room absent)
@@ -1716,7 +1752,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_driftBound
     (room : AnchorRegistryRoom Preset.mainnet anchorState horizon)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
-    (unslashed : HonestCountedStatesUnslashed (e := e) limit)
+    -- An assumption on the anchor: no honest validator is slashed in its state.
+    (clean : ∀ v ∈ J, (slashedFlagAt anchorState v.toNat).getD false = false)
+    -- An assumption on the run: no held block has a proposer slashing of an honest validator.
+    (proposers : HonestProposersNotNamed (e := e) limit)
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
@@ -1782,7 +1821,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_driftBound
       maxEffectiveBalancesAligned_mainnet (fun _ => ⟨by decide, by decide⟩)
   exact Execution.confirmedWalk_end_on_honest_heads_pq_mainnet scheduled pq pre possessed genesis
     anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync
-    delaySmall admitted votes prompt windows room bounded roots absent unslashed enough terminal
+    delaySmall admitted votes prompt windows room bounded roots absent clean proposers enough
+    terminal
     byzantine included heldAdvance reference caller anchorEpochBefore upToDate atSlots calls
     (fun j m input out at' => (obligations j m input out at').obligations pq anchored initial pre
       drifts caller)
@@ -1835,7 +1875,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_genesisRoom
     (anchorWithin : getCurrentEpoch anchorState ≤ horizon) (small : horizon.toNat < 2 ^ 30)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
-    (unslashed : HonestCountedStatesUnslashed (e := e) limit)
+    -- An assumption on the anchor: no honest validator is slashed in its state.
+    (clean : ∀ v ∈ J, (slashedFlagAt anchorState v.toNat).getD false = false)
+    -- An assumption on the run: no held block has a proposer slashing of an honest validator.
+    (proposers : HonestProposersNotNamed (e := e) limit)
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
@@ -1886,7 +1929,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_genesisRoom
     (room := AnchorRegistryRoom.of_genesis_mainnet genesis pre genesisSize anchorWithin small)
     scheduled pq pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
     initial anchorHeader anchorZero sync delaySmall admitted votes prompt windows bounded roots
-    absent unslashed enough terminal byzantine included heldAdvance reference caller
+    absent clean proposers enough terminal byzantine included heldAdvance reference caller
     anchorEpochBefore upToDate atSlots calls obligations slotOk nextOk followingOk
 end
 
@@ -1970,7 +2013,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
     (room : AnchorRegistryRoom Preset.minimal anchorState horizon)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
-    (unslashed : HonestCountedStatesUnslashed (e := e) limit)
+    -- An assumption on the anchor: no honest validator is slashed in its state.
+    (clean : ∀ v ∈ J, (slashedFlagAt anchorState v.toNat).getD false = false)
+    -- An assumption on the run: no held block has a proposer slashing of an honest validator.
+    (proposers : HonestProposersNotNamed (e := e) limit)
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
@@ -2044,7 +2090,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
     ActivationWithinMaxEffective.minimal RingWindow.minimal windowVoterStakeFits_minimal (fun _ =>
     Preset.electraCap_le_izarCap_minimal) Preset.slashingsVector_ge_five_minimal
     ⟨Config.headWeightsFit_minimal.1, Config.headWeightsFit_minimal.2⟩ room bounded roots absent
-    unslashed checkpointStakeFits_minimal ⟨Config.proposerScoreFits_minimal.1,
+    clean proposers checkpointStakeFits_minimal ⟨Config.proposerScoreFits_minimal.1,
     Config.proposerScoreFits_minimal.2⟩ enough terminal byzantine included windowsRead reference
     caller counts anchorEpochBefore upToDate atSlots calls obligations slotOk nextOk followingOk
 
@@ -2094,7 +2140,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead_of
     (anchorWithin : getCurrentEpoch anchorState ≤ horizon) (small : horizon.toNat < 2 ^ 30)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
-    (unslashed : HonestCountedStatesUnslashed (e := e) limit)
+    -- An assumption on the anchor: no honest validator is slashed in its state.
+    (clean : ∀ v ∈ J, (slashedFlagAt anchorState v.toNat).getD false = false)
+    -- An assumption on the run: no held block has a proposer slashing of an honest validator.
+    (proposers : HonestProposersNotNamed (e := e) limit)
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
@@ -2152,7 +2201,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead_of
     (room := AnchorRegistryRoom.of_genesis_minimal genesis pre genesisSize anchorWithin small)
     scheduled pq pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
     initial anchorHeader anchorZero sync delaySmall admitted votes prompt windows bounded roots
-    absent unslashed enough terminal byzantine included windowsRead reference caller counts
+    absent clean proposers enough terminal byzantine included windowsRead reference caller counts
     anchorEpochBefore upToDate atSlots calls obligations slotOk nextOk followingOk
 
 /-- On minimal, from PQ the root stored by an honest call lies on each up-to-date honest head.
@@ -2223,7 +2272,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
     (room : AnchorRegistryRoom Preset.minimal anchorState horizon)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
-    (unslashed : HonestCountedStatesUnslashed (e := e) limit)
+    -- An assumption on the anchor: no honest validator is slashed in its state.
+    (clean : ∀ v ∈ J, (slashedFlagAt anchorState v.toNat).getD false = false)
+    -- An assumption on the run: no held block has a proposer slashing of an honest validator.
+    (proposers : HonestProposersNotNamed (e := e) limit)
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
@@ -2294,7 +2346,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
       fresh := anchorHeader.1.trans anchorSlot }
   exact Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead scheduled pq
     pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader
-    anchorZero sync delaySmall admitted votes prompt windows room bounded roots absent unslashed
+    anchorZero sync delaySmall admitted votes prompt windows room bounded roots absent clean
+    proposers
     enough terminal byzantine included
     (heldAdvance.receiverCommitteeWindowsRead setting forkWindow pq RingWindow.minimal fit
       slots pre genesis anchored initial anchorSlot bounded room absent)
@@ -2350,7 +2403,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_genesisRoom
     (anchorWithin : getCurrentEpoch anchorState ≤ horizon) (small : horizon.toNat < 2 ^ 30)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
-    (unslashed : HonestCountedStatesUnslashed (e := e) limit)
+    -- An assumption on the anchor: no honest validator is slashed in its state.
+    (clean : ∀ v ∈ J, (slashedFlagAt anchorState v.toNat).getD false = false)
+    -- An assumption on the run: no held block has a proposer slashing of an honest validator.
+    (proposers : HonestProposersNotNamed (e := e) limit)
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
@@ -2401,7 +2457,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_genesisRoom
     (room := AnchorRegistryRoom.of_genesis_minimal genesis pre genesisSize anchorWithin small)
     scheduled pq pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
     initial anchorHeader anchorZero sync delaySmall admitted votes prompt windows bounded roots
-    absent unslashed enough terminal byzantine included heldAdvance reference caller
+    absent clean proposers enough terminal byzantine included heldAdvance reference caller
     anchorEpochBefore upToDate atSlots calls obligations slotOk nextOk followingOk
 end
 

@@ -599,13 +599,37 @@ A slashed flag never clears, so every earlier state of such a run meets it too.
 `RunDriftReserve` and the bounds next to it (`Proofs/ForkChoice/FastConfirmation/MarginDrift.lean`) already had this form.
 The core window bounds `RunUpdateFallWithin` and `RunEffectiveFallWithin` (`CoreWindow.lean`, same folder) now have it too.
 So does `RunUpdateFallUpTo` (`CoreDrift.lean`), which runs up to any epoch and serves no headline theorem yet.
-The fast confirmation theorems need no new premise for this: they already assume that no honest store counts a state where an honest validator is slashed.
+The fast confirmation theorems need no new premise for this: they prove that no honest store counts a state where an honest validator is slashed ([below](#honest-validators-stay-unslashed-in-fast-confirmation)).
 
 The other premises still range over every run.
 `bounded`, `count` and `churns` bound weights, committees and churn, and runs from genesis meet them.
 `PenaltiesWithin` counts only validators unslashed at the end, and `PartialsWithin` counts withdrawals, which a slashing does not pay.
 The bound on credits still covers runs that slash other validators, so it must cover the rewards of their reporters.
 No theorem here gives a number for those rewards.
+
+### Honest validators stay unslashed in fast confirmation
+
+**The fast confirmation headlines no longer assume that honest validators stay unslashed: `Execution.honestCountedStatesUnslashed` proves it** (`HonestUnslashed.lean`, in `Proofs/ForkChoice/FastConfirmation`).
+They assumed it of every state that an honest store counts, at every fork.
+
+```text
+old: HonestCountedStatesUnslashed limit
+new: no honest validator is slashed in the anchor state, and
+     HonestProposersNotNamed limit: no block that an honest store holds after the anchor
+       has a proposer slashing of an honest validator
+```
+
+A block slashes a validator only through a slashing that names it.
+An attester slashing holds two conflicting votes of each validator that it slashes.
+In the network model an honest validator checks each vote against its earlier ones, and no other sender can make up a vote of it (`Execution.isSlashableAttestationData_honest`).
+So no honest validator is in both attestations of an attester slashing in a block held after the anchor.
+It can be in one of them, which does not slash it.
+The anchor block is left out: honest stores start from its state and never process it.
+
+**Proposer slashings stay an assumption, because the network model does not track block signatures.**
+Its messages carry votes as signed statements, and a block says nothing there about who signed it.
+So the model allows a block with two headers that an honest proposer never signed.
+An honest proposer signs one block in a slot, so an honest run meets the assumption as long as nobody forges its signature.
 
 ### The bound on the payment of a withheld block
 

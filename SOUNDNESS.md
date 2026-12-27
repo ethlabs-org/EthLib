@@ -6604,6 +6604,13 @@ The store of the validator fixes the data of that vote.
 An execution in which the check forbids that vote at every event of such a deadline does not satisfy `Votes`, so no theorem that takes `Votes` covers it.
 `Execution.isSlashableAttestationData_honest` does not take `Votes`, so it holds for such an execution too.
 
+`Execution.honestCountedStatesUnslashed` (`Consensus/Proofs/ForkChoice/FastConfirmation/HonestUnslashed.lean`) proves that no honest validator is slashed in a state that an honest store counts, for honest stores that start at one anchor.
+An attester slashing can slash only validators in both of its attestations, and the theorem above excludes two conflicting votes of an honest one.
+An honest validator can be in one of the two attestations.
+It assumes that the anchor state shows no honest validator slashed, and `HonestProposersNotNamed`: no held block after the anchor has a proposer slashing of an honest validator.
+The network model gives a block no signed statement of its proposer, so it cannot derive the second.
+The headline theorems of fast confirmation take these two assumptions.
+
 `Execution.notSlashable_of_viableHead` takes an honest validator `v` at the attestation deadline of its slot, with the vote that [the FFG vote](https://github.com/ethereum/consensus-specs/blob/aa16bb4c156184e9548a997d53efaf2a228a6304/specs/phase0/validator.md#ffg-vote) builds from the head of its store.
 The vote takes the current justified checkpoint of the head state, advanced to the slot, as its source.
 No vote of `v` in its view is slashable with it, in either order, by [`is_slashable_attestation_data`](https://github.com/ethereum/consensus-specs/blob/aa16bb4c156184e9548a997d53efaf2a228a6304/specs/phase0/beacon-chain.md#is_slashable_attestation_data).
