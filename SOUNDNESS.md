@@ -8024,13 +8024,21 @@ When their committees differ, the on-chain aggregate of them then passes `checkA
 From Gloas, the theorem also takes the registry bound of `nodup_flatten_of_distinct_committees` at that state, which gossip does not check; before Gloas the type of the state gives it.
 It takes the 64-bit bound of that theorem from the shuffle that gossip runs, which has at most `2^40` active validators, when the preset allows fewer than `2^24` committees in an epoch, as the mainnet and minimal presets do.
 From Electra and within one fork, `onChainAggregate_checks_of_gossip_of_runKept` carries both checks to a later state, when that state and the vote state follow one common state by runs.
-Each run is a `RunKept`, which keeps the committees of nearby epochs, and a `SigningContextKept` (`Consensus/Proofs/Transition/SigningContextKept.lean`), which keeps the registry keys as a prefix, the fork versions and the genesis validators root.
+Each run is a `RunKept`, which keeps the committees of nearby epochs, and a `SigningContextKept` (`Consensus/Proofs/Transition/SigningContextKept.lean`), which keeps the registry keys as a prefix, from PQ the XMSS keys too, the fork versions and the genesis validators root.
 Slots and whole blocks are such runs, and so is the part of a block up to the state at which it runs an attestation (`runKept_attestationsPrefix`, same file): the block runs both checks at that state.
 The epoch of the slot must be at most the current epoch of the common state plus `MIN_SEED_LOOKAHEAD`, and each run must end before the mix that the seed of that epoch reads is written again, as `RunKept.committees_agree` asks.
 The first bound is not only a limit of the proof: two branches that split earlier can read different mixes for the seed of that epoch, and so different committees.
 The theorem also asks that `MIN_SEED_LOOKAHEAD` be at most `MAX_SEED_LOOKAHEAD`, as in the mainnet and minimal presets, so that the activity of that epoch is fixed in the common state.
 `RunKept.attestationChecks` (same file) states this transfer for any attestation whose target is the epoch of its slot and that passes both checks after one of the runs.
-Each signer is active at the epoch of the slot in the common state, so it is in that registry and has one key in both states.
+It also holds at Izar, where the check reads XMSS keys.
+From PQ it asks that neither run write over the attesting set of that epoch, and that the attesting sets of the common state name only validators.
+The attesting sets have their own limit, apart from the one on the mixes: with a ring of three sets and a lookahead of one, as in the mainnet and minimal presets, ending at most one epoch after that epoch suffices (`RingApart.of_window`).
+`Run.attestationChecks` (same file) carries the condition on the registry from the start of a chain to the common state.
+A start before PQ always meets it, and a start from PQ must be given it.
+It asks only that the branch to the other state not write over the attesting set, since the attestation that is valid in the first state shows that its branch did not.
+Before PQ each signer is active at the epoch of the slot in the common state, so it is in that registry.
+From PQ each signer is in the attesting set that the common state holds for that epoch, and the condition puts it in that registry.
+So it has one key in both states.
 `Store.Reachable.onChainAggregate_checks_of_gossip_of_ancestor` (`Consensus/Proofs/OnChainAggregateStore.lean`) derives the two runs from one store built by the handlers, for any signature checks on the including block's run.
 Its conclusion is the committee check and the indexed check at one endpoint: the state after the slots, the slashings and a given list of earlier attestations of the including block.
 No premise ties that list to the block's body, so the result applies in particular at an actual inclusion, with the attestations before the aggregate in the block.
@@ -12633,6 +12641,7 @@ Before Gloas, `getHead_of_missing_justified_of_lt_gloas` (`Consensus/Proofs/Fork
 It shows that the head then fails exactly when that tree holds a node of a block other than the justified one, and is the justified block otherwise.
 From Gloas, `getHead_eq_error_of_missing_justified_of_gloas` (same file) shows that the head fails when the viable tree holds a node and the store reads that the justified block is not from the previous slot.
 `forkChoiceResponse_eq_error_iff_of_missing_justified` (`Consensus/Proofs/BeaconApi/Debug.lean`) shows that the answer then gets code 500 exactly when the store holds a block.
+From PQ both ask that the justified checkpoint be at the upgrade epoch or later, since an earlier one is read at the upgrade epoch.
 The source has the same gap, reported as [consensus-specs#5865](https://github.com/ethereum/consensus-specs/issues/5865); EthLib keeps the reading of the source until it is settled.
 The Python suite (`bindings/python/tests/consensus/test_beacon_api_debug.py`) builds the stores of pinned fork choice cases of Capella, Deneb and Gloas.
 It checks the blocks, slots and parent roots against the bytes of the cases, the checkpoints, the full nodes and the committee counts against their steps and checks, the heads before Gloas against the blocks without children, and the validity of an optimistic block.
@@ -12925,8 +12934,12 @@ Points that remain open:
   EthLib always gives it, so a leaf before Gloas is listed as full.
   The flag of a head is set when its node ends at an optimistic payload, as in the fork choice answer.
 - The execution block hash is zero before Bellatrix, where a block has no payload.
-- The fork choice answer fails with code 500 when the store lacks a state after a block, the justified checkpoint state, or another input of the weights of the head computation.
-  When the justified checkpoint state is missing, `forkChoiceResponse_eq_error_iff_of_missing_justified` proves the code-500 failure exactly on the stores that hold a block, and `Store.getHead_root_of_missing_justified` proves that any head is a node of the justified block.
+- The fork choice answer fails with code 500 when an input of the weights of the head computation cannot be read, such as a state after a block or the justified state.
+  When the store holds no state for its justified checkpoint, `forkChoiceResponse_eq_error_iff_of_missing_justified` proves the code-500 failure exactly on the stores that hold a block, and `Store.getHead_root_of_missing_justified` proves that any head is a node of the justified block.
+  From PQ both ask that the justified checkpoint be at the upgrade epoch or later.
+  An earlier checkpoint is read at the upgrade epoch with the same root: the store may hold that state, and otherwise it is computed from the block.
+  So there a missing entry for the justified checkpoint need not make the answer fail, and the head can be at another block.
+  `Store.Reachable.justified_upgraded` proves the condition for a store built from an anchor state at the upgrade epoch or later.
   Before Gloas, on a store that the handlers build, only the justified checkpoint state can be missing, under the bounds of the head computation (`forkChoiceResponse_exists_ok`).
   From Gloas, `forkChoiceResponse_exists_ok_of_gloas` also assumes that the committee windows and the head reads fit, every weight of the weak-head test at most the cap, the registries of the held states within the limit, every active equivocator registered in the justified state, and an anchor state that keeps the transition invariant.
   The optimistic flag and the validity never fail, so the optimistic store cannot make either answer fail.

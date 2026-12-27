@@ -7,6 +7,34 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Changed: without its justified state, the fork choice fails at Izar too
+
+A node can hold a justified checkpoint without its state, because a block alone does not store that state.
+The theorems that say how the fork choice then fails stopped before Izar.
+They now also cover Izar, and the one on the error of the head still starts from Gloas.
+
+From the tag `.pq`, they ask that the justified checkpoint be at `IZAR_FORK_EPOCH` or later.
+Izar reads an earlier checkpoint at the upgrade epoch instead, from the store or else computed from its block.
+So the head can succeed there without the state of the checkpoint itself.
+A store built from an anchor state at the upgrade epoch or later meets that premise.
+
+- Changed: `Store.justifiedTally_of_missing_justified`, `Store.getHead_eq_error_of_missing_justified_of_gloas` and `Store.getHead_root_of_missing_justified`, in `Consensus/Proofs/ForkChoice/Head.lean`, and `forkChoiceResponse_eq_error_iff_of_missing_justified`, in `Consensus/Proofs/BeaconApi/Debug.lean`, take `upgraded` in place of a fork before PQ. For a fork before PQ, a caller with `early` passes `fun pq => absurd early (Nat.not_lt_of_le pq)`.
+- Added: `Store.Reachable.justified_upgraded`, in `Consensus/Proofs/ForkChoice/CheckpointBlocks.lean`, which proves `upgraded` for a reachable store whose anchor state is, from PQ, at `IZAR_FORK_EPOCH` or later.
+
+### Changed: a checked attestation passes on another branch at Izar too
+
+An attestation that passes its checks in one state also passes them in another, when both follow one common state.
+The theorems stopped before Izar, where the check reads the XMSS keys of the signers.
+Slots and blocks keep those keys too, so the theorems now hold at every fork that they covered before and at Izar.
+
+From the tag `.pq`, neither run may write over the attesting set of the attestation's epoch, since the state keeps the sets of a few epochs only.
+On the mainnet and minimal presets, `RingApart.of_window` gives this when each run ends at most one epoch after that epoch.
+
+- Changed: `SigningContextKept`, in `Consensus/Proofs/Transition/SigningContextKept.lean`, has a new last field `keyFields`: from PQ, the key fields of the first registry are a prefix of those of the second. The theorems that build it from slots, blocks and chain steps keep their premises. Code that builds it by hand before PQ passes `fun pq => absurd pq (Nat.not_le_of_lt before)`.
+- Changed: `SigningContextKept.isValidIndexedAttestation` (same file) drops the premise `before`. A caller drops the argument.
+- Changed: `RunKept.attestationChecks` (same file) drops `before` and takes `ring` and `inRange`. Before PQ a caller passes `fun pq => absurd pq (Nat.not_le_of_lt before)` and `.of_lt before _`.
+- Added: `Run.attestationChecks` (same file), for two branches of one chain. It takes `sets`, that the attesting sets of the start name only validators, and carries it to the common state in place of `inRange`. A start before PQ passes `.of_lt before _`. It asks `ring` only of the branch to `other`, since the valid attestation in `one` gives it for the first branch.
+
 ### Changed: a validator's withdrawals pay its set address at Izar too
 
 The theorem on the address of later withdrawals asked for a last state before Izar.
