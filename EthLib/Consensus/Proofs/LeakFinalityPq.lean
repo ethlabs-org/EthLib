@@ -143,8 +143,7 @@ theorem finalized_of_leakRun_included_pq_of_coreCredits
         (StakeFall.windowTerm preset *
             (2 * ((C \ H).card + config.CORE_SIZE.toNat) + H.card + 3 * N) +
           3 * (Cred + openingSurplus (⟨.pq, x⟩ : ForkedBeaconState preset)) +
-          (Pen + Par + positionsDeficit (⟨.pq, x⟩ : ForkedBeaconState preset) +
-            StakeFall.registrySweepExcess (⟨.pq, x⟩ : ForkedBeaconState preset))) ≤
+          (Pen + Par + positionsDeficit (⟨.pq, x⟩ : ForkedBeaconState preset))) ≤
       stake (weightAt x) H)
     {first last nextFirst nextLast : BeaconState preset .pq} {after : ForkedBeaconState preset}
     -- A run leads from the end of the leak run to `first`.
@@ -398,8 +397,7 @@ theorem finalized_of_leakRun_included_pq
         (StakeFall.windowTerm preset *
             (2 * ((C \ H).card + config.CORE_SIZE.toNat) + H.card + 3 * N) +
           3 * (Cred + openingSurplus (⟨.pq, x⟩ : ForkedBeaconState preset)) +
-          (Pen + Par + positionsDeficit (⟨.pq, x⟩ : ForkedBeaconState preset) +
-            StakeFall.registrySweepExcess (⟨.pq, x⟩ : ForkedBeaconState preset))) ≤
+          (Pen + Par + positionsDeficit (⟨.pq, x⟩ : ForkedBeaconState preset))) ≤
       stake (weightAt x) H)
     {first last nextFirst nextLast : BeaconState preset .pq} {after : ForkedBeaconState preset}
     -- A run leads from the end of the leak run to `first`.

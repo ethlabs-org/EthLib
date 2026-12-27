@@ -282,9 +282,32 @@ theorem charged_middle_le {g a b c d : ForkedBeaconState preset}
   simp only [StakeFall.penalties, StakeFall.partials, List.map_append, List.sum_append]
   omega
 
+/-- **From Izar, no position of a run from genesis has an opening sweep excess.**
+
+The excess counts only a validator whose effective balance is above its stored maximum.
+
+`Run.effectiveBalance_le_maxEffectiveBalance` shows that a run from genesis has none. -/
+theorem Run.openingSweepExcessAt_eq_zero {g x : ForkedBeaconState preset}
+    (history : Run config checks g x)
+    (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
+    (izar : .izar ≤ x.fork) (i : Nat) : StakeFall.openingSweepExcessAt x i = 0 := by
+  have capped : effectiveAt x i ≤ StakeFall.capAt x i := by
+    cases found : x.state.validators.data[i]? with
+    | none => simp [effectiveAt, found]
+    | some v =>
+      have bound := history.effectiveBalance_le_maxEffectiveBalance genesis caps izar v
+        (Array.mem_of_getElem? found)
+      simpa [effectiveAt, StakeFall.capAt, capAt, found, maxEffectiveBalanceAtFork, izar]
+        using UInt64.le_iff_toNat_le.mp bound
+  unfold StakeFall.openingSweepExcessAt
+  split
+  · rename_i over
+    exact absurd over.2 (Nat.not_lt.mpr capped)
+  · rfl
+
 /-- From PQ, a position falls from a state `s` of a tail from `x` to its end `t` by its charges.
 
-They are its penalties and partials, the window term, and its deficit and sweep excess at `x`.
+They are its penalties and partials, the window term, and its deficit at `x`.
 
 This is task 381's `position_fall`, started at a later state `s`.
 
@@ -292,42 +315,31 @@ This is task 381's `position_fall`, started at a later state `s`.
 
 So a fall that is prepared between `x` and `s` is charged too.
 
-Say an owner with 8,000 ETH withdraws 4,000 ETH after `x`, and the partial withdrawal is paid.
-
-The owner then lowers the maximum to 4,000 ETH in the same epoch.
-
-At the epoch's end a deposit refills the balance to 8,000 ETH before the effective balances update.
-
-So the effective balance at `s` is still 8,000 ETH.
-
-The sweep pays the balance above the maximum, and the next update lowers the effective balance.
-
-It falls to 4,000 ETH, and no event after `s` charges that fall.
-
-The partial withdrawal between `x` and `s` does.
-
-If all of this happened before `x`, the sweep excess at `x` charges it.
-
 At the first state of `t`'s epoch the position is present and cannot withdraw.
 
 The registry there is within its limit. -/
 theorem position_fall_between {g x s t : ForkedBeaconState preset}
+    -- A run leads from a genesis state through `x` and `s` to `t`.
     (genesis : Genesis (config := config) (checks := checks) g)
     (history : Run config checks g x) (pre : Run config checks x s) (rest : Run config checks s t)
+    -- The state `x` is from PQ, the caps are in order, and the increment fits the upward band.
     (pq : .pq ≤ x.fork) (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
+    -- The position is in the registry of `x`.
     {i : Nat} (insideX : i < x.state.validators.data.size)
+    -- The replay covers the epoch of `t`.
     {high : Nat} (cover : (getCurrentEpoch t.state).toNat ≤ high + 1)
     {events : List (BalanceEvent preset)}
     (replayed : (pre.append rest).balanceEvents high = .ok events)
+    -- At the first state of `t`'s epoch the position is present and cannot withdraw.
     (entry : ∀ {R : ForkedBeaconState preset}, Run config checks x R → Run config checks R t →
       getCurrentEpoch R.state = getCurrentEpoch t.state →
       i < R.state.validators.data.size ∧ (∀ w, R.state.validators.data[i]? = some w →
         getCurrentEpoch R.state < w.withdrawableEpoch ∧
           (w.slashed = true → getCurrentEpoch R.state < w.exitEpoch)) ∧
         R.state.RegistryWithinLimit) :
+    -- Then the position falls from `s` to `t` by at most these charges.
     effectiveAt s i ≤ effectiveAt t i + StakeFall.penalties i events +
-      StakeFall.partials i events + StakeFall.windowTerm preset + openingDeficitAt x i +
-        StakeFall.openingSweepExcessAt x i := by
+      StakeFall.partials i events + StakeFall.windowTerm preset + openingDeficitAt x i := by
   have insideS : i < s.state.validators.data.size :=
     Nat.lt_of_lt_of_le insideX (registryGrows_of_chainSteps pre.chainSteps)
   by_cases laterT : getCurrentEpoch s.state < getCurrentEpoch t.state
@@ -367,7 +379,9 @@ theorem position_fall_between {g x s t : ForkedBeaconState preset}
     insideX unwithdrawnR (Nat.le_refl _) coverS firstOk
   have floorR := StakeFall.run_floor_of_withdrawable genesis (history.append pre) seg .nil pqS caps
     withinR insideS unwithdrawnR (Nat.le_refl _) coverR secondOk
-  -- At `x` the floor is below the effective balance by the band, the deficit and the excess.
+  -- At `x` the floor is below the effective balance by the band and the deficit.
+  have noExcess := history.openingSweepExcessAt_eq_zero genesis caps
+    (Nat.le_trans (by decide) pq) i
   have opening := StakeFall.opening_floor (s := x) (i := i)
     (show .izar ≤ x.fork from Nat.le_trans (by decide) pq)
     (d := preset.downwardBand + openingDeficitAt x i) (by unfold openingDeficitAt; omega)
@@ -447,12 +461,11 @@ theorem core_entry {g : ForkedBeaconState preset}
 
 Each member pays its penalties, its partials and the window term.
 
-It also pays its opening deficit and its sweep excess at `x`. -/
+It also pays its opening deficit at `x`. -/
 noncomputable def subsetFallCharges (x : BeaconState preset .pq)
     (events : List (BalanceEvent preset)) (S : Finset ValidatorIndex) : Nat :=
   ∑ v ∈ S, (StakeFall.penalties v.toNat events + StakeFall.partials v.toNat events +
-    StakeFall.windowTerm preset + openingDeficitAt ⟨.pq, x⟩ v.toNat +
-      StakeFall.openingSweepExcessAt ⟨.pq, x⟩ v.toNat)
+    StakeFall.windowTerm preset + openingDeficitAt ⟨.pq, x⟩ v.toNat)
 
 /-- From PQ, each subset `S` of the core of `t` falls from `s` by at most its charges from `x`.
 
@@ -765,7 +778,7 @@ theorem subsetRises_of_sums (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
 
 /-- **The premise `falls` of `quorum_of_genesis_top`, from the window sums.**
 
-`F` is the penalties `Pen`, the partials `Par`, and the deficits and sweep excess of `x`.
+`F` is the penalties `Pen`, the partials `Par`, and the deficits of `x`.
 
 It adds the window term of each of `CORE_SIZE` members.
 
@@ -799,8 +812,7 @@ theorem falls_of_sums (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
         stake (fun v => balanceAt s v.toNat) (honest.filter (· ∈ attestingSet.core.data)) ≤
           stake (fun v => balanceAt u v.toNat) (honest.filter (· ∈ attestingSet.core.data)) +
             (Pen + Par + config.CORE_SIZE.toNat * StakeFall.windowTerm preset +
-              positionsDeficit (⟨.pq, x⟩ : ForkedBeaconState preset) +
-              StakeFall.registrySweepExcess (⟨.pq, x⟩ : ForkedBeaconState preset)) := by
+              positionsDeficit (⟨.pq, x⟩ : ForkedBeaconState preset)) := by
   intro s u ⟨pre⟩ ⟨rest⟩ within clean attestingSet read
   set S := honest.filter (· ∈ attestingSet.core.data) with hS
   have order := lookahead_order lookahead seedLookahead
@@ -833,14 +845,10 @@ theorem falls_of_sums (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
   have deficit : ∑ v ∈ S, openingDeficitAt (⟨.pq, x⟩ : ForkedBeaconState preset) v.toNat ≤
       positionsDeficit (⟨.pq, x⟩ : ForkedBeaconState preset) :=
     sum_toNat_le_range _ inside
-  have swept : ∑ v ∈ S, StakeFall.openingSweepExcessAt
-      (⟨.pq, x⟩ : ForkedBeaconState preset) v.toNat ≤
-      StakeFall.registrySweepExcess (⟨.pq, x⟩ : ForkedBeaconState preset) :=
-    sum_toNat_le_range _ inside
   have mulW := Nat.mul_le_mul_right (StakeFall.windowTerm preset) card
   unfold subsetFallCharges at fall
-  rw [Finset.sum_add_distrib, Finset.sum_add_distrib, Finset.sum_add_distrib,
-    Finset.sum_add_distrib, Finset.sum_const, smul_eq_mul] at fall
+  rw [Finset.sum_add_distrib, Finset.sum_add_distrib, Finset.sum_add_distrib, Finset.sum_const,
+    smul_eq_mul] at fall
   omega
 
 /-- **The honest core quorum for light cores, from the credits of its core members only.**
@@ -881,8 +889,7 @@ theorem quorum_of_genesis_sums_of_coreCredits (caps : CapOrder preset)
       openingSurplus (⟨.pq, x⟩ : ForkedBeaconState preset) ≤ R)
     -- `F` covers the penalties, the partial withdrawals and what is ready to fall at `x`.
     (fallBound : Pen + Par + config.CORE_SIZE.toNat * StakeFall.windowTerm preset +
-      positionsDeficit (⟨.pq, x⟩ : ForkedBeaconState preset) +
-      StakeFall.registrySweepExcess (⟨.pq, x⟩ : ForkedBeaconState preset) ≤ F)
+      positionsDeficit (⟨.pq, x⟩ : ForkedBeaconState preset) ≤ F)
     -- By the exits booked at `x`, the honest core members are active two epochs later.
     (active : ∀ v ∈ honest.filter
       (· ∈ Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)),
@@ -936,7 +943,7 @@ They are task 459's sums (`CreditsWithin`, `PenaltiesWithin` and `PartialsWithin
 
 `F` bounds the penalties, the partials and the window term of `CORE_SIZE` members.
 
-It also bounds the deficits and the sweep excess of `x`.
+It also bounds the deficits of `x`.
 
 The honest members are unslashed at the state that reads the core.
 
@@ -958,8 +965,7 @@ theorem quorum_of_genesis_sums (caps : CapOrder preset)
     (riseBound : Cred + config.CORE_SIZE.toNat * StakeFall.windowTerm preset +
       openingSurplus (⟨.pq, x⟩ : ForkedBeaconState preset) ≤ R)
     (fallBound : Pen + Par + config.CORE_SIZE.toNat * StakeFall.windowTerm preset +
-      positionsDeficit (⟨.pq, x⟩ : ForkedBeaconState preset) +
-      StakeFall.registrySweepExcess (⟨.pq, x⟩ : ForkedBeaconState preset) ≤ F)
+      positionsDeficit (⟨.pq, x⟩ : ForkedBeaconState preset) ≤ F)
     (active : ∀ v ∈ honest.filter
       (· ∈ Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)),
       isActiveAt x (getCurrentEpoch x + 2) v.toNat = true)

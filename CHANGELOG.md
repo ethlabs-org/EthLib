@@ -37,6 +37,16 @@ They now end two epochs after the state.
 
 - Changed: `penaltiesWithin_of_genesis` and `penaltiesWithin_card`, in `Consensus/Proofs/HonestCoreQuorumRiseFall.lean`. `floor` and `uplift` ask only of states whose epoch is at most two after `x`'s, and in the first theorem so do `weight` and `orbitLe`. A caller with the old premises discards the new hypothesis.
 
+### Changed: the honest core quorum no longer charges a sweep excess
+
+The margins of the honest core quorum and of finality after a leak charged validators whose effective balance is above their maximum.
+With the preset's caps in order (`CapOrder`), which these theorems assume, a run from genesis has no such validator from Izar on. So the charge was always zero.
+
+- Changed: `quorum_of_genesis_sums`, `quorum_of_genesis_band_sums`, `finalized_of_leakRun_included_pq` and their forms with the suffix `_of_coreCredits` drop the term `StakeFall.registrySweepExcess x` from their margin. A caller drops it too.
+- Changed: `position_fall_between`, `subsetFallCharges` and `falls_of_sums`, in `Consensus/Proofs/HonestCoreQuorumRiseFall.lean`, and `fallFirst_le`, `downOf_le`, `fallCharge` and `sum_fallCharge_le`, in `HonestCoreQuorumBandSums.lean` (same folder), drop it as well.
+- Added: `Run.openingSweepExcessAt_eq_zero`, in `Consensus/Proofs/HonestCoreQuorumRiseFall.lean`. From Izar, under `CapOrder`, no position of a run from genesis has a sweep excess.
+- Removed: `StakeFall.registrySweepExcess`, in `Consensus/Proofs/StakeFall/Opening.lean`, which nothing uses now.
+
 ### Removed: the separate price of a core's flag credits
 
 `flagCreditsWithin_of_orbit` priced the attestation rewards that blocks can pay in the two epochs after a state.

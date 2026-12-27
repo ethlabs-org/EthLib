@@ -2717,7 +2717,7 @@ These are the least honest shares of a core of 7,168 equal members that meet the
 | 2,048 ETH | 5,046, 70.40% (70.34%) | 5,054, 70.51% (70.37%) | a script |
 | 8,192 ETH | 5,038, 70.28% | 5,040, 70.31% | Lean, `table` |
 
-They take the opening surplus, the partial withdrawals, the position deficit and `registrySweepExcess` as 0, and the inputs of [task 497's headline row](#the-band-form-of-the-honest-core-quorum-reads-its-movement-along-the-run-pq-orbit-swarm-task-497) otherwise.
+They take the opening surplus, the partial withdrawals and the position deficit as 0, and the inputs of [task 497's headline row](#the-band-form-of-the-honest-core-quorum-reads-its-movement-along-the-run-pq-orbit-swarm-task-497) otherwise.
 One input is an assumption: the two prices hold only while the total active stake is at least 34 million ETH.
 They are gaps in what is proved, not runs that break the quorum.
 They also take the credits as given; [with the credits bounded on the run](#the-credits-of-a-core-over-two-epochs-are-bounded-on-the-run) a core of 32 ETH members needs 80.25% to 86.82% with no carry, in the examples there.
@@ -2809,7 +2809,7 @@ These are gaps in what is proved, not runs that break the quorum.
 | sensitivity at 1,518,006,697,984 Gwei of block rewards (`table_492`) | 1,518.01 ETH | 5,539, 77.27% | 5,581, 77.86% | 6,043, 84.31% | 5,037, 70.27% | 5,037, 70.27% | 5,039, 70.30% |
 
 `B` is the part of `Cred` that blocks pay as rewards.
-Both rows charge task 459's headline penalty price `Pen` = 3,901,156,385,886 Gwei once, and take the rest of `Cred`, `Par`, `openingSurplus`, `positionsDeficit` and `registrySweepExcess` at 0.
+Both rows charge task 459's headline penalty price `Pen` = 3,901,156,385,886 Gwei once, and take the rest of `Cred`, `Par`, `openingSurplus` and `positionsDeficit` at 0.
 Both rows take `B` as a proposer price alone: they count no reward for a slashing.
 The headline row takes `B` at task 459's four-orbit price; deriving a price with `Run.stepSum_le_window_orbit` would also require orbit coverage. The task 492 row takes its figure as given too.
 `proposerWindow_mainnet` computes the headline price, which the row takes as given. No theorem now bounds `blockFlagCredits` at it; [the credits of a core](#the-credits-of-a-core-over-two-epochs-are-bounded-on-the-run) prices the rewards that blocks actually pay.
@@ -2823,11 +2823,8 @@ Those rewards are the part of `Cred` that `B` stands for, so `coreCreditsWithin_
 ```text
 2·S(C₁) + 2(E + cc) + 3·Top + w·(2·(|C₁ \ H| + CORE_SIZE) + |H| + 3N)
   + 3·(Cred + openingSurplus x)
-  + (Pen + Par + positionsDeficit x + registrySweepExcess x) ≤ 3·S(H)
+  + (Pen + Par + positionsDeficit x) ≤ 3·S(H)
 ```
-
-`registrySweepExcess x` is 0 at every state `x` that this theorem covers, so the figures lose nothing by leaving it out.
-It counts only validators whose effective balance exceeds their stored maximum, and a run from genesis has none from Izar on (`Run.effectiveBalance_le_maxEffectiveBalance`).
 
 Here `C₁` is `x`'s core of `e + 1`, `H` its honest members, `N` = 256 the members of a slot's committees and `w` = `StakeFall.windowTerm`, 1.5 ETH on mainnet.
 A member outside `H` pays twice its rise, a member of `H` once its fall, and a member of `H` in the last slot's committees three times its rise besides (`charge_le_dir`).
@@ -2841,7 +2838,7 @@ Task 471's `d = 2w` bounds `natDist` per hop, which charges a member that rises 
 **The coefficient on the aggregate rise terms is 3, on the fall terms 1.** `Cred` and the opening surplus bound the whole tail's credits, so they bound the rises of any set of members at once (`sum_riseCharge_le`).
 The quorum reads the rises with coefficient 2 outside `H` and 3 for the honest members in the committees, on disjoint sets, so the aggregate is charged at the larger coefficient, 3.
 3 comes from the first hop of an honest committee member, which `quorum_of_genesis_band` also charges three times (its `charge_le`); a tighter split would need that hop's favorable movement carried.
-The falls are read only on `H`, once, so `Pen + Par + positionsDeficit + registrySweepExcess` is charged once (`sum_fallCharge_le`).
+The falls are read only on `H`, once, so `Pen + Par + positionsDeficit` is charged once (`sum_fallCharge_le`).
 
 ### Why task 457's aggregate bound and task 471's fixed-`d` form charge more
 
@@ -2905,7 +2902,7 @@ The credits now have a proved value, where the figures of [task 497](#the-band-f
 
 Two rows do not apply to a core at the cap, since its 7,168 members alone hold 58.7 million ETH.
 The last three rows take 1,000 ETH of queued reserves that can withdraw by epoch `x + 2`.
-All rows take no core entry budget and no deposit churn left over, no partial withdrawal, and no surplus, deficit or sweep excess at `x`.
+All rows take no core entry budget and no deposit churn left over, no partial withdrawal, and no surplus or deficit at `x`.
 They use the margin of the band form.
 `quorum_of_genesis_sums_of_coreCredits` charges the credits ten times rather than three, and it gives a 32 ETH core no share, as before.
 `table_coreCredits`, in `review/pq-ring/PqRing/HonestCoreQuorumBandSumsControl.lean`, decides them.
@@ -2947,9 +2944,8 @@ The margin is task 458's ([entry](#the-honest-core-quorum-for-light-cores-reads-
 ### The rise and the fall
 
 ```text
-R = Cred + CORE_SIZE · windowTerm + openingSurplus x     (subsetRises_of_sums)
-F = Pen + Par + CORE_SIZE · windowTerm + positionsDeficit x + registrySweepExcess x
-                                                         (falls_of_sums)
+R = Cred + CORE_SIZE · windowTerm + openingSurplus x         (subsetRises_of_sums)
+F = Pen + Par + CORE_SIZE · windowTerm + positionsDeficit x  (falls_of_sums)
 X_R = Cred,  X_F = Pen + Par
 ```
 
@@ -2959,7 +2955,6 @@ X_R = Cred,  X_F = Pen + Par
 - `blockCredits` is another count of what blocks pay: `blockFlagCredits` plus `blockWhistleblower` (`blockCredits_eq`). No theorem of the quorum uses it.
 - `flagCredit` is the largest credit `c` that a block's flags pay: `c · 448 + recentFlagSum s ≤ recentFlagSum t` at every weight that `s` reads, zero off its registry. A credit that the flags pay is at most that (`credit_le_flagCredit`).
 - The opening deficit is 0 at the first state of an epoch. From Izar the opening surplus can be positive there, for example, when the effective balance equals its cap and the actual balance exceeds the cap by more than the upward band.
-- `registrySweepExcess x` is 0 at every state `x` that the theorem covers, since a run from genesis has no effective balance above its stored maximum from Izar on (`Run.effectiveBalance_le_maxEffectiveBalance`).
 
 ### Mainnet figures
 

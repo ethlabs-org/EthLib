@@ -362,19 +362,24 @@ def FallEntry {checks : SignatureChecks} (x t : ForkedBeaconState preset) (i : N
 
 The fall from `x` to `s` is at most its penalties and partials in the tail's replay.
 
-It adds the window term, and its opening deficit and sweep excess at `x`. -/
+It adds the window term, and its opening deficit at `x`. -/
 theorem fallFirst_le {checks : SignatureChecks} {g x s t : ForkedBeaconState preset}
+    -- A run leads from a genesis state through `x` and `s` to `t`.
     (genesis : Genesis (config := config) (checks := checks) g)
     (history : Run config checks g x) (pre : Run config checks x s) (rest : Run config checks s t)
+    -- The state `x` is from PQ, the caps are in order, and the increment fits the upward band.
     (pq : .pq ≤ x.fork) (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
+    -- The position is in the registry of `x`.
     {i : Nat} (insideX : i < x.state.validators.data.size)
+    -- The replay covers the epoch of `t`.
     {high : Nat} (cover : (getCurrentEpoch t.state).toNat ≤ high + 1)
     {events : List (BalanceEvent preset)}
     (replayed : (pre.append rest).balanceEvents high = .ok events)
+    -- The position meets the entry condition at `s`.
     (entryS : FallEntry (config := config) (checks := checks) x s i) :
+    -- Then the fall over the first hop is at most these charges.
     effectiveAt x i - effectiveAt s i ≤ StakeFall.penalties i events +
-      StakeFall.partials i events + StakeFall.windowTerm preset + openingDeficitAt x i +
-        StakeFall.openingSweepExcessAt x i := by
+      StakeFall.partials i events + StakeFall.windowTerm preset + openingDeficitAt x i := by
   have coverS : (getCurrentEpoch s.state).toNat ≤ high + 1 :=
     Nat.le_trans (UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps rest.chainSteps)) cover
   obtain ⟨inner, innerOk, -⟩ := history.balanceEvents_bounded pre genesis high
@@ -392,22 +397,28 @@ Each part of the fall is a fall from a state of the tail to the end of a run.
 
 So it is at most the position's penalties, partials and the window term.
 
-It adds the position's deficit and sweep excess at `x`.
+It adds the position's deficit at `x`.
 
 The penalties and partials are those of the whole tail from `x`, also for the second hop. -/
 theorem downOf_le {checks : SignatureChecks} {g x s t : ForkedBeaconState preset}
+    -- A run leads from a genesis state through `x` and `s` to `t`.
     (genesis : Genesis (config := config) (checks := checks) g)
     (history : Run config checks g x) (pre : Run config checks x s) (rest : Run config checks s t)
+    -- The state `x` is from PQ, the caps are in order, and the increment fits the upward band.
     (pq : .pq ≤ x.fork) (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
+    -- The position is in the registry of `x`.
     {i : Nat} (insideX : i < x.state.validators.data.size)
+    -- The replay covers the epoch of `t`.
     {high : Nat} (cover : (getCurrentEpoch t.state).toNat ≤ high + 1)
     {events : List (BalanceEvent preset)}
     (replayed : (pre.append rest).balanceEvents high = .ok events)
+    -- The position meets the entry condition at `s` and at `t`.
     (entryS : FallEntry (config := config) (checks := checks) x s i)
     (entryT : FallEntry (config := config) (checks := checks) x t i) :
+    -- Then the falls over both hops are together at most these charges.
     (effectiveAt x i - effectiveAt s i) + (effectiveAt s i - effectiveAt t i) ≤
       StakeFall.penalties i events + StakeFall.partials i events + StakeFall.windowTerm preset +
-        openingDeficitAt x i + StakeFall.openingSweepExcessAt x i := by
+        openingDeficitAt x i := by
   have firstHop := fallFirst_le genesis history pre rest pq caps bands insideX cover replayed entryS
   -- From `x` to the end.
   have whole := position_fall_between genesis history .nil (pre.append rest) pq caps bands insideX
@@ -426,11 +437,11 @@ def riseCharge (x : ForkedBeaconState preset) (events : List (BalanceEvent prese
 
 /-- A member's fall charges besides the window term.
 
-They are its penalties and partials, and its deficit and sweep excess at `x`. -/
+They are its penalties and partials, and its deficit at `x`. -/
 def fallCharge (x : ForkedBeaconState preset) (events : List (BalanceEvent preset))
     (v : ValidatorIndex) : Nat :=
   StakeFall.penalties v.toNat events + StakeFall.partials v.toNat events +
-    openingDeficitAt x v.toNat + StakeFall.openingSweepExcessAt x v.toNat
+    openingDeficitAt x v.toNat
 
 /-- From PQ, the rises over two hops of members of `x`'s registry: a window term each, and more.
 
@@ -531,44 +542,45 @@ theorem stake_honestDownOf_le {checks : SignatureChecks} {g : ForkedBeaconState 
                 effectiveAt (⟨.pq, t⟩ : ForkedBeaconState preset) v.toNat) ≤
               StakeFall.windowTerm preset + (StakeFall.penalties v.toNat events +
                 StakeFall.partials v.toNat events +
-                openingDeficitAt (⟨.pq, x⟩ : ForkedBeaconState preset) v.toNat +
-                StakeFall.openingSweepExcessAt (⟨.pq, x⟩ : ForkedBeaconState preset) v.toNat)
+                openingDeficitAt (⟨.pq, x⟩ : ForkedBeaconState preset) v.toNat)
             omega
           · show effectiveAt (⟨.pq, x⟩ : ForkedBeaconState preset) v.toNat -
                 effectiveAt (⟨.pq, s⟩ : ForkedBeaconState preset) v.toNat ≤
               StakeFall.windowTerm preset + (StakeFall.penalties v.toNat events +
                 StakeFall.partials v.toNat events +
-                openingDeficitAt (⟨.pq, x⟩ : ForkedBeaconState preset) v.toNat +
-                StakeFall.openingSweepExcessAt (⟨.pq, x⟩ : ForkedBeaconState preset) v.toNat)
+                openingDeficitAt (⟨.pq, x⟩ : ForkedBeaconState preset) v.toNat)
             omega
     _ = H.card * StakeFall.windowTerm preset + ∑ v ∈ H, fallCharge ⟨.pq, x⟩ events v := by
         rw [Finset.sum_add_distrib, Finset.sum_const, smul_eq_mul]
 
 /-- From PQ, the fall charges of at most `K` unslashed members of `x`'s registry.
 
-They are at most the penalties `Pen`, the partials `Par`, and the deficits and excess of `x`. -/
+They are at most the penalties `Pen`, the partials `Par`, and the deficits of `x`. -/
 theorem sum_fallCharge_le {checks : SignatureChecks} {x t : BeaconState preset .pq}
+    -- A run leads from `x` to `t`.
     (tail : Run config checks ⟨.pq, x⟩ ⟨.pq, t⟩)
+    -- It ends at most two epochs after `x`.
     (within : (getCurrentEpoch t).toNat ≤ (getCurrentEpoch x).toNat + 2) {high : Nat}
+    -- The events are those of its replay.
     {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events)
+    -- Any `K` unslashed validators pay at most `Pen` in penalties.
     {K Pen Par : Nat} (penalties : PenaltiesWithin config checks x K Pen)
+    -- Any `K` validators withdraw at most `Par` in part.
     (partials : PartialsWithin config checks x K Par) {S : Finset ValidatorIndex}
+    -- The set has at most `K` members, all in the registry of `x`.
     (card : S.card ≤ K) (inside : ∀ v ∈ S, v.toNat < x.validators.data.size)
+    -- None of them is slashed at `t`.
     (unslashed : ∀ v ∈ S, ∀ w, t.validators.data[v.toNat]? = some w → w.slashed = false) :
+    -- Then their fall charges are at most this sum.
     ∑ v ∈ S, fallCharge ⟨.pq, x⟩ events v ≤
-      Pen + Par + positionsDeficit (⟨.pq, x⟩ : ForkedBeaconState preset) +
-        StakeFall.registrySweepExcess (⟨.pq, x⟩ : ForkedBeaconState preset) := by
+      Pen + Par + positionsDeficit (⟨.pq, x⟩ : ForkedBeaconState preset) := by
   have penaltySum := penalties tail replayed within S card inside unslashed
   have partialSum := partials tail replayed within S card
   have deficit : ∑ v ∈ S, openingDeficitAt (⟨.pq, x⟩ : ForkedBeaconState preset) v.toNat ≤
       positionsDeficit (⟨.pq, x⟩ : ForkedBeaconState preset) :=
     sum_toNat_le_range _ inside
-  have swept : ∑ v ∈ S, StakeFall.openingSweepExcessAt
-      (⟨.pq, x⟩ : ForkedBeaconState preset) v.toNat ≤
-      StakeFall.registrySweepExcess (⟨.pq, x⟩ : ForkedBeaconState preset) :=
-    sum_toNat_le_range _ inside
   unfold fallCharge
-  rw [Finset.sum_add_distrib, Finset.sum_add_distrib, Finset.sum_add_distrib]
+  rw [Finset.sum_add_distrib, Finset.sum_add_distrib]
   omega
 
 /-- One hop's rise of a set is its rise over two hops whose second hop stays. -/
@@ -749,8 +761,7 @@ theorem quorum_of_genesis_band_sums_of_coreCredits (caps : CapOrder preset)
               3 * ((config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat +
                 (preset.SLOTS_PER_EPOCH.toNat - 1)) / preset.SLOTS_PER_EPOCH.toNat)) +
           3 * (Cred + openingSurplus (⟨.pq, x⟩ : ForkedBeaconState preset)) +
-          (Pen + Par + positionsDeficit (⟨.pq, x⟩ : ForkedBeaconState preset) +
-            StakeFall.registrySweepExcess (⟨.pq, x⟩ : ForkedBeaconState preset))) ≤
+          (Pen + Par + positionsDeficit (⟨.pq, x⟩ : ForkedBeaconState preset))) ≤
       3 * stake (weightAt x)
         (honest.filter (· ∈ Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)))) :
     -- Then take a run from `x` to one of the two next epochs that slashes none of them.
@@ -791,8 +802,7 @@ theorem quorum_of_genesis_band_sums_of_coreCredits (caps : CapOrder preset)
   set H := honest.filter (· ∈ C₁) with hH
   set w := StakeFall.windowTerm preset
   set Xr := Cred + openingSurplus (⟨.pq, x⟩ : ForkedBeaconState preset)
-  set Xf := Pen + Par + positionsDeficit (⟨.pq, x⟩ : ForkedBeaconState preset) +
-    StakeFall.registrySweepExcess (⟨.pq, x⟩ : ForkedBeaconState preset)
+  set Xf := Pen + Par + positionsDeficit (⟨.pq, x⟩ : ForkedBeaconState preset)
   have hSub : H ⊆ C₁ := fun _ h => (Finset.mem_filter.mp h).2
   -- The members of the core `t` reads.
   have inW : ∀ v ∈ W, v ∈ attestingSet.core.data := fun v member => by simpa [W] using member
@@ -854,8 +864,7 @@ theorem quorum_of_genesis_band_sums_of_coreCredits (caps : CapOrder preset)
       (fun v member => insideC v (hSub member)) unslashedH
     have ew : StakeFall.windowTerm preset = w := rfl
     have eXr : Cred + openingSurplus (⟨.pq, x⟩ : ForkedBeaconState preset) = Xr := rfl
-    have eXf : Pen + Par + positionsDeficit (⟨.pq, x⟩ : ForkedBeaconState preset) +
-      StakeFall.registrySweepExcess (⟨.pq, x⟩ : ForkedBeaconState preset) = Xf := rfl
+    have eXf : Pen + Par + positionsDeficit (⟨.pq, x⟩ : ForkedBeaconState preset) = Xf := rfl
     rw [ew] at upA upB down
     rw [eXr] at riseSum
     rw [eXf] at fallSum
@@ -938,8 +947,7 @@ theorem quorum_of_genesis_band_sums_of_coreCredits (caps : CapOrder preset)
       unslashedH
     have ew : StakeFall.windowTerm preset = w := rfl
     have eXr : Cred + openingSurplus (⟨.pq, x⟩ : ForkedBeaconState preset) = Xr := rfl
-    have eXf : Pen + Par + positionsDeficit (⟨.pq, x⟩ : ForkedBeaconState preset) +
-      StakeFall.registrySweepExcess (⟨.pq, x⟩ : ForkedBeaconState preset) = Xf := rfl
+    have eXf : Pen + Par + positionsDeficit (⟨.pq, x⟩ : ForkedBeaconState preset) = Xf := rfl
     rw [ew] at upA upB down
     rw [eXr] at riseSum
     rw [eXf] at fallSum
@@ -973,7 +981,7 @@ Terms that tasks 459 and 457 bound only over a tail are charged once per tail, n
 
 So `Cred + openingSurplus x` is charged three times.
 
-`Pen + Par + positionsDeficit x + registrySweepExcess x` is charged once.
+`Pen + Par + positionsDeficit x` is charged once.
 
 The coefficient 3 is the rise of an honest member in the committees.
 
@@ -1029,8 +1037,7 @@ theorem quorum_of_genesis_band_sums (caps : CapOrder preset)
               3 * ((config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat +
                 (preset.SLOTS_PER_EPOCH.toNat - 1)) / preset.SLOTS_PER_EPOCH.toNat)) +
           3 * (Cred + openingSurplus (⟨.pq, x⟩ : ForkedBeaconState preset)) +
-          (Pen + Par + positionsDeficit (⟨.pq, x⟩ : ForkedBeaconState preset) +
-            StakeFall.registrySweepExcess (⟨.pq, x⟩ : ForkedBeaconState preset))) ≤
+          (Pen + Par + positionsDeficit (⟨.pq, x⟩ : ForkedBeaconState preset))) ≤
       3 * stake (weightAt x)
         (honest.filter (· ∈ Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)))) :
     -- Then take a run from `x` to one of the two next epochs that slashes none of them.

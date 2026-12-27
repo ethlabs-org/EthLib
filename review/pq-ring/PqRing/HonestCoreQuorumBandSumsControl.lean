@@ -37,7 +37,7 @@ open Base HonestCoreQuorumBandControl
 
 `B` is the credit term, charged three times, and `Pen` the penalty term, charged once.
 
-`Par`, `openingSurplus`, `positionsDeficit` and `registrySweepExcess` are zero.
+`Par`, `openingSurplus` and `positionsDeficit` are zero.
 
 In `table` and `table_492` `B` is a proposer price alone, so there nothing is newly slashed.
 
