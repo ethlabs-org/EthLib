@@ -465,6 +465,23 @@ These shares, and those of this core in the entries below, assume no opening sur
 Counted by Izar's rule, mainnet had 37,375 ETH of opening surplus at the first state of epoch 498755, so the shares do not apply to that state as they stand.
 The theorems keep their statements.
 
+### Added: which block fixes the duties of the first two Izar epochs
+
+Write `F` for the first Izar epoch, at least 2.
+Both branches project a non-anchor block with nonzero state root from one reachable Heze store through empty slots to the fork.
+If they have the same block root at the last slot of `F - 1`, their duties in `F` and `F + 1` agree:
+
+- Beacon committee reads give the same result or the same error. The two states also give the same value of `getCommitteeCountPerSlot`.
+- Both states name the same proposer for each slot that both lookaheads cover.
+- Both states give each slot the same payload timeliness committee.
+
+For `F`, the theorem names that slot itself, since `computeShufflingDependentSlot` does not.
+The function follows the specification and names the last slot of `F - 2`, where two branches can agree and still have different duties in `F`.
+[Issue 6106](https://github.com/ethereum/consensus-specs/issues/6106) of consensus-specs, which is open, asks how to treat `F`.
+
+- Added: `duties_agree_of_last_heze_root`, in `Proofs/ForkChoice/IzarFirstEpochDuties.lean`.
+- Added: `duties_agree_of_dependentRoot_next`, in the same file, for `F + 1` with the function as it is.
+
 ### Added: the duties of the first Izar epoch, before the upgrade
 
 A node can compute the attesters, the proposers and the payload timeliness committees of that epoch during the last Heze epoch.
