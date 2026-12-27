@@ -37,7 +37,11 @@ open Base HonestCoreQuorumBandControl
 
 `B` is the credit term, charged three times, and `Pen` the penalty term, charged once.
 
-`Par`, `openingSurplus` and `positionsDeficit` are zero.
+`Par` is zero, and so are the surplus below the maximum and the deficit at `x`.
+
+At the first state of an epoch of a run from genesis those two are zero.
+
+`quorum_of_genesis_band_sums_of_coreCredits_of_epochStart` proves that.
 
 In `table` and `table_492` `B` is a proposer price alone, so there nothing is newly slashed.
 
@@ -45,6 +49,35 @@ In `table_coreCredits` it is all of `coreCreditPrice`, with the slashing rewards
 def meets (B Pen eb E h : Nat) : Bool :=
   decide (2 * (c * eb) + 2 * (E + cc) + 3 * (slotN * eb) +
     w * (2 * ((c - h) + c) + h + 3 * slotN) + 3 * B + Pen ≤ 3 * (h * eb))
+
+/-- **`meets` gives the margin of the quorum from the first state of an epoch.**
+
+`C` is a full core of members at `eb` each, and `H` its honest part.
+
+The conclusion is the `margin` of `quorum_of_genesis_band_sums_of_coreCredits_of_epochStart`.
+
+There `B` is the credits, `Pen` the penalties, and the partial withdrawals are zero.
+
+This is arithmetic only: that `B` and `Pen` bound a run is a premise of the quorum. -/
+theorem margin_of_meets {weight : ValidatorIndex → Nat} {C H : Finset ValidatorIndex}
+    {B Pen eb E : Nat} (part : H ⊆ C) (size : C.card = c) (equal : ∀ v ∈ C, weight v = eb)
+    (enough : meets B Pen eb E H.card = true) :
+    2 * Models.stake weight C + 2 * (E + cc) + 3 * topStake weight C slotN +
+      (w * (2 * ((C \ H).card + c) + H.card + 3 * slotN) + 3 * B + Pen) ≤
+        3 * Models.stake weight H := by
+  -- A set of core members holds `eb` for each of them.
+  have held : ∀ S ⊆ C, Models.stake weight S = S.card * eb := fun S sub => by
+    unfold Models.stake
+    rw [Finset.sum_congr rfl fun v member => equal v (sub member), Finset.sum_const, smul_eq_mul]
+  have top : topStake weight C slotN ≤ slotN * eb := by
+    unfold topStake
+    refine Finset.sup_le fun S member => ?_
+    obtain ⟨sub, small⟩ := Finset.mem_filter.mp member
+    rw [held S (Finset.mem_powerset.mp sub)]
+    exact Nat.mul_le_mul_right _ small
+  rw [held C (Finset.Subset.refl C), held H part, size, Finset.card_sdiff_of_subset part, size]
+  simp only [meets, decide_eq_true_eq] at enough
+  omega
 
 /-- **The figures the tables take, from their sources, in Gwei.**
 
@@ -197,6 +230,7 @@ theorem table_coreCredits :
   decide +kernel
 
 #print axioms sources
+#print axioms margin_of_meets
 #print axioms table
 #print axioms table_492
 #print axioms table_coreCredits

@@ -239,6 +239,9 @@ theorem finalized_of_leakRun_included_pq_of_coreCredits
     (by rw [← coreEq, ← honestEq]; exact active) (by
       rw [← coreEq, ← honestEq, ← slotCount]
       rw [Nat.mul_assoc] at strong
+      -- The quorum charges the surplus below the maximum only, which is at most the whole.
+      have surplus := belowCapSurplus_le_openingSurplus (x := ⟨.pq, x⟩)
+        (show Fork.izar ≤ .pq by decide)
       unfold stake at strong absentStake others ⊢
       omega)
   have altair : Fork.altair ≤ .pq := by decide

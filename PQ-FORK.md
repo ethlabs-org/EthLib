@@ -2717,8 +2717,8 @@ These are the least honest shares of a core of 7,168 equal members that meet the
 | 2,048 ETH | 5,046, 70.40% (70.34%) | 5,054, 70.51% (70.37%) | a script |
 | 8,192 ETH | 5,038, 70.28% | 5,040, 70.31% | Lean, `table` |
 
-They take the opening surplus, the partial withdrawals and the position deficit as 0, and the inputs of [task 497's headline row](#the-band-form-of-the-honest-core-quorum-reads-its-movement-along-the-run-pq-orbit-swarm-task-497) otherwise.
-One input is an assumption: the two prices hold only while the total active stake is at least 34 million ETH.
+They start at the first state of an epoch, where the surplus and the deficit that the margin charges are 0. They take the partial withdrawals as 0, and the inputs of [task 497's headline row](#the-band-form-of-the-honest-core-quorum-reads-its-movement-along-the-run-pq-orbit-swarm-task-497) otherwise.
+The two prices also assume a total active stake of at least 34 million ETH, at most 1,036 candidates for each orbit seat, and inactivity scores of 0 at `x`.
 They are gaps in what is proved, not runs that break the quorum.
 They also take the credits as given; [with the credits bounded on the run](#the-credits-of-a-core-over-two-epochs-are-bounded-on-the-run) a core of 32 ETH members needs 80.25% to 86.82% with no carry, in the examples there.
 
@@ -2809,7 +2809,7 @@ These are gaps in what is proved, not runs that break the quorum.
 | sensitivity at 1,518,006,697,984 Gwei of block rewards (`table_492`) | 1,518.01 ETH | 5,539, 77.27% | 5,581, 77.86% | 6,043, 84.31% | 5,037, 70.27% | 5,037, 70.27% | 5,039, 70.30% |
 
 `B` is the part of `Cred` that blocks pay as rewards.
-Both rows charge task 459's headline penalty price `Pen` = 3,901,156,385,886 Gwei once, and take the rest of `Cred`, `Par`, `openingSurplus` and `positionsDeficit` at 0.
+Both rows charge task 459's headline penalty price `Pen` = 3,901,156,385,886 Gwei once, and take the rest of `Cred` and `Par` at 0. `belowCapSurplus` and `positionsDeficit` are 0 at the first state of an epoch.
 Both rows take `B` as a proposer price alone: they count no reward for a slashing.
 The headline row takes `B` at task 459's four-orbit price; deriving a price with `Run.stepSum_le_window_orbit` would also require orbit coverage. The task 492 row takes its figure as given too.
 `proposerWindow_mainnet` computes the headline price, which the row takes as given. [The credits of a core](#the-credits-of-a-core-over-two-epochs-are-bounded-on-the-run) prices the rewards that blocks actually pay.
@@ -2822,7 +2822,7 @@ Those rewards are the part of `Cred` that `B` stands for, so `coreCreditsWithin_
 
 ```text
 2·S(C₁) + 2(E + cc) + 3·Top + w·(2·(|C₁ \ H| + CORE_SIZE) + |H| + 3N)
-  + 3·(Cred + openingSurplus x)
+  + 3·(Cred + belowCapSurplus x)
   + (Pen + Par + positionsDeficit x) ≤ 3·S(H)
 ```
 
@@ -2830,12 +2830,18 @@ Here `C₁` is `x`'s core of `e + 1`, `H` its honest members, `N` = 256 the memb
 A member outside `H` pays twice its rise, a member of `H` once its fall, and a member of `H` in the last slot's committees three times its rise besides (`charge_le_dir`).
 The `CORE_SIZE` term counts the members the update at `e` may admit, whose identity `x` cannot know.
 
-**The window term is `w` per member and direction, not `2w`.** `upOf_le` bounds the rise over the two hops `x → s → t` by three bounds of `position_rise`, each a rise to the end of a run with one window term: from `x`, from `s`, and from `x` to `s`.
+**The surplus counts only below the maximum.** `belowCapSurplus x` is the balance above the effective balance and the upward band, summed over the validators below their maximum.
+A validator at its maximum cannot rise, and if it falls, only credits can raise it again beyond the band (`position_rise_of_belowCap`).
+At the first state of an epoch each effective balance has just been updated, so `belowCapSurplus x` and `positionsDeficit x` are both 0.
+`quorum_of_genesis_band_sums_of_coreCredits_of_epochStart` is the quorum from such a state, and its margin has neither term.
+From a state in the middle of an epoch, a share still holds when `3·belowCapSurplus x + positionsDeficit x` fits what its margin leaves.
+
+**The window term is `w` per member and direction, not `2w`.** `upOf_le` bounds the rise over the two hops `x → s → t` by three bounds of `position_rise_of_belowCap`, each a rise to the end of a run with one window term: from `x`, from `s`, and from `x` to `s`.
 Whatever signs the hops have, the sum of their rises is one of those three or 0: a rise in both hops telescopes to the rise from `x`, and a rise in one hop is that hop's rise.
 `downOf_le` does the same for the fall with `position_fall_between`.
 Task 471's `d = 2w` bounds `natDist` per hop, which charges a member that rises in one hop and falls in the other for both; the directional form charges each member only the direction the quorum reads.
 
-**The coefficient on the aggregate rise terms is 3, on the fall terms 1.** `Cred` and the opening surplus bound the whole tail's credits, so they bound the rises of any set of members at once (`sum_riseCharge_le`).
+**The coefficient on the aggregate rise terms is 3, on the fall terms 1.** `Cred` bounds what the members that the quorum reads are credited over the whole tail, and `belowCapSurplus x` bounds their surplus at the start. So together they cover, for all these members at once, what their rises cost besides the window term of each member (`sum_riseCharge_le`).
 The quorum reads the rises with coefficient 2 outside `H` and 3 for the honest members in the committees, on disjoint sets, so the aggregate is charged at the larger coefficient, 3.
 3 comes from the first hop of an honest committee member, which `quorum_of_genesis_band` also charges three times (its `charge_le`); a tighter split would need that hop's favorable movement carried.
 The falls are read only on `H`, once, so `Pen + Par + positionsDeficit` is charged once (`sum_fallCharge_le`).
@@ -2901,14 +2907,18 @@ The credits now have a proved value, where the figures of [task 497](#the-band-f
 | Each slashed validator at the cap: about 23,735 ETH | 6,223, 86.82% | 5,040, 70.31% |
 
 Two rows do not apply to a core at the cap, since its 7,168 members alone hold 58.7 million ETH.
-The last three rows take 1,000 ETH of queued reserves that can withdraw by epoch `x + 2`.
-All rows take no core entry budget and no deposit churn left over, no partial withdrawal, and no surplus or deficit at `x`.
+The last three rows take at most 100 queued consolidation sources, with reserves of 1,000 ETH in all, that can withdraw by epoch `x + 2`.
+In the row with reserves of 32 ETH each, no balance in the registry is above 32 ETH.
+All rows assume a base-reward total of at least 34 million ETH and at most 1,036 candidates for each orbit seat through epoch `x + 2`, and inactivity scores of 0 at `x`.
+All rows take no core entry budget and no deposit churn left over, and no partial withdrawal. They start at the first state of an epoch, where the surplus and the deficit of the margin are 0.
+The rows are computed for a full core of equal members; the theorem does not need that.
+The premises of the theorem stay too, among them room in the registry, honest core members still active two epochs later, and no honest validator slashed at the state that reads the core. No run is shown on which all these assumptions hold together.
 They use the margin of the band form.
 `quorum_of_genesis_sums_of_coreCredits` charges the credits ten times rather than three, and it gives a 32 ETH core no share, as before.
 `table_coreCredits`, in `review/pq-ring/PqRing/HonestCoreQuorumBandSumsControl.lean`, decides them.
 They check arithmetic only.
 
-Old → new: no theorem of the quorum or of the leak changes its statement. Two lemmas under them, `subsetRises_of_sums` and `sum_riseCharge_le`, take the weaker premise.
+Old → new: the change that added this entry kept the statement of each theorem of the quorum and of the leak. Two lemmas under them, `subsetRises_of_sums` and `sum_riseCharge_le`, take the weaker premise.
 
 ## With drift, the honest core quorum bound gives no share of a 32 ETH core (pq-orbit-swarm task 457)
 
@@ -2944,7 +2954,7 @@ The margin is task 458's ([entry](#the-honest-core-quorum-for-light-cores-reads-
 ### The rise and the fall
 
 ```text
-R = Cred + CORE_SIZE · windowTerm + openingSurplus x         (subsetRises_of_sums)
+R = Cred + CORE_SIZE · windowTerm + belowCapSurplus x        (subsetRises_of_sums)
 F = Pen + Par + CORE_SIZE · windowTerm + positionsDeficit x  (falls_of_sums)
 X_R = Cred,  X_F = Pen + Par
 ```
@@ -2952,7 +2962,7 @@ X_R = Cred,  X_F = Pen + Par
 - `windowTerm` is the downward band plus the upward band, 1.5 ETH on mainnet. A member's effective balance can move by both bands while its balance does not, so every member of the core is charged it.
 - `Cred`, `Pen` and `Par` are the credits, penalties and partial withdrawals of the core members over the window (task 459's (1), (2) and (3)).
 - `B` is the part of `Cred` that blocks pay as rewards. The figures below set the rest of `Cred` to 0.
-- The opening deficit is 0 at the first state of an epoch. From Izar the opening surplus can be positive there, for example, when the effective balance equals its cap and the actual balance exceeds the cap by more than the upward band.
+- The opening deficit is 0 at the first state of an epoch. So is `belowCapSurplus`, which counts a balance above the effective balance and the upward band only for a validator below its maximum. `openingSurplus`, which other theorems charge, can be positive there from Izar on, for example, when the effective balance equals its cap and the actual balance exceeds the cap by more than the upward band.
 
 ### Mainnet figures
 
@@ -2967,7 +2977,7 @@ The smallest honest share, in per mille steps, that meets the margin at `X_R = X
 Assumptions:
 - `CORE_SIZE = 7,168` and `ORBIT_SIZE = 1,024` from `Config.mainnet`. `Top` is 256 stakes, `⌈(7,168 + 1,024) / 32⌉`.
 - `cc = 2,048 ETH`, from 8,192 × 8,192 ETH / 32,768.
-- `x` is the first state of an epoch, so the opening deficit is 0. The opening surplus is taken as 0, which is an assumption.
+- `x` is the first state of an epoch, so `positionsDeficit x` and `belowCapSurplus x` are 0.
 - Task 459's terms count as 0 in this table. Each 1,000 ETH of `X_R` adds 1.45 points to the 32 ETH row, and each 1,000 ETH of `X_F` adds 0.87.
 
 **The penalty part of `X_F` is now priced** (`penalty_price_mainnet`, at a base-reward total of 34 million ETH, scores starting at zero and `U = 1,036`, about 1.06 million candidates on 1,024 orbit seats).
