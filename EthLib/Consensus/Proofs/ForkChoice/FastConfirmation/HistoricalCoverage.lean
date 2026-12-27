@@ -783,7 +783,7 @@ public theorem Execution.honestHeadsCover_of_viableAt [DecidablePred (· ∈ J)]
     {finish : Slot} {exitAllowance : ℕ}
     -- The window reserve and the receivers' exits read one reserve value.
     (reserve : SourceWindowReserveWith (J := J) (config := config) ((e.world n).state u) head
-      source first finish exitAllowance)
+      source block.slot parent.slot first last finish exitAllowance)
     {x : ValidatorIndex} (reference : x ∈ J) {m : ℕ} (referenceTime : time ≤ (e.world m).time)
     (referenceUpToDate : UpToDate config checks sources (e.world m).time ((e.world m).view x)
       ((e.world m).state x))
@@ -1200,7 +1200,7 @@ public theorem Execution.honestHeadsCover_of_historical_anchor [DecidablePred (�
     --
     -- That store is at the horizon or later.
     (reserve : SourceWindowReserve (J := J) (config := config) ((e.world n).state u) head source
-      first finish)
+      block.slot parent.slot first last finish)
     {x : ValidatorIndex} (reference : x ∈ J) {m : ℕ} (referenceTime : time ≤ (e.world m).time)
     (referenceUpToDate : UpToDate config checks sources (e.world m).time ((e.world m).view x)
       ((e.world m).state x))
@@ -1361,7 +1361,7 @@ public theorem Execution.honestHeadsCover_of_signed_justification [DecidablePred
       shift)
     {finish : Slot}
     (reserve : SourceWindowReserve (J := J) (config := config) ((e.world n).state u) head source
-      first finish)
+      block.slot parent.slot first last finish)
     {x : ValidatorIndex} (reference : x ∈ J) {m : ℕ} (referenceTime : time ≤ (e.world m).time)
     (referenceUpToDate : UpToDate config checks sources (e.world m).time ((e.world m).view x)
       ((e.world m).state x))
@@ -1536,7 +1536,7 @@ public theorem Execution.honestHeadsCover_of_byzantine_bound [DecidablePred (· 
       shift)
     {finish : Slot}
     (reserve : SourceWindowReserve (J := J) (config := config) ((e.world n).state u) head source
-      first finish)
+      block.slot parent.slot first last finish)
     {x : ValidatorIndex} (reference : x ∈ J) {m : ℕ} (referenceTime : time ≤ (e.world m).time)
     (referenceUpToDate : UpToDate config checks sources (e.world m).time ((e.world m).view x)
       ((e.world m).state x))
@@ -1693,9 +1693,9 @@ private theorem viableAt_or_alternative_of_checked_call [DecidablePred (· ∈ J
     (callerTime : (e.world n).time ≤ time)
     -- The last slot of the reserve windows.
     {finish : Slot}
-    -- Each window of the head from `first` to `finish` has little Byzantine stake at the source.
+    -- The windows of this block that the proof reads, up to `finish`, have little Byzantine stake.
     (reserve : SourceWindowReserve (J := J) (config := config) ((e.world n).state u) head.root
-      source first finish)
+      source block.slot parent.slot first last finish)
     -- The reference validator `x` is honest.
     {x : ValidatorIndex} (reference : x ∈ J) {m : ℕ}
     -- Event `m` is at or after `time`.
@@ -1962,7 +1962,7 @@ public theorem Execution.honestHeadsCover_of_checked_call [DecidablePred (· ∈
       shift)
     {finish : Slot}
     (reserve : SourceWindowReserve (J := J) (config := config) ((e.world n).state u) head source
-      first finish)
+      block.slot parent.slot first last finish)
     {x : ValidatorIndex} (reference : x ∈ J) {m : ℕ} (referenceTime : time ≤ (e.world m).time)
     (referenceUpToDate : UpToDate config checks sources (e.world m).time ((e.world m).view x)
       ((e.world m).state x))
@@ -2165,7 +2165,7 @@ public theorem Execution.rootViable_of_checked_call [DecidablePred (· ∈ J)] {
       shift)
     {finish : Slot}
     (reserve : SourceWindowReserve (J := J) (config := config) ((e.world n).state u) head source
-      first finish)
+      block.slot parent.slot first last finish)
     {x : ValidatorIndex} (reference : x ∈ J) {m : ℕ} (referenceTime : time ≤ (e.world m).time)
     (referenceUpToDate : UpToDate config checks sources (e.world m).time ((e.world m).view x)
       ((e.world m).state x))

@@ -260,15 +260,6 @@ theorem ScheduledFrom.altair_lt (scheduled : config.ScheduledFrom base) :
     (UInt64.lt_of_le_of_lt de (UInt64.lt_of_le_of_lt ef (UInt64.lt_of_le_of_lt fg
       (UInt64.lt_of_le_of_lt gh (UInt64.lt_of_le_of_lt hi finite)))))))
 
-/-- Some epoch value lies after the Izar epoch of the family, so `IZAR_FORK_EPOCH < epoch` can hold.
-
-That is the comparison that the anchor of the PQ walk theorems must satisfy.
-
-It shows that the comparison is not empty, and it does not give an anchor state at that epoch. -/
-theorem ScheduledFrom.exists_epoch_after_izar (scheduled : config.ScheduledFrom base) :
-    ∃ epoch : Epoch, config.IZAR_FORK_EPOCH < epoch :=
-  ⟨FAR_FUTURE_EPOCH, scheduled.2.1⟩
-
 /-! ### The other settings of a scheduled configuration -/
 
 /-- On a scheduled mainnet configuration, a slot has a positive duration. -/

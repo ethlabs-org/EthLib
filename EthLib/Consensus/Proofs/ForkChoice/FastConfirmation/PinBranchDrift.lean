@@ -443,14 +443,13 @@ theorem active_of_coreSetAt (pq : .pq ≤ fork) {state : BeaconState preset fork
     exact isActiveAt_eq_true_iff.mpr ⟨w, found, wf.active pq _ set read v inMembers w found⟩
   · simp at member
 
-/-- From PQ after its fork epoch, a run from genesis passes the first state of its last epoch.
+/-- From PQ, a run from genesis passes the first state of its last epoch.
 
 That state is right after the epoch transition, so the bands of hysteresis hold there. -/
 theorem boundary_of_run {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (bands : preset.IncrementWithinUpwardBand) (caps : CapOrder preset)
     (activation : ActivationWithinMaxEffective preset) :
     ∀ {x : ForkedBeaconState preset}, Run config checks g x → .pq ≤ x.fork →
-      config.IZAR_FORK_EPOCH < getCurrentEpoch x.state →
       ∃ b : BeaconState preset x.fork, b.slot % preset.SLOTS_PER_EPOCH = 0 ∧
         getCurrentEpoch b = getCurrentEpoch x.state ∧ Hysteresis b ∧
         Nonempty (Run config checks g ⟨x.fork, b⟩) ∧
@@ -458,10 +457,10 @@ theorem boundary_of_run {g : ForkedBeaconState preset} (genesis : Genesis config
   intro x run
   induction run with
   | nil =>
-    intro pq _
+    intro pq
     exact absurd (Nat.lt_of_lt_of_le genesis.before (Nat.le_trans (by decide) pq)) (Nat.lt_irrefl _)
   | @snoc middle last pre step ih =>
-    intro pq settled
+    intro pq
     cases step with
     | slot ok =>
       by_cases first : last.state.slot % preset.SLOTS_PER_EPOCH = 0
@@ -479,8 +478,7 @@ theorem boundary_of_run {g : ForkedBeaconState preset} (genesis : Genesis config
           simp [notFirst]
         obtain ⟨_, _, -, kept⟩ := advanceSlotAcross_of_same_epoch ok same
         have keptFork : last.fork = middle.fork := by rw [kept]
-        obtain ⟨b, slotB, epoch, banded, toB, ⟨rest⟩⟩ :=
-          ih (keptFork ▸ pq) (same ▸ settled)
+        obtain ⟨b, slotB, epoch, banded, toB, ⟨rest⟩⟩ := ih (keptFork ▸ pq)
         have extended := rest.snoc (.slot ok)
         have epochLast := epoch.trans same.symm
         subst kept
@@ -488,8 +486,7 @@ theorem boundary_of_run {g : ForkedBeaconState preset} (genesis : Genesis config
     | block engine signed due ok =>
       obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
       have kept := processBlock_slot blockRun.processedOk
-      obtain ⟨b, slotB, epoch, banded, toB, ⟨rest⟩⟩ :=
-        ih pq (by simpa only [getCurrentEpoch, kept] using settled)
+      obtain ⟨b, slotB, epoch, banded, toB, ⟨rest⟩⟩ := ih pq
       exact ⟨b, slotB, epoch.trans (by simp only [getCurrentEpoch, kept]), banded, toB,
         ⟨rest.snoc (.block engine signed due ok)⟩⟩
 

@@ -7,13 +7,37 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Changed: the source window reserve asks only for the windows that the proof reads
+
+The premise bounded dishonest stake in every window after a block's parent, single slots included.
+The proof reads only two kinds of window of each block, so the premise now asks for those.
+The old premise implies the new one (`SourceWindowReserveWith.of_every_window`), and no theorem that takes the premise changes its conclusion.
+PQ-FORK.md says what this gains when committees are drawn unevenly.
+
+- Changed: `SourceWindowReserveWith` and `SourceWindowReserve`, in `FastConfirmation/HistoricalStatements.lean`, take the slots of the block and its parent and the call's last slot. They ask for the empty slots before the block, and for the windows from the start of its adversary range to the call's last slot or later, at most one epoch after the parent's if later. `MemberObligations` asks less through them, at every fork.
+- Added: `AdversaryRangeStart`, `WindowWithinReserve` and `SourceWindowReserveWith.of_every_window`, in the same file. A caller with the former premise passes it to the last one.
+- Changed: `Store.adversaryRange_start`, in `FastConfirmation/SourceWindowMargin.lean`, gives the exact start of the range as `AdversaryRangeStart`, in place of a bound on it.
+
+### Changed: the anchor of fast confirmation can be in the first Izar epoch
+
+The theorems from PQ asked for an anchor after the Izar fork epoch.
+The upgrade updates every effective balance, so they hold for an anchor in that epoch too.
+Each new statement gives its old one.
+Callers of these theorems drop the argument `upgraded`.
+
+- Changed: the headlines from PQ in `FastConfirmationSafety.lean` and `FastConfirmationUncharged.lean`, `Execution.quorumDriftWithin_of_pq` and its `_of_genesisRoom` form, `PinMove.pinBalanceDriftWithin_of_pq` and `pinJointWithin_of_run` lose `upgraded`.
+- Changed: `justifiedPinnedAt_of_setting.mainnet` and `justifiedPinnedAt_of_setting.minimal` lose `upgraded` too.
+- Changed: `PinBranchDrift.boundary_of_run` loses the same condition on its last state.
+- Added: `Run.epoch_pos_of_altair`, in `Proofs/Transition/EpochPositive.lean`: a state that a run from genesis reaches at Altair or later is past epoch 0.
+- Removed: `PinUpgradeWindow.pqForkEpoch_lt_fin`, `PinUpgradeWindow.pqForkEpoch_succ_le_fin` and `Config.ScheduledFrom.exists_epoch_after_izar`, which only served that premise.
+
 ### Added: the pin of the justified checkpoint at every fork from Altair
 
 `justifiedPinned_of_setting.mainnet` and `.minimal` stop before Izar and keep their statements.
 The new theorems also hold from PQ, with weaker conclusions and more premises.
 
 - Added: `justifiedPinnedAt_of_setting.mainnet` and `justifiedPinnedAt_of_setting.minimal`, in `Proofs/ConfirmationSafety/JustifiedPin.lean`. Each concludes `JustifiedPinnedAt` for one call, or `PinSlashOverAt`, or `LegacyKeyCollision`.
-- They ask for `PinGuarded` only before Izar. From PQ they ask for a scheduled configuration, an anchor after the Izar fork epoch and `RegistrationsPossessed`.
+- They ask for `PinGuarded` only before Izar. From PQ they ask for a scheduled configuration and `RegistrationsPossessed`.
 
 ### Added: the target count theorems of fast confirmation from PQ
 
@@ -371,7 +395,7 @@ The new headlines imply the old ones, and their conclusion is stronger.
 
 The new headlines from PQ imply the old ones, and their conclusions are the same.
 
-- Changed: the headlines from PQ lose `forkWindow`, `confirmationEpoch`, `slots` and `minLookahead`. PQ is the last fork, the anchor is past the Izar fork epoch, `weights` bounds the slot duration, and `ringWindow` fixes the lookahead.
+- Changed: the headlines from PQ lose `forkWindow`, `confirmationEpoch`, `slots` and `minLookahead`. PQ is the last fork, an anchor at PQ is past epoch 0, `weights` bounds the slot duration, and `ringWindow` fixes the lookahead.
 - Changed: `HeldHeadAdvanceInputs`, in `FastConfirmation/HeldHeadAdvance.lean`, loses the fields `slashingsNonzero`, `delays`, `params`, `checksBls`, `inclusion`, `consensus`, `stores` and `fresh`.
 - Added: `HeldHeadAdvanceSetting` holds those fields. The theorems on `HeldHeadAdvanceInputs` take it as `setting`, and the headlines prove it.
 
@@ -3004,7 +3028,7 @@ This ports `ethlabs-org/consensus-specs` 9b46ad6ce (https://github.com/ethlabs-o
   **Statement change:** `Execution.confirmedWalk_end_on_honest_heads_pq` drops `drift` and takes `upgraded : config.PQ_FORK_EPOCH < getCurrentEpoch anchorState` and `delays : config.UpgradeDelayFits`; `…_pq_mainnet` and `…_pq_minimal` drop `drift` and take `upgraded`.
   The `_of_windowsRead` forms of the three headlines change the same way.
   `quorumReserve` reads the base reward at `getBaseRewardTotal`, which before PQ is the total active balance as before.
-  `upgraded` is strict because this proof reads the hysteresis band, which fails at the upgrade slot; the non-strict form is not shown false. The control `review/pq-b002-upgrade-band/UpgradeCapBandControl.lean` shows the band's arithmetic: a cap raised from 2,048 ETH to 8,192 ETH lifts a 2,048 ETH effective balance with 2,049.25 ETH and one Gwei of balance to 2,049 ETH.
+  `upgraded` was asked because this proof reads the hysteresis band, which then failed at the upgrade slot; a later change drops it. The control `review/pq-b002-upgrade-band/UpgradeCapBandControl.lean` shows the band's arithmetic: a cap raised from 2,048 ETH to 8,192 ETH lifts a 2,048 ETH effective balance with 2,049.25 ETH and one Gwei of balance to 2,049 ETH.
   The lower base also strengthens `PinBalanceDriftWithin`, which reads `quorumReserve` through `pinTerms.total`: from PQ its budget falls by the drop of the `quorum` term, 1,828.79 ETH at the mainnet separator state of PQ-FORK's ledger-bridge entry; whether the bridge fits stays open.
   `review/pq-b002-upgrade-band/CapCrossingControl.lean` is ported to the current state and records, so `raised_hysteresis_fails` elaborates again; from PQ it reads validator 1's 100 ETH stored cap as 2048 ETH.
   The PQ support rule these headlines read is the current one, `pq-orbit` c9f305954's, ported by pq-orbit-swarm task 311.

@@ -86,8 +86,6 @@ private theorem justifiedPinnedAt_of_pq_facts [DecidablePred (· ∈ J)]
     (room : AnchorRegistryRoom preset anchorState horizon)
     -- The horizon is before the epoch of the next fork.
     (forkWindow : ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat)
-    -- The anchor's epoch is after the Izar fork epoch.
-    (upgraded : config.IZAR_FORK_EPOCH < getCurrentEpoch anchorState)
     -- The registrations at the upgrade to Izar are held by the owners of their keys.
     (possessed : pre.RegistrationsPossessed)
     -- The usual withdrawal delay is at most that of an unregistered validator, which is positive.
@@ -131,7 +129,7 @@ private theorem justifiedPinnedAt_of_pq_facts [DecidablePred (· ∈ J)]
     terminal unslashed finality forkWindow
     (pinCoreLedgerLaw_of_genesis caps (fun _ => izarCap) window twoSlots genesis)
     (pinExitTurnoverLaw_of_run genesis window exitWindow twoSlots)
-    (PinMove.pinBalanceDriftWithin_of_pq pq genesis anchored start upgraded room bounded long
+    (PinMove.pinBalanceDriftWithin_of_pq pq genesis anchored start room bounded long
       exitWindow ring bands withdrawDelay caps activation window delays izarCap vector)
     caller n
 
@@ -169,20 +167,17 @@ variable [DecidablePred (· ∈ J)] {anchor : Store preset fork} {g : ForkedBeac
         (horizon.toNat + 1 - (getCurrentEpoch anchorState).toNat) ≤
       preset.VALIDATOR_REGISTRY_LIMIT.toNat)
   (forkWindow : ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat)
-  -- From PQ, an assumption on the anchor: its epoch is after the Izar fork epoch.
-  (upgraded : .pq ≤ fork → config.IZAR_FORK_EPOCH < getCurrentEpoch anchorState)
   -- From PQ, the registrations at the upgrade to Izar are held by the owners of their keys.
   (possessed : .pq ≤ fork → pre.RegistrationsPossessed)
 
 include bls anchored start anchorSlot anchorEpochOk anchorHeader anchorZero genesis pre roots
-  absent bounded enough terminal unslashed finality guarded altair room forkWindow upgraded
-  possessed
+  absent bounded enough terminal unslashed finality guarded altair room forkWindow possessed
 
 /-- On mainnet, from Altair, a call's voters pin its epoch's justified checkpoints, or a case holds.
 
 The two cases are new slashings that cost over the margin, and two keys with one legacy key.
 
-From PQ it assumes a scheduled mainnet configuration, an anchor after the upgrade and held keys.
+From PQ it assumes a scheduled mainnet configuration and held keys.
 
 Before Izar it assumes the guard for each selected head instead. -/
 theorem justifiedPinnedAt_of_setting.mainnet (mainnet : preset = Preset.mainnet)
@@ -209,13 +204,12 @@ theorem justifiedPinnedAt_of_setting.mainnet (mainnet : preset = Preset.mainnet)
   have roomAt : AnchorRegistryRoom Preset.mainnet anchorState horizon :=
     (Nat.add_le_add_left (Nat.mul_le_mul_left _ (by omega)) _).trans
       (room (Nat.le_trans (by decide) pq))
-  have past := upgraded pq
   have held := possessed pq
   -- Each fact read about the configuration reads no fork epoch, so it holds for the member.
   obtain ⟨-, -, _, _, _, _, _, _, _, _, _, rfl⟩ := scheduled pq
   exact justifiedPinnedAt_of_pq_facts bls pq anchored start anchorSlot anchorEpochOk anchorHeader
     anchorZero genesis pre roots absent bounded enough terminal unslashed finality roomAt
-    forkWindow past held
+    forkWindow held
     ⟨Config.upgradeDelayFits_mainnet.1, Config.upgradeDelayFits_mainnet.2⟩
     (by dsimp only [Config.withForkEpochs]; decide)
     ⟨by decide, by decide, by decide⟩ Preset.inclusionDelayPositive_mainnet (by decide)
@@ -227,7 +221,7 @@ theorem justifiedPinnedAt_of_setting.mainnet (mainnet : preset = Preset.mainnet)
 
 The two cases are new slashings that cost over the margin, and two keys with one legacy key.
 
-From PQ it assumes a scheduled minimal configuration, an anchor after the upgrade and held keys.
+From PQ it assumes a scheduled minimal configuration and held keys.
 
 Before Izar it assumes the guard for each selected head instead. -/
 theorem justifiedPinnedAt_of_setting.minimal (minimal : preset = Preset.minimal)
@@ -254,13 +248,12 @@ theorem justifiedPinnedAt_of_setting.minimal (minimal : preset = Preset.minimal)
   have roomAt : AnchorRegistryRoom Preset.minimal anchorState horizon :=
     (Nat.add_le_add_left (Nat.mul_le_mul_left _ (by omega)) _).trans
       (room (Nat.le_trans (by decide) pq))
-  have past := upgraded pq
   have held := possessed pq
   -- Each fact read about the configuration reads no fork epoch, so it holds for the member.
   obtain ⟨-, -, _, _, _, _, _, _, _, _, _, rfl⟩ := scheduled pq
   exact justifiedPinnedAt_of_pq_facts bls pq anchored start anchorSlot anchorEpochOk anchorHeader
     anchorZero genesis pre roots absent bounded enough terminal unslashed finality roomAt
-    forkWindow past held
+    forkWindow held
     ⟨Config.upgradeDelayFits_minimal.1, Config.upgradeDelayFits_minimal.2⟩
     (by dsimp only [Config.withForkEpochs]; decide)
     ⟨by decide, by decide, by decide⟩ Preset.inclusionDelayPositive_minimal (by decide)

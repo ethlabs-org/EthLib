@@ -38,7 +38,6 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.MarginRise
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.MarginSlashedRise
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinBalanceDrift
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinBranchDrift
-public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinUpgradeWindow
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDueBridge
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinKeyPath
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinKeyEnds
