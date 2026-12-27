@@ -60,7 +60,7 @@ theorem heze_ends : PtcDrawsEnd heze32 5 := by
     simp only [data, registry, Array.mem_replicate] at member
     rw [member.2]
     decide
-  refine PtcDrawsEnd.of_atCap (by unfold DrawFits; decide)
+  refine PtcDrawsEnd.of_atCap (drawFits_presets _).1
     (fun validator member => Nat.le_of_eq (capped validator member))
     (PtcDrawable.full_of_active_atCap (fun pq => absurd pq (by decide))
       (fun pq => absurd pq (by decide)) (by decide) (by decide +kernel)
