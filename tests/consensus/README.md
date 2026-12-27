@@ -14,9 +14,11 @@ Each file keeps its upstream bytes and its upstream path below `parameters/`, an
 - Each configuration in Lean holds every value of its file, except two kinds.
   The gossip message ID defines the two message domains of the file as constants, so the configuration leaves them out.
   It also leaves out the values of the feature forks of EIP-8198 and EIP-7805, which no fork schedules.
-  It holds four values that the files lack.
-  Three belong to Izar, `CORE_SIZE`, `ORBIT_SIZE` and `SUBNETS_PER_NODE_PQ`, and the suite states their values with their sources.
-  The fourth is `ATTESTER_SLASHINGS_DISABLED_EPOCH`.
+  The exported configuration has five entries that the files lack.
+  Four belong to Izar, `CORE_SIZE`, `ORBIT_SIZE`, `ATTESTATION_SUBNET_COUNT_IZAR` and `SUBNETS_PER_NODE_IZAR`.
+  The subnet count is a constant in Lean, and the others are fields of the configuration.
+  The suite states their values with their sources.
+  The fifth is `ATTESTER_SLASHINGS_DISABLED_EPOCH`.
   From that epoch, EIP-8560 disables attester slashings.
   The release v1.7.3 adds it, as `501248` on mainnet and `FAR_FUTURE_EPOCH` on minimal, and the suite checks those values.
 - At each fork from Phase 0 on, the parameters in Lean hold each value that a fork replaces.

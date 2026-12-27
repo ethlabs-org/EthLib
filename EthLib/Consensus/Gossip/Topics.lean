@@ -205,7 +205,8 @@ def computeSubnetForAttestation (preset : Preset) (config : Config) (fork : Fork
     (committeesPerSlot : UInt64) (slot : Slot) (committeeIndex : CommitteeIndex) :
     Except (SubnetError ShuffleError) SubnetID := do
   -- From Izar attestations have one subnet, as EIP-8558 specifies.
-  let count := if .pq ≤ fork then 1 else config.ATTESTATION_SUBNET_COUNT
+  let count := if .pq ≤ fork then ATTESTATION_SUBNET_COUNT_IZAR
+    else config.ATTESTATION_SUBNET_COUNT
   -- A zero count of attestation subnets is an error.
   if count = 0 then throw .zeroSubnetCount
   -- Let `k` be the committees per slot, `s` the slot and `c` the committee index.
@@ -250,10 +251,12 @@ def computeSubscribedSubnets (preset : Preset) (config : Config)
     Except (SubnetError ShuffleError) (List SubnetID) :=
   -- At ring PQ `bc90a2e25` each subscription index maps to subnet zero.
   --
-  -- PQ spec `2536cc1d6` subscribes to `SUBNETS_PER_NODE_PQ` subnets, one index each.
+  -- From Izar a node subscribes to `SUBNETS_PER_NODE_IZAR` subnets, one index each.
   let params := config.toSubnetParameters
   let params := if .pq ≤ config.consensusForkAtEpoch epoch then
-      { params with ATTESTATION_SUBNET_COUNT := 1, SUBNETS_PER_NODE := config.SUBNETS_PER_NODE_PQ }
+      { params with
+        ATTESTATION_SUBNET_COUNT := ATTESTATION_SUBNET_COUNT_IZAR
+        SUBNETS_PER_NODE := config.SUBNETS_PER_NODE_IZAR }
     else params
   -- The rule of the network layer, with the shuffle of the preset as its permutation.
   Networking.Gossip.computeSubscribedSubnets params

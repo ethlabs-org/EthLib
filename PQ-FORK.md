@@ -2,6 +2,24 @@
 
 Older entries are a dated record: they may name declarations that have since been renamed or removed.
 
+## The configuration names its Izar values as the specification does
+
+The spec map of the Beacon API and the Python configuration and preset gave four Izar values under names of the early PQ drafts.
+consensus-specs `df787fc2e` ends the same names in `_IZAR`, and a caller looks a value up by the specification's name.
+The first three are in its [preset](https://github.com/ethereum/consensus-specs/blob/df787fc2e6dd3d4d7ee11612c9204b76f5da542f/presets/mainnet/izar.yaml).
+`SUBNETS_PER_NODE_IZAR` and `ATTESTATION_SUBNET_COUNT_IZAR` are in its [configuration](https://github.com/ethereum/consensus-specs/blob/df787fc2e6dd3d4d7ee11612c9204b76f5da542f/configs/mainnet.yaml).
+
+```text
+PTC_SIZE_PQ               -> PTC_SIZE_IZAR
+MAX_ATTESTATIONS_PQ       -> MAX_ATTESTATIONS_IZAR
+MAX_ATTESTER_SLASHINGS_PQ -> MAX_ATTESTER_SLASHINGS_IZAR
+SUBNETS_PER_NODE_PQ       -> SUBNETS_PER_NODE_IZAR
+```
+
+`ATTESTATION_SUBNET_COUNT_IZAR`, which is 1, was missing and is added as a constant, so a replacement by another value is refused.
+The field `Config.SUBNETS_PER_NODE_PQ` is renamed too, since a caller replaces a value of the configuration by the name of its field.
+The three fields of `Preset` keep their `_PQ` names, since no caller replaces a preset value, and most entries below use them.
+
 ## The direct share holds at a ceiling that the shared state shows
 
 `accountable_share_directAt` charges churn at a ceiling `A` on the attesting stake of each branch, and takes that ceiling as two premises.
@@ -14805,9 +14823,9 @@ The PQ validator compares the message's topic with subnet zero directly.
 Ring spec `a76ac920d` adds `MAX_ATTESTATIONS_PQ` (16, in both presets) and uses it from PQ in place of `MAX_ATTESTATIONS_ELECTRA` (8).
 `parameters` gives `MAX_ATTESTATIONS_PQ` as `MAX_ATTESTATIONS` from PQ, so the progressive list `body.attestations` is bounded by 16, and `computeBlockAttestations` stops opening groups at 16 (`maxAttestations_of_pq`, `maxAttestations_presets`).
 `Attestations` is a progressive list, so the root of a block with at most 8 attestations does not change.
-The preset and the Beacon API config name `MAX_ATTESTATIONS_PQ`.
+The preset names it `MAX_ATTESTATIONS_PQ`, and the Beacon API config names it `MAX_ATTESTATIONS_IZAR`, as consensus-specs `df787fc2e` does.
 
-Ring spec `2536cc1d6` adds `SUBNETS_PER_NODE_PQ` (1) to the config.
+Ring spec `2536cc1d6` adds `SUBNETS_PER_NODE_PQ` (1) to the config, which is now `SUBNETS_PER_NODE_IZAR`, as at `df787fc2e`.
 From PQ `computeSubscribedSubnets` takes it in place of `SUBNETS_PER_NODE`, so mainnet PQ returns `[0]`, not `[0, 0]` (`computeSubscribedSubnets_mainnet_pq`).
 `Attnets` keeps its `ATTESTATION_SUBNET_COUNT` bits, so the ENR and `MetaData` readers do not change.
 
@@ -14825,7 +14843,7 @@ Statement changes (cross-family review CLEAN at `c64d57ac7`, pq-orbit-swarm task
   On mainnet and minimal that cap grows from 8 to 16, so the premise is weaker there.
   For a preset whose PQ cap is below its Electra cap, it is stronger.
 - `exists_honestBlock_gathersVotesPq` keeps its statement, and `ProposalConditions.capacity` already reads `parameters`, so its gap bound is now 16 slots at PQ, not 8.
-- `computeSubscribedSubnets_ok` reads `SUBNETS_PER_NODE_PQ` at PQ, in its length and in the `2^63` premise.
+- `computeSubscribedSubnets_ok` reads `SUBNETS_PER_NODE_IZAR` at PQ, in its length and in the `2^63` premise.
   The old length `SUBNETS_PER_NODE` is wrong at PQ with the mainnet value 2.
 - `parameters_of_fusaka` (`ExitCharges.lean:307`) gains the premise `early : fork < .pq`.
   The old statement is false at PQ: by `maxAttestations_presets`, `MAX_ATTESTATIONS` is 16 at PQ and 8 at Fusaka.

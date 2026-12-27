@@ -367,6 +367,9 @@ def DOMAIN_PROPOSER_PREFERENCES : DomainType := #v[0x0D, 0x00, 0x00, 0x00]
 [eip-7732]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7732.md#domains -/
 def DOMAIN_BUILDER_DEPOSIT : DomainType := #v[0x0E, 0x00, 0x00, 0x00]
 
+/-- From Izar: the number of attestation subnets, which EIP-8558 sets to one on every network. -/
+def ATTESTATION_SUBNET_COUNT_IZAR : UInt64 := 1
+
 /-- From PQ: the domain type of the seed that draws the orbit of an attesting set.
 
 WIP mirror of pq-orbit 21ca930a0 (pq/beacon-chain.md, Domains). -/

@@ -193,7 +193,8 @@ theorem computeSubnetForAttestation_lt {preset : Preset} {config : Config} {fork
     else subnet < config.ATTESTATION_SUBNET_COUNT := by
   unfold computeSubnetForAttestation at computed
   by_cases pq : .pq ≤ fork
-  · simp only [pq, ↓reduceIte, show (1 : UInt64) ≠ 0 by decide, bind, Except.bind, Except.mapError,
+  · simp only [pq, ↓reduceIte, ATTESTATION_SUBNET_COUNT_IZAR,
+      show (1 : UInt64) ≠ 0 by decide, bind, Except.bind, Except.mapError,
       pure, Except.pure] at computed ⊢
     repeat' split at computed
     all_goals try (cases computed; done)
@@ -264,7 +265,7 @@ theorem computeShuffledIndex_bounded (preset : Preset)
 
 /-- A node gets the subnets per node, each below the number of attestation subnets.
 
-From PQ there is one attestation subnet, and `SUBNETS_PER_NODE_PQ` subnets per node. -/
+From PQ there is one attestation subnet, and `SUBNETS_PER_NODE_IZAR` subnets per node. -/
 theorem computeSubscribedSubnets_ok {preset : Preset} {config : Config}
     {nodeId : NodeID} {epoch : Epoch}
     -- The count of attestation subnets is positive.
@@ -280,7 +281,7 @@ theorem computeSubscribedSubnets_ok {preset : Preset} {config : Config}
     -- The epoch plus one subscription period is at most 2^64.
     (period : epoch.toNat + config.EPOCHS_PER_SUBNET_SUBSCRIPTION.toNat ≤ 2 ^ 64)
     -- The count of subnets per node is at most 2^63.
-    (perNode : (if .pq ≤ config.consensusForkAtEpoch epoch then config.SUBNETS_PER_NODE_PQ
+    (perNode : (if .pq ≤ config.consensusForkAtEpoch epoch then config.SUBNETS_PER_NODE_IZAR
       else config.SUBNETS_PER_NODE).toNat ≤ 2 ^ 63)
     -- The shuffle has at most 256 rounds.
     --
@@ -289,7 +290,7 @@ theorem computeSubscribedSubnets_ok {preset : Preset} {config : Config}
     -- The computation succeeds with a list `subnets`.
     ∃ subnets, computeSubscribedSubnets preset config nodeId epoch = .ok subnets ∧
       -- The list holds one subnet for each of the subnets per node.
-      subnets.length = (if .pq ≤ config.consensusForkAtEpoch epoch then config.SUBNETS_PER_NODE_PQ
+      subnets.length = (if .pq ≤ config.consensusForkAtEpoch epoch then config.SUBNETS_PER_NODE_IZAR
         else config.SUBNETS_PER_NODE).toNat ∧
       -- Each subnet is less than the count of attestation subnets.
       ∀ subnet ∈ subnets,
@@ -297,7 +298,9 @@ theorem computeSubscribedSubnets_ok {preset : Preset} {config : Config}
         else subnet < config.ATTESTATION_SUBNET_COUNT := by
   let base := config.toSubnetParameters
   let params := if .pq ≤ config.consensusForkAtEpoch epoch then
-      { base with ATTESTATION_SUBNET_COUNT := 1, SUBNETS_PER_NODE := config.SUBNETS_PER_NODE_PQ }
+      { base with
+        ATTESTATION_SUBNET_COUNT := ATTESTATION_SUBNET_COUNT_IZAR
+        SUBNETS_PER_NODE := config.SUBNETS_PER_NODE_IZAR }
     else base
   have countEq : params.ATTESTATION_SUBNET_COUNT =
       (if .pq ≤ config.consensusForkAtEpoch epoch then 1 else config.ATTESTATION_SUBNET_COUNT) := by
@@ -308,7 +311,7 @@ theorem computeSubscribedSubnets_ok {preset : Preset} {config : Config}
       params.EPOCHS_PER_SUBNET_SUBSCRIPTION = config.EPOCHS_PER_SUBNET_SUBSCRIPTION := by
     dsimp [params]; split <;> rfl
   have perNodeEq : params.SUBNETS_PER_NODE =
-      (if .pq ≤ config.consensusForkAtEpoch epoch then config.SUBNETS_PER_NODE_PQ
+      (if .pq ≤ config.consensusForkAtEpoch epoch then config.SUBNETS_PER_NODE_IZAR
         else config.SUBNETS_PER_NODE) := by
     dsimp [params]; split <;> rfl
   obtain ⟨subnets, chosen⟩ := Networking.Proofs.Gossip.Subnet.computeSubscribedSubnets_exists
@@ -329,7 +332,7 @@ theorem computeSubscribedSubnets_ok {preset : Preset} {config : Config}
 
 /-- From PQ one subscription gives the one subnet, once, not once for each of two.
 
-On mainnet before PQ a node has two subscriptions, and from PQ `SUBNETS_PER_NODE_PQ` is 1.
+On mainnet before PQ a node has two subscriptions, and from PQ `SUBNETS_PER_NODE_IZAR` is 1.
 
 Here PQ starts at epoch 0, and the epoch leaves room for one subscription period. -/
 theorem computeSubscribedSubnets_mainnet_pq {nodeId : NodeID} {epoch : Epoch}
@@ -342,7 +345,7 @@ theorem computeSubscribedSubnets_mainnet_pq {nodeId : NodeID} {epoch : Epoch}
   have pq : .pq ≤ config.consensusForkAtEpoch epoch := by
     simp [Config.consensusForkAtEpoch, config]; decide
   have extra : config.ATTESTATION_SUBNET_EXTRA_BITS.toNat = 0 := rfl
-  have one : config.SUBNETS_PER_NODE_PQ.toNat = 1 := rfl
+  have one : config.SUBNETS_PER_NODE_IZAR.toNat = 1 := rfl
   have depth : Serialization.Ssz.depthFor (UInt64.toNat 1) = 0 :=
     Nat.le_zero.mp (Serialization.Ssz.depthFor_le_of_le_two_pow
       (by rw [show UInt64.toNat 1 = 1 from rfl]))

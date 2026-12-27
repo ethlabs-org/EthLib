@@ -44,26 +44,28 @@ def pq_config(name: str) -> dict[str, JsonValue]:
         # From configs/{name}.yaml of consensus-specs at f01f20046.
         "CORE_SIZE": {"mainnet": "7168", "minimal": "224"}[name],
         "ORBIT_SIZE": {"mainnet": "1024", "minimal": "32"}[name],
-        # From configs/{name}.yaml of the PQ spec at 2536cc1d6.
-        "SUBNETS_PER_NODE_PQ": "1",
+        # From configs/{name}.yaml of consensus-specs at df787fc2e.
+        "ATTESTATION_SUBNET_COUNT_IZAR": "1",
+        "SUBNETS_PER_NODE_IZAR": "1",
     }
 
 
-# From presets/{name}/pq.yaml of the PQ spec at bda788d40, except PTC_SIZE_PQ on mainnet.
+# From presets/{name}/pq.yaml of the PQ spec at bda788d40, unless a comment names another source.
 def pq_preset(name: str) -> dict[str, JsonValue]:
     return {
-        # PTC_SIZE_PQ is 32 on mainnet in the PQ spec at 50b6e6f2f.
-        "PTC_SIZE_PQ": {"mainnet": "32", "minimal": "8"}[name],
+        # From presets/{name}/izar.yaml of consensus-specs at df787fc2e.
+        "PTC_SIZE_IZAR": {"mainnet": "32", "minimal": "8"}[name],
         "ATTESTING_SET_EPOCHS": "3",
         "ATTESTING_SET_LIMIT": "16384",
+        # From presets/{name}/izar.yaml of consensus-specs at df787fc2e.
+        "MAX_ATTESTATIONS_IZAR": "16",
+        "MAX_ATTESTER_SLASHINGS_IZAR": {"mainnet": "64", "minimal": "32"}[name],
         # From presets/{name}/pq.yaml of the PQ spec at a76ac920d.
-        "MAX_ATTESTATIONS_PQ": "16",
         "MAX_ATTESTATION_SIGNATURES_PER_BLOCK": {"mainnet": "1024", "minimal": "128"}[name],
         # From presets/{name}/pq.yaml of the PQ spec at 55b1cd6c3.
         "MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK": {"mainnet": "128", "minimal": "64"}[name],
         # From presets/{name}/pq.yaml of pq-orbit at eda0e51e7.
         "MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK": {"mainnet": "128", "minimal": "16"}[name],
-        "MAX_ATTESTER_SLASHINGS_PQ": {"mainnet": "64", "minimal": "32"}[name],
         "MAX_EFFECTIVE_BALANCE_IZAR": "8192000000000",
     }
 
@@ -235,7 +237,8 @@ IZAR_VALUES = {
     "UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY",
     "CORE_SIZE",
     "ORBIT_SIZE",
-    "SUBNETS_PER_NODE_PQ",
+    "ATTESTATION_SUBNET_COUNT_IZAR",
+    "SUBNETS_PER_NODE_IZAR",
 }
 
 # The values that a network file lacks, which keep their mainnet values in Lean.
@@ -357,6 +360,30 @@ def test_replacement_as_int_or_digits(epoch: int | str) -> None:
         consensus.compute_fork_digest("mainnet", root, 0, {"ALTAIR_FORK_EPOCH": epoch}) == expected
     )
     assert expected != consensus.compute_fork_digest("mainnet", root, 0)
+
+
+def test_replacement_under_a_former_name() -> None:
+    """A replacement under the former name of an Izar value fails, and one under the new is read."""
+    root = bytes(32)
+    message = "configuration: SUBNETS_PER_NODE_PQ is now SUBNETS_PER_NODE_IZAR"
+    with raises(SszError, message) as error:
+        consensus.compute_fork_digest("mainnet", root, 0, {"SUBNETS_PER_NODE_PQ": 2})
+    assert error.value.code == 0
+    field = "EthLib.Consensus.Config.SUBNETS_PER_NODE_IZAR"
+    with raises(SszError, f"configuration: {field}: {2**64} does not fit in 64 bits"):
+        consensus.compute_fork_digest("mainnet", root, 0, {"SUBNETS_PER_NODE_IZAR": 2**64})
+
+
+def test_replacement_of_a_constant() -> None:
+    """A replacement of the count of Izar's attestation subnets passes only with the value 1."""
+    root = bytes(32)
+    name = "ATTESTATION_SUBNET_COUNT_IZAR"
+    expected = consensus.compute_fork_digest("mainnet", root, 0)
+    assert consensus.compute_fork_digest("mainnet", root, 0, {name: 1}) == expected
+    assert consensus.compute_fork_digest("mainnet", root, 0, {name: "1"}) == expected
+    with raises(SszError, f"configuration: {name} is always 1") as error:
+        consensus.compute_fork_digest("mainnet", root, 0, {name: 2})
+    assert error.value.code == 0
 
 
 def test_replacement_out_of_range() -> None:

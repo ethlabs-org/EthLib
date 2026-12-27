@@ -141,6 +141,16 @@ def checkBlobAndGasLimitSchedules (preset : Preset) (config : Config) : Result C
       "configuration: a gas limit schedule needs distinct epochs, each at least GLOAS_FORK_EPOCH"
   return config
 
+/-- Refuse a replacement under a former name, and one of the subnet count that is not 1.
+
+The number of attestation subnets from Izar is a constant here, so only its own value passes. -/
+def checkReplacementNames (replacements : Json) : Result Unit := do
+  if (replacements.getObjVal? "SUBNETS_PER_NODE_PQ").toOption.isSome then
+    rejectArgument none "configuration: SUBNETS_PER_NODE_PQ is now SUBNETS_PER_NODE_IZAR"
+  if let .ok count := replacements.getObjVal? "ATTESTATION_SUBNET_COUNT_IZAR" then
+    unless (fromJson? (α := UInt64) count).toOption = some ATTESTATION_SUBNET_COUNT_IZAR do
+      rejectArgument none "configuration: ATTESTATION_SUBNET_COUNT_IZAR is always 1"
+
 /-- The configuration of a name, with some of its values replaced by those of a JSON object. -/
 def configWith (name replacements : ByteArray) : Result Config := do
   let name ← nameOf name
@@ -151,6 +161,7 @@ def configWith (name replacements : ByteArray) : Result Config := do
   -- The object names its values as the configuration file does.
   let replaced ← toResult none ((Base.Json.ofText text).mapError fun e =>
     UnreadArgument.mk s!"configuration: {e}")
+  checkReplacementNames replaced
   let replaced ← toResult none ((fromJson? ((toJson config).mergeObj replaced)).mapError fun e =>
     UnreadArgument.mk s!"configuration: {e}")
   -- A blob schedule or a gas limit schedule that breaks the rules of its fork has code 0.
@@ -166,9 +177,10 @@ def configWithValue (name : String) (replacements : Option PyValue) : Result Con
     --
     -- Each value replaces its key in the JSON form of the configuration, bytes as `0x` and hex.
     | some (.dict entries) =>
-      toResult none
-        ((fromJson? ((toJson base).mergeObj (PyValue.dict entries).toJson)).mapError fun e =>
-          UnreadArgument.mk s!"configuration: {e}")
+      let replacements := (PyValue.dict entries).toJson
+      checkReplacementNames replacements
+      toResult none ((fromJson? ((toJson base).mergeObj replacements)).mapError fun e =>
+        UnreadArgument.mk s!"configuration: {e}")
     -- Any other value than a `dict` has code 0.
     | some _ => rejectArgument none "configuration: expected a dict"
   -- A blob schedule or a gas limit schedule that breaks the rules of its fork has code 0 too.

@@ -169,7 +169,7 @@ structure Config extends Networking.Gossip.SubnetParameters where
   /-- From PQ: the number of long-lived attestation subnets that a node subscribes to.
 
   It replaces `SUBNETS_PER_NODE`. -/
-  SUBNETS_PER_NODE_PQ : UInt64  /-- The length of a slot, in milliseconds.
+  SUBNETS_PER_NODE_IZAR : UInt64  /-- The length of a slot, in milliseconds.
 
   The Phase 0 beacon chain specification sets `12000` on mainnet, §Configs, Time parameters. -/
   SLOT_DURATION_MS : UInt64
@@ -507,7 +507,7 @@ def mainnet : Config where
   UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY := 2 ^ 14
   CORE_SIZE := 7168
   ORBIT_SIZE := 2 ^ 10
-  SUBNETS_PER_NODE_PQ := 1
+  SUBNETS_PER_NODE_IZAR := 1
   SLOT_DURATION_MS := 12000
   SECONDS_PER_ETH1_BLOCK := 14
   MIN_VALIDATOR_WITHDRAWABILITY_DELAY := 2 ^ 8

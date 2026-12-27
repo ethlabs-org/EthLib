@@ -7,6 +7,24 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Breaking change: the configuration names the Izar values as the specification does
+
+`/eth/v1/config/spec` and the Python functions for the configuration and the presets give four values new names, at every fork:
+
+| Before | Now |
+| --- | --- |
+| `PTC_SIZE_PQ` | `PTC_SIZE_IZAR` |
+| `MAX_ATTESTATIONS_PQ` | `MAX_ATTESTATIONS_IZAR` |
+| `MAX_ATTESTER_SLASHINGS_PQ` | `MAX_ATTESTER_SLASHINGS_IZAR` |
+| `SUBNETS_PER_NODE_PQ` | `SUBNETS_PER_NODE_IZAR` |
+
+They also give `ATTESTATION_SUBNET_COUNT_IZAR`, which is always 1.
+The fields of `Preset` keep their names in Lean.
+
+- Renamed: the field `Config.SUBNETS_PER_NODE_PQ` is now `Config.SUBNETS_PER_NODE_IZAR`.
+- Changed: a replacement of a configuration value uses the new name. One under `SUBNETS_PER_NODE_PQ` fails with code 0, and the message gives the new name.
+- Added: a replacement of `ATTESTATION_SUBNET_COUNT_IZAR` by another value than 1 fails with code 0.
+
 ### Added: the leanXMSS signatures of honest validators and builders verify
 
 Only the block signature had such a theorem.
@@ -3104,7 +3122,7 @@ This ports `ethlabs-org/consensus-specs` 9b46ad6ce (https://github.com/ethlabs-o
 - The PQ attester-slashing SSZ list limit is 64 on mainnet and 32 on minimal, replacing 1.
   Block processing and block gossip enforce a separate slashing-signature limit of 128 on mainnet and 64 on minimal, inside the unchanged total signature limit.
   Block gossip rejects either excess with `too many signatures`; slashing gossip uses the separate limit too.
-  Presets and the configuration API expose `MAX_ATTESTER_SLASHINGS_PQ` and `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK`.
+  The field of `Preset` in Lean is `MAX_ATTESTER_SLASHINGS_PQ`; the configuration API and `preset()` in Python name it `MAX_ATTESTER_SLASHINGS_IZAR`. All three have `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK`.
 - In Lean, `OperationsGloasRun` records the fork's slashing-list limit and both signature limits.
   `validateGloasBeaconBlock_eq` and `validateGloasBeaconBlock_eq_accept` reflect the shared check.
   `hasValidSignatureCounts_of_onBlock` replaces `attestationSignatureCount_le_of_onBlock` with the stronger conclusion that both limits hold; callers use the shared predicate.

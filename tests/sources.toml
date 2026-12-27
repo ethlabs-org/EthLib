@@ -96,10 +96,6 @@ directories = []
 commit = "bda788d4083c74cf06d86acf4c46eed105f319e9"
 directories = []
 
-[repositories."ethlabs-org/consensus-specs (PQ subnets per node)"]
-commit = "2536cc1d6fef7ca4184b03874f0fb2e52011af11"
-directories = []
-
 [repositories."ethlabs-org/consensus-specs (PQ attestation limit)"]
 commit = "a76ac920db5d38bef7c8088e4d90e5e00ff9544f"
 directories = []
@@ -108,12 +104,6 @@ directories = []
 # and now come from the PQ signature lists pin above.
 [repositories."ethlabs-org/consensus-specs (PQ slashing limits)"]
 commit = "55b1cd6c34f451bc3dd67c121ceb1e6bb2e34495"
-directories = []
-
-# The PQ mainnet preset with the payload committee at 32, which a Python test reads as a value.
-# No vector directory comes from this commit.
-[repositories."ethlabs-org/consensus-specs (PQ mainnet payload committee size)"]
-commit = "50b6e6f2f325780a527b1ca97042251d076074fb"
 directories = []
 
 [repositories."ethereum/beacon-APIs"]
