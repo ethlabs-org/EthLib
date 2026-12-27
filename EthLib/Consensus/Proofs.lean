@@ -331,6 +331,7 @@ public import EthLib.Consensus.Proofs.Gossip.ProposerPreferences
 public import EthLib.Consensus.Proofs.Gossip.Seen
 public import EthLib.Consensus.Proofs.Gossip.Sidecar
 public import EthLib.Consensus.Proofs.Gossip.SidecarInclusion
+public import EthLib.Consensus.Proofs.Gossip.SlashingBranchKeys
 public import EthLib.Consensus.Proofs.Gossip.SyncCommittee
 public import EthLib.Consensus.Proofs.Gossip.Topics
 public import EthLib.Consensus.Proofs.History.Era
@@ -397,6 +398,7 @@ public import EthLib.Consensus.Proofs.ReqResp.ColumnJoin
 public import EthLib.Consensus.Proofs.ReqResp.Concurrency
 public import EthLib.Consensus.Proofs.ReqResp.Handshake
 public import EthLib.Consensus.Proofs.ReqResp.Messages
+public import EthLib.Consensus.Proofs.ReqResp.MetadataVersions
 public import EthLib.Consensus.Proofs.ReqResp.ResponseBounds
 public import EthLib.Consensus.Proofs.ReqResp.ResponseReads
 public import EthLib.Consensus.Proofs.ReqResp.Serving
