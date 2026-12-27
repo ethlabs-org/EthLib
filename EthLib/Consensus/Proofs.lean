@@ -202,6 +202,7 @@ public import EthLib.Consensus.Proofs.RemoteSigningApi.Endpoints
 public import EthLib.Consensus.Proofs.RemoteSigningApi.Request
 public import EthLib.Consensus.Proofs.RemoteSigningApi.Response
 public import EthLib.Consensus.Proofs.RemoteSigningApi.SigningRoot
+public import EthLib.Consensus.Proofs.RemoteSigningApi.VoluntaryExitRun
 public import EthLib.Consensus.Proofs.SyncCommittee
 public import EthLib.Consensus.Proofs.ConsensusVersion
 public import EthLib.Consensus.Proofs.Constants
@@ -238,12 +239,14 @@ public import EthLib.Consensus.Proofs.DepositTree
 public import EthLib.Consensus.Proofs.ForkChoice.AnchorRegistryRoomRun
 public import EthLib.Consensus.Proofs.DepositTreeParts
 public import EthLib.Consensus.Proofs.ForkChoice.AncestorRoots
+public import EthLib.Consensus.Proofs.ForkChoice.AnchoredCall
 public import EthLib.Consensus.Proofs.ForkChoice.AttestationScores
 public import EthLib.Consensus.Proofs.ForkChoice.BlockRuns
 public import EthLib.Consensus.Proofs.ForkChoice.DependentRoot
 public import EthLib.Consensus.Proofs.ForkChoice.StoreRuns
 public import EthLib.Consensus.Proofs.ForkChoice.BlockStates
 public import EthLib.Consensus.Proofs.ForkChoice.BuilderReveal
+public import EthLib.Consensus.Proofs.ForkChoice.BuilderRevealNextSlot
 public import EthLib.Consensus.Proofs.ForkChoice.BuilderWithhold
 public import EthLib.Consensus.Proofs.ForkChoice.CheckpointAncestry
 public import EthLib.Consensus.Proofs.ForkChoice.CheckpointBlocks
@@ -261,6 +264,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.ForwardClock
 public import EthLib.Consensus.Proofs.ForkChoice.Ghost
 public import EthLib.Consensus.Proofs.ForkChoice.Handlers
 public import EthLib.Consensus.Proofs.ForkChoice.Head
+public import EthLib.Consensus.Proofs.ForkChoice.HeadFailure
 public import EthLib.Consensus.Proofs.ForkChoice.HeadTotality
 public import EthLib.Consensus.Proofs.ForkChoice.HeadVoteReads
 public import EthLib.Consensus.Proofs.ForkChoice.HeldChainHolds
@@ -400,7 +404,11 @@ public import EthLib.Consensus.Proofs.Models.ForkChoice.PayloadTree
 public import EthLib.Consensus.Proofs.ReqResp.Bounds
 public import EthLib.Consensus.Proofs.ReqResp.Chunk
 public import EthLib.Consensus.Proofs.ReqResp.ColumnJoin
+public import EthLib.Consensus.Proofs.ReqResp.ColumnServing
+public import EthLib.Consensus.Proofs.ReqResp.ColumnServingReachable
 public import EthLib.Consensus.Proofs.ReqResp.Concurrency
+public import EthLib.Consensus.Proofs.ReqResp.EnvelopeServing
+public import EthLib.Consensus.Proofs.ReqResp.EnvelopeServingReachable
 public import EthLib.Consensus.Proofs.ReqResp.Handshake
 public import EthLib.Consensus.Proofs.ReqResp.Messages
 public import EthLib.Consensus.Proofs.ReqResp.MetadataVersions
@@ -487,6 +495,7 @@ public import EthLib.Consensus.Proofs.Transition.BuilderDebtSlots
 public import EthLib.Consensus.Proofs.Transition.BuilderDebtWithdrawals
 public import EthLib.Consensus.Proofs.Transition.BuilderKeys
 public import EthLib.Consensus.Proofs.Transition.BuilderPayments
+public import EthLib.Consensus.Proofs.Transition.BuilderRegistry
 public import EthLib.Consensus.Proofs.Transition.BuilderRequests
 public import EthLib.Consensus.Proofs.Transition.CandidateDecay
 public import EthLib.Consensus.Proofs.Transition.Chain
@@ -518,6 +527,7 @@ public import EthLib.Consensus.Proofs.Transition.AttestingKept
 public import EthLib.Consensus.Proofs.Transition.EligibilityGrant
 public import EthLib.Consensus.Proofs.Transition.EpochJustification
 public import EthLib.Consensus.Proofs.Transition.EpochParticipation
+public import EthLib.Consensus.Proofs.Transition.EpochPayloadAvailability
 public import EthLib.Consensus.Proofs.Transition.EpochPending
 public import EthLib.Consensus.Proofs.Transition.EpochReads
 public import EthLib.Consensus.Proofs.Transition.EpochRewards

@@ -27,7 +27,8 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 def stepPaid (i : ℕ) {x y : ForkedBeaconState preset} (step : Step config checks x y) : ℕ :=
   match step with
   | .slot _ => 0
-  | .block engine signed due ok => stepLoss i (Step.block (checks := checks) engine signed due ok)
+  | .block (fork := _fork) engine signed due ok =>
+    stepLoss i (Step.block (checks := checks) engine signed due ok)
 
 /-- The losses of a step are its missed votes and its withdrawals. -/
 theorem stepMissed_add_stepPaid (i : ℕ) {x y : ForkedBeaconState preset}

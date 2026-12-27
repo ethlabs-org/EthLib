@@ -524,7 +524,7 @@ theorem exitedAccountable_le {g x a b : ForkedBeaconState preset}
   by_cases empty : X = ∅
   · rw [empty, Finset.sum_empty]
     exact Nat.zero_le _
-  obtain ⟨k0, inX0⟩ := Finset.nonempty_iff_ne_empty.mpr empty
+  obtain ⟨k0, inX0⟩ := Finset.ne_empty_iff_nonempty.mp empty
   obtain ⟨-, old0, -⟩ := each k0 inX0
   have : Nonempty Validator := ⟨old0⟩
   have : Nonempty DepartureCharge := ⟨⟨0, 0, 0⟩⟩

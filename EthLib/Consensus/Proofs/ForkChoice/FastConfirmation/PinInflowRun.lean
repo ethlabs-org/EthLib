@@ -53,7 +53,7 @@ noncomputable def Step.pinInflow {u w : ForkedBeaconState preset}
             consolidationGain u.state (getCurrentEpoch u.state + 1) e else 0).sum
       else 0
     else 0
-  | .block _ _ _ _ => 0
+  | .block (fork := _fork) _ _ _ _ => 0
 
 /-- The inflow reads of a run's steps into a key `T`. -/
 noncomputable def Run.pinInflow {x y : ForkedBeaconState preset} :

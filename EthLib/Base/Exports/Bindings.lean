@@ -1379,6 +1379,12 @@ def bindings : List Binding := [
       "steps: list[ForkChoiceStep], verify: bool, first: int, genesis_root: bytes, " ++
       "optimistic_roots: list[bytes], config: dict[str, Any] | None) -> list[tuple[str, str]]",
     [`EthLib.Consensus.ForkChoiceError], some "ForkChoiceError"⟩,
+  ⟨"consensus_api_chain_event_batches", `EthLib.Consensus.Exports.apiChainEventBatchesExport,
+    "(name: str, fork: str, anchor_state: bytes, anchor_block: bytes, " ++
+      "steps: list[ForkChoiceStep], verify: bool, counts: list[int], genesis_root: bytes, " ++
+      "optimistic_roots: list[bytes], config: dict[str, Any] | None) " ++
+      "-> list[list[tuple[str, str]]]",
+    [`EthLib.Consensus.ForkChoiceError], some "ForkChoiceError"⟩,
   ⟨"consensus_api_fast_confirmation_event",
     `EthLib.Consensus.Exports.apiFastConfirmationEventExport,
     "(name: str, fork: str, anchor_state: bytes, anchor_block: bytes, " ++
@@ -2300,6 +2306,10 @@ def bindings : List Binding := [
   ⟨"eth_check_partial_receipts", `EthLib.Execution.Network.checkPartialReceipts,
     "(gas_limits: bytes, block_gas_limit: int, receipts: bytes) -> bool",
     [`EthLib.Execution.Network.PartialReceiptsError], some "EthWireError"⟩,
+  ⟨"eth_check_cells", `EthLib.Execution.Network.Exports.checkCellsExport,
+    "(version: int, request: bytes, response: bytes, blob_counts: list[int]) -> bool",
+    [`EthLib.Execution.Network.EthError, `EthLib.Execution.Network.CellsError],
+    some "EthWireError"⟩,
   ⟨"eth_verify_cells", `EthLib.Execution.Network.Exports.verifyCellsExport,
     "(mask: bytes, groups: list[list[bytes]], " ++
       "transactions: list[tuple[list[bytes], list[bytes]]]) -> bool",
@@ -2314,6 +2324,13 @@ def bindings : List Binding := [
   ⟨"snap_access_lists_answer", `EthLib.Execution.Network.Snap.Exports.accessListsAnswerExport,
     "(request: bytes, response: bytes, expected: Sequence[bytes]) -> bool",
     [`EthLib.Execution.Network.SnapError], some "SnapError"⟩,
+  ⟨"snap_catch_up", `EthLib.Execution.Network.Snap.Exports.catchUpExport,
+    "(state: bytes, response: bytes, expected: list[bytes]) -> tuple[bytes, bytes, int]",
+    [`EthLib.Execution.Network.SnapError, `EthLib.Execution.Network.CatchUpError],
+    some "SnapError"⟩,
+  ⟨"snap_entries_to_fetch", `EthLib.Execution.Network.Snap.Exports.entriesToFetchExport,
+    "(old: list[bytes], new: list[bytes]) -> tuple[list[bytes], list[tuple[bytes, bytes]]]",
+    [`EthLib.Execution.Network.CatchUpError], some "SnapError"⟩,
   ⟨"snap_trie_nodes_answer", `EthLib.Execution.Network.Snap.Exports.trieNodesAnswerExport,
     "(request: bytes, response: bytes) -> bool",
     [`EthLib.Execution.Network.SnapError], some "SnapError"⟩,
@@ -2394,6 +2411,10 @@ def bindings : List Binding := [
     "(name: str, config: dict[str, Any] | None, data: bytes) -> " ++
       "tuple[str | None, list[tuple[int, list[tuple[int, str, bytes, bytes]], str, bytes, " ++
       "list[tuple[int, bytes]]]]]",
+    [`EthLib.Consensus.History.EraError], some "EraError"⟩,
+  ⟨"era_check_boundary", `EthLib.Consensus.History.Exports.checkEraBoundaryOf,
+    "(name: str, config: dict[str, Any] | None, previous: bytes, current: bytes, " ++
+      "previous_index: int, current_index: int) -> bool",
     [`EthLib.Consensus.History.EraError], some "EraError"⟩,
   ⟨"snappy_decompress", `EthLib.Networking.Snappy.decompress,
     "(block: bytes) -> bytes",
@@ -2751,6 +2772,9 @@ def bindings : List Binding := [
     "(config: dict[str, Any], state: bytes, recent: list[tuple[str, bytes, list[bytes]]], " ++
       "fork: str, block: bytes, check_seal: bool) -> tuple[bytes, bytes]",
     [`EthLib.Execution.Blocks.BlockError], some "BlockError"⟩,
+  ⟨"apply_block_access_list", `EthLib.Execution.Blocks.Exports.applyBlockAccessListExport,
+    "(state: bytes, block_access_list: bytes) -> tuple[bytes, bytes]",
+    [`EthLib.Serialization.Rlp.RlpError], some "BlockError"⟩,
   ⟨"genesis_block", `EthLib.Execution.Blocks.Exports.genesisExport,
     "(fork: str, params: tuple[bytes, int, int, int, bytes, bytes, bytes, int, int, int], " ++
       "state: bytes) -> bytes",

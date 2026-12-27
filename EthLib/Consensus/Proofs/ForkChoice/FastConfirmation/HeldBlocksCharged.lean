@@ -38,7 +38,7 @@ def Step.PqFloored (config : Config) {m l : ForkedBeaconState preset}
     (step : Step config checks m l) : Prop :=
   match step with
   | .slot _ => True
-  | .block .. => TotalActiveFloor config l.state
+  | .block (fork := _fork) .. => TotalActiveFloor config l.state
 
 /-- From PQ, `TotalActiveFloor` holds at the state after each block of the run. -/
 def Run.PqBlocksFloored (config : Config) {x : ForkedBeaconState preset} :

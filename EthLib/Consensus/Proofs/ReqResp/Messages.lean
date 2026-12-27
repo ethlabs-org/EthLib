@@ -151,8 +151,16 @@ theorem metadataForkOfVersion_eq_some_iff {version : Nat} {fork : Fork} :
       simp only [ReqRespProtocol.versions] at member
       repeat' split at member
       all_goals (simp at member; omega)
+    -- One hypothesis at a time, since Lean finds no instance for the whole implication.
     rcases listed with rfl | rfl | rfl | rfl <;> cases fork <;>
-      revert started member phase0 altair fulu izar <;> decide
+      first
+        | rfl
+        | exact absurd started (by decide)
+        | exact absurd member (by decide)
+        | exact absurd phase0 (by decide)
+        | exact absurd altair (by decide)
+        | exact absurd fulu (by decide)
+        | exact absurd izar (by decide)
 
 /-- A goodbye code is recovered from the reason it names. -/
 theorem GoodbyeReason.toCode_ofCode (code : UInt64) :

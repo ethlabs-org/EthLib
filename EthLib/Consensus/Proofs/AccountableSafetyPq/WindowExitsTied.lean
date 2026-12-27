@@ -353,7 +353,7 @@ private theorem Run.windowExitsPartials_le_open_carry_tied {g : ForkedBeaconStat
         (XE + XC)
     simp only [emptyPost, Models.stake, Finset.sum_empty, Nat.zero_add]
     omega
-  obtain ⟨v0, inPost0⟩ := Finset.nonempty_iff_ne_empty.mpr emptyPost
+  obtain ⟨v0, inPost0⟩ := Finset.ne_empty_iff_nonempty.mp emptyPost
   obtain ⟨y0, -⟩ := pick v0 inPost0
   have : Nonempty (IndexedDepartureCall preset config) := ⟨y0⟩
   choose! call callIn callIndex callAfter callWithin callAmount callCharge using pick
@@ -893,7 +893,7 @@ theorem Run.bookingsPartials_le_jointFrom {g : ForkedBeaconState preset} {fork :
     · exact ⟨y, yIn, by rw [yIndex, index], by omega, by omega, by omega,
         charge, inTail, index, yAmount.symm⟩
     · omega
-  obtain ⟨v0, inPost0⟩ := Finset.nonempty_iff_ne_empty.mpr emptyPost
+  obtain ⟨v0, inPost0⟩ := Finset.ne_empty_iff_nonempty.mp emptyPost
   obtain ⟨y0, -⟩ := pick v0 inPost0
   have : Nonempty (IndexedDepartureCall preset config) := ⟨y0⟩
   choose! call callIn callIndex callAfter callWithin callAmount callCharge using pick

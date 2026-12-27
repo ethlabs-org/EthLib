@@ -828,6 +828,45 @@ theorem decodeEra_emptySlot {preset : Preset} {config : Config} {bytes : ByteArr
   obtain ⟨_, _, _, rfl, hread⟩ := decodeEra_blocksRead h hg hi
   exact checkEmptySlots_root hread.empty hlt hz h0
 
+/-- The eras, slots and block roots that make the boundary check pass, given a first index entry. -/
+theorem checkEraBoundary_iff {preset : Preset} {previous current : EraGroup preset}
+    -- The later group has its block index at `indexAt`.
+    {indexAt : Nat} {index : E2store.Index} (hi : current.blockIndex = some (indexAt, index))
+    -- The index has an entry for the first slot.
+    (hlt : 0 < index.offsets.length) :
+    -- The boundary passes exactly under these conditions.
+    checkEraBoundary previous current = true ↔
+      -- The eras are consecutive.
+      previous.era + 1 = current.era ∧
+      -- The earlier state is at the start of the later index.
+      previous.state.slot.toNat = index.startingNumber ∧
+      -- If the first slot is empty and not slot zero, the two states agree on its root.
+      (IsEmptyOffset current.versionAt indexAt index.offsets[0] → index.startingNumber ≠ 0 →
+        -- The earlier state holds a root for the last slot of the preceding era.
+        ∃ root, getBlockRootAtSlot previous.state (UInt64.ofNat (index.startingNumber - 1)) =
+            .ok root ∧
+          -- The later state holds that root for the empty slot.
+          getBlockRootAtSlot current.state (UInt64.ofNat index.startingNumber) = .ok root) := by
+  simp only [checkEraBoundary, hi, List.getElem?_eq_getElem hlt]
+  by_cases hfail : previous.era + 1 ≠ current.era ∨
+      previous.state.slot.toNat ≠ index.startingNumber
+  · simp only [hfail, ↓reduceIte, Bool.false_eq_true, false_iff]
+    rintro ⟨he, hs, -⟩
+    exact hfail.elim (· he) (· hs)
+  obtain ⟨he, hs⟩ := not_or.mp hfail
+  simp only [ne_eq, Decidable.not_not] at he hs
+  simp only [hfail, ↓reduceIte]
+  simp only [he, hs, true_and]
+  by_cases hempty : IsEmptyOffset current.versionAt indexAt index.offsets[0] ∧
+      index.startingNumber ≠ 0
+  · simp only [hempty, forall_const, ne_eq, not_false_eq_true]
+    cases getBlockRootAtSlot previous.state (UInt64.ofNat (index.startingNumber - 1)) <;>
+      cases getBlockRootAtSlot current.state (UInt64.ofNat index.startingNumber) <;>
+      simp
+    exact eq_comm
+  · simp only [hempty, ↓reduceIte, true_iff]
+    exact fun hz h0 => absurd ⟨hz, h0⟩ hempty
+
 /-! ## The SlotIndex reading of offsets -/
 
 /-- Whether an offset marks a slot without a block, as the SlotIndex text reads it. -/

@@ -400,12 +400,8 @@ private theorem inactivity_departureQueues {fork : Fork} {s t : BeaconState pres
     (electra : .pectra ≤ fork) {altair : .altair ≤ fork}
     (ok : processInactivityUpdates config s altair = .ok t) :
     departureQueues electra t = departureQueues electra s := by
-  unfold processInactivityUpdates at ok
-  split at ok
-  · cases ok; rfl
-  · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
-    obtain ⟨_, _, _, _, rfl⟩ := ok
-    rfl
+  rw [processInactivityUpdates_frame ok]
+  rfl
 
 /-- On the ring a pass over pending consolidations moves balances only. -/
 private theorem passPendingConsolidations_validators {fork : Fork} {epoch : Epoch} :
@@ -500,23 +496,19 @@ private theorem epochStage_departureQueues {fork : Fork} {stage : EpochStage}
     obtain ⟨_, _, _, _, _, _, rfl⟩ := processRandaoMixesReset_eq edge
     rfl
   case history =>
-    unfold processHistoricalSummariesUpdate at edge
-    simp only [bind, Except.bind, pure, Except.pure] at edge
-    repeat' (split at edge <;> try cases edge)
-    all_goals rfl
+    rw [processHistoricalSummariesUpdate_frame edge]
+    rfl
   case participation =>
     subst edge
     rfl
   case syncCommittees =>
-    unfold processSyncCommitteeUpdates at edge
-    simp only [bind, Except.bind, pure, Except.pure] at edge
-    repeat' (split at edge <;> try cases edge)
-    all_goals rfl
+    split at edge
+    · rw [processSyncCommitteeUpdates_frame edge]
+      rfl
+    · exact edge ▸ rfl
   case proposerLookahead =>
     split at edge
-    · simp only [processProposerLookahead, bind_ok_iff, pure, Except.pure,
-        Except.ok.injEq] at edge
-      obtain ⟨_, _, _, _, rfl⟩ := edge
+    · rw [processProposerLookahead_frame edge]
       rfl
     · exact edge ▸ rfl
   -- From Gloas, the builder payments write only builder fields.
@@ -528,10 +520,7 @@ private theorem epochStage_departureQueues {fork : Fork} {stage : EpochStage}
   -- From Gloas, the window of payload committees writes only that window.
   case ptcWindow =>
     split at edge
-    · rename_i gloas
-      rw [processPtcWindow_eq] at edge
-      simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at edge
-      obtain ⟨_, _, _, _, rfl⟩ := edge
+    · rw [processPtcWindow_frame edge]
       rfl
     · exact edge ▸ rfl
 

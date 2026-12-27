@@ -413,7 +413,7 @@ private theorem Kept.processParentExecutionPayload {gloas : .glamsterdam ≤ for
     (computed : Consensus.processParentExecutionPayload config checks state gloas body = .ok after)
     (sub : ∀ data, BlockDeposit body data → inputs data) :
     Kept config checks inputs state after := by
-  rcases processParentExecutionPayload_cases computed with rfl | applied
+  rcases processParentExecutionPayload_eq_or_applied computed with rfl | applied
   · exact .refl _
   obtain ⟨settled, requested, _, settledOk, requestedOk, -, rfl⟩ :=
     applyParentExecutionPayload_writes applied

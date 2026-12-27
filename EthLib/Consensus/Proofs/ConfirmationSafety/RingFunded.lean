@@ -310,7 +310,7 @@ noncomputable def slotGains {u w : ForkedBeaconState preset} (step : Step config
           fun e => consolidationGain u.state (getCurrentEpoch u.state + 1) e).sum
       else 0
     else 0
-  | .block _ _ _ _ => 0
+  | .block (fork := _fork) _ _ _ _ => 0
 
 /-- The gains of a slot step, read without the match on the step. -/
 theorem slotGains_slot {u w : ForkedBeaconState preset}

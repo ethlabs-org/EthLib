@@ -221,10 +221,32 @@ private theorem TargetFlagAt.of_advanceSlot {fork : Fork} {state after : BeaconS
     rw [same, cached]
     exact flagged
 
-/-- On one fork, a run keeps a target flag while its epoch is current or previous. -/
+/-- The upgrades at one slot keep a target flag in the same list. -/
+private theorem TargetFlagAt.of_processUpgrades {x y : ForkedBeaconState preset}
+    -- All upgrades due at the slot succeed.
+    (computed : processUpgrades config checks x = .ok y)
+    -- The states before and after the upgrades have participation flags.
+    {altair : .altair ≤ x.fork} (last : .altair ≤ y.fork)
+    -- One of the two participation lists holds the flag.
+    {current : Bool} {position : Nat}
+    (flagged : TargetFlagAt (recentParticipation x.state altair current) position) :
+    -- The same list still holds it.
+    TargetFlagAt (recentParticipation y.state last current) position := by
+  -- Several upgrades can share a fork epoch.
+  obtain ⟨_, kept⟩ := processUpgrades_induction
+    (property := fun z => ∃ late : .altair ≤ z.fork,
+      (recentParticipation z.state late current).data =
+        (recentParticipation x.state altair current).data)
+    (fun ⟨late, eq⟩ ok => ⟨_, (recentParticipation_upgradeNext ok late current).trans eq⟩)
+    ⟨altair, rfl⟩ computed
+  unfold TargetFlagAt
+  rw [kept]
+  exact flagged
+
+/-- From Altair, a run keeps a target flag while its epoch is current or previous. -/
 private theorem TargetFlagAt.of_run {x y : ForkedBeaconState preset}
-    -- No upgrade separates the two states.
-    (run : Run config checks x y) (same : y.fork ≤ x.fork)
+    -- The run goes from `x` to `y`.
+    (run : Run config checks x y)
     -- Both states are at Altair or later.
     {altair : .altair ≤ x.fork} (last : .altair ≤ y.fork)
     -- The target epoch has started.
@@ -242,20 +264,21 @@ private theorem TargetFlagAt.of_run {x y : ForkedBeaconState preset}
   induction run with
   | nil => exact flagged
   | @snoc middle final pre step ih =>
-    have stays := Nat.le_trans step.chainStep.fork_le same
     have mid := Nat.le_trans altair (fork_le_of_chainSteps pre.chainSteps)
-    have held := ih stays mid (Nat.le_trans
+    have held := ih mid (Nat.le_trans
       (UInt64.le_iff_toNat_le.mp step.chainStep.currentEpoch_le) recent)
     have bound := Nat.lt_of_lt_of_le inside (registryGrows_of_chainSteps pre.chainSteps)
     cases step with
     | slot ok =>
       obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
-      have back : final.fork ≤ middle.fork :=
-        Nat.le_trans same (fork_le_of_chainSteps pre.chainSteps)
-      have eq := processUpgrades_eq_of_fork_le upgraded back
-      subst final
-      exact TargetFlagAt.of_advanceSlot advancedOk mid
-        (UInt64.le_trans started (currentEpoch_le_of_chainSteps pre.chainSteps)) recent bound held
+      -- At an epoch boundary the old fork rotates the lists before any upgrade.
+      have epochEq : getCurrentEpoch final.state = getCurrentEpoch advanced := by
+        simp only [getCurrentEpoch, processUpgrades_slot upgraded]
+      rw [epochEq] at recent ⊢
+      exact TargetFlagAt.of_processUpgrades upgraded last (altair := mid)
+        (TargetFlagAt.of_advanceSlot advancedOk mid
+          (UInt64.le_trans started (currentEpoch_le_of_chainSteps pre.chainSteps)) recent
+          bound held)
     | block engine signed due ok =>
       obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
       simp only [getCurrentEpoch, processBlock_slot blockRun.processedOk]
@@ -319,14 +342,12 @@ theorem Run.active_of_included {first last : ForkedBeaconState preset}
     fixed (sameFork ▸ early) early]
   exact activeBefore
 
-/-- On one fork, a block that includes a vote for a recent epoch root sets the voter's flag. -/
+/-- From Altair, a block that includes a vote for a recent epoch root sets the voter's flag. -/
 private theorem Run.targetFlag_of_block {first last : ForkedBeaconState preset}
     -- The seed lookahead leaves room in the buffer of RANDAO mixes.
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    -- The run stays on one fork.
-    (run : Run config checks first last) (same : last.fork = first.fork)
-    -- That fork is Altair or later.
-    (altair : .altair ≤ last.fork)
+    -- The run starts at Altair or later.
+    (run : Run config checks first last) (altair : .altair ≤ first.fork)
     -- The target epoch is still current or previous at the end of the run.
     {epoch : Epoch} (recent : (getCurrentEpoch last.state).toNat ≤ epoch.toNat + 1)
     -- The last state reads the target root at the first slot of the epoch.
@@ -352,16 +373,17 @@ private theorem Run.targetFlag_of_block {first last : ForkedBeaconState preset}
     -- The target epoch is the epoch of the slot of the vote, and it has started.
     epoch = computeEpochAtSlot preset attestation.data.slot ∧ epoch ≤ getCurrentEpoch before ∧
       -- At the end of the run, the voter's target flag is set in the list for that epoch.
-      TargetFlagAt (recentParticipation last.state altair
+      TargetFlagAt (recentParticipation last.state
+        (Nat.le_trans altair (fork_le_of_chainSteps run.chainSteps))
         (epoch == getCurrentEpoch last.state)) voter.toNat := by
   obtain ⟨pre, post, -⟩ := run.contains_split _ contained
-  have stays : last.fork ≤ fork := same.symm ▸ fork_le_of_chainSteps pre.chainSteps
+  have atBlock : .altair ≤ fork := Nat.le_trans altair (fork_le_of_chainSteps pre.chainSteps)
   have processed : processBlock config checks engine before signed.message = .ok blockAfter := by
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
     exact blockRun.processedOk
   -- The block sets the flag if the target root agrees with its own history.
   obtain ⟨inside, voteEpoch, blockRoot, read, flagIf⟩ := processBlock_targetFlag apart processed
-    (Nat.le_trans altair stays) listed attestersOk attests
+    atBlock listed attestersOk attests
   rw [target] at voteEpoch read flagIf
   dsimp only at voteEpoch read flagIf
   have started : epoch ≤ getCurrentEpoch before := by
@@ -379,18 +401,16 @@ private theorem Run.targetFlag_of_block {first last : ForkedBeaconState preset}
   have afterEpoch : getCurrentEpoch blockAfter = getCurrentEpoch before := by
     simp only [getCurrentEpoch, processBlock_slot processed]
   refine ⟨voteEpoch, started, ?_⟩
-  apply TargetFlagAt.of_run post stays altair (afterEpoch.symm ▸ started) recent
+  apply TargetFlagAt.of_run post (altair := atBlock) _ (afterEpoch.symm ▸ started) recent
     inside
   simpa only [afterEpoch] using flagIf eq
 
-/-- On one fork from Altair, an included vote for a recent epoch root gives the voter its flag. -/
+/-- From Altair, an included vote for a recent epoch root gives the voter its flag. -/
 theorem Run.hasTargetFlag_of_included {first last : ForkedBeaconState preset}
     -- The seed lookahead leaves room in the buffer of RANDAO mixes.
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    -- The run stays on one fork.
-    (run : Run config checks first last) (same : last.fork = first.fork)
-    -- That fork is Altair or later.
-    (altair : .altair ≤ last.fork)
+    -- The run starts at Altair or later.
+    (run : Run config checks first last) (altair : .altair ≤ first.fork)
     -- The target epoch is still current or previous at the end of the run.
     {epoch : Epoch} (recent : (getCurrentEpoch last.state).toNat ≤ epoch.toNat + 1)
     -- The last state reads the target root at the first slot of the epoch.
@@ -398,21 +418,39 @@ theorem Run.hasTargetFlag_of_included {first last : ForkedBeaconState preset}
     -- A block of this run includes the voter's attestation for the target.
     {voter : ValidatorIndex} (included : run.IncludesTargetVote { epoch, root } voter) :
     -- Its target flag is set in the list for that epoch.
-    TargetFlagAt (recentParticipation last.state altair
+    TargetFlagAt (recentParticipation last.state
+      (Nat.le_trans altair (fork_le_of_chainSteps run.chainSteps))
       (epoch == getCurrentEpoch last.state)) voter.toNat := by
   obtain ⟨fork, before, blockAfter, engine, signed, due, ok, contained, attestation, listed,
     target, attesters, attestersOk, attests⟩ := included
-  exact (run.targetFlag_of_block apart same altair recent rootOk contained listed target attestersOk
+  exact (run.targetFlag_of_block apart altair recent rootOk contained listed target attestersOk
     attests).2.2
 
-/-- On one fork before PQ, an included vote for a recent epoch root gives a voter and its flag. -/
+/-- No upgrade ends at the tag `.izar`, so a chain that ends at that tag also starts there. -/
+private theorem fork_eq_of_chainSteps_izar {first last : ForkedBeaconState preset}
+    (steps : Relation.ReflTransGen (ChainStep config checks) first last)
+    (izar : last.fork = .izar) : first.fork = .izar := by
+  induction steps with
+  | refl => exact izar
+  | @tail middle _ _ step more =>
+    refine more ?_
+    cases step with
+    | slot computed =>
+      obtain ⟨advanced, _, upgraded⟩ := bind_ok_iff.mp computed
+      refine processUpgrades_induction (forked := ⟨middle.fork, advanced⟩)
+        (property := fun z => z.fork = .izar → middle.fork = .izar) ?_ (fun same => same)
+        upgraded izar
+      intro _ post _ stepOk last
+      exact absurd (upgradeNext_pq_of_izar_le stepOk (last ▸ Nat.le_refl _))
+        (by rw [last]; decide)
+    | block => exact izar
+
+/-- From Altair and before PQ, an included vote for a recent epoch root gives a voter and flag. -/
 theorem Run.targetFlag_of_included {first last : ForkedBeaconState preset}
     -- The seed lookahead leaves room in the buffer of RANDAO mixes.
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    -- The run stays on one fork.
-    (run : Run config checks first last) (same : last.fork = first.fork)
-    -- That fork is Altair or later.
-    (altair : .altair ≤ last.fork)
+    -- The run starts at Altair or later.
+    (run : Run config checks first last) (altair : .altair ≤ first.fork)
     -- The last state is before PQ.
     (early : last.fork < .pq)
     -- The target epoch is still current or previous at the end of the run.
@@ -424,27 +462,35 @@ theorem Run.targetFlag_of_included {first last : ForkedBeaconState preset}
     -- The voter is active in the target epoch.
     voter ∈ getActiveValidatorIndices last.state epoch ∧
       -- Its target flag is set in the list for that epoch.
-      TargetFlagAt (recentParticipation last.state altair
+      TargetFlagAt (recentParticipation last.state
+        (Nat.le_trans altair (fork_le_of_chainSteps run.chainSteps))
         (epoch == getCurrentEpoch last.state)) voter.toNat := by
   obtain ⟨fork, before, blockAfter, engine, signed, due, ok, contained, attestation, listed,
     target, attesters, attestersOk, attests⟩ := included
   obtain ⟨pre, post, -⟩ := run.contains_split _ contained
-  have stays : last.fork ≤ fork := same.symm ▸ fork_le_of_chainSteps pre.chainSteps
-  have blockEarly : fork < .pq := Nat.lt_of_le_of_lt (fork_le_of_chainSteps
-    ((Run.nil.snoc (Step.block engine signed due ok)).append post).chainSteps) early
+  have steps : Relation.ReflTransGen (ChainStep config checks) ⟨fork, before⟩ last :=
+    ((Run.nil.snoc (Step.block engine signed due ok)).append post).chainSteps
+  have blockEarly : fork < .pq := Nat.lt_of_le_of_lt (fork_le_of_chainSteps steps) early
   -- The block reads the voter as active in the epoch of the vote.
   have active := mem_getActiveValidatorIndices_of_getAttestingIndices attestersOk attests
-  obtain ⟨voteEpoch, started, flagged⟩ := run.targetFlag_of_block apart same altair recent rootOk
+  obtain ⟨voteEpoch, started, flagged⟩ := run.targetFlag_of_block apart altair recent rootOk
     contained listed target attestersOk attests
   rw [← voteEpoch] at active
   -- Activity in the target epoch persists through the rest of the run.
-  have step := (Step.block engine signed due ok).chainStep
+  have kept : ActiveKept (activityFixedEpoch before) before last.state := by
+    clear flagged contained
+    by_cases beforeIzar : last.fork < .izar
+    · exact activeKept_of_chainSteps_of_beforePq (first := ⟨fork, before⟩) steps beforeIzar
+    -- The only other fork before PQ is the tag `.izar`, and the run never upgrades to it.
+    have only : ∀ f : Fork, f < .pq → ¬f < .izar → f = .izar := by
+      intro f
+      cases f <;> decide
+    have izar := only _ early beforeIzar
+    exact activeKept_of_chainSteps_of_fork_eq (first := ⟨fork, before⟩) steps
+      ((fork_eq_of_chainSteps_izar steps izar).trans izar.symm)
   refine ⟨?_, flagged⟩
-  rw [(activeKept_of_chainSteps_of_fork_eq (.head step post.chainSteps)
-    (Fork.ctorIdx_injective (Nat.le_antisymm (step.fork_le.trans
-      (fork_le_of_chainSteps post.chainSteps)) stays))).getActiveValidatorIndices_eq
-    (UInt64.le_trans started (getCurrentEpoch_le_activityFixedEpoch before))
-    blockEarly early]
+  rw [kept.getActiveValidatorIndices_eq
+    (UInt64.le_trans started (getCurrentEpoch_le_activityFixedEpoch before)) blockEarly early]
   exact active
 
 /-- Before PQ, the voters whose stake justification weighs are the active validators. -/
@@ -494,9 +540,10 @@ theorem Run.counted_of_included {first last : ForkedBeaconState preset}
     ∀ indices, justificationTargetIndices last.state (getCurrentEpoch last.state) = .ok indices →
       voters ⊆ indices.toFinset := by
   intro indices computed voter member
-  have same := run.fork_eq_of_same_epoch sameEpoch.symm
+  -- Inside one epoch the fork stays, so the start is at Altair or later too.
+  have starts : .altair ≤ first.fork := run.fork_eq_of_same_epoch sameEpoch.symm ▸ altair
   by_cases early : last.fork < .pq
-  · obtain ⟨active, flagged⟩ := run.targetFlag_of_included apart same altair early (Nat.le_succ _)
+  · obtain ⟨active, flagged⟩ := run.targetFlag_of_included apart starts early (Nat.le_succ _)
       rootOk (included voter member)
     rw [beq_self_eq_true] at flagged
     -- An active voter with the flag and not slashed is counted.
@@ -512,7 +559,7 @@ theorem Run.counted_of_included {first last : ForkedBeaconState preset}
       participating active (unslashed voter member) flagged)
   · have pq : .pq ≤ last.fork := Nat.le_of_not_lt early
     have weighed := core pq voter member
-    have flagged := run.hasTargetFlag_of_included apart same altair (Nat.le_succ _) rootOk
+    have flagged := run.hasTargetFlag_of_included apart starts (Nat.le_succ _) rootOk
       (included voter member)
     rw [beq_self_eq_true] at flagged
     simp only [justificationTargetIndices, pq, ↓reduceDIte, bind_ok_iff] at computed

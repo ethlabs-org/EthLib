@@ -2,8 +2,11 @@ module
 
 public import EthLib.Base.Proofs.MapM
 public import EthLib.Execution.State.Root
+public import EthLib.Execution.State.Tracker
 public import EthLib.Execution.Proofs.Trie.Binding
 import EthLib.Execution.Proofs.State.Account
+import EthLib.Execution.Proofs.Trie.Total
+import EthLib.Serialization.Proofs.Rlp.Scalar
 
 /-!
 # Proofs: the state and storage roots
@@ -15,6 +18,8 @@ They also show that each root binds the words or the accounts under it.
 A 32-byte hash of byte strings has collisions, so no theorem can rule one out.
 
 The theorems give no bound on the cost of finding one.
+
+Two states with the same accounts and words have the same root, whatever codes they hold.
 -/
 
 @[expose] public section
@@ -58,21 +63,60 @@ theorem stateRoot_eq (hash : ByteArray → Hash32) (state : State) :
   simp only [stateRoot, stateRootM, stateEntries, ExceptT.run, exceptT_id_bind, except_bind_eq]
   rfl
 
+/-! ## States that read the same -/
+
+/-- The storage map of an address, read at a key with 0 for no entry, gives the state's word. -/
+theorem getD_storage (state : State) (address : Address) (key : Bytes32) :
+    (state.storage.getD address ∅).getD key 0 = state.getStorage address key := by
+  unfold State.getStorage StorageMap.slot
+  rw [Std.ExtTreeMap.getD_eq_getD_getElem?, Std.ExtTreeMap.getD_eq_getD_getElem?]
+  cases state.storage[address]? <;> simp
+
+/-- Two storages with the same word at every key have the same storage root.
+
+A key that is not set has the word 0. -/
+theorem storageRoot_congr (hash : ByteArray → Hash32)
+    {storage1 storage2 : Std.ExtTreeMap Bytes32 U256}
+    (words : ∀ key : Bytes32, storage1.getD key 0 = storage2.getD key 0) :
+    storageRoot hash storage1 = storageRoot hash storage2 := by
+  -- The trie leaves a zero word out, and the two storages hold the same nonzero words.
+  have nonzero : storage1.filter (fun _ value => value != 0) =
+      storage2.filter (fun _ value => value != 0) := by
+    apply Std.ExtTreeMap.ext_getElem?
+    intro key
+    have word := words key
+    simp only [Std.ExtTreeMap.getD_eq_getD_getElem?] at word
+    simp only [Std.ExtTreeMap.getElem?_filter]
+    cases h1 : storage1[key]? <;> cases h2 : storage2[key]? <;> simp_all [Option.filter_some]
+  simp only [storageRoot_eq, storageEntries, nonzero]
+
+/-- Two states with the same accounts and the same words at each of them have the same state root.
+
+Their codes may differ, and so may their words at an address with no account. -/
+theorem stateRoot_congr (hash : ByteArray → Hash32) {state1 state2 : State}
+    -- Each address has the same account in both states, or none in both.
+    (accounts : ∀ address : Address, state1.accounts[address]? = state2.accounts[address]?)
+    -- At each address with an account, every key has the same word in both, 0 when it is not set.
+    (words : ∀ address ∈ state1.accounts, ∀ key : Bytes32,
+      (state1.storage.getD address ∅).getD key 0 = (state2.storage.getD address ∅).getD key 0) :
+    -- The two computations give the same root, or fail with the same error.
+    stateRoot hash state1 = stateRoot hash state2 := by
+  have entries : stateEntries hash state1 = stateEntries hash state2 := by
+    rw [stateEntries_eq, stateEntries_eq, ← Std.ExtTreeMap.ext_getElem? accounts]
+    refine mapM_congr fun entry member => ?_
+    have held : entry.1 ∈ state1.accounts := Std.ExtTreeMap.mem_iff_isSome_getElem?.mpr
+      (Option.isSome_of_mem (Std.ExtTreeMap.mem_toList_iff_getElem?_eq_some.mp member))
+    rw [storageRoot_congr hash (words entry.1 held)]
+  rw [stateRoot_eq, stateRoot_eq, entries]
+
 /-! ## Zero words and the empty state -/
 
 /-- Setting a key to the word zero gives the storage root of removing the key. -/
 theorem storageRoot_insert_zero (hash : ByteArray → Hash32)
     (storage : Std.ExtTreeMap Bytes32 U256) (key : Bytes32) :
-    storageRoot hash (storage.insert key 0) = storageRoot hash (storage.erase key) := by
-  -- The trie leaves a zero word out, and the two storages hold the same nonzero words.
-  have hfilter : (storage.insert key 0).filter (fun _ value => value != 0) =
-      (storage.erase key).filter (fun _ value => value != 0) := by
-    apply Std.ExtTreeMap.ext_getElem?
-    intro other
-    simp only [Std.ExtTreeMap.getElem?_filter, Std.ExtTreeMap.getElem?_insert,
-      Std.ExtTreeMap.getElem?_erase]
-    split <;> simp [Option.filter_some]
-  simp only [storageRoot_eq, storageEntries, hfilter]
+    storageRoot hash (storage.insert key 0) = storageRoot hash (storage.erase key) :=
+  storageRoot_congr hash fun other => by
+    simp only [Std.ExtTreeMap.getD_insert, Std.ExtTreeMap.getD_erase]
 
 /-- The empty storage has the root of the empty trie, the hash of `0x80`. -/
 theorem storageRoot_empty (hash : ByteArray → Hash32) :
@@ -579,5 +623,79 @@ theorem stateRoot_binding (hash : ByteArray → Hash32) {state₁ state₂ : Sta
     have hn₂ : address ∉ state₂.accounts := fun h => hmem_keys (.inr h)
     rw [Std.ExtTreeMap.getElem?_eq_none hn₁, Std.ExtTreeMap.getElem?_eq_none hn₂]
     exact ⟨rfl, fun h => absurd h hn₁⟩
+
+/-! ## Existence of the roots
+
+The keys and RLP values of [Yellow Paper §4.1][yp] meet the size bounds for trie construction.
+
+The byte bounds come from the RLP of [Yellow Paper Appendix B][rlp].
+
+[yp]: https://github.com/ethereum/yellowpaper/blob/efc5f9a1f356cba376c978eedb63cb0363c2aa85/Paper.tex#L257-L300
+[rlp]: https://github.com/ethereum/yellowpaper/blob/efc5f9a1f356cba376c978eedb63cb0363c2aa85/Paper.tex#L1578-L1625
+-/
+
+/-- Short keys and short nonempty encodings suffice, whatever the number of entries. -/
+private theorem root_exists_of_mapM {α ε : Type} (hash : ByteArray → Hash32) (xs : List α)
+    (f : α → Except ε (ByteArray × ByteArray))
+    (each : ∀ x ∈ xs, ∃ entry, f x = .ok entry ∧
+      entry.1.size < 2 ^ 32 ∧ 0 < entry.2.size ∧ entry.2.size < 2 ^ 32) :
+    ∃ digest entries, xs.mapM f = .ok entries ∧
+      root hash { secured := true, data := entries } = .ok digest := by
+  obtain ⟨entries, made, bounds⟩ := mapM_exists_ok_forall xs each
+  obtain ⟨digest, hroot⟩ := (root_exists_ok_iff hash { secured := true, data := entries }
+    (fun entry h => ⟨(bounds entry h).1, (bounds entry h).2.2⟩)).mpr
+    (fun entry h => Nat.ne_of_gt (bounds entry h).2.1)
+  exact ⟨digest, entries, made, hroot⟩
+
+/-- Every storage map has a root, for any hash function. -/
+theorem storageRoot_exists_ok (hash : ByteArray → Hash32) (storage : Std.ExtTreeMap Bytes32 U256) :
+    ∃ digest, storageRoot hash storage = .ok digest := by
+  simp only [storageRoot_eq_ok_iff, storageEntries]
+  apply root_exists_of_mapM
+  rintro ⟨key, word⟩ _
+  -- Every word that reaches the trie has a nonempty encoding of at most 33 bytes.
+  obtain ⟨bytes, encoded, bound⟩ := encode_scalar_exists_ok _ word.isLt
+  refine ⟨(⟨key.toArray⟩, bytes), ?_, by simp [ByteArray.size], one_le_encode_size _ _ encoded,
+    Nat.lt_of_le_of_lt bound (by decide)⟩
+  change Codec.encode word = .ok bytes at encoded
+  simp only [encoded]
+  rfl
+
+/-- Every account has an RLP encoding, of at most 141 bytes.
+
+Each of the four fields takes at most 33 bytes: a prefix byte and at most 32 bytes.
+
+The list prefix takes at most 9 bytes, the bound for any list: a byte and a length below `2^64`.
+-/
+theorem encodeAccount_exists_ok (account : Account) (storageHash : Hash32) :
+    ∃ bytes, encodeAccount account storageHash = .ok bytes ∧ bytes.size ≤ 4 * 33 + 9 := by
+  have hash_encodes (h : Hash32) : ∃ e, Codec.encode h = .ok e ∧ e.size ≤ 33 := by
+    have size : (⟨h.toArray⟩ : ByteArray).size = 32 := h.size_toArray
+    obtain ⟨e, he, -, short⟩ := encode_bytes_exists_ok ⟨h.toArray⟩ (by omega)
+    exact ⟨e, he, by have := short (by omega); omega⟩
+  apply encode_list_exists_ok_of_size_le 33 [Codec.toItem account.nonce,
+    Codec.toItem account.balance, Codec.toItem storageHash, Codec.toItem account.codeHash]
+  · intro item member
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+    rcases member with rfl | rfl | rfl | rfl
+    · exact encode_scalar_exists_ok _ (by have := account.nonce.toNat_lt; omega)
+    · exact encode_scalar_exists_ok _ account.balance.isLt
+    · exact hash_encodes _
+    · exact hash_encodes _
+  · simp
+
+/-- Every state has a root, for any hash function. -/
+theorem stateRoot_exists_ok (hash : ByteArray → Hash32) (state : State) :
+    ∃ digest, stateRoot hash state = .ok digest := by
+  simp only [stateRoot_eq_ok_iff, stateEntries_eq]
+  apply root_exists_of_mapM
+  rintro ⟨address, account⟩ _
+  -- The state trie stores the account with its storage root, even for empty storage.
+  obtain ⟨storageHash, hroot⟩ := storageRoot_exists_ok hash (state.storage.getD address ∅)
+  obtain ⟨bytes, encoded, bound⟩ := encodeAccount_exists_ok account storageHash
+  refine ⟨(⟨address.toArray⟩, bytes), ?_, by simp [ByteArray.size], one_le_encode_size _ _ encoded,
+    Nat.lt_of_le_of_lt bound (by decide)⟩
+  simp only [hroot, ok_bind, encoded, mapError_ok_bind]
+  rfl
 
 end EthLib.Execution.State

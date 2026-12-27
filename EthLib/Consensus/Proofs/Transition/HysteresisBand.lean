@@ -46,7 +46,7 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 def Step.blockGain {x y : ForkedBeaconState preset} (i : Nat) :
     Step config checks x y → Nat
   | .slot _ => 0
-  | .block .. => actualBalanceAt y i - actualBalanceAt x i
+  | .block (fork := _fork) .. => actualBalanceAt y i - actualBalanceAt x i
 
 /-- The rise of the balance at a position over the block steps of a run.
 

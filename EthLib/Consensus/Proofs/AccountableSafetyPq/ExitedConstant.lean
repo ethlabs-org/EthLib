@@ -270,7 +270,7 @@ theorem refStake_add_exited_le {g x a b : ForkedBeaconState preset}
     rw [empty, Finset.sum_empty]
     simp only [Models.stake, Finset.sum_empty] at leftLe rightLe
     omega
-  obtain ⟨k0, inX0⟩ := Finset.nonempty_iff_ne_empty.mpr empty
+  obtain ⟨k0, inX0⟩ := Finset.ne_empty_iff_nonempty.mp empty
   obtain ⟨-, old0, -⟩ := each k0 inX0
   have : Nonempty Validator := ⟨old0⟩
   have : Nonempty DepartureCharge := ⟨⟨0, 0, 0⟩⟩

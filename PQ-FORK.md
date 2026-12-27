@@ -467,6 +467,39 @@ It takes a scheduled configuration, an anchor epoch after `IZAR_FORK_EPOCH` and 
 Its conclusion gains two alternatives, `PinSlashOverAt` and `LegacyKeyCollision`.
 Whether the present statement is false from PQ is not settled.
 
+### The builder registry theorems stop before Izar
+
+This covers the step and chain theorems of `Proofs/Transition/BuilderRegistry.lean`, among them `builder_kept_or_replaced_of_chainSteps`, and what they rest on in `BuilderRequests.lean`.
+It also covers the two theorems of `WithdrawalRun.lean` on the sweep of builders inside a block.
+
+They describe a builder deposit as a top-up, or as a new builder whose deposit signature passes the check.
+From Izar a new builder needs no signature, and one with a BLS key starts to exit at once.
+So the description fails on purpose.
+That a builder keeps its payout address is not refuted for Izar, and the library does not state it yet.
+
+### Two leak theorems on newly slashed stake stop before Izar
+
+`finalized_of_leakRun_included_of_newlySlashedStake` and `finalized_of_leakRun_included_of_slashingNames` (`Proofs/LeakFinality.lean`) count the stake of the active validators.
+From Izar only the core justifies.
+`finalized_of_leakRun_included_pq` is the Izar theorem on finality after a leak, and it does not charge newly slashed stake.
+`newlySlashedStake_le_card_named` (`Proofs/StakeMovement.lean`) stops there too.
+
+### Finality from late covered votes stops before Izar
+
+`VoteCoverage.finalized_of_delayed_votes` and `AnchoredRun.included_append` (`Proofs/VoteInclusion.lean`) rest on honest aggregators, which Izar does not have.
+`Run.finalized_of_delayed_included` covers votes that arrive one epoch late at Izar, from their inclusion.
+
+### Accountable safety on a recorded fork stops before Izar
+
+`accountable_safety_slack_of_forked_runs_recorded` (`Proofs/DirectSafety/RecordedOrder.lean`) asks that both branches end before Izar, like the two theorems that it joins.
+The limit comes from the FFG weight bridge above.
+
+### An included vote shows an active voter only before Izar
+
+`Run.targetFlag_of_included` (`Proofs/Transition/IncludedJustification.lean`) also states that the voter is active in the target epoch at the end.
+The Izar upgrade can end the activity of a validator, so this part stops before PQ.
+`Run.hasTargetFlag_of_included` gives the flag alone at every fork from Altair.
+
 ## Theorems extended to Izar
 
 Each theorem here stopped before Izar and now covers it.
@@ -582,6 +615,22 @@ For a self-build the signer is the proposer of the latest block, and otherwise i
 For the real signature checks `.bls`, `verifyExecutionPayloadEnvelopeSignature_of_sign` gives the premise before Izar, and `verifyExecutionPayloadEnvelopeSignature_of_xmssSign` gives it from Izar.
 The block may have been processed with other checks, as before.
 So the old statement follows from the new one, with the first of these theorems.
+
+### A withheld payload is not paid by either route
+
+`Execution.paymentNotReleased_of_withheld` (`Proofs/ForkChoice/BuilderWithhold.lean`) holds at every fork from Gloas, on a run within one fork.
+From Izar it takes the premise `ring`: no epoch transition of the run writes over the attesting set of the slot's epoch.
+The committees of the slot are read at the end of the run, and Izar draws them from that set.
+`RingApart.of_window` gives the premise when the seed lookahead is one epoch and the ring holds three attesting sets, as on mainnet and minimal.
+The run starts in the epoch of the slot and ends in the next one, so its bounds on the epochs hold.
+
+### A timely payload stays when the next proposer is dishonest
+
+`ProposalAt.payload_included_of_next_slot_votes` (`Proofs/ForkChoice/BuilderRevealNextSlot.lean`) holds at every fork from Gloas.
+As in `ProposalAt.extendsPayload_of_skipped_slots`, two conditions apply from Izar.
+The premise `votes` also asks, for each voter, that both payload votes in its store clear the proposer boost share of the seats, as the Izar rule asks.
+The premise `upgraded` asks that the slot between the block and the proposal is not before the upgrade.
+The premise `active` asks for voters of fork choice (`Store.forkVoters`), from Izar the unslashed members of the core.
 
 ### Finality resumes after a leak
 
@@ -11882,7 +11931,7 @@ The two theorems fail for different reasons (a cross-family reviewer).
 `parentRequestsRoot_of_not_before`: for a Heze parent before PQ, one preregistration makes `parentRequestsRoot` return `tooManyOperations 1 0`, where the old equation gives the full request hash (`Transition/ParentPayload.lean:231–244`).
 `applyParentExecutionPayload_ok`: a successful application with one fresh valid preregistration grows the preregistration array from 0 to 1, which the old reconstruction leaves empty (`Transition/PqRegistrations.lean:91–103`).
 A failing root check is no witness for the second, which assumes a successful application.
-`parentRequestsRoot_of_pq` describes the PQ root, `processParentExecutionPayload_cases` separates no change from successful application, and `applyParentExecutionPayload_writes` identifies the writes after settlement and requests.
+`parentRequestsRoot_of_pq` describes the PQ root, `processParentExecutionPayload_eq_or_applied` separates no change from successful application, and `applyParentExecutionPayload_writes` identifies the writes after settlement and requests.
 The hash and availability projections remain fork-general.
 
 At `d6fe940ab` with `ca846275d`, the full `RegistryWrites` module passes `--wfail`.

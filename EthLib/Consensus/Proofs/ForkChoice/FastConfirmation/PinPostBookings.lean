@@ -125,7 +125,7 @@ theorem Run.pinPostBookings_le {g : ForkedBeaconState preset} (genesis : Genesis
     · omega
   by_cases emptyPost : post = ∅
   · exact ⟨fun _ => 0, by simp [emptyPost, PinPostBooked], by simp [emptyPost, stake]⟩
-  obtain ⟨v0, inPost0⟩ := Finset.nonempty_iff_ne_empty.mpr emptyPost
+  obtain ⟨v0, inPost0⟩ := Finset.ne_empty_iff_nonempty.mp emptyPost
   obtain ⟨x0, -⟩ := pick v0 inPost0
   have : Nonempty (IndexedDepartureCall preset config) := ⟨x0⟩
   choose! call callIn callIndex callAfter callWithin callAmount callCharge using pick

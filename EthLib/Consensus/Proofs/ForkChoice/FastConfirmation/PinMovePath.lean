@@ -50,13 +50,13 @@ def stepEvents {x y : ForkedBeaconState preset} (step : Step config checks x y) 
 def stepGain (i : ℕ) {x y : ForkedBeaconState preset} (step : Step config checks x y) : ℕ :=
   match step with
   | .slot _ => credits i ((stepEvents step).filter fun e => decide (e.source = .rewards))
-  | .block .. => 0
+  | .block (fork := _fork) .. => 0
 
 /-- Every other credit of a step to validator `i`. A block counts what the balance gains in all. -/
 def stepShared (i : ℕ) {x y : ForkedBeaconState preset} (step : Step config checks x y) : ℕ :=
   match step with
   | .slot _ => credits i ((stepEvents step).filter fun e => decide (e.source ≠ .rewards))
-  | .block .. => actualBalanceAt y i - actualBalanceAt x i
+  | .block (fork := _fork) .. => actualBalanceAt y i - actualBalanceAt x i
 
 /-- What a step takes from validator `i` without a slashing. -/
 def stepLoss (i : ℕ) {x y : ForkedBeaconState preset} (step : Step config checks x y) : ℕ :=

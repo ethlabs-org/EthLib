@@ -414,7 +414,7 @@ private theorem parentPayload_of
     (ok : processParentExecutionPayload config checks state gloas body = .ok after) :
     -- The relation holds from `state` to `after`.
     step state after := by
-  rcases processParentExecutionPayload_cases ok with rfl | applied
+  rcases processParentExecutionPayload_eq_or_applied ok with rfl | applied
   · exact refl _
   obtain ⟨_, requested, _, settledOk, ran, _, rfl⟩ := applyParentExecutionPayload_writes applied
   refine trans (b := requested) ?_ (keep rfl (BlockFrame.of_validators ⟨rfl, rfl⟩) rfl)

@@ -189,14 +189,14 @@ theorem Execution.slotPaymentReleased_of_headAtDeadline
 
 /-- A voter whose vote for an epoch is in a block has a flag at the end of the next epoch.
 
-The run stays on one fork, and the voter starts with no flags for the epoch. -/
+The voter starts with no flags for the epoch. The run may cross an upgrade. -/
 theorem _root_.EthLib.Consensus.Run.flagged_of_included {x : ForkedBeaconState preset}
     {endFork : Fork} {middle : BeaconState preset endFork}
     (run : Run config checks x { fork := endFork, state := middle })
     -- The ring of RANDAO mixes holds more than the seed lookahead plus two epochs.
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    -- No upgrade separates the votes from the end of the run, from Altair.
-    (same : endFork = x.fork) (altair : .altair ≤ endFork)
+    -- The run starts at Altair or later.
+    (start : .altair ≤ x.fork)
     -- The votes are for the epoch of this slot.
     {slot : Slot}
     -- The run ends in the next epoch.
@@ -217,9 +217,10 @@ theorem _root_.EthLib.Consensus.Run.flagged_of_included {x : ForkedBeaconState p
       ({ fork := endFork, state := middle } : ForkedBeaconState preset).slotEpochFlags slot i =
         some flags ∧ flags ≠ 0 := by
   intro i member
+  have altair : .altair ≤ endFork := Nat.le_trans start (fork_le_of_chainSteps run.chainSteps)
   -- Wherever the vote is included, its target flag is in the previous epoch's list at the end.
   have registered := inside_of_slotEpochFlags (unflagged i member)
-  obtain ⟨flags, found, set⟩ := run.hasTargetFlag_of_included apart same altair
+  obtain ⟨flags, found, set⟩ := run.hasTargetFlag_of_included apart start
     following.symm.le target (included i member)
   have inside := Nat.lt_of_lt_of_le registered (registryGrows_of_chainSteps run.chainSteps)
   have earlier : computeEpochAtSlot preset slot ≠ getCurrentEpoch middle :=
@@ -436,6 +437,98 @@ theorem Execution.headAtDeadline_of_synchronous_proposal :
   rw [← same, status]
   exact payload parentHead extend chosen decision
 
+/-- With votes at quorum included, a timely proposal's payment is released once, or cancelled. -/
+theorem Execution.slotPaymentReleasedOnce_or_cancelled_of_included_votes
+    -- The payment quorum is at least one gwei.
+    (positive : preset.PaymentQuorumPositive)
+    -- An epoch has at least two slots.
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    -- The ring of RANDAO mixes holds more than the seed lookahead plus two epochs.
+    (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    -- The run is in one fork, from Gloas on.
+    {runFork : Fork} {gloas : .glamsterdam ≤ runFork}
+    {first middle next : BeaconState preset runFork}
+    (run : Run config checks ⟨runFork, first⟩ ⟨runFork, middle⟩)
+    -- The run starts after the proposal slot.
+    (started : slot < first.slot)
+    -- At the start of the run, the payment of the slot has a positive amount.
+    (funded : PaymentInWindow first gloas slot)
+    -- An assumption: that payment names the proposer of the proposal.
+    (named : ∀ position, slotPaymentPosition first slot = some position →
+      (paymentAt first gloas position.toNat).proposerIndex = v)
+    -- Before each step, the state reads the proposal root at the slot if it is not slot zero.
+    (atSlot : ∀ u w, ∀ step : Step config checks u w, run.Contains step →
+      slot ≠ 0 → getBlockRootAtSlot u.state slot = .ok root ∧
+        -- A different root at the preceding slot shows that the slot is not empty.
+        ∃ prevRoot, getBlockRootAtSlot u.state (slot - 1) = .ok prevRoot ∧ prevRoot ≠ root)
+    -- Every tracked voter belongs to a committee of the slot.
+    (assigned : ∀ u ∈ voters, ∃ index, assignment.committee u slot = some index)
+    -- The voters start with no flags for the epoch of the slot.
+    (unflagged : ∀ i ∈ voters,
+      (⟨runFork, first⟩ : ForkedBeaconState preset).slotEpochFlags slot i = some 0)
+    -- The last state reads this root at the first slot of the proposal epoch.
+    {targetRoot : Root} (target :
+      getBlockRoot middle (computeEpochAtSlot preset slot) = .ok targetRoot)
+    -- Each voter attests to that checkpoint in a block of this run.
+    (included : ∀ i ∈ voters,
+      run.IncludesTargetVote { epoch := computeEpochAtSlot preset slot, root := targetRoot } i)
+    -- Give each voter a lower bound on its effective balance.
+    (balance : ValidatorIndex → Nat)
+    -- The bound holds before each step of the run.
+    (balanceLe : ∀ i ∈ voters, ∀ u w, ∀ step : Step config checks u w, run.Contains step →
+      ∀ validator, u.state.validators.data[i.toNat]? = some validator →
+        balance i ≤ validator.effectiveBalance.toNat)
+    -- Each tracked vote of the epoch in the run was sent in the execution.
+    (signedVotes : HonestEpochVotesSent e run voters slot)
+    -- The payment facts hold at the start of the run, as on every chain from Gloas.
+    (holds : PaymentFacts first gloas)
+    -- The registry of validators holds at most `2^40` entries at `middle`.
+    (validatorsFit : middle.validators.data.size ≤ 2 ^ 40)
+    -- The registry of builders holds at most `2^40` entries at `middle`.
+    (buildersFit : (middle.builders gloas).data.size ≤ 2 ^ 40)
+    -- The slot step advances from `middle` to `next`.
+    (computed : advanceSlot config checks middle = .ok next)
+    -- The step ends an epoch.
+    (ends : next.slot % preset.SLOTS_PER_EPOCH = 0)
+    -- That epoch follows the epoch of the proposal.
+    (following : (computeEpochAtSlot preset slot).toNat + 1 = (getCurrentEpoch middle).toNat)
+    -- The initial weight and the voters' stake reach the quorum read on `middle`.
+    (reaches : ∀ quorum, getBuilderPaymentQuorumThreshold middle = .ok quorum → quorum.toNat ≤
+      (⟨runFork, first⟩ : ForkedBeaconState preset).slotPaymentWeight slot +
+        Models.stake balance voters) :
+    -- Any slots and blocks from `first` to `middle` release the payments of a list.
+    ∀ released queued,
+      PaymentChain config checks ⟨runFork, first⟩ ⟨runFork, middle⟩ released queued →
+      -- The slot step to `next` releases the payments of another list.
+      ∃ more, PaymentRelease middle next gloas more ∧
+      -- That list holds exactly the slots whose payments reach the quorum.
+      (∀ other, other ∈ more ↔ ReachesQuorum config checks middle gloas other) ∧
+      -- The payment is closed at `next`, so no later step releases it.
+      ¬ PaymentOpen next gloas slot ∧
+      -- Either the steps release the payment once, and queue the withdrawal read at `first`.
+      --
+      -- The slot and that withdrawal are at the same place of the two lists.
+      (((released ++ more).count slot = 1 ∧
+          (slot, openWithdrawal first gloas slot) ∈
+            (released ++ more).zip (queued ++ more.map (openWithdrawal middle gloas))) ∨
+      -- Or no step releases it, and the proposer is slashed at `middle`.
+        (slot ∉ released ++ more ∧ slashedFlagAt middle v.toNat = some true ∧
+          -- A slashing in a block of the run names the proposer.
+          ∃ u w, ∃ step : Step config checks u w, run.Contains step ∧
+            step.SlashingNames v.toNat)) :=
+  run.slotPaymentReleasedOnce_or_cancelled_of_quorum positive twoSlots apart slot started funded
+    named voters balance unflagged
+    (run.flagged_of_included apart (Nat.le_trans (by decide) gloas) following unflagged target
+      included)
+    (fun i member u w step contains data vote epochEq =>
+      have voted := e.sameSlot_of_headAtDeadline run atSlot voters honest assigned
+        (e.headAtDeadline_of_synchronous_proposal network anchored start sound anchorSlot
+          nonzeroState window anchorEarly proposer proposal rooted nonzero uniqueSend unforged sync
+          dueOk inSlot clear voters honest processed ancestry atDeadline)
+        signedVotes i member u w step contains data vote epochEq
+      ⟨voted.1, voted.2.2⟩)
+    balanceLe holds validatorsFit buildersFit computed ends following reaches
+
 variable
     -- The payment quorum is at least one gwei.
     (positive : preset.PaymentQuorumPositive)
@@ -520,23 +613,21 @@ theorem Execution.slotPaymentReleased_of_synchronous_proposal :
     unflagged flagged balanceLe signedVotes holds computed ends following reaches
 
 include target included in
-/-- Within one Gloas-or-later fork, tracked target votes in blocks of the run release the payment.
+/-- From Gloas, tracked target votes in blocks of the run release the payment.
 
 The step ending the epoch after the proposal queues its still-funded withdrawal at quorum.
 
 It does not yet charge the builder.
 
 The quorum is that of `Execution.slotPaymentReleased_of_synchronous_proposal`. -/
-theorem Execution.slotPaymentReleased_of_included_votes
-    -- No upgrade separates the votes from the end of the run.
-    (same : endFork = x.fork) :
+theorem Execution.slotPaymentReleased_of_included_votes :
     -- The step queues the withdrawals of the released slots, including the proposal slot.
     ∃ released, PaymentRelease middle next gloas released ∧ slot ∈ released := by
   refine e.slotPaymentReleased_of_synchronous_proposal network anchored start sound anchorSlot
     nonzeroState window anchorEarly proposer proposal rooted nonzero uniqueSend unforged sync
     dueOk inSlot clear voters honest processed ancestry atDeadline positive apart run gloasStart
     started funded atSlot assigned unflagged
-    (run.flagged_of_included apart same (Nat.le_trans (by decide) gloas) following unflagged target
+    (run.flagged_of_included apart (Nat.le_trans (by decide) gloasStart) following unflagged target
       included) balance balanceLe signedVotes holds computed ends following reaches
 
 end SynchronousProposal

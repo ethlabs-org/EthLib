@@ -2,17 +2,13 @@ module
 
 public import EthLib.Consensus.Proofs.Transition.ValidatorKeysPq
 public import EthLib.Consensus.Proofs.Transition.RunKept
+public import EthLib.Consensus.Proofs.Transition.BuilderRegistry
+import EthLib.Consensus.Proofs.Transition.BuilderRequests
 import EthLib.Consensus.Proofs.Builders
 import EthLib.Consensus.Proofs.Transition.DepositKeys
-import EthLib.Consensus.Proofs.Transition.BuilderRequests
-import EthLib.Consensus.Proofs.Transition.BuilderDebtBlock
 import EthLib.Consensus.Proofs.Transition.BuilderDebtBid
-import EthLib.Consensus.Proofs.Transition.BuilderDebtOperations
-import EthLib.Consensus.Proofs.Transition.BuilderDebtSlots
-import EthLib.Consensus.Proofs.Transition.BuilderDebtWithdrawals
-import EthLib.Consensus.Proofs.Transition.ParentPayload
+import EthLib.Consensus.Proofs.Transition.BuilderDebtBlock
 import EthLib.Consensus.Proofs.Transition.StateTransition
-import EthLib.Consensus.Proofs.Transition.Upgrade
 import Mathlib.Data.List.Nodup
 import Std.Data.TreeMap.Lemmas
 
@@ -64,6 +60,40 @@ structure BuilderKeyLaw (config : Config) (checks : SignatureChecks)
 /-- The keys of the builder registry, in order, meet a law; a state before Gloas has none. -/
 def BuilderKeysHold (law : List BLSPubkey → Prop) (state : BeaconState preset fork) : Prop :=
   ∀ gloas : .glamsterdam ≤ fork, law (builderKeys state gloas)
+
+/-- A step of the registry keeps a law of new keys, since only a new key joins it.
+
+Blocks take such steps before Izar. -/
+theorem BuilderKeyLaw.of_registryStep {law : List BLSPubkey → Prop}
+    -- The law holds for the empty list and is kept by each new key with an accepted signature.
+    (lawful : BuilderKeyLaw config checks law) {epoch : Epoch} {before after : Array Builder}
+    -- A step leads from the builders `before` to the builders `after`.
+    (step : BuilderRegistryStep config checks epoch before after)
+    -- The keys of `before` meet the law.
+    (held : law (before.toList.map (·.pubkey))) :
+    -- The keys of `after` meet the law.
+    law (after.toList.map (·.pubkey)) := by
+  obtain ⟨deposited, deposits, kept⟩ := step
+  -- A registration holds the key, so the same registrations keep the law.
+  have registered {one two : Array Builder}
+      (same : two.map Builder.registration = one.map Builder.registration)
+      (held : law (one.toList.map (·.pubkey))) : law (two.toList.map (·.pubkey)) := by
+    have keys := congrArg (fun builders => builders.toList.map (·.pubkey)) same
+    simp only [Array.toList_map, List.map_map] at keys
+    exact Eq.mpr (congrArg law keys) held
+  refine registered kept ?_
+  clear kept
+  induction deposits with
+  | refl => exact held
+  | tail _ step ih =>
+    cases step with
+    | replaced _ _ joins =>
+      obtain ⟨_, _, -, accepted⟩ := joins.accepted
+      simpa [Array.toList_set, List.map_set] using (lawful.joins accepted ih joins.fresh).1 _
+    | added joins =>
+      obtain ⟨_, _, -, accepted⟩ := joins.accepted
+      simpa [Array.toList_push] using (lawful.joins accepted ih joins.fresh).2
+    | toppedUp _ same _ _ => exact registered (by grind) ih
 
 namespace BuilderKeysHold
 
@@ -605,7 +635,7 @@ def Step.BuilderRegistrationsPossessed {before after : ForkedBeaconState preset}
       advanceSlot config checks before.state = .ok advanced →
       ∀ heze : .hegota ≤ before.fork ∧ before.fork < .izar,
         EthLib.Consensus.BuilderRegistrationsPossessed advanced heze
-  | .block .. => True
+  | .block (fork := _fork) .. => True
 
 /-- Every step of a run that crosses into Izar holds `Step.BuilderRegistrationsPossessed`. -/
 def Run.BuilderRegistrationsPossessed {first last : ForkedBeaconState preset} :

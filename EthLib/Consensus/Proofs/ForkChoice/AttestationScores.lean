@@ -46,7 +46,9 @@ theorem unslashedBalancesOf_eq (state : BeaconState preset fork)
   cases voters with
   | none => rfl
   | some voters =>
-    rw [unslashedBalancesOf, zip_zipIdx_eq_map _ _ (size_markIndices _ _), List.filterMap_map]
+    unfold unslashedBalancesOf
+    dsimp only
+    rw [zip_zipIdx_eq_map _ _ (size_markIndices _ _), List.filterMap_map]
     rfl
 
 /-- Whether the total list counts the validator at a registry position as active.

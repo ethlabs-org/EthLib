@@ -876,7 +876,7 @@ private theorem parentPayload_split {s t : BeaconState preset fork}
       (body.parentExecutionRequests gloas).deposits.data.toList.foldlM
         (processDepositRequest · (Nat.le_trans (by decide) gloas) ·) settled = .ok deposited ∧
       Calm deposited t := by
-  rcases processParentExecutionPayload_cases ok with rfl | applied
+  rcases processParentExecutionPayload_eq_or_applied ok with rfl | applied
   · exact .inl rfl
   obtain ⟨settled, requested, _, settledOk, ran, _, rfl⟩ :=
     applyParentExecutionPayload_writes applied
