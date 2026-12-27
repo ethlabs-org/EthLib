@@ -7,6 +7,20 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Added: the leanXMSS signatures of honest validators and builders verify
+
+Only the block signature had such a theorem.
+Each theorem holds for every signature that the signer returns, at any leaf that it accepts.
+The theorems say nothing about the reuse of a leaf.
+The signer may sign from another state than the one that the check reads.
+An attester and a payload voter sign from a state at the same fork, and a proposer of preferences and a builder from one at any fork.
+The guide signs preferences with an Izar state (`izar/validator.md` line 266 at `df787fc2e`), and broadcasts none for the upgrade epoch (lines 261-263).
+The theorem is more general, since signing reads only the genesis validators root of the state.
+
+- Added: `getAttestationXmssSignature_verifies`, `isValidForkSignatureAtSlot_getPayloadAttestationMessageXmssSignature`, `isValidProposerPreferencesSignature_of_xmssSign` and `verifyExecutionPayloadBidSignature_of_xmssSign`, in `Consensus/Proofs/HonestXmssSigner.lean`. Each has the premise `chain`, that the two states have the same genesis validators root. The first two also ask for the same fork version at the epoch (`version`), and the bid theorem for `scheduled`, as its BLS form does.
+- Added: `Run.versionAt_currentEpoch_of_genesis`, in `Proofs/Transition/OnForkSchedule.lean`. It gives `scheduled` for a bid of the current epoch on a run from genesis.
+- Unchanged: the statement of `honestXmssBlockSignature_of_getBlockXmssSignature`.
+
 ### Changed: without its justified state, the fork choice fails at Izar too
 
 A node can hold a justified checkpoint without its state, because a block alone does not store that state.

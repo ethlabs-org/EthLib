@@ -1,18 +1,19 @@
 module
 
+public import EthLib.Consensus.Proofs.HonestBuilder
 public import EthLib.Consensus.Proofs.HonestValidator
 public import EthLib.Cryptography.Proofs.Xmss.SingleTreeSigner
 
 /-!
-# The honest proposer's leanXMSS block signature verifies
+# The leanXMSS signatures of an honest validator and an honest builder verify
 
-From Izar the proposer signs its block with `get_block_signature`.
+From Izar a validator signs its blocks, attestations, payload votes and preferences with leanXMSS.
 
-`getBlockXmssSignature` translates it.
+A builder signs its bids with leanXMSS too.
 
 A signature that `xmssSign` makes verifies under the public key of the signer's seed and leaves.
 
-So a block signed by its proposer verifies under the key that the state registers for it.
+So each of these messages verifies under the key that the state registers for its signer.
 -/
 
 @[expose] public section
@@ -21,6 +22,8 @@ namespace EthLib.Consensus
 
 open Base
 open Cryptography.Xmss.SingleTree
+
+open Serialization.Ssz
 
 variable {preset : Preset} {fork : Fork}
 
@@ -60,6 +63,37 @@ theorem leanXmssVerify_xmssSign {leaves : KeyLeaves} {privkey : Bytes32} {leafIn
     · cases signed
   · cases signed
 
+/-- The leanXMSS signature of an object at an epoch verifies on the signing root of its check.
+
+The signer reads the domain in its state `signer`, and the check reads it in `state`.
+
+Every signature that the signer returns verifies, at any leaf that it accepts. -/
+theorem xmssSignAtEpoch_verifies {α : Type} [SszType α] {config : Config}
+    {signer state : BeaconState preset fork} {domainType : DomainType} {epoch : Epoch} {object : α}
+    {leaves : KeyLeaves} {privkey : Bytes32} {leafIndex : UInt64} {signature : XMSSSignature}
+    {pubkey : XMSSPubkey}
+    -- The two states read the same fork version at the epoch.
+    (version : signer.forkVersions.versionAt epoch = state.forkVersions.versionAt epoch)
+    -- The two states have the same genesis validators root.
+    (chain : signer.genesisValidatorsRoot = state.genesisValidatorsRoot)
+    -- The key is the encoding of the signer's public key.
+    (registered : bytesOfVector pubkey = encodePublicKey (publicKey privkey leaves))
+    -- The signer signs the object with the result `signature`.
+    (signed : xmssSignAtEpoch config signer domainType epoch object leaves privkey leafIndex =
+      .ok signature) :
+    -- The object has a signing root, and the signature verifies on it.
+    ∃ root, signingRootAtEpoch config state domainType epoch object = .ok root ∧
+      leanXmssVerify pubkey (pqSigningMessage root) signature = true := by
+  obtain ⟨domain, domained, signed⟩ := bind_ok_iff.mp signed
+  obtain ⟨root, rooted, signs⟩ := bind_ok_iff.mp signed
+  rw [mapError_ok_iff] at domained rooted signs
+  -- The domain reads only the version at the epoch and the genesis validators root.
+  have same : getDomain config state domainType (some epoch) =
+      getDomain config signer domainType (some epoch) := by
+    simp only [getDomain, Option.getD_some, version, chain]
+  refine ⟨root, ?_, leanXmssVerify_xmssSign registered signs⟩
+  simp [signingRootAtEpoch, same, domained, rooted, bind, Except.bind, Except.mapError]
+
 /-- From Izar, the honest proposer's block signature verifies.
 
 This discharges `HonestXmssBlockSignature` for a block that `getBlockXmssSignature` signs.
@@ -81,21 +115,160 @@ theorem honestXmssBlockSignature_of_getBlockXmssSignature {config : Config}
       .ok signature) :
     -- The signature of the block verifies under the registered key.
     HonestXmssBlockSignature config state pq block signature := by
-  unfold getBlockXmssSignature xmssSignAtEpoch at signed
+  unfold getBlockXmssSignature at signed
   rw [current] at signed
-  -- The domain of the current epoch, the signing root of the block, and its signature.
-  cases domained : getDomain config state DOMAIN_BEACON_PROPOSER (some (getCurrentEpoch state)) with
-  | error error => simp [domained, Except.mapError, bind, Except.bind] at signed
-  | ok domain =>
-    cases rooted : computeSigningRoot block domain with
-    | error error => simp [domained, rooted, Except.mapError, bind, Except.bind] at signed
-    | ok root =>
-      simp only [domained, rooted, Except.mapError, bind, Except.bind] at signed
-      cases signs : xmssSign leaves privkey leafIndex (pqSigningMessage root) with
-      | error error => simp [signs] at signed
-      | ok sig =>
-        simp only [signs, Except.ok.injEq] at signed
-        subst signed
-        exact ⟨domain, root, domained, rooted, leanXmssVerify_xmssSign registered signs⟩
+  -- The signing root of the block at the current epoch, and the check of its signature.
+  obtain ⟨root, rootOf, verifies⟩ := xmssSignAtEpoch_verifies rfl rfl registered signed
+  obtain ⟨domain, domained, rooted⟩ := bind_ok_iff.mp rootOf
+  rw [mapError_ok_iff] at domained rooted
+  exact ⟨domain, root, domained, rooted, verifies⟩
+
+/-- From Izar, the honest attester's signature of attestation data verifies.
+
+The signer signs from its state `signer`, and the check reads the state `state`.
+
+Every signature that the signer returns verifies, at any leaf that it accepts. -/
+theorem getAttestationXmssSignature_verifies {config : Config}
+    {signer state : BeaconState preset fork}
+    {data : AttestationData} {attesterIndex : ValidatorIndex} {leaves : KeyLeaves}
+    -- The fork is Izar or later.
+    {privkey : Bytes32} {leafIndex : UInt64} {signature : XMSSSignature} (izar : .izar ≤ fork)
+    -- The two states read the same fork version at the target epoch.
+    --
+    -- Take `ChainStep` runs from one Phase 0 genesis that `initializeBeaconStateFromEth1` builds.
+    --
+    -- When they reach both states at this fork, `forkVersions_eq_of_fork` gives this.
+    (version : signer.forkVersions.versionAt data.target.epoch =
+      state.forkVersions.versionAt data.target.epoch)
+    -- The two states have the same genesis validators root.
+    --
+    -- `genesisValidatorsRoot_chainSteps`, on a run from one genesis to each state, gives this.
+    (chain : signer.genesisValidatorsRoot = state.genesisValidatorsRoot)
+    -- The key read for the attester is the encoding of the signer's public key.
+    --
+    -- An index with no validator reads the zero key.
+    (registered : bytesOfVector (getValidatorXmssPubkey state (Nat.le_trans (by decide) izar)
+      attesterIndex) = encodePublicKey (publicKey privkey leaves))
+    -- The signer signs the data with the result `signature`.
+    (signed : getAttestationXmssSignature config signer izar data leaves privkey leafIndex =
+      .ok signature) :
+    -- The data has a signing root at its target epoch, and the signature verifies on it.
+    ∃ root, signingRootAtEpoch config state DOMAIN_BEACON_ATTESTER data.target.epoch data =
+        .ok root ∧
+      leanXmssVerify (getValidatorXmssPubkey state (Nat.le_trans (by decide) izar) attesterIndex)
+        (pqSigningMessage root) signature = true := by
+  exact xmssSignAtEpoch_verifies version chain registered signed
+
+/-- From Izar, an honest payload committee member's signature passes the check of its vote.
+
+The signer signs from its state `signer`, and the check reads the state `state`.
+
+Every signature that the signer returns verifies, at any leaf that it accepts. -/
+theorem isValidForkSignatureAtSlot_getPayloadAttestationMessageXmssSignature {config : Config}
+    {signer state : BeaconState preset fork} {message : PayloadAttestationMessage fork}
+    {leaves : KeyLeaves} {privkey : Bytes32} {leafIndex : UInt64}
+    -- The check reads no BLS key, so `pubkey` is any key, and the fork is Izar or later.
+    {pubkey : Cryptography.Bls.BLSPubkey} (izar : .izar ≤ fork)
+    -- The two states read the same fork version at the epoch of the vote.
+    --
+    -- Take `ChainStep` runs from one Phase 0 genesis that `initializeBeaconStateFromEth1` builds.
+    --
+    -- When they reach both states at this fork, `forkVersions_eq_of_fork` gives this.
+    (version : signer.forkVersions.versionAt (computeEpochAtSlot preset message.data.slot) =
+      state.forkVersions.versionAt (computeEpochAtSlot preset message.data.slot))
+    -- The two states have the same genesis validators root.
+    --
+    -- `genesisValidatorsRoot_chainSteps`, on a run from one genesis to each state, gives this.
+    (chain : signer.genesisValidatorsRoot = state.genesisValidatorsRoot)
+    -- The key read for the member is the encoding of the signer's public key.
+    --
+    -- An index with no validator reads the zero key.
+    (registered : bytesOfVector (getValidatorXmssPubkey state (Nat.le_trans (by decide) izar)
+      message.validatorIndex) = encodePublicKey (publicKey privkey leaves))
+    -- The message carries the signature that the signer makes for its data.
+    (signed : getPayloadAttestationMessageXmssSignature config signer izar message leaves
+      privkey leafIndex = .ok (message.xmssSignature izar)) :
+    -- The check of the signature passes.
+    isValidForkSignatureAtSlot config .bls state DOMAIN_PTC_ATTESTER message.data.slot message.data
+      pubkey message.validatorIndex message.signature message.xmssSignature = .ok true := by
+  obtain ⟨root, rootOf, verifies⟩ := xmssSignAtEpoch_verifies version chain registered signed
+  simp only [isValidForkSignatureAtSlot, isValidForkSignatureAtEpoch, rootOf, izar, ↓reduceDIte,
+    SignatureChecks.bls, verifies, bind, Except.bind, pure, Except.pure]
+
+/-- From Izar, preferences signed by their proposer pass the check of their signature.
+
+The signer signs from its state `signer`, and the check reads the state `state`.
+
+Every signature that the signer returns verifies, at any leaf that it accepts. -/
+theorem isValidProposerPreferencesSignature_of_xmssSign {config : Config}
+    -- The proposer signs from a state of any fork on the chain.
+    --
+    -- For the epoch after the upgrade epoch, its head state may still be at the fork before Izar.
+    --
+    -- Izar validator guide, §Broadcasting `SignedProposerPreferences`: none for the upgrade epoch.
+    {signerFork : Base.Fork} {signer : BeaconState preset signerFork}
+    {state : BeaconState preset fork} {signed : SignedProposerPreferences fork}
+    {validator : Validator} {leaves : KeyLeaves} {privkey : Bytes32} {leafIndex : UInt64}
+    -- The fork is Izar or later.
+    (izar : .izar ≤ fork)
+    -- The two states have the same genesis validators root.
+    --
+    -- `genesisValidatorsRoot_chainSteps`, on a run from one genesis to each state, gives this.
+    (chain : signer.genesisValidatorsRoot = state.genesisValidatorsRoot)
+    -- The registry holds the validator of the preferences.
+    (found : getValidator state signed.message.validatorIndex = .ok validator)
+    -- Its registered key is the encoding of the signer's public key.
+    (registered : bytesOfVector validator.xmssPubkey = encodePublicKey (publicKey privkey leaves))
+    -- The preferences carry the signature that the signer makes for them.
+    (signedBy : getProposerPreferencesXmssSignature config signer signed.message leaves privkey
+      leafIndex = .ok (signed.xmssSignature izar)) :
+    -- The check of the signature passes.
+    isValidProposerPreferencesSignature config .bls state signed = .ok true := by
+  obtain ⟨root, rooted, signs⟩ := bind_ok_iff.mp signedBy
+  rw [mapError_ok_iff] at rooted signs
+  -- The root reads the version from the config, and only the genesis root from the state.
+  have checked : proposerPreferencesSigningRoot config state signed.message = .ok root := by
+    simpa only [proposerPreferencesSigningRoot, chain] using rooted
+  simp only [isValidProposerPreferencesSignature, izar, ↓reduceDIte, found, checked,
+    SignatureChecks.bls, leanXmssVerify_xmssSign registered signs, Except.mapError, bind,
+    Except.bind, pure, Except.pure]
+
+/-- From Izar, a bid signed with the key of its builder passes the check of its signature.
+
+Every signature that the signer returns verifies, at any leaf that it accepts. -/
+theorem verifyExecutionPayloadBidSignature_of_xmssSign {config : Config}
+    -- The builder signs from a state of any fork on the chain, such as the last before Izar.
+    {signerFork : Base.Fork} {signer : BeaconState preset signerFork}
+    {state : BeaconState preset fork} {signed : SignedExecutionPayloadBid preset fork}
+    {key : XMSSPubkey} {leaves : KeyLeaves} {privkey : Bytes32} {leafIndex : UInt64}
+    -- The fork of the bid is Izar or later.
+    (izar : .izar ≤ fork)
+    -- The checking state registers `key` for the builder of the bid.
+    (found : getBuilderXmssPubkey state (Nat.le_trans (by decide) izar)
+      signed.message.builderIndex = .ok key)
+    -- That key is the encoding of the signer's public key.
+    (registered : bytesOfVector key = encodePublicKey (publicKey privkey leaves))
+    -- The two states have the same genesis validators root.
+    --
+    -- `genesisValidatorsRoot_chainSteps`, on a run from one genesis to each state, gives this.
+    (chain : signer.genesisValidatorsRoot = state.genesisValidatorsRoot)
+    -- The checking state gives its current epoch the version that the fork schedule gives the bid.
+    --
+    -- `Run.versionAt_currentEpoch_of_genesis` gives this on a run, for a bid of the current epoch.
+    (scheduled : state.forkVersions.versionAt (getCurrentEpoch state) =
+      config.computeForkVersion (computeEpochAtSlot preset signed.message.slot))
+    -- The bid carries the signature that the builder makes for it from `signer`.
+    (signedBy : getExecutionPayloadBidXmssSignature config signer signed.message izar leaves privkey
+      leafIndex = .ok (signed.xmssSignature izar)) :
+    -- The check of the signature passes.
+    verifyExecutionPayloadBidSignature config .bls state (Nat.le_trans (by decide) izar) signed =
+      .ok true := by
+  obtain ⟨root, rooted, signs⟩ := bind_ok_iff.mp signedBy
+  rw [mapError_ok_iff] at rooted signs
+  -- The bid is signed under the scheduled version, and checked under the version of the state.
+  have checked := builderSigningRoot_bid chain scheduled (liftSsz_ok.mp rooted)
+  simp only [verifyExecutionPayloadBidSignature, checked, izar, ↓reduceDIte, liftAccessor, found,
+    SignatureChecks.bls, leanXmssVerify_xmssSign registered signs, Except.mapError, bind,
+    Except.bind, pure, Except.pure]
 
 end EthLib.Consensus
