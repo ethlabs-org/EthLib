@@ -1760,7 +1760,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_driftBound
     -- From then on each up-to-date honest head has the root, or there is evidence.
     ((∀ w ∈ J, ∀ k hd, following.toNat ≤ T k → T k ≤ limit → Ready k w →
       (S k w).getHead config = .ok hd →
-      (S k w).isAncestor ⟨hd.root, .pending⟩ ⟨after.confirmedRoot, .pending⟩ = .ok true) ∨
+      (S k w).isAncestor { root := hd.root, payloadStatus := .pending }
+        { root := after.confirmedRoot, payloadStatus := .pending } = .ok true) ∨
       HonestCollision (e := e) limit ∨ HistoricalDirectSafetyEvidence (e := e) pre limit ∨
       CrossStoreDirectSafetyEvidence (e := e) pre limit ∨
       CrossStoreJustifiedEvidence (e := e) pre limit ∨
