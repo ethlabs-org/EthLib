@@ -10,13 +10,13 @@ import EthLib.Execution.Proofs.Trie.Total
 import EthLib.Serialization.Proofs.Rlp.Scalar
 
 /-!
-# Proofs: serving account and storage ranges from a state
+# Proofs: serving account ranges, storage ranges and bytecodes from a state
 
 The answer from a state follows the rule for its request.
 
 A node answers every request, from every state.
 
-The requester accepts answers for the state and accounts that the node holds.
+The requester accepts ranges for the state and accounts that the node holds.
 
 The only other cases are Keccak-256 collisions of addresses, slot keys or proof nodes.
 
@@ -192,6 +192,95 @@ private theorem exists_wanted {stored : List (RangeEntry Item)}
     rw [List.append_eq_nil_iff, List.take_eq_nil_iff] at noneWanted
     rw [joined, noneWanted.1, noneWanted.2.resolve_left Nat.one_ne_zero, List.append_nil]
 
+/-- A reply below the byte limit sends every wanted account. -/
+theorem accountsUpToBytes_eq_self_of_sum_lt {accounts : List (RangeEntry Item)} {limit : Nat}
+    -- The accounts of the reply have fewer bytes than the limit.
+    (small : ((accountsUpToBytes limit accounts).map accountEntryBytes).sum < limit) :
+    -- The reply holds every wanted account.
+    accountsUpToBytes limit accounts = accounts := by
+  induction accounts generalizing limit with
+  | nil => rfl
+  | cons e es ih =>
+    rw [accountsUpToBytes] at small ⊢
+    simp only [List.map_cons, List.sum_cons] at small
+    -- Even the whole reply falls short, so the first account leaves room.
+    have room : ¬limit ≤ accountEntryBytes e := by omega
+    dsimp only
+    rw [ite_eq_right room] at small ⊢
+    exact congrArg (e :: ·) (ih (limit := limit - accountEntryBytes e) (by omega))
+
+/-- Only the last account can bring the reply to a positive limit. -/
+theorem accountsUpToBytes_dropLast_sum_lt {accounts : List (RangeEntry Item)} {limit : Nat}
+    -- The limit is not zero, since at zero the reply still holds one account.
+    (positive : 0 < limit) :
+    -- The accounts before the last one have fewer bytes than the limit.
+    ((accountsUpToBytes limit accounts).dropLast.map accountEntryBytes).sum < limit := by
+  induction accounts generalizing limit with
+  | nil => simpa [accountsUpToBytes] using positive
+  | cons e es ih =>
+    rw [accountsUpToBytes]
+    dsimp only
+    split
+    · simpa using positive
+    · rename_i room
+      -- The tail has the budget left after the first account.
+      have small := ih (limit := limit - accountEntryBytes e) (by omega)
+      cases sent : accountsUpToBytes (limit - accountEntryBytes e) es with
+      | nil => simpa using positive
+      | cons first more =>
+        rw [sent] at small
+        simp only [List.dropLast_cons_cons, List.map_cons, List.sum_cons] at small ⊢
+        omega
+
+/-- Even a zero limit keeps the first wanted account, if any. -/
+theorem accountsUpToBytes_zero (accounts : List (RangeEntry Item)) :
+    accountsUpToBytes 0 accounts = accounts.take 1 := by
+  cases accounts <;> simp [accountsUpToBytes]
+
+/-- The cut keeps all accounts exactly when at most one exists or all but the last fit the limit. -/
+theorem accountsUpToBytes_eq_self_iff {accounts : List (RangeEntry Item)} {limit : Nat} :
+    accountsUpToBytes limit accounts = accounts ↔
+      -- There is at most one account, which even a zero limit keeps.
+      accounts.length ≤ 1 ∨
+      -- The accounts before the last one have fewer bytes than the limit.
+      (accounts.dropLast.map accountEntryBytes).sum < limit := by
+  induction accounts generalizing limit with
+  | nil => simp [accountsUpToBytes]
+  | cons entry rest ih =>
+    rw [accountsUpToBytes]
+    dsimp only
+    cases rest with
+    | nil => split <;> simp [accountsUpToBytes]
+    | cons next more =>
+      simp only [List.cons.injEq, true_and, List.length_cons, List.dropLast_cons_cons,
+        List.map_cons, List.sum_cons]
+      split
+      · exact iff_of_false (by simp) (by omega)
+      · rw [ih]
+        cases more <;> simp <;> omega
+
+/-- A node with the requested state cuts the wanted accounts at the byte limit. -/
+theorem accountRangeOfState_accounts {state : State} {root start limit : Hash32}
+    {stored wanted accounts : List (RangeEntry Item)} {responseBytes : Nat} {proof : List ByteArray}
+    -- The root matches the request.
+    (hheld : stateRoot keccak256 state = .ok root)
+    -- The node reads the accounts in hash order.
+    (hstored : accountsByHash state = .ok stored)
+    -- The two hashes select the accounts before the cut.
+    (hwanted : accountRangeWanted (fun _ => some stored) root start limit = some wanted)
+    -- The node replies with accounts and a proof.
+    (hanswer : accountRangeOfState state root start limit responseBytes = .ok (accounts, proof)) :
+    -- The node sends the wanted accounts, cut at the byte limit.
+    accounts = accountsUpToBytes responseBytes wanted := by
+  symm
+  simp only [accountRangeOfState, hheld, hstored, hwanted, ok_bind, ne_eq, not_true_eq_false,
+    ↓reduceIte, Option.getD_some] at hanswer
+  split at hanswer
+  · exact congrArg Prod.fst (Except.ok.inj hanswer)
+  · obtain ⟨_, -, hanswer⟩ := bind_ok_iff.mp hanswer
+    obtain ⟨_, -, hanswer⟩ := bind_ok_iff.mp hanswer
+    exact congrArg Prod.fst (Except.ok.inj hanswer)
+
 /-- The answer that a node builds from a state with a root follows the rule for its request. -/
 theorem servesAccountRange_accountRangeOfState {state : State} {held root start limit : Hash32}
     {stored accounts : List (RangeEntry Item)} {responseBytes : Nat} {proof : List ByteArray}
@@ -212,15 +301,7 @@ theorem servesAccountRange_accountRangeOfState {state : State} {held root start 
         root start limit = some wanted := by
       rw [← hwanted]
       simp [accountRangeWanted]
-    -- With and without a proof, the answer sends the same accounts.
-    obtain rfl : accountsUpToBytes responseBytes wanted = accounts := by
-      simp only [accountRangeOfState, hheld, hstored, hwanted, ok_bind, ne_eq, not_true_eq_false,
-        ↓reduceIte, Option.getD_some] at hanswer
-      split at hanswer
-      · exact congrArg Prod.fst (Except.ok.inj hanswer)
-      · obtain ⟨_, -, hanswer⟩ := bind_ok_iff.mp hanswer
-        obtain ⟨_, -, hanswer⟩ := bind_ok_iff.mp hanswer
-        exact congrArg Prod.fst (Except.ok.inj hanswer)
+    rw [accountRangeOfState_accounts hheld hstored hwanted hanswer]
     exact (servesAccountRange_of_some hwanted').mpr (accountsUpToBytes_prefix _ _)
   · -- Without the state of the root, the answer is the empty reply.
     simp only [accountRangeOfState, hheld, ok_bind, ne_eq, Ne.symm other, not_false_eq_true,
@@ -228,6 +309,39 @@ theorem servesAccountRange_accountRangeOfState {state : State} {held root start 
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Except.ok.inj hanswer)
     exact (servesAccountRange_of_none (accountRangeWanted_eq_none_iff.mpr
       (ite_eq_right other))).mpr ⟨rfl, rfl⟩
+
+/-- A node with the state sends the accounts inside, then the first one past the limit hash.
+
+It does so exactly when there are none inside or they have fewer bytes than the byte limit. -/
+theorem accountRangeOfState_eq_append_iff {state : State} {root start limit : Hash32}
+    {stored sent : List (RangeEntry Item)} {bytes : Nat} {proof : List ByteArray}
+    -- The node holds the requested state.
+    (hheld : stateRoot keccak256 state = .ok root)
+    -- These are the accounts in hash order.
+    (hstored : accountsByHash state = .ok stored)
+    -- The node answers the request.
+    (hanswer : accountRangeOfState state root start limit bytes = .ok (sent, proof)) :
+    -- Only accounts at or above the starting hash are eligible.
+    let eligible := stored.filter fun e => !decide (e.hash.toList < start.toList)
+    -- Accounts exactly at the limit hash still lie inside.
+    let inside := eligible.filter fun e => !decide (limit.toList < e.hash.toList)
+    -- Suppose there is a first eligible account strictly past the limit hash.
+    ∀ next, (eligible.filter fun e => decide (limit.toList < e.hash.toList)).head? = some next →
+      -- The reply holds the accounts inside, then that account, exactly in two cases.
+      (sent = inside ++ [next] ↔
+        -- With no account inside, even a zero byte limit keeps the first one past the limit hash.
+        inside = [] ∨
+        -- With some, the accounts inside have fewer bytes than the byte limit.
+        (inside.map accountEntryBytes).sum < bytes) := by
+  intro eligible inside next first
+  -- The wanted list adds just the head of the accounts beyond the limit.
+  have wanted : accountRangeWanted (fun _ => some stored) root start limit =
+      some (inside ++ [next]) := by
+    rw [accountRangeWanted_of_some rfl, List.take_one, first]
+    rfl
+  rw [accountRangeOfState_accounts hheld hstored wanted hanswer,
+    accountsUpToBytes_eq_self_iff, List.dropLast_concat]
+  simp
 
 /-- The value of an account in the state trie is short. -/
 private theorem encodeAccount_size_lt {account : Account} {storageRoot : Hash32} {full : ByteArray}
@@ -270,6 +384,40 @@ theorem accountRangeOfState_ok (state : State)
   · -- Without the state of the root, the answer is the empty reply.
     simp only [accountRangeOfState, hheld, ok_bind, ne_eq, other, not_false_eq_true, ↓reduceIte]
     exact ⟨_, rfl⟩
+
+/-- The exact proof of an AccountRange reply from a node with the state. -/
+theorem accountRangeOfState_proof {state : State} {root start limit : Hash32}
+    {stored sent : List (RangeEntry Item)} {responseBytes : Nat} {proof : List ByteArray}
+    -- The node holds the state of the requested root.
+    (hheld : stateRoot keccak256 state = .ok root)
+    -- These are all the accounts in hash order.
+    (hstored : accountsByHash state = .ok stored)
+    -- The reply gives the accounts and the proof.
+    (hanswer : accountRangeOfState state root start limit responseBytes = .ok (sent, proof)) :
+    -- A reply with the whole nonempty state from the zero hash carries no proof.
+    if start = Vector.replicate 32 0 ∧ sent = stored ∧ sent ≠ [] then proof = [] else
+      -- Otherwise the proof covers the starting hash and, if any, the last account sent.
+      let ends := start :: (sent.getLast?.map (·.hash)).toList
+      -- Each path is read from the trie of full account bodies keyed by account hash.
+      ∃ paths, (ends.mapM fun hash => getProof keccak256
+          { secured := false, data := stored.filterMap fun entry =>
+              (fullAccount entry.data).map fun value => (⟨entry.hash.toArray⟩, value) }
+          ⟨hash.toArray⟩) = .ok paths ∧
+        -- Each node on those paths occurs once.
+        proof = paths.flatten.eraseDups := by
+  simp only [accountRangeOfState, hheld, hstored, ok_bind, ne_eq, not_true_eq_false,
+    ↓reduceIte] at hanswer
+  split at hanswer
+  · rename_i full
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Except.ok.inj hanswer)
+    rw [ite_eq_left full]
+  · rename_i part
+    obtain ⟨_, prepared, built⟩ := bind_ok_iff.mp hanswer
+    obtain ⟨paths, hp, built⟩ := bind_ok_iff.mp built
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Except.ok.inj built)
+    rw [ite_eq_right part]
+    -- Reading each path from the prepared trie gives the same nodes as a fresh lookup.
+    exact ⟨paths, (mapM_congr fun _ _ => getProof_of_prepareProof prepared _).trans hp, rfl⟩
 
 /-! ## The requester -/
 
@@ -542,6 +690,274 @@ theorem servesStorageRanges_storageRangesOfState {state : State} {held root star
         apply nonempty
         change (whole ++ eligible :: rest).flatten = []
         simp [noSlots, noMore, noneSent.1]
+
+/-! ## The byte limit over all requested accounts -/
+
+/-- A cut of two lists reaches the second exactly when the first is empty or under budget. -/
+private theorem slotsUpToBytes_append (bytes : Nat) (xs ys : Slots) :
+    slotsUpToBytes bytes (xs ++ ys) =
+      if xs.isEmpty || (xs.map fun e => 32 + e.data.size).sum < bytes then
+        xs ++ slotsUpToBytes (bytes - (xs.map fun e => 32 + e.data.size).sum) ys
+      else slotsUpToBytes bytes xs := by
+  induction xs generalizing bytes with
+  | nil => simp
+  | cons e es ih =>
+    simp only [List.cons_append, slotsUpToBytes, List.isEmpty_cons, Bool.false_or,
+      decide_eq_true_eq, List.map_cons, List.sum_cons]
+    -- The first slot alone can use up the budget.
+    by_cases full : bytes ≤ 32 + e.data.size
+    · rw [ite_eq_left full, ite_eq_left full, ite_eq_right (by omega)]
+    -- The remaining slots have a positive budget, even when there are none.
+    rw [ite_eq_right full, ite_eq_right full, ih]
+    have room : (es.isEmpty || decide ((es.map fun e => 32 + e.data.size).sum <
+        bytes - (32 + e.data.size))) = true ↔
+        32 + e.data.size + (es.map fun e => 32 + e.data.size).sum < bytes := by
+      simp only [Bool.or_eq_true, List.isEmpty_iff, decide_eq_true_eq]
+      constructor
+      · rintro (rfl | below)
+        · simp only [List.map_nil, List.sum_nil]; omega
+        · omega
+      · exact fun _ => .inr (by omega)
+    simp only [room, Nat.sub_sub]
+    split <;> rfl
+
+/-- Splitting at account boundaries spends the same budget as a single cut through all slots. -/
+private theorem splitStorageRanges_flatten {bytes : Nat} {range last : Slots}
+    {ranges whole : List Slots} {left : Nat}
+    (cut : splitStorageRanges bytes range ranges = (whole, last, left)) :
+    whole.flatten ++ slotsUpToBytes left last =
+      slotsUpToBytes bytes (range :: ranges).flatten := by
+  induction ranges generalizing bytes range whole with
+  | nil =>
+    obtain ⟨rfl, cutTail⟩ := Prod.mk.inj cut
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj cutTail
+    simp
+  | cons next rest ih =>
+    rw [List.flatten_cons, slotsUpToBytes_append]
+    simp only [splitStorageRanges] at cut
+    split
+    · rename_i room
+      rw [ite_eq_left room] at cut
+      obtain ⟨front, final, budget, _, subcut, _, _⟩ :=
+        splitStorageRanges_spec (bytes - (range.map fun e => 32 + e.data.size).sum) next rest
+      rw [subcut] at cut
+      obtain ⟨rfl, cutTail⟩ := Prod.mk.inj cut
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj cutTail
+      rw [List.flatten_cons, List.append_assoc, ih subcut]
+    · rename_i full
+      rw [ite_eq_right full] at cut
+      obtain ⟨rfl, cutTail⟩ := Prod.mk.inj cut
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj cutTail
+      rfl
+
+/-- A zero limit keeps just the first slot, if any. -/
+theorem slotsUpToBytes_zero (xs : List (RangeEntry ByteArray)) :
+    slotsUpToBytes 0 xs = xs.take 1 := by
+  cases xs <;> simp [slotsUpToBytes]
+
+/-- A cut below the limit retains all slots. -/
+theorem slotsUpToBytes_eq_self_of_sum_lt {xs : List (RangeEntry ByteArray)} {limit : Nat}
+    -- The slots of the cut have fewer bytes than the limit.
+    (small : ((slotsUpToBytes limit xs).map fun e => 32 + e.data.size).sum < limit) :
+    -- The cut holds every slot.
+    slotsUpToBytes limit xs = xs := by
+  induction xs generalizing limit with
+  | nil => rfl
+  | cons e es ih =>
+    rw [slotsUpToBytes] at small ⊢
+    simp only [List.map_cons, List.sum_cons] at small
+    -- The first slot leaves room because even the full reply falls short.
+    have lt : ¬limit ≤ 32 + e.data.size := by omega
+    dsimp only
+    rw [ite_eq_right lt] at small ⊢
+    exact congrArg (e :: ·) (ih (limit := limit - (32 + e.data.size)) (by omega))
+
+/-- Only the last slot can bring a reply to a positive limit. -/
+theorem slotsUpToBytes_dropLast_sum_lt {xs : List (RangeEntry ByteArray)} {limit : Nat}
+    -- The limit is not zero, since at zero the cut still holds one slot.
+    (positive : 0 < limit) :
+    -- The slots before the last one have fewer bytes than the limit.
+    ((slotsUpToBytes limit xs).dropLast.map fun e => 32 + e.data.size).sum < limit := by
+  induction xs generalizing limit with
+  | nil => simpa [slotsUpToBytes] using positive
+  | cons e es ih =>
+    rw [slotsUpToBytes]
+    dsimp only
+    split
+    · simpa using positive
+    · rename_i room
+      -- Apply the bound to the slots sent with the remaining bytes.
+      have small := ih (limit := limit - (32 + e.data.size)) (by omega)
+      cases sent : slotsUpToBytes (limit - (32 + e.data.size)) es with
+      | nil => simpa using positive
+      | cons first more =>
+        rw [sent] at small
+        simp only [List.dropLast_cons_cons, List.map_cons, List.sum_cons] at small ⊢
+        omega
+
+/-- The reply spends a single byte budget across all the wanted slots in request order. -/
+theorem storageRangesOfState_flatten {state : State} {root start : Hash32}
+    {accounts : List Hash32} {bytes : Nat} {wanted sent : List (List (RangeEntry ByteArray))}
+    {proof : List ByteArray}
+    -- The root matches the request.
+    (hheld : stateRoot keccak256 state = .ok root)
+    -- All accounts are present, with the starting hash applied to a single account only.
+    (hwanted : storageRangesWanted (fun _ => some (slotsByHash state)) root accounts start =
+      some wanted)
+    -- The node sends the ranges and their proof.
+    (answer : storageRangesOfState state root accounts start bytes = .ok (sent, proof)) :
+    -- Without the account boundaries, the slots are one cut of the wanted slots by the limit.
+    sent.flatten = slotsUpToBytes bytes wanted.flatten := by
+  cases stored : accounts.mapM (slotsByHash state) with
+  | none => simp [storageRangesWanted, stored] at hwanted
+  | some ranges =>
+    have hlen : ranges.length = accounts.length := mapM_some_length stored
+    simp only [storageRangesOfState, hheld, ok_bind, ne_eq, not_true_eq_false,
+      ↓reduceIte, stored] at answer
+    cases ranges with
+    | nil =>
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Except.ok.inj answer)
+      have : accounts.length = 0 := hlen.symm
+      simp [storageRangesWanted, stored, this] at hwanted
+      subst wanted
+      rfl
+    | cons range ranges =>
+      obtain ⟨whole, last, left, rest, cut, eq, _⟩ := splitStorageRanges_spec bytes range ranges
+      simp only [cut] at answer
+      obtain ⟨_, _, ha⟩ := bind_ok_iff.mp answer
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Except.ok.inj ha)
+      by_cases one : accounts.length = 1
+      · -- One account has no earlier ranges to charge.
+        have tail : ranges = [] := by simpa [one] using hlen
+        subst ranges
+        simp [splitStorageRanges] at cut
+        obtain ⟨rfl, rfl, rfl⟩ := cut
+        simp [storageRangesWanted, stored, one] at hwanted
+        subst wanted
+        simp [one]
+      · -- Several accounts start at zero, so no range loses a prefix.
+        simp [storageRangesWanted, stored, one] at hwanted
+        subst wanted
+        simp only [one, ↓reduceIte, filter_zero_slots, List.flatten_append, List.flatten_cons,
+          List.flatten_nil, List.append_nil]
+        exact splitStorageRanges_flatten cut
+
+/-- The split reaches the final range exactly when the earlier ranges leave room. -/
+private theorem splitStorageRanges_length_iff (bytes : Nat) (range : Slots) (rest : List Slots) :
+    -- The split reaches the final range.
+    (splitStorageRanges bytes range rest).1.length = rest.length ↔
+      -- The earlier ranges hold no slot, or their slots cost fewer bytes than the limit.
+      let front := (range :: rest).dropLast.flatten
+      front = [] ∨ (front.map fun e => 32 + e.data.size).sum < bytes := by
+  induction rest generalizing bytes range with
+  | nil => simp [splitStorageRanges]
+  | cons next more ih =>
+    simp only [splitStorageRanges, List.dropLast_cons_cons, List.flatten_cons, List.map_append,
+      List.sum_append, List.append_eq_nil_iff, List.length_cons]
+    cases range with
+    | nil => simpa using ih bytes next
+    | cons slot slots =>
+      -- A nonempty first range must leave a positive budget for the others.
+      simp only [List.isEmpty_cons, Bool.false_or, decide_eq_true_eq, reduceCtorEq, false_and,
+        false_or]
+      split
+      · simp only [List.length_cons, Nat.succ.injEq, ih]
+        rename_i room
+        constructor
+        · rintro (empty | small)
+          · rw [empty]
+            simpa using room
+          · omega
+        · exact fun _ => .inr (by omega)
+      · simp only [List.length_nil]
+        omega
+
+/-- Exactly when a StorageRanges reply reaches the last requested account. -/
+theorem storageRangesOfState_length_eq_iff {state : State} {root start : Hash32}
+    {accounts : List Hash32} {bytes : Nat} {wanted sent : List (List (RangeEntry ByteArray))}
+    {proof : List ByteArray}
+    -- The node holds the requested state.
+    (hheld : stateRoot keccak256 state = .ok root)
+    -- Every requested account is present.
+    (hwanted : storageRangesWanted (fun _ => some (slotsByHash state)) root accounts start =
+      some wanted)
+    -- The node sends these ranges.
+    (answer : storageRangesOfState state root accounts start bytes = .ok (sent, proof)) :
+    -- The reply has a range for every requested account, the last possibly partial.
+    sent.length = wanted.length ↔
+      -- All ranges before the last are empty.
+      wanted.dropLast.flatten = [] ∨
+      -- Or the slots in those ranges leave room for another account.
+      (wanted.dropLast.flatten.map fun e => 32 + e.data.size).sum < bytes := by
+  cases stored : accounts.mapM (slotsByHash state) with
+  | none => simp [storageRangesWanted, stored] at hwanted
+  | some ranges =>
+    have hlen : ranges.length = accounts.length := mapM_some_length stored
+    simp only [storageRangesOfState, hheld, ok_bind, ne_eq, not_true_eq_false,
+      ↓reduceIte, stored] at answer
+    cases ranges with
+    | nil =>
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Except.ok.inj answer)
+      have : accounts.length = 0 := hlen.symm
+      simp [storageRangesWanted, stored, this] at hwanted
+      subst wanted
+      simp
+    | cons range rest =>
+      obtain ⟨whole, last, left, _, cut, _, _⟩ := splitStorageRanges_spec bytes range rest
+      simp only [cut] at answer
+      obtain ⟨_, _, ha⟩ := bind_ok_iff.mp answer
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Except.ok.inj ha)
+      by_cases one : accounts.length = 1
+      · -- A starting hash can shorten a single range but cannot remove it.
+        have tail : rest = [] := by simpa [one] using hlen
+        subst rest
+        simp [splitStorageRanges] at cut
+        obtain ⟨rfl, rfl, rfl⟩ := cut
+        simp [storageRangesWanted, stored, one] at hwanted
+        subst wanted
+        simp
+      · simp [storageRangesWanted, stored, one] at hwanted
+        subst wanted
+        simpa only [cut, List.length_append, List.length_cons, List.length_nil,
+          Nat.succ.injEq] using splitStorageRanges_length_iff bytes range rest
+
+/-- Exactly when a StorageRanges reply holds every wanted range, empty ones included. -/
+theorem storageRangesOfState_eq_wanted_iff {state : State} {root start : Hash32}
+    {accounts : List Hash32} {bytes : Nat} {wanted sent : List (List (RangeEntry ByteArray))}
+    {proof : List ByteArray}
+    -- The node holds the requested state.
+    (hheld : stateRoot keccak256 state = .ok root)
+    -- Every requested account is present.
+    (hwanted : storageRangesWanted (fun _ => some (slotsByHash state)) root accounts start =
+      some wanted)
+    -- The node sends these ranges.
+    (answer : storageRangesOfState state root accounts start bytes = .ok (sent, proof)) :
+    -- The reply holds the wanted ranges, including any empty ones.
+    sent = wanted ↔
+      -- Earlier ranges leave room for the final account, even if that account has no slots.
+      (wanted.dropLast.flatten = [] ∨
+        (wanted.dropLast.flatten.map fun e => 32 + e.data.size).sum < bytes) ∧
+      -- The cut through all wanted slots keeps them all.
+      slotsUpToBytes bytes wanted.flatten = wanted.flatten := by
+  rw [← storageRangesOfState_length_eq_iff hheld hwanted answer,
+    ← storageRangesOfState_flatten hheld hwanted answer]
+  refine ⟨fun same => by simp [same], ?_⟩
+  rintro ⟨length, flat⟩
+  have rule := servesStorageRanges_storageRangesOfState hheld answer
+  have present : storageRangesWanted
+      (fun asked => if asked = root then some (slotsByHash state) else none)
+      root accounts start = some wanted := by
+    simpa [storageRangesWanted] using hwanted
+  -- Only the last range of a reply by the rule can be partial.
+  rcases ((servesStorageRanges_of_some present).mp rule).1 with
+    empty | ⟨before, last, rest, rfl, initial⟩
+  · rw [empty] at length ⊢
+    exact (List.length_eq_zero_iff.mp length.symm).symm
+  · have all := initial.eq_of_length (by simpa using length)
+    rw [← all] at flat ⊢
+    -- With all accounts present, equality of the slot lists leaves no omitted suffix.
+    simp at flat
+    simp [flat]
 
 /-! ## A node whose state has a root can always answer -/
 
@@ -1006,5 +1422,148 @@ theorem storageRangesOfState_proof {state : State} {root start : Hash32}
           obtain ⟨paths, hp, built⟩ := bind_ok_iff.mp built
           exact ⟨paths, (mapM_congr fun _ _ => getProof_of_prepareProof prepared _).trans hp,
             (Except.ok.inj built).symm⟩
+
+/-! ## The bytecodes of the state -/
+
+/-- The reply keeps the first available codes, in request order. -/
+theorem byteCodesOfState_prefix (state : State) (limit : Nat) (hashes : List Hash32) :
+    (byteCodesOfState state limit hashes).IsPrefix
+      (hashes.filterMap fun hash => (state.getCode hash).toOption) := by
+  induction hashes generalizing limit with
+  | nil => exact List.nil_prefix
+  | cons hash rest ih =>
+    cases found : state.getCode hash with
+    | error => simpa [byteCodesOfState, List.filterMap, found, Except.toOption] using ih limit
+    | ok code =>
+      simp only [byteCodesOfState, found, List.filterMap, Except.toOption]
+      split
+      · simp
+      · exact (List.prefix_cons_inj code).mpr (ih _)
+
+/-- The peer sends no bytecodes exactly when every requested lookup fails. -/
+theorem byteCodesOfState_nil_iff (state : State) (limit : Nat) (hashes : List Hash32) :
+    byteCodesOfState state limit hashes = [] ↔
+      ∀ hash ∈ hashes, (state.getCode hash).toOption = none := by
+  induction hashes with
+  | nil => simp [byteCodesOfState]
+  | cons hash rest ih =>
+    cases found : state.getCode hash <;> simp [byteCodesOfState, ih, found, Except.toOption]
+
+/-- The reply follows the serving rule of GetByteCodes, for the codes that the state holds. -/
+theorem servesCodes_byteCodesOfState (state : State) (limit : Nat) (hashes : List Hash32) :
+    servesCodes (fun hash => (state.getCode hash).toOption) hashes
+      (byteCodesOfState state limit hashes) = true :=
+  servesCodes_eq_true_iff.mpr ⟨byteCodesOfState_prefix state limit hashes, fun available empty =>
+    available (List.filterMap_eq_nil_iff.mpr ((byteCodesOfState_nil_iff ..).mp empty))⟩
+
+/-- If the reply falls short of the byte limit, the peer sent every available code. -/
+theorem byteCodesOfState_eq_filterMap_of_sum_lt {state : State} {limit : Nat}
+    {hashes : List Hash32}
+    -- The codes of the reply have fewer bytes than the limit.
+    (small : ((byteCodesOfState state limit hashes).map ByteArray.size).sum < limit) :
+    -- The reply holds every available code, in request order.
+    byteCodesOfState state limit hashes =
+      hashes.filterMap fun hash => (state.getCode hash).toOption := by
+  induction hashes generalizing limit with
+  | nil => rfl
+  | cons hash rest ih =>
+    cases found : state.getCode hash with
+    | error =>
+      simp only [byteCodesOfState, found, List.filterMap, Except.toOption] at small ⊢
+      exact ih small
+    | ok code =>
+      simp only [byteCodesOfState, found, List.filterMap, Except.toOption, List.map_cons,
+        List.sum_cons] at small ⊢
+      have room : ¬limit ≤ code.size := by omega
+      rw [ite_eq_right room] at small ⊢
+      rw [ih (limit := limit - code.size) (by omega)]
+      rfl
+
+/-- At a byte limit of zero, the reply holds the first available code alone. -/
+theorem byteCodesOfState_zero (state : State) (hashes : List Hash32) :
+    byteCodesOfState state 0 hashes =
+      (hashes.filterMap fun hash => (state.getCode hash).toOption).take 1 := by
+  induction hashes with
+  | nil => rfl
+  | cons hash rest ih =>
+    cases found : state.getCode hash <;>
+      simp [byteCodesOfState, found, List.filterMap, Except.toOption, ih]
+
+/-- The codes before the last stay below a nonzero limit, so the last is the first to reach it. -/
+theorem byteCodesOfState_dropLast_sum_lt {state : State} {limit : Nat} {hashes : List Hash32}
+    -- The limit is not zero, since at zero the reply still holds one code.
+    (positive : 0 < limit) :
+    -- The codes before the last one have fewer bytes than the limit.
+    ((byteCodesOfState state limit hashes).dropLast.map ByteArray.size).sum < limit := by
+  induction hashes generalizing limit with
+  | nil => simpa [byteCodesOfState] using positive
+  | cons hash rest ih =>
+    cases found : state.getCode hash with
+    | error => simpa [byteCodesOfState, found] using ih positive
+    | ok code =>
+      simp only [byteCodesOfState, found]
+      split
+      · simpa using positive
+      · rename_i room
+        have below := ih (limit := limit - code.size) (by omega)
+        cases sent : byteCodesOfState state (limit - code.size) rest with
+        | nil => simpa using positive
+        | cons first more =>
+          rw [sent] at below
+          simp only [List.dropLast_cons_cons, List.map_cons, List.sum_cons] at below ⊢
+          omega
+
+/-- A larger byte limit keeps all the codes sent at a smaller one, in order. -/
+theorem byteCodesOfState_prefix_of_le (state : State) (hashes : List Hash32)
+    {small large : Nat} (grows : small ≤ large) :
+    byteCodesOfState state small hashes <+: byteCodesOfState state large hashes := by
+  induction hashes generalizing small large with
+  | nil => exact List.nil_prefix
+  | cons hash rest ih =>
+    cases found : state.getCode hash with
+    | error => simpa [byteCodesOfState, found] using ih grows
+    | ok code =>
+      simp only [byteCodesOfState, found, List.prefix_cons_inj]
+      -- If the smaller budget admits another lookup, so does the larger one.
+      split
+      · exact List.nil_prefix
+      · rw [ite_eq_right (by omega)]
+        exact ih (Nat.sub_le_sub_right grows _)
+
+/-- Exactly when the reply holds every available code, empty codes included. -/
+theorem byteCodesOfState_eq_filterMap_iff (state : State) (limit : Nat) (hashes : List Hash32) :
+    -- The reply holds each successful lookup, in request order.
+    byteCodesOfState state limit hashes =
+        hashes.filterMap (fun hash => (state.getCode hash).toOption) ↔
+      -- The first available code always goes out, even at a limit of zero.
+      (hashes.filterMap fun hash => (state.getCode hash).toOption).length ≤ 1 ∨
+      -- Otherwise the codes before the last stay below the limit, so the last one is still sent.
+      ((hashes.filterMap fun hash => (state.getCode hash).toOption).dropLast.map
+        ByteArray.size).sum < limit := by
+  constructor
+  · intro full
+    by_cases zero : limit = 0
+    · subst limit
+      left
+      rw [← full, byteCodesOfState_zero, List.length_take]
+      omega
+    · right
+      rw [← full]
+      exact byteCodesOfState_dropLast_sum_lt (by omega)
+  · intro fits
+    have initial := byteCodesOfState_prefix state limit hashes
+    rcases fits with few | room
+    · apply initial.eq_of_length_le
+      by_cases empty : byteCodesOfState state limit hashes = []
+      · rw [List.filterMap_eq_nil_iff.mpr ((byteCodesOfState_nil_iff ..).mp empty)]
+        exact Nat.zero_le _
+      · exact Nat.le_trans few (List.length_pos_iff.mpr empty)
+    · -- A shorter reply lies within the codes before the last, so it stays below the limit.
+      obtain ⟨tail, eq⟩ := initial
+      cases tail with
+      | nil => simpa using eq
+      | cons next rest =>
+        rw [← eq, List.dropLast_append_cons, List.map_append, List.sum_append] at room
+        exact byteCodesOfState_eq_filterMap_of_sum_lt (by omega)
 
 end EthLib.Execution.Network

@@ -5240,7 +5240,7 @@
       {"constructor": "attesterSlashingsDisabled", "code": 61}]}],
    "error_class": "ForkChoiceError",
    "docstring":
-   "One list of Beacon API events per interval, including an empty list for a quiet interval."},
+   "One list of Beacon API events per interval, including an empty list for a quiet interval.\n\nThe first arguments build the store as a fork choice case does.\n\nNext come the step counts, which must increase strictly and stay at most the number of steps.\n\nEach pair of consecutive counts gives the events between the stores after those steps.\n\nSteps after the last count are not replayed, so their errors are not reported.\n\nThen come the genesis root, and the roots of the blocks whose payload is not yet verified.\n\nLast come replacements of the configuration, or None."},
   {"summary":
    "The event of the last run of the fast confirmation rule in a case that passed.",
    "signature":
@@ -15336,6 +15336,31 @@
    "docstring":
    "The checks that EIP-7975 asks of the receipts of a block that arrive in parts.\n\n`gasLimits` holds the gas limit of each transaction of the block, in order.\n\n`sizes` holds the size in bytes of each receipt delivered so far, from the first one.\n\n- No more receipts than transactions; the list is complete when there are as many.\n\nThe EIP asks that the count of receipts \"matches\" the count of transactions.\n\nA list still in parts has fewer, so EthLib reads the rule as \"at most\" until the list is complete.\n\n- Each receipt is at most the gas limit of its transaction divided by 8.\n- All the receipts together are at most the gas limit of the block divided by 8.\n\nThe EIP says only \"allowed by the block gas limit\" for the total.\n\nSo EthLib applies the bound of one transaction to the whole block.\n\nThe Rationale of the EIP derives that bound from the gas.\n\nThe source is the specification of [EIP-7975][eip-7975].\n\n[eip-7975]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7975.md#specification"},
   {"summary":
+   "Whether the Cells data `response` answers the GetCells data `request`, without the proofs.",
+   "signature":
+   "(version: int, request: bytes, response: bytes, blob_counts: list[int] | tuple[int, ...]) -> bool",
+   "sequence_reader": "list_or_tuple",
+   "operation": "EthLib.Execution.Network.Exports.checkCellsExport",
+   "method": "eth_check_cells",
+   "errors":
+   [{"type": "EthLib.Execution.Network.EthError",
+     "codes":
+     [{"constructor": "unknownId", "code": 1},
+      {"constructor": "rlp", "code": 2},
+      {"constructor": "unequalLengths", "code": 3}]},
+    {"type": "EthLib.Execution.Network.CellsError",
+     "codes":
+     [{"constructor": "maskNotSubset", "code": 401},
+      {"constructor": "notRequested", "code": 402},
+      {"constructor": "groupCount", "code": 403},
+      {"constructor": "blobCount", "code": 407},
+      {"constructor": "cellCount", "code": 404},
+      {"constructor": "cellSize", "code": 405},
+      {"constructor": "notAnswer", "code": 406}]}],
+   "error_class": "EthWireError",
+   "docstring":
+   "Whether the Cells data `response` answers the GetCells data `request`, without the proofs.\n\nThe counts give the number of blobs of each transaction of the response, in its order.\n\nIt returns true on acceptance, and raises 401 to 407 for a refused answer.\n\nA version or a message that does not read raises 0, 1 or 2."},
+  {"summary":
    "Whether the groups of cells of a Cells response open the commitments of their transactions.",
    "signature":
    "(mask: bytes, groups: list[list[bytes]] | tuple[list[bytes] | tuple[bytes, ...], ...], transactions: list[tuple[list[bytes], list[bytes]]] | tuple[tuple[list[bytes] | tuple[bytes, ...], list[bytes] | tuple[bytes, ...]], ...]) -> bool",
@@ -16037,6 +16062,38 @@
    "error_class": "EraError",
    "docstring":
    "The name of the file and its groups, as plain values.\n\nA file whose name cannot be computed has none, as when the state of its highest era has no root.\n\nA value that does not encode again has code 0."},
+  {"summary":
+   "Whether a group of each file, by position, passes the check at the first slot of the later era.",
+   "signature":
+   "(name: str, config: dict[str, Any] | None, previous: bytes, current: bytes, previous_index: int, current_index: int) -> bool",
+   "sequence_reader": null,
+   "operation": "EthLib.Consensus.History.Exports.checkEraBoundaryOf",
+   "method": "era_check_boundary",
+   "errors":
+   [{"type": "EthLib.Consensus.History.EraError",
+     "codes":
+     [{"constructor": "e2store", "code": 1},
+      {"constructor": "noState", "code": 2},
+      {"constructor": "noStateIndex", "code": 3},
+      {"constructor": "misplacedRecord", "code": 4},
+      {"constructor": "stateIndex", "code": 5},
+      {"constructor": "frame", "code": 6},
+      {"constructor": "ssz", "code": 7},
+      {"constructor": "stateSlot", "code": 8},
+      {"constructor": "forkVersion", "code": 9},
+      {"constructor": "genesisBlocks", "code": 10},
+      {"constructor": "noBlockIndex", "code": 11},
+      {"constructor": "blockIndexRange", "code": 12},
+      {"constructor": "blockOffset", "code": 13},
+      {"constructor": "unindexedBlock", "code": 14},
+      {"constructor": "blockSlot", "code": 15},
+      {"constructor": "blockRoot", "code": 16},
+      {"constructor": "emptySlot", "code": 17},
+      {"constructor": "accessor", "code": 18},
+      {"constructor": "eraRoot", "code": 19}]}],
+   "error_class": "EraError",
+   "docstring":
+   "Whether a group of each file, by position, passes the check at the first slot of the later era.\n\nThe check does not establish that the two groups belong to one chain.\n\nAn absent group has code 0."},
   {"summary":
    "The bytes a Snappy block decompresses to, or why it is not a valid block.",
    "signature": "(block: bytes) -> bytes",

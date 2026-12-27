@@ -9,6 +9,178 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, the gas limit at position `i` of a run of blocks exceeds `(1023 / 1024)^(i + 1)` times the one before the run, even across London ([#7434](https://github.com/ethereum/EthLib/pull/7434)).
+  `ChainRun.lt_gasLimit` (new, `Execution/Proofs/Blocks/GasLimitChain.lean`) states it.
+  On either side, a gas limit before London counts double, as in the upper bound of `ChainRun.gasLimit_lt`.
+  `lt_mul_london_of_checkGasLimitAcross` (new, `Execution/Proofs/Fees/GasLimit.lean`) gives the bound for one block, beside its upper twin `mul_lt_london_of_checkGasLimitAcross`.
+  No public statement changes.
+
+- In Lean, at one fork before Gloas, a proposer that re-orgs the head by `Store.getProposerHead` has its own timely block as the head of its store ([#7439](https://github.com/ethereum/EthLib/pull/7439)).
+  `Store.ForwardReachableWith.getHead_eq_of_getProposerHead` (new, `Consensus/Proofs/ForkChoice/ProposerHeadReorg.lean`) proves it for a store that the handlers build, when no block holds the boost.
+  It covers both cases of the rule, a late head and a head whose proposer equivocated.
+  The block must be viable.
+  At the first slot of an epoch, if its parent is before the previous epoch, it must also move neither checkpoint of the store.
+  `Store.getHead_eq_of_getProposerHead` (new, same file) is the general step, and `Models.Network.getHead_eq_of_reorg_proposal` (new, same file) applies the result when an honest validator sends the block.
+  `Store.dependentSlot_lt` (now public, `Consensus/Proofs/ForkChoice/HonestProposal.lean`) bounds the dependent slot of an epoch by any nonzero slot from the start of its lookahead on.
+  `Store.ForwardReachable.finalized_le_of_pulledUp` (new, `Consensus/Proofs/ForkChoice/Checkpoints.lean`) bounds the finalized epoch of the pull-up of a block by that of the store, past the epoch of the block.
+  `Store.updateCheckpoints_unrealizedFinalizedCheckpoint` (new, same file) keeps the unrealized finalized checkpoint.
+  `processSlots_checkpoints` (new, `Consensus/Proofs/ForkChoice/BlockStates.lean`) keeps both checkpoints within an epoch.
+  `Store.viable_leaf_below` (now public, moved from `Consensus/Proofs/ForkChoice/FastConfirmation/DutySupport.lean` to `Consensus/Proofs/ForkChoice/PayloadGhost.lean`) also says that the leaf has no child.
+  `Handles.blocks_or_onBlock` is now public, and `getElem?_insert_root_of_fresh` is new (both in `Consensus/Proofs/ForkChoice/HonestProposal.lean`).
+  No existing public statement changes.
+
+- In Lean, from Gloas and at one fork, one shuffling dependent root gives a slot the same payload timeliness committee at two honest nodes with one anchor, or their stores hold different blocks at one root, a hash collision ([#7437](https://github.com/ethereum/EthLib/pull/7437)).
+  `Execution.getPtc_of_dependentRoot` (new, `Consensus/Proofs/ForkChoice/DependentRoot.lean`) takes two blocks from the two stores, and the states after them, perhaps after empty slots.
+  The first state gives the slot a committee, and the slot is in the lookahead of the second state and not before its previous epoch.
+  No existing statement changes.
+
+- In Lean, from Gloas, one shuffling dependent root fixes the payload timeliness committee of a slot after two blocks of one store ([#7437](https://github.com/ethereum/EthLib/pull/7437)).
+  The store is at one fork, and the blocks may be on two branches.
+  `Store.ForwardReachableWith.getPtc_of_dependentRoot` (new, `Consensus/Proofs/ForkChoice/DependentRoot.lean`) states this for the states after the two blocks, perhaps after empty slots.
+  `Store.ForwardReachableWith.onPayloadAttestationMessage_of_getPtcAssignment_of_dependentRoot` (new, `Consensus/Proofs/HonestPtcSeat.lean`) shows that the handler accepts a member's message for a block of another branch.
+  The member signs under the state of its duty, and the state of the block holds its public key.
+  The call then succeeds and records the votes at the positions of the member.
+  At every fork, `Store.ForwardReachableWith.relation_of_dependentRoot` (new, `Consensus/Proofs/ForkChoice/BlockRuns.lean`) gives the state that a held block runs on from, for any relation that slots and blocks keep: the state of the dependent block, advanced to the start of the lookahead if it is earlier.
+  Two blocks with one dependent root share that state.
+  No existing statement changes.
+
+- In Lean, from Gloas, the epoch transition and clearing the availability bit of the next slot's payload commute, with the same errors in both orders ([#7429](https://github.com/ethereum/EthLib/pull/7429)).
+  The spec clears before the epoch transition, when it caches the slot; some clients clear after it.
+  `processEpoch_bind_processNextPayloadAvailability` (new, `Consensus/Proofs/Transition/EpochPayloadAvailability.lean`) states it when the clearing succeeds, which it always does inside a slot step.
+  `processEpochIfLastSlot_bind_processNextPayloadAvailability` (new, same file) gives the same with the epoch transition run only at the last slot of an epoch.
+  `processEpoch_executionPayloadAvailability_update` (new, same file) shows that the epoch transition neither reads nor writes these bits, and `processEpoch_slot` (new, same file) that it keeps the slot.
+  No existing statement changes.
+
+- In Lean, two answers by head give one walk exactly when the second is empty or starts below the last slot of the first ([#7430](https://github.com/ethereum/EthLib/pull/7430)).
+  `serveBlocksByHead_append_iff` (new, `Consensus/Proofs/ReqResp/Serving.lean`) takes a nonempty first answer and a second request for the parent of its last block.
+  Both requests use the same lookup and current epoch.
+  The walk adds the two counts after applying the limit to each.
+  No existing statement changes.
+
+- In Lean, `accountRangeOfState_eq_append_iff` (new, `Execution/Proofs/Network/SnapServing.lean`) states when the reply of a node with the requested state is every eligible account up to the limit hash, then the first eligible one past it ([#7428](https://github.com/ethereum/EthLib/pull/7428)).
+  An eligible account is one at or above the starting hash.
+  This holds exactly when there are no eligible accounts up to the limit hash, or they have fewer bytes than the byte limit.
+  `accountsUpToBytes_eq_self_iff` (new, same file) states when the cut at the byte limit keeps every account.
+  `accountRangeWanted_of_some` (`Execution/Proofs/Network/Snap.lean`) is now public.
+  No existing statement changes.
+
+- In Lean, an answer by the rule of GetBlockAccessLists keeps its entries up to its end or the first absent list ([#7427](https://github.com/ethereum/EthLib/pull/7427)).
+  `length_listsBeforeGap_of_servesAccessLists` (new, `Execution/Proofs/Network/SnapCatchUp.lean`) counts them, and `catchUp` moves over that many blocks (`catchUp_count_of_servesAccessLists`, new, same file).
+  The number is the smaller of the answer length and the number of requested blocks before the first unavailable list.
+  Both theorems assume that no available list of a requested block is the empty string itself.
+  No existing statement changes.
+
+- In Lean, `storageRangesOfState_length_eq_iff` (new, `Execution/Proofs/Network/SnapServing.lean`) states exactly when a StorageRanges reply reaches the last requested account ([#7426](https://github.com/ethereum/EthLib/pull/7426)).
+  Take a matching root and every account present.
+  The reply reaches it exactly when the earlier ranges are all empty or their slots spend fewer bytes than the limit.
+  The reply equals the wanted ranges exactly when, in addition, the byte cut keeps every wanted slot (`storageRangesOfState_eq_wanted_iff`, new, same file).
+
+- In Lean, `accountRangeOfState_accounts` (new, `Execution/Proofs/Network/SnapServing.lean`) gives the cut at the byte limit of an AccountRange reply when the node has the state ([#7413](https://github.com/ethereum/EthLib/pull/7413)).
+  A reply below the limit sends every wanted account (`accountsUpToBytes_eq_self_of_sum_lt`, new, same file).
+  Only the last account can bring it to a positive limit (`accountsUpToBytes_dropLast_sum_lt`, new, same file).
+  At zero it sends the first wanted account if there is one (`accountsUpToBytes_zero`, new, same file).
+  `accountEntryBytes` (new, `Execution/Network/SnapServing.lean`) gives the size that the cut counts for each account.
+  No existing public statement changes.
+
+- In Lean, `mem_serveEnvelopesByRange_iff` (new, `Consensus/Proofs/ReqResp/EnvelopeServing.lean`) states exactly which payloads a range answer of envelopes holds ([#7431](https://github.com/ethereum/EthLib/pull/7431)).
+  The chain must keep the payload, and its slot must lie in range.
+  The earlier payloads of the chain in range must number fewer than both limits.
+  It requires a chain whose slots increase.
+  With the theorems on backfill, a backfilled envelope whose entry comes right before that of the next block meets the first condition.
+  No existing statement changes.
+
+- In Lean, `accountRangeOfState_proof` (new, `Execution/Proofs/Network/SnapServing.lean`) gives the exact proof sent with an AccountRange reply for a state the node holds ([#7412](https://github.com/ethereum/EthLib/pull/7412)).
+  A reply that sends the whole nonempty state from the zero hash goes without a proof.
+  Otherwise the proof gives the path to the starting hash and, if the node sends accounts, the path to the last one.
+  Each node of those paths occurs once, and no other node occurs.
+  No existing statement changes.
+
+- In Lean, the block roots and column indices of a response by root are exactly the requested pairs that the node holds, in request order and with every repetition ([#7432](https://github.com/ethereum/EthLib/pull/7432)).
+  `map_serveColumnsByRoot` (new, `Consensus/Proofs/ReqResp/ColumnServing.lean`) states this.
+  `length_serveColumnsByRoot_eq_iff` (new, same file) shows that the answer reaches the requested count exactly when the node holds every requested pair.
+  No existing statement changes.
+
+- In Lean, after fresh TLS starts and unless the server sends a HelloRetryRequest, the client and the server save the same hello transcript, handshake secret, main secret and handshake traffic secrets after the first ServerHello ([#7420](https://github.com/ethereum/EthLib/pull/7420)).
+  `handshake_agree_of_start` (new, `Networking/Proofs/Quic/Tls/Agreement.lean`) has the hypotheses of `negotiated_agree_of_start`, which follows from it.
+  It models each side reading the other's bytes unchanged, and does not cover the application traffic secrets, the second ClientHello or a completion.
+  `keySchedule_handshake_fields_eq` (new, `Networking/Proofs/Quic/Tls.lean`) shows that the handshake, main and handshake traffic secrets do not depend on the transcript through server Finished.
+  Four helper lemmas of `Networking/Proofs/Quic/Tls/Handshake.lean` become public: the transcript of a sent or received message other than a retry, a saved value, and a negotiation.
+
+- In Lean, `byteCodesOfState_eq_filterMap_iff` (new, `Execution/Proofs/Network/SnapServing.lean`) states exactly when the ByteCodes reply that EthLib builds from a state holds every available code ([#7425](https://github.com/ethereum/EthLib/pull/7425)).
+  With two or more available codes, their sizes before the last must sum to less than the byte limit.
+  At a larger limit the reply starts with all the codes of the smaller reply (`byteCodesOfState_prefix_of_le`, new, same file).
+  No existing statement changes.
+
+- In Lean, the signing root that a remote signer computes for a voluntary exit is the root that the chain checks, also on another branch or at another compatible fork ([#7417](https://github.com/ethereum/EthLib/pull/7417)).
+  Runs from the state after the upgrades due at one genesis of deposits must reach both states, and the forks must start in order.
+  The states are at one fork, or both from Deneb on, or both from Capella on for an exit epoch from Capella on.
+  `voluntaryExitDomain_of_requestSigningRoot_of_runs` (new, `Consensus/Proofs/RemoteSigningApi/VoluntaryExitRun.lean`) states this for the signing root alone, not for the other checks of an exit.
+  `Run.activationEpoch_le_forkEpoch_iff` (new, `Consensus/Proofs/Transition/OnForkSchedule.lean`) shows that a state's fork epoch is at least the first epoch of a fork exactly from that fork on.
+  With Deneb as that fork, it gives the hypothesis of `exitForkVersion_ofState`.
+  The proofs use `currentVersion_of_launched_chainSteps`, `activationEpoch_of_launched_chainSteps` and `forkVersions_eq_of_fork_of_launched` (new, `Consensus/Proofs/Transition/ForkVersions.lean`), on chains that start after the upgrades due at genesis.
+
+- In Lean, the StorageRanges reply that EthLib's node builds spends one byte limit across all requested accounts ([#7414](https://github.com/ethereum/EthLib/pull/7414)).
+  `storageRangesOfState_flatten` (new, `Execution/Proofs/Network/SnapServing.lean`) shows it for a matching root and all accounts present.
+  Removing the range boundaries gives one cut through the wanted slots, from the starting hash for a single account.
+  `slotsUpToBytes_dropLast_sum_lt` (new, same file) shows that only the last slot can reach a positive limit.
+  `slotsUpToBytes_zero` (new, same file) shows that a zero limit keeps just the first slot if any.
+  `slotsUpToBytes_eq_self_of_sum_lt` (new, same file) shows that a cut below the limit keeps every slot.
+  No existing statement changes.
+
+- In Lean, after fresh TLS starts and unless the server sends a HelloRetryRequest, the client's step on the server's first message holds the cipher suite, group and ECDHE secret that the server negotiated ([#7407](https://github.com/ethereum/EthLib/pull/7407)).
+  `negotiated_agree_of_start` (new, `Networking/Proofs/Quic/Tls/Agreement.lean`) states it for the steps `clientStart`, `serverStart`, `serverStep` and `clientStep`, up to the first ServerHello.
+  After a HelloRetryRequest, it shows that neither side has negotiated.
+  It rests on `sharedSecret_agree_of_localShares` (new, same file): the configured shares of one group give both sides the same accepted X25519 or P-256 secret, with no assumption that the secrets agree.
+  `shares_makeClientHello` and `serverFlight_negotiated` (new, same file) and `readMessage_emit`, `serverHello_fields` and `clientServerHello_negotiated` (new, `Networking/Proofs/Quic/Tls/Handshake.lean`) give the facts of each step.
+  No existing statement changes.
+
+- In Lean, five steps of the epoch transition change only their own fields of the state, and a frame lemma now states this for each ([#7406](https://github.com/ethereum/EthLib/pull/7406)).
+  They are `processHistoricalRootsUpdate_frame` before Capella, `processHistoricalSummariesUpdate_frame` from Capella, `processSyncCommitteeUpdates_frame` from Altair, `processProposerLookahead_frame` from Fulu and `processPtcWindow_frame` from Gloas (new, `Consensus/Proofs/Transition/EpochUpdates.lean`).
+  21 proofs rewrite with them in place of unfolding the steps or splitting their cases, and 5 more with frame lemmas that existed.
+  No existing statement changes.
+
+- In Lean, after a fast confirmation call stores a block of an epoch before its own, the justified checkpoint of the call's epoch in each up-to-date honest store descends from that block ([#7405](https://github.com/ethereum/EthLib/pull/7405), part of [#2058](https://github.com/ethereum/EthLib/issues/2058)).
+  `Execution.justified_descends_of_run` (new, `Consensus/Proofs/ForkChoice/FastConfirmation/ConfirmedCallStep.lean`) states it for consecutive calls of one honest validator within one fork.
+  It covers each up-to-date honest store by the limit, unless two honest stores collide or one of the four kinds of evidence of the call invariant holds.
+  It assumes no coverage of honest heads.
+  It takes the other premises of `Execution.callInvariant_of_run`, except the positive slot duration.
+  `Execution.justified_descends_of_noConflictingCheckpoint` (new, `Consensus/Proofs/ForkChoice/FastConfirmation/CheckpointConsistency.lean`) gives the step for one call that passes the no-conflict test.
+  It takes any root on the caller's head chain at or before the target epoch's first slot.
+  Up-to-date honest heads must descend from that root from the call until just before the receiver's event.
+  `ConfirmedCalls.anchorStateEpoch_lt_call` (new, `Consensus/Proofs/ForkChoice/FastConfirmation/ConfirmedCalls.lean`) shows that each call is of an epoch after the anchor state's.
+  `Store.Reachable.checkpoint_held` (new, `Consensus/Proofs/ForkChoice/CheckpointBlocks.lean`) gives the block of each of a store's four checkpoints, and `Store.Reachable.finalized_known` now reads it.
+  No existing public statement changes.
+
+- In Lean, at the end of an epoch the node queues the withdrawals of qualifying builder payments in increasing slot order ([#7435](https://github.com/ethereum/EthLib/pull/7435)).
+  `processBuilderPendingPayments_release_ordered` (new, `Consensus/Proofs/Transition/PaymentRelease.lean`) gives this order for the payments of the previous epoch that reach quorum.
+  `advanceSlot_release_ordered` (new, `Consensus/Proofs/Transition/PaymentReleaseChain.lean`) gives it for the whole slot step, which releases nothing inside an epoch.
+  Both take the same hypotheses as the release theorems without the order, which now follow from them.
+
+- In Lean, the anchored condition for a whole epoch needs an assumption on honest heads only until a call of the fast confirmation rule confirms a block of that epoch ([#7404](https://github.com/ethereum/EthLib/pull/7404), for [#6516](https://github.com/ethereum/EthLib/issues/6516)).
+  The confirmed block must be the block at the first slot of the epoch, or descend from it.
+  From the call, or an earlier event, through the limit of its invariant, every up-to-date honest head then descends from that first block (`ConfirmedCalls.CallInvariant.covers_boundary`, new, `Consensus/Proofs/ForkChoice/AnchoredCall.lean`).
+  `AnchoredEpoch.of_callInvariant` (new, same file) builds `AnchoredEpoch`, which the inclusion and finality theorems of `VoteCoverage` read, when that limit reaches the end of the epoch.
+  Neither theorem shows that a run has such a call.
+  No existing statement changes.
+
+- In Lean, the first pending deposit with builder credentials and an accepted signature fixes a key's payout address at the Gloas upgrade ([#7436](https://github.com/ethereum/EthLib/pull/7436)).
+  `upgradeToGloas_builder_registration` (new, `Consensus/Proofs/Transition/BuilderRegistry.lean`) assumes a successful upgrade and at least two slots per epoch.
+  It determines every field except the balance and gives no builder for a key without such a deposit.
+  No public statement changes.
+
+- In Lean, from Electra, FFG accountable safety applies to two branches of one run from genesis without an order on blocks from the caller ([#7401](https://github.com/ethereum/EthLib/pull/7401), part of [#6512](https://github.com/ethereum/EthLib/issues/6512)).
+  `accountable_safety_slack_of_forked_runs_recorded` (new, `Consensus/Proofs/DirectSafety/RecordedOrder.lean`) takes two branches from `x` that cache different headers at the slot of `x`, and that each finalize past that split.
+  It gives the bound of `accountable_safety_slack_of_forked_runs_slashingCount` in the order of the root links that the two runs record.
+  The alternative is a SHA-256 collision or a zero root among the objects that the runs hash.
+  The theorem derives the root links of every step, the conflict of the finalized blocks, the maps of active sets and the start of the window.
+  The caller still gives the stake floor of each epoch end, the guard of the window, both finalized epochs at or before its end, and the queue bounds of each branch.
+  No existing statement changes.
+
+- In Lean, a bound on a fee history reward can be checked in transaction order ([#7442](https://github.com/ethereum/EthLib/pull/7442)).
+  `BlockRecord.getElem_rewards_le_iff` (new, `Execution/Proofs/Rpc/Fees.lean`) uses the gas of transactions whose tips are at most the bound.
+  It requires at least one transaction paired with a receipt and covers thresholds of zero or above the total gas.
+  No public statement changes.
+
 - In Lean, a top-level EIP-2935 read without authorizations, from the state before a transaction of an accepted block, agrees with BLOCKHASH for each written ancestor up to 256 blocks old ([#7381](https://github.com/ethereum/EthLib/pull/7381)).
   `HistoryStorage.opening_of_reaches` (new, `Execution/Proofs/Blocks/SystemCall/HistoryTransition.lean`) derives the stored hashes from accepted blocks from Pectra and before Glamsterdam.
   It needs an ordered history, the installed code, block numbers below `2^256`, `BlockApart` (assumed: no frame or authorization outputs other code with the hash of the history code) and `NoOtherSystemWrite`, which excludes other nonstatic history calls by the system address.
@@ -19,6 +191,12 @@ Not yet released.
   The same file covers older hashes through 8191 blocks, unwritten slots during activation and the revert outside the contract window.
   Existing theorem statements stay the same.
   Proofs that unfold `CallGood`, `CreateGood`, `FramesKeepCode` or `BodyApart` may also need to unfold `CallGoodOn`, `CreateGoodOn`, `FramesKeepCodeOn` or `BodyChecks`, respectively.
+
+- In Lean, the untraced answer of a simulation follows from the traced call logs even across Glamsterdam ([#7443](https://github.com/ethereum/EthLib/pull/7443)).
+  `simulate_dropTransferLogs` (new, `Execution/Proofs/Rpc/SimulateCalls.lean`) removes logs from `0xee…ee` only before Glamsterdam, then numbers the remaining logs again.
+  Before that fork no receipt log may come from that address.
+  `simulateBlock_filter_logs_iff` (new, same file) shows that this condition is necessary and sufficient for the filter to recover a block's receipt logs.
+  No public statement changes.
 
 - In Lean, callers can derive both Gloas removals from the latest valid hash of an invalid reply, without supplying the first invalid root ([#7380](https://github.com/ethereum/EthLib/pull/7380)).
   `OptimisticStore.AncestorClosed.firstInvalidPayload_eq_find?_payloadChain` (new, `Consensus/Proofs/ForkChoice/OptimisticSync.lean`) shows that the Gloas walk returns the first root of the payload chain whose bid builds on the hash, skipping each parent whose payload its child did not build on.
@@ -7498,8 +7676,52 @@ Not yet released.
 
 ### Additions
 
-- In Python, `ethlib.consensus.api_chain_event_batches` returns the Beacon API events between successive step counts of one fork choice replay.
+- In Lean, `trieNodesReply` (new, `Execution/Network/Snap.lean`) builds a snap/1 TrieNodes reply from the nodes a peer can read ([#7424](https://github.com/ethereum/EthLib/pull/7424)).
+  A missing account path empties the reply, as the source requires, even past the byte limit.
+  EthLib also reads a missing storage node anywhere in the request as missing state.
+  With all nodes present the peer keeps the first one, if any, even at a zero byte limit.
+  The reply follows the serving rule (`servesTrieNodes_trieNodesReply`, new, `Execution/Proofs/Network/Snap.lean`).
+  With all nodes present, a reply cut short reaches the limit (`trieNodesReply_eq_wanted_or_le_sum`, new, same file).
+
+- In Python, `ethlib.consensus.history.check_era_boundary` (new) checks the first slot of one era against the preceding era ([#7415](https://github.com/ethereum/EthLib/pull/7415)).
+  The caller selects each group by its position in its file, and the two groups can come from separate files or from the same file.
+  The check does not establish that the groups belong to the same chain.
+
+- In Lean, `byteCodesOfState` (new, `Execution/Network/SnapServing.lean`) answers GetByteCodes from the code in a state ([#7395](https://github.com/ethereum/EthLib/pull/7395)).
+  It skips missing codes and stops at the first code that brings the total code bytes to the soft limit or above.
+  The reply follows the serving rule (`servesCodes_byteCodesOfState`, new, `Execution/Proofs/Network/SnapServing.lean`), as a prefix of the available codes (`byteCodesOfState_prefix`, new, same file) that is empty exactly when none is available (`byteCodesOfState_nil_iff`, new, same file).
+  A reply below the limit holds every available code, and only its last code can bring it to a nonzero limit (`byteCodesOfState_eq_filterMap_of_sum_lt` and `byteCodesOfState_dropLast_sum_lt`, new, same file).
+  At a limit of zero it holds the first available code alone (`byteCodesOfState_zero`, new, same file).
+
+- In Lean, `checkEraBoundary` (new, `Consensus/History/Era.lean`) checks an empty first slot of an era against the state of the preceding era ([#7394](https://github.com/ethereum/EthLib/pull/7394)).
+  `checkEraBoundary_iff` (new, `Consensus/Proofs/History/Era.lean`) gives the eras, slots and block roots that make it pass.
+  Files still decode independently.
+
+- In Lean, `accessListsUpToBytes` (new, `Execution/Network/Snap.lean`) builds a BlockAccessLists reply on snap/2 ([#7416](https://github.com/ethereum/EthLib/pull/7416)).
+  It counts each encoded entry, including the one byte for an unavailable list.
+  It keeps the entry that reaches a positive limit and sends nothing at zero.
+  The reply follows the serving rule (`servesAccessLists_accessListsUpToBytes`, new, `Execution/Proofs/Network/Snap.lean`).
+  `accessListsUpToBytes_eq_wanted_iff` (new, same file) says when the reply holds every requested entry.
+  A reply cut short reaches the limit (`accessListsUpToBytes_eq_wanted_or_le_sum`, new, same file), and only its last entry can pass it (`accessListsUpToBytes_dropLast_sum_lt`, new, same file).
+
+- In Lean, `servesTrieNodes` (new, `Execution/Network/Snap.lean`) checks a snap/1 TrieNodes answer against the nodes that a peer can read at the requested root ([#7393](https://github.com/ethereum/EthLib/pull/7393)).
+  `TrieNodeSource` (new, same file) holds those nodes, and `trieNodesWanted` (new, same file) gives the nodes of a request in order, or none if one is missing.
+  Without the state or a requested node, only the empty reply passes (`servesTrieNodes_none`, `servesTrieNodes_missing` and `trieNodesWanted_eq_none_iff`, new, `Execution/Proofs/Network/Snap.lean`).
+  Otherwise an answer passes exactly when it starts the wanted nodes and holds one if any is wanted (`servesTrieNodes_of_some`, `servesTrieNodes_wanted` and `servesTrieNodes_nil_of_some`, new, same file).
+  The wanted nodes are one per requested path (`length_trieNodesWanted` and `eq_nil_of_trieNodesWanted`, new, same file), so every such answer passes the requester's count check (`trieNodesAnswer_of_servesTrieNodes`, new, same file).
+
+- In C and Python, `check_cells` (new, `ethlib.execution.network`) checks a Cells response against its GetCells request on eth/72 ([#7392](https://github.com/ethereum/EthLib/pull/7392)).
+  The caller supplies one blob count per returned transaction and uses `verify_cells` separately to check cell proofs.
+
+- In Python, `ethlib.consensus.api_chain_event_batches` returns the Beacon API events between successive step counts of one fork choice replay ([#7387](https://github.com/ethereum/EthLib/pull/7387)).
   Each count must exceed the previous one and be at most the number of steps.
+
+- In Lean, `servesCodes` (new, `Execution/Network/Snap.lean`) checks a GetByteCodes answer against the codes that the node holds ([#7386](https://github.com/ethereum/EthLib/pull/7386)).
+  The answer is a prefix of the available codes, and it is empty only when none is available (`servesCodes_eq_true_iff`, new, `Execution/Proofs/Network/Snap.lean`).
+  The node may send all available codes, and it may send none exactly when it has none of the requested codes (`servesCodes_filterMap` and `servesCodes_nil_iff`, new, same file).
+  If each available code of a requested hash hashes to that hash, the requester accepts the codes of such an answer (`codesAnswer_of_servesCodes`, new, same file).
+  No existing statement changes.
+
 - In Lean, `Message.boundedReceipts` (new, `Execution/Network/Message.lean`) builds a Receipts answer from the request ID, first index, block hashes and stored lists ([#7365](https://github.com/ethereum/EthLib/pull/7365)).
   It cuts the answer with `splitReceiptPrefix` (new, `Execution/Network/Receipts.lean`), a bisection that stops where the next block or receipt would overflow.
   From eth/70 the answer passes `receiptsResponse`, so only its last list can be partial.
@@ -7586,8 +7808,6 @@ Not yet released.
   `FlatState.keyHash` (new, same file) is the hash of an address or of a slot key, and `FlatState.underHashes` (new, same file) puts a map under such hashes.
   No existing statement changes.
 
-- In Lean, `servesCodes` (new, `Execution/Network/Snap.lean`) checks a GetByteCodes answer against the codes that the node holds.
-  If each stored code hashes to its key, the requester accepts the codes of such an answer (`codesAnswer_of_servesCodes`, new, `Execution/Proofs/Network/Snap.lean`).
 - In Lean, `servesAccessLists` (new, `Execution/Network/Snap.lean`) says whether the entries of a BlockAccessLists answer follow the rule of GetBlockAccessLists, on eth/71 and on snap/2 ([#7332](https://github.com/ethereum/EthLib/pull/7332)).
   It reads the access lists that are available at the node, by block hash.
   `accessListsWanted` (new, same file) gives the entries that a request asks for.
@@ -7836,12 +8056,52 @@ Not yet released.
   `stateTransition_of_simulateBlock` (`Execution/Proofs/Rpc/SimulateBlocks.lean`) takes the new premise `precompileCode = false`: no earlier block of the request set code at a precompile address.
   Without it the theorem would be false: a later block then runs a precompile over a delegation, which the transition follows.
   `checkBlock_simulateBlock` (same file) holds for either flag, and so do `processTransaction_gasUsed_of_glamsterdam`, `processTransaction_blockGas_execution_le_of_lt` and `processTransaction_blockGas_state_of_lt` (`Execution/Proofs/Transactions/Process.lean`) and `processTransaction_blockGas_execution_le_of_glamsterdam` and `processTransaction_blockGas_state_le_of_glamsterdam` (`Execution/Proofs/Transactions/StateGas.lean`); their old callers still type-check.
+  `simulateBlock_filter_logs_iff` (`Execution/Proofs/Rpc/SimulateCalls.lean`) takes `{precompileCode : Bool}` and its hypothesis `h` reads `simulateBlock chain base fork number time request validation precompileCode budget = .ok (chain', budget', b)`, where it read `… request validation budget = …`; its conclusion is unchanged, and so is `simulate_dropTransferLogs` (same file).
   The other theorems about `simulateBlock` and `fillCall` in `Execution/Proofs/Rpc/SimulateBlocks.lean` and `Execution/Proofs/Rpc/SimulateCalls.lean` take the flag as one more argument, and `simulateBlocks_forall` and `simulateBlocks_mem_exists` quantify over it.
   `WarmAtFirstFrame` (`Execution/Proofs/Transactions/Process.lean`) takes the transaction environment after the chain ID, and states the delegate that joins with `delegateOf`; `mem_accessedAddresses_prepareFirstFrame_iff` (same file) passes `message.txEnv`, and `mem_accessedAddresses_and_warm_of_warmAtFirstFrame` and `processTransactionWith_inv_of_warmAtFirstFrame` (`Execution/Proofs/Transactions/AccessListWarm.lean`) pass the message's and the run's environment.
   The hypothesis `runs` of `runTransactionWith_inv_of_firstFrameInputs` (same file as the first) gains one more argument, `message.txEnv` equal to the environment of the run, after the reservoir; a caller's `runs` takes it, as `processTransactionWith_inv_of_warmAtFirstFrame` does.
   `txEnv_transactionMessage` (new, same file) states that environment.
   `runTransaction_unfold` (`Execution/Proofs/Transactions/Unfold.lean`), `runTransaction_eq_ok_iff` and `runTransaction_state_error_cases` (`Execution/Proofs/Transactions/Process.lean`) set the new field of the transaction environment from the lifted rules; the anonymous environments in `processTransaction_gasUsed`, `processTransaction_gasUsed_of_lt_london` and `processTransaction_gasUsed_of_london_of_lt_pectra` (same file) end with `false`.
   The regression test `test_precompile_runs_again_after_delegation` (`bindings/python/tests/rpc/test_simulate.py`), reported by trackoor (fuzzing, https://ucsbplse.github.io/), checks both calls of the issue, and `test_moved_precompile_follows_delegation` (same file) checks a moved precompile.
+
+- In Lean, `accessListsUpToBytes_eq_wanted_of_sum_lt` (`Execution/Proofs/Network/Snap.lean`, added earlier in 0.4.0) is replaced by `accessListsUpToBytes_eq_wanted_iff` (new, same file) ([#7422](https://github.com/ethereum/EthLib/pull/7422)).
+  It says exactly when a BlockAccessLists reply cut at a byte limit holds every requested entry.
+  That happens when the entries before the last sum to less than the limit.
+  The old theorem missed complete replies whose total reaches the limit.
+
+- In Lean, the theorem on the queue of builder withdrawals along a run is replaced by theorems that say exactly which entries are left ([#7410](https://github.com/ethereum/EthLib/pull/7410), part of [#6515](https://github.com/ethereum/EthLib/issues/6515)).
+  `Run.builderPendingWithdrawals_drop_fullParentCount` (`Consensus/Proofs/Transition/WithdrawalRun.lean`, added earlier in 0.4.0) is removed.
+  It gave the last queue as the rest of the first queue and some list `later`, which could be any list once the blocks have places for the whole first queue.
+  `Run.takenBuilderWithdrawals` (new, same file) counts the entries that leave the queue along a run.
+  `Run.builderPendingWithdrawals_eq_drop` (new) gives the last queue as the first queue and all appended entries, without that many.
+  `Run.min_le_takenBuilderWithdrawals` and `Run.takenBuilderWithdrawals_le` (new) bound the count by the places of the blocks on a full parent.
+  `Run.chargedWithdrawals_of_taken` (new) gives one charged withdrawal for each entry that left.
+  With `left`, `least` and `most` for the conclusions of `Run.builderPendingWithdrawals_eq_drop`, `Run.min_le_takenBuilderWithdrawals` and `Run.takenBuilderWithdrawals_le`, this proves the earlier conclusion:
+  `⟨_, left.trans (List.drop_append.trans (congrArg (· ++ _) (List.drop_eq_drop_iff.mpr (by simp only [Array.length_toList]; omega))))⟩`.
+  `Step.builderPendingWithdrawals_eq_drop` and `Step.chargedWithdrawals_of_drop` (new, same file) state what one step does to the queue, so they cover a block that appends an entry and charges it at once.
+  `Step.queuedBuilderWithdrawals` (new, same file) lists the entries that a step appends.
+
+- In Lean, where a funded slot payment is released once, two theorems now pair the slot with its own queued withdrawal ([#7409](https://github.com/ethereum/EthLib/pull/7409), part of [#6515](https://github.com/ethereum/EthLib/issues/6515)).
+  The conclusions of `Run.slotPaymentReleasedOnce_or_cancelled_of_quorum` (`Consensus/Proofs/ProposerPayment.lean`) and `Execution.slotPaymentReleasedOnce_or_cancelled_of_included_votes` (`Consensus/Proofs/ForkChoice/ProposerPayment.lean`) change, and their premises stay.
+  Where the payment is released, they gave `openWithdrawal first gloas slot ∈ queued ++ more.map (openWithdrawal middle gloas)`.
+  They now give `(slot, openWithdrawal first gloas slot) ∈ (released ++ more).zip (queued ++ more.map (openWithdrawal middle gloas))`.
+  So the slot and its withdrawal stand at the same place of the two lists.
+  For a proof `paired` of the new form, `(List.of_mem_zip paired).2` proves the earlier one.
+  `PaymentRun.length_eq` (new, `Consensus/Proofs/Transition/PaymentReleaseRun.lean`) states that a run queues one withdrawal for each payment that it releases.
+
+- In Lean, the call invariant of fast confirmation assumes less about justified checkpoints of the call's epoch ([#7408](https://github.com/ethereum/EthLib/pull/7408), part of [#2058](https://github.com/ethereum/EthLib/issues/2058)).
+  `EarlyJustifiedReadsSource` (`Consensus/Proofs/ForkChoice/FastConfirmation/HistoricalStatements.lean`) now covers only justified epochs before the target's, and drops the clause that the checkpoint is not the target.
+  `MemberObligations` includes it, so each theorem that takes `CallObligations` assumes less; the segment forms below gain a premise.
+  To supply it from the old form, pass the epoch bound as `UInt64.le_of_lt` and derive the dropped clause from the strict bound.
+  `CallEpochJustifiedReadsSource` (new, same file) states the read at the target's epoch for receivers by a time `last`, up to a collision of two honest stores by the limit.
+  The proof of `ConfirmedCalls.walkMembers_cover` now derives it for the call's walk.
+  `ConfirmedCalls.segmentMembers_cover` (`ConfirmedCalls.lean`, same folder) and `Execution.segmentMembers_cover_of_run` (`ConfirmedCallStep.lean`, same folder) take `callEpochReads` after `onChainAll`: `CallEpochReads` (new, `ConfirmedCalls.lean`) asks that read of each member's parent at each time by the limit.
+  The premise may assume that every member covers honest heads from the call until that time.
+  To keep an old use, derive `callEpochReads` from the old obligations: `confirmedAll` gives the amounts that each member's obligations range over, and the old read then gives the call-epoch read at each time by the limit.
+  `ConfirmedCalls.justifiedRead_of_call` takes a time `last`, `lastLe` and `callEpochReads` after `early`, and `receiveLast` in place of `receiveBound`.
+  To keep the old use of `justifiedRead_of_call`, pass `(last := limit)` and `le_rfl`, and give `callEpochReads` from the old read at `UInt64.le_of_eq`.
+  `Execution.target_or_later_duty_of_noConflictingCheckpoint` (`CheckpointConsistency.lean`, same folder) is the private `target_or_later_duty_of_noConflictingCheckpoint`, now public.
+  `ConfirmedCalls.signer_of_first_slot` (new, `ConfirmedCalls.lean`) gives an honest voter, at or after the call, for a receiver's justified checkpoint of the epoch of a call at its first slot.
 
 - In Lean, an Engine node stores the builder's blobs, commitments and proofs with the first build under a payload ID ([#7382](https://github.com/ethereum/EthLib/pull/7382)).
   `BuildChoices` (`Engine/BuildPayload.lean`) gains a `bundle` field that defaults to an empty bundle.

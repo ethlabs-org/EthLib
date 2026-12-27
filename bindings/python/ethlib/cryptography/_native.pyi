@@ -1823,6 +1823,10 @@ def eth_check_partial_receipts(gas_limits: bytes, block_gas_limit: int, receipts
     """The checks that EIP-7975 asks of the receipts of a block that arrive in parts."""
     ...
 
+def eth_check_cells(version: int, request: bytes, response: bytes, blob_counts: list[int] | tuple[int, ...], /) -> bool:
+    """Whether the Cells data `response` answers the GetCells data `request`, without the proofs."""
+    ...
+
 def eth_verify_cells(mask: bytes, groups: list[list[bytes]] | tuple[list[bytes] | tuple[bytes, ...], ...], transactions: list[tuple[list[bytes], list[bytes]]] | tuple[tuple[list[bytes] | tuple[bytes, ...], list[bytes] | tuple[bytes, ...]], ...], /) -> bool:
     """Whether the groups of cells of a Cells response open the commitments of their transactions."""
     ...
@@ -1929,6 +1933,10 @@ def ere_accumulator_root(blocks: list[tuple[bytes, int | None]] | tuple[tuple[by
 
 def era_decode(name: str, config: dict[str, Any] | None, data: bytes, /) -> tuple[str | None, list[tuple[int, list[tuple[int, str, bytes, bytes]], str, bytes, list[tuple[int, bytes]]]]]:
     """The name of the file and its groups, as plain values."""
+    ...
+
+def era_check_boundary(name: str, config: dict[str, Any] | None, previous: bytes, current: bytes, previous_index: int, current_index: int, /) -> bool:
+    """Whether a group of each file, by position, passes the check at the first slot of the later era."""
     ...
 
 def snappy_decompress(block: bytes, /) -> bytes:

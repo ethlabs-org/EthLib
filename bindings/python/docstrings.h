@@ -1325,6 +1325,9 @@
 #define DOC_eth_check_partial_receipts \
   "The checks that EIP-7975 asks of the receipts of a block that arrive in parts."
 
+#define DOC_eth_check_cells \
+  "Whether the Cells data `response` answers the GetCells data `request`, without the proofs."
+
 #define DOC_eth_verify_cells \
   "Whether the groups of cells of a Cells response open the commitments of their transactions."
 
@@ -1405,6 +1408,9 @@
 
 #define DOC_era_decode \
   "The name of the file and its groups, as plain values."
+
+#define DOC_era_check_boundary \
+  "Whether a group of each file, by position, passes the check at the first slot of the later era."
 
 #define DOC_snappy_decompress \
   "The bytes a Snappy block decompresses to, or why it is not a valid block."

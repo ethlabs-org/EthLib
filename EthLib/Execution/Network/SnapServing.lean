@@ -2,11 +2,12 @@ module
 
 public import EthLib.Execution.Network.Snap
 public import EthLib.Execution.State.Root
+public import EthLib.Execution.State.Tracker
 
 /-!
 # `Execution.Network.SnapServing`
 
-A node answers requests for accounts and storage slots from its state.
+A node answers requests for accounts, storage slots and bytecodes from its state.
 
 For accounts see [GetAccountRange (0x00)][get] and [AccountRange (0x01)][range].
 
@@ -35,18 +36,21 @@ def accountsByHash (state : State) : Except TrieError (List (RangeEntry Item)) :
   -- The comparison of the bytes, from the first, is the order of the keys in the trie.
   return accounts.mergeSort fun a b => decide (a.hash.toList ≤ b.hash.toList)
 
-/-- The first accounts, up to the one that brings their total size to `limit` bytes or more.
+/-- The size of an account in an answer.
 
-EthLib chooses the size of an account: the 32 bytes of its hash, and the encoding of its body.
+EthLib chooses the size of an account: the 32 bytes of its hash, and the encoding of its body. -/
+def accountEntryBytes (entry : RangeEntry Item) : Nat :=
+  -- The slim body of an account from a state never fails to encode, so it never counts 0.
+  32 + (encode entry.data).toOption.elim 0 ByteArray.size
+
+/-- The first accounts, up to the one that brings their total size to `limit` bytes or more.
 
 EthLib chooses to keep the account that reaches the limit. -/
 def accountsUpToBytes (limit : Nat) : List (RangeEntry Item) → List (RangeEntry Item)
   | [] => []
   | entry :: rest =>
     -- GetAccountRange: the node must return at least one account, so the first one always stays.
-    --
-    -- The slim body of an account from a state never fails to encode, so it never counts 0.
-    let size := 32 + (encode entry.data).toOption.elim 0 ByteArray.size
+    let size := accountEntryBytes entry
     entry :: if limit ≤ size then [] else accountsUpToBytes (limit - size) rest
 
 /-- The accounts and the proof with which a node that has `state` answers a GetAccountRange request.
@@ -160,5 +164,30 @@ def storageRangesOfState (state : State) (root : Hash32) (accounts : List Hash32
   let sent := slotsUpToBytes bytes wanted
   -- Only the last range can need a proof.
   return (whole ++ [sent], ← storageRangeProof first last sent)
+
+/-! ## ByteCodes
+
+[GetByteCodes (0x04)][get] asks for bytecodes by hash in request order.
+
+[ByteCodes (0x05)][reply] allows gaps for missing codes and a shorter answer at a soft limit.
+
+[get]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/snap.md#getbytecodes-0x04
+[reply]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/snap.md#bytecodes-0x05
+-/
+
+/-- The available bytecodes of a state, up to the one that brings their size to `limit` or more.
+
+EthLib chooses to keep the code that reaches the limit. -/
+def byteCodesOfState (state : State) (limit : Nat) : List Hash32 → List ByteArray
+  | [] => []
+  | hash :: rest =>
+    -- GetByteCodes: skip a missing code and continue with the same budget.
+    match state.getCode hash with
+    | .error _ => byteCodesOfState state limit rest
+    | .ok code =>
+      -- The peer must send at least one available code, even at a limit of zero.
+      --
+      -- EthLib counts the code bytes alone and stops before looking up another hash.
+      code :: if limit ≤ code.size then [] else byteCodesOfState state (limit - code.size) rest
 
 end EthLib.Execution.Network

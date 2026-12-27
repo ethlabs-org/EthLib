@@ -2305,6 +2305,10 @@ def bindings : List Binding := [
   ⟨"eth_check_partial_receipts", `EthLib.Execution.Network.checkPartialReceipts,
     "(gas_limits: bytes, block_gas_limit: int, receipts: bytes) -> bool",
     [`EthLib.Execution.Network.PartialReceiptsError], some "EthWireError"⟩,
+  ⟨"eth_check_cells", `EthLib.Execution.Network.Exports.checkCellsExport,
+    "(version: int, request: bytes, response: bytes, blob_counts: list[int]) -> bool",
+    [`EthLib.Execution.Network.EthError, `EthLib.Execution.Network.CellsError],
+    some "EthWireError"⟩,
   ⟨"eth_verify_cells", `EthLib.Execution.Network.Exports.verifyCellsExport,
     "(mask: bytes, groups: list[list[bytes]], " ++
       "transactions: list[tuple[list[bytes], list[bytes]]]) -> bool",
@@ -2406,6 +2410,10 @@ def bindings : List Binding := [
     "(name: str, config: dict[str, Any] | None, data: bytes) -> " ++
       "tuple[str | None, list[tuple[int, list[tuple[int, str, bytes, bytes]], str, bytes, " ++
       "list[tuple[int, bytes]]]]]",
+    [`EthLib.Consensus.History.EraError], some "EraError"⟩,
+  ⟨"era_check_boundary", `EthLib.Consensus.History.Exports.checkEraBoundaryOf,
+    "(name: str, config: dict[str, Any] | None, previous: bytes, current: bytes, " ++
+      "previous_index: int, current_index: int) -> bool",
     [`EthLib.Consensus.History.EraError], some "EraError"⟩,
   ⟨"snappy_decompress", `EthLib.Networking.Snappy.decompress,
     "(block: bytes) -> bytes",

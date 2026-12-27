@@ -199,6 +199,58 @@ theorem exists_mem_serveColumnsByRoot_of_held
   exact List.mem_flatMap.mpr ⟨identifier, Array.mem_toList_iff.mpr requested,
     List.mem_filterMap.mpr ⟨sidecar.index, Array.mem_toList_iff.mpr index, found⟩⟩
 
+/-- The roots and indices of the response are the requested pairs that the node holds, in order. -/
+theorem map_serveColumnsByRoot :
+    -- Read the block root and column index of each served sidecar.
+    (serveColumnsByRoot held rootRequest).map (fun sidecar => (sidecar.blockRoot, sidecar.index)) =
+      -- Read the pairs in request order, including repeated identifiers and indices.
+      (rootRequest.data.toList.flatMap fun identifier =>
+        identifier.columns.data.toList.map fun index => (identifier.blockRoot, index)).filter
+          -- Keep every pair for which the node holds a sidecar.
+          fun pair => held.any fun sidecar =>
+            decide (pair.1 = sidecar.blockRoot ∧ sidecar.index = pair.2) := by
+  rw [serveColumnsByRoot, List.map_flatMap, List.filter_flatMap]
+  apply List.flatMap_congr
+  intro id _
+  induction id.columns.data.toList with
+  | nil => rfl
+  | cons index rest ih =>
+    -- A successful lookup keeps one occurrence, even if several held sidecars match.
+    let wanted := fun s : ResponseSidecar => decide (id.blockRoot = s.blockRoot ∧ s.index = index)
+    have available : held.any wanted = (held.find? wanted).isSome := by
+      rw [Bool.eq_iff_iff, List.any_eq_true, List.find?_isSome]
+    simp only [List.filterMap_cons, List.map_cons, List.filter_cons]
+    unfold wanted at available
+    rw [available]
+    cases found : held.find? (fun s => decide (id.blockRoot = s.blockRoot ∧ s.index = index)) with
+    | none => exact ih
+    | some sidecar =>
+      have matched := List.find?_some found
+      have same : id.blockRoot = sidecar.blockRoot ∧ sidecar.index = index :=
+        of_decide_eq_true matched
+      simp only [Option.isSome_some, ↓reduceIte, List.map_cons, ih, List.cons.injEq,
+        Prod.mk.injEq, and_true]
+      exact ⟨same.1.symm, same.2⟩
+
+/-- The answer by root reaches the requested count exactly when the node holds every pair. -/
+theorem length_serveColumnsByRoot_eq_iff :
+    -- The response contains one sidecar per requested index, counting repetitions.
+    (serveColumnsByRoot held rootRequest).length = rootRequest.columnCount ↔
+      -- Each identifier has a held match for each of its indices.
+      ∀ identifier ∈ rootRequest.data, ∀ index ∈ identifier.columns.data,
+        ∃ sidecar ∈ held, identifier.blockRoot = sidecar.blockRoot ∧ sidecar.index = index := by
+  let pairs := rootRequest.data.toList.flatMap fun id =>
+    id.columns.data.toList.map fun index => (id.blockRoot, index)
+  have size : pairs.length =
+      (rootRequest.data.toList.map fun id => id.columns.data.size).sum := by
+    simp [pairs, List.length_flatMap]
+  rw [Validity.columnCount_eq]
+  -- Filtering keeps the full length exactly when it keeps every pair.
+  rw [← List.length_map (f := fun s : ResponseSidecar => (s.blockRoot, s.index)),
+    map_serveColumnsByRoot, ← size, List.length_filter_eq_length_iff]
+  simp [List.mem_flatMap, List.mem_map]
+  exact ⟨fun h id mem index => h index id mem, fun h index id mem => h id mem index⟩
+
 /-- The response is nonempty exactly when the node holds a requested sidecar. -/
 theorem serveColumnsByRoot_ne_nil_iff :
     -- The node serves at least one sidecar.

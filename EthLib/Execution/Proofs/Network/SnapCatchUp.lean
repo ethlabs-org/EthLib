@@ -442,4 +442,55 @@ theorem length_listsBeforeGap_pos_of_servesAccessLists
     (by simpa [available] using present)).not.mpr (by simp [available])
   simp [listsBeforeGap, nonempty]
 
+/-- An answer by the rule keeps as many lists as its length or the blocks before an unavailable one.
+
+Each available list of a requested block is assumed not to be the empty string itself. -/
+theorem length_listsBeforeGap_of_servesAccessLists
+    -- The available lists of the peer, by block hash, and the hashes of the request.
+    {stored : Hash32 → Option Encoded} {hashes : List Hash32}
+    -- No available list of a requested block is the empty string, which marks an absent list.
+    (present : ∀ hash ∈ hashes, ∀ entry, stored hash = some entry → entry.item ≠ .bytes .empty)
+    -- The answer is the entries of the request in order, possibly cut at the tail.
+    (served : servesAccessLists stored hashes lists = true) :
+    -- The kept entries number the answer length or the blocks before an unavailable list, if fewer.
+    (listsBeforeGap lists).length =
+      min lists.length (hashes.findIdx fun hash => (stored hash).isNone) := by
+  -- An answer by the rule is the first entries of the full answer.
+  have cut := List.prefix_iff_eq_take.mp (List.isPrefixOf_iff_prefix.mp served)
+  conv_lhs => rw [listsBeforeGap, cut, ← List.take_takeWhile, List.length_take]
+  congr 1
+  -- Over the full answer, the kept entries are those before the first absent list.
+  clear cut served
+  rw [accessListsWanted, List.takeWhile_map, List.length_map, List.takeWhile_eq_take_findIdx_not,
+    List.length_take, Nat.min_eq_left List.findIdx_le_length]
+  induction hashes with
+  | nil => rfl
+  | cons hash rest ih =>
+    have later := ih fun other member => present other (List.mem_cons_of_mem _ member)
+    cases found : stored hash with
+    | none => simp [List.findIdx_cons, accessListEntry, found]
+    | some entry =>
+      simpa [List.findIdx_cons, accessListEntry, found,
+        present hash List.mem_cons_self entry found] using later
+
+/-- An accepted answer by the rule counts its length or the blocks before an unavailable list.
+
+Each available list of a requested block is assumed not to be the empty string itself. -/
+theorem catchUp_count_of_servesAccessLists
+    -- The available lists by block hash, the request, and the result of the catch-up.
+    {stored : Hash32 → Option Encoded} {hashes : List Hash32} {next : State} {count : Nat}
+    -- No available list of a requested block is the empty string, which marks an absent list.
+    (present : ∀ hash ∈ hashes, ∀ entry, stored hash = some entry → entry.item ≠ .bytes .empty)
+    -- The answer follows the rule for the request.
+    (served : servesAccessLists stored hashes lists = true)
+    -- The node accepts the answer, and applies `count` lists to reach `next`.
+    (accepted : catchUp state expected lists = .ok (next, count)) :
+    -- The count is the answer length or the blocks before an unavailable list, if fewer.
+    count = min lists.length (hashes.findIdx fun hash => (stored hash).isNone) := by
+  -- The returned count is the number of entries decoded before the first absent list.
+  simp only [catchUp, bind_ok_iff, ensure_ok_iff, pure, Except.pure, Except.ok.injEq,
+    Prod.mk.injEq, exists_and_left, exists_const] at accepted
+  obtain ⟨_, bals, decoded, _, rfl⟩ := accepted
+  rw [mapM_ok_length decoded, length_listsBeforeGap_of_servesAccessLists present served]
+
 end EthLib.Execution.Network
