@@ -930,6 +930,14 @@ def keccak512 (msg : ByteArray) : Vector UInt8 DIGEST_LEN_512 :=
     (Id.run (Internal.spongeAbsorb (fun S => pure (keccakF S)) RATE_512 0x01 msg.size
       (Internal.laneAt msg)))
 
+/-! ## Incremental hashing
+
+A hasher absorbs a message in pieces, for a digest of all the pieces so far.
+
+It keeps the state after the whole blocks, and the bytes of the block not yet full.
+
+The digest pads those bytes and absorbs the last block, without changing the hasher. -/
+
 /-- A Keccak-256 hasher: the state after the whole blocks so far, and the bytes after them. -/
 structure Hasher256 where
   /-- The state after every whole block so far. -/
