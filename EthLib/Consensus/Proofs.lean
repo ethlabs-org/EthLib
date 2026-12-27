@@ -50,6 +50,9 @@ public import EthLib.Consensus.Proofs.CoreEntryProgress
 public import EthLib.Consensus.Proofs.CoreDisplacementOrder
 public import EthLib.Consensus.Proofs.CoreBalanceFirst
 public import EthLib.Consensus.Proofs.CoreEntryRules
+public import EthLib.Consensus.Proofs.OrbitSeats
+public import EthLib.Consensus.Proofs.OrbitSeatChance
+public import EthLib.Consensus.Proofs.OrbitExpectedPay
 public import EthLib.Consensus.Proofs.CoreRank
 public import EthLib.Consensus.Proofs.CoreEntryStep
 public import EthLib.Consensus.Proofs.UpgradeAttestingSets
