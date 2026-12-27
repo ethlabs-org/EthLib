@@ -9,7 +9,9 @@ It is written for pq-orbit-swarm task 358.
 
 Its states are on the mainnet preset, at Heze or at PQ, with draws queried for epoch 5.
 
-Their one validator is active, unslashed and at the Electra cap.
+Their one validator is active and unslashed.
+
+It is at the Electra cap, or at the PQ cap in `old_atCap_false`.
 
 Every stored attesting set of theirs is the empty set of epoch 5.
 
@@ -31,9 +33,10 @@ macro "fill0" : tactic => `(tactic| first
     | exact .ofVector (Vector.replicate _ default)
     | exact ⟨Vector.replicate _ default⟩
     | exact Vector.replicate _ default
+    -- The empty list is within the limit of every fork, if there is one.
+    | exact ⟨#[], Serialization.Ssz.withinBound_zero _⟩
+    | exact .ofData #[] (Serialization.Ssz.withinBound_zero _)
     | exact ⟨#[], by simp⟩
-    | exact ⟨#[], fun _ => by simp⟩
-    | exact .ofData #[] fun _ => by simp
     | exact ⟨#[]⟩
     | exact .ofVector (Vector.replicate _ ⟨default, ⟨default, default, default⟩, default⟩)
     | exact fun h => absurd h.2 (by decide)
@@ -57,22 +60,33 @@ noncomputable def anyState (preset : Preset) (fork : Fork) (late : .glamsterdam 
 
 /-- An active, unslashed validator with an effective balance `balance`. -/
 def activeAt (balance : Gwei) : Validator :=
-  ⟨⟨Vector.replicate 48 7⟩, Vector.replicate 32 2, balance, false, 0, 0, FAR_FUTURE_EPOCH,
-    FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey⟩
+  { pubkey := ⟨Vector.replicate 48 7⟩
+    withdrawalCredentials := Vector.replicate 32 2
+    effectiveBalance := balance
+    slashed := false
+    activationEligibilityEpoch := 0
+    activationEpoch := 0
+    exitEpoch := FAR_FUTURE_EPOCH
+    withdrawableEpoch := FAR_FUTURE_EPOCH
+    xmssPubkey := Validator.zeroKey
+    vrfRoot := Validator.zeroKey }
 
 /-- A mainnet state with the registry `registry`, whose stored attesting sets are all empty at 5. -/
 noncomputable def drawState (fork : Fork) (late : .glamsterdam ≤ fork)
     (registry : Array Validator) : BeaconState Preset.mainnet fork :=
   { anyState Preset.mainnet fork late with
-    validators := .ofData registry fun before =>
-      absurd (Nat.lt_of_lt_of_le before late) (Nat.lt_irrefl _)
+    -- From Gloas the registry has no limit.
+    validators := .ofData registry (by
+      simp [Serialization.Ssz.forkLimit, late, Serialization.Ssz.withinBound])
     attestingSets := fun _ => Vector.replicate _ (AttestingSet.empty 5) }
 
 /-- The validator at the Electra cap. -/
 def electraV : Validator := activeAt Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA
 
-/-- The validator at the PQ cap, which is the Electra cap since spec c49bb00df. -/
-def pqV : Validator := activeAt Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA
+/-- A validator at the PQ cap, 8,192 ETH, which is also its own maximum. -/
+def pqV : Validator :=
+  { activeAt Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR with
+    maxEffectiveBalance := Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR }
 
 /-- The PQ state with `electraV`. -/
 noncomputable abbrev pqState := drawState .pq (by decide) #[electraV]
@@ -111,7 +125,7 @@ theorem pq_not_ends (registry : Array Validator) :
 /-- At Heze the same registry draws: `electraV` is active and at the cap. -/
 theorem heze_ends : SyncDrawEnds hezeState 5 := by
   have data : hezeState.validators.data = #[electraV] := rfl
-  refine SyncDrawEnds.of_atCap (by unfold DrawFits; decide) ?_ (fun pq => absurd pq (by decide))
+  refine SyncDrawEnds.of_atCap (drawFits_presets _).1 ?_ (fun pq => absurd pq (by decide))
     (AttestingSetsInRange.of_lt (by decide) _) ⟨0, electraV, by simp [data], ?_, by decide⟩
     (by simp [data]) (by simp [data]; decide)
   · intro validator member
@@ -149,7 +163,7 @@ theorem old_atCap_false :
       SyncDrawEnds state epoch := by
   intro old
   have data : (drawState .pq (by decide) #[pqV]).validators.data = #[pqV] := rfl
-  refine pq_not_ends #[pqV] (old _ 5 (by unfold DrawFits; decide) ?_
+  refine pq_not_ends #[pqV] (old _ 5 (drawFits_presets _).1 ?_
     ⟨pqV, by simp [data], by decide, by decide⟩ (by simp [data]) (by simp [data]; decide))
   intro validator member
   simp [data] at member
