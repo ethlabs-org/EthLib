@@ -908,6 +908,64 @@ def IsVoteData (payloadVote : Slot → UInt64) (state : BeaconState preset fork)
     data.source = state.currentJustifiedCheckpoint ∧ data.target.epoch = getCurrentEpoch state ∧
     getBlockRoot state (getCurrentEpoch state) = .ok data.target.root
 
+/-- From PQ, each honest voter of the gap has a signature of its vote that verifies.
+
+It does not say who made the signature.
+
+It is the premise `xmssVotes` of `exists_honestBlock_gathersVotesPq`. -/
+def HonestVotesVerify (config : Config) (honest : Finset ValidatorIndex)
+    (payloadVote : Slot → UInt64) (gap : Nat) (state : BeaconState preset .pq) : Prop :=
+  ∀ (slot : Slot) (index : CommitteeIndex) (members : Array ValidatorIndex)
+    (member : ValidatorIndex),
+    computeEpochAtSlot preset slot = getCurrentEpoch state → slot < state.slot →
+    state.slot.toNat ≤ slot.toNat + gap →
+    index < getCommitteeCountPerSlot state (getCurrentEpoch state) →
+    getBeaconCommittee state slot index = .ok members → member ∈ members → member ∈ honest →
+    ∀ root, IsVoteRoot config payloadVote state slot 0 root → ∃ signature,
+      leanXmssVerify (getValidatorXmssPubkey state (by decide) member)
+        (pqSigningMessage root) signature = true
+
+/-- From PQ, each honest voter of the gap signs its vote with its registered key.
+
+It holds the seed of the key, and its signer returns a signature of the vote at some leaf. -/
+def HonestVotersSign (config : Config) (honest : Finset ValidatorIndex)
+    (payloadVote : Slot → UInt64) (gap : Nat) (state : BeaconState preset .pq) : Prop :=
+  ∀ (slot : Slot) (index : CommitteeIndex) (members : Array ValidatorIndex)
+    (member : ValidatorIndex),
+    computeEpochAtSlot preset slot = getCurrentEpoch state → slot < state.slot →
+    state.slot.toNat ≤ slot.toNat + gap →
+    index < getCommitteeCountPerSlot state (getCurrentEpoch state) →
+    getBeaconCommittee state slot index = .ok members → member ∈ members → member ∈ honest →
+    ∃ (leaves : Cryptography.Xmss.SingleTree.KeyLeaves) (privkey : Bytes32),
+      bytesOfVector (getValidatorXmssPubkey state (by decide) member) =
+          Cryptography.Xmss.SingleTree.encodePublicKey
+            (Cryptography.Xmss.SingleTree.publicKey privkey leaves) ∧
+        -- The signer reads only the signing domain from the state.
+        ∀ data, IsVoteData payloadVote state slot data → ∃ (leafIndex : UInt64) (signature : _),
+          getAttestationXmssSignature config state (by decide) data leaves privkey leafIndex =
+            .ok signature
+
+/-- When the honest voters of the gap sign with their registered keys, their votes verify. -/
+theorem HonestVotersSign.votesVerify {honest : Finset ValidatorIndex}
+    {payloadVote : Slot → UInt64} {gap : Nat} {state : BeaconState preset .pq}
+    (signs : HonestVotersSign config honest payloadVote gap state) :
+    HonestVotesVerify config honest payloadVote gap state := by
+  intro slot index members member epoch before within below committeeOk seat isHonest root voteRoot
+  obtain ⟨leaves, privkey, registered, signer⟩ :=
+    signs slot index members member epoch before within below committeeOk seat isHonest
+  obtain ⟨data, domain, atSlot, payload, head, source, target, targetRoot, domained, rooted⟩ :=
+    voteRoot
+  simp only [show Fork.glamsterdam ≤ Fork.pq from by decide, ↓reduceIte] at payload
+  obtain ⟨leafIndex, signature, signed⟩ :=
+    signer data ⟨atSlot, payload, head, source, target, targetRoot⟩
+  obtain ⟨root', rootOf, verifies⟩ :=
+    getAttestationXmssSignature_verifies (by decide) rfl rfl registered signed
+  -- The signature verifies on the signing root of the data, which is the root of the vote.
+  have same : root' = root := by
+    simpa [signingRootAtEpoch, domained, rooted, bind, Except.bind, Except.mapError] using
+      rootOf.symm
+  exact ⟨signature, same ▸ verifies⟩
+
 /-- From PQ, the collector admits a single whose attester signed its data with the registered key.
 
 Its committee position is below the count of its slot, and that committee holds the attester.
@@ -981,6 +1039,7 @@ The conditions are those of `exists_honestBlock_gathersVotes`, with these for PQ
 - The signature cap is within the attesters of one slot.
 - The proposer holds its registered leanXMSS key, and the honest signer finds its signature.
 - The leanXMSS signature of each honest voter of the gap on its vote verifies, an assumption.
+  It follows when the voters sign with their registered keys (`HonestVotersSign.votesVerify`).
 
 Then a block of the proposer passes the step of a run, with the signature and state-root checks.
 

@@ -148,7 +148,9 @@ structure PqProposalConditions (config : Config) (honest : Finset ValidatorIndex
 
 /-- An honest proposal at PQ gathers the votes of the honest voters of the gap outside the orbit.
 
-The honest vote data of the epoch must not collide under `hash_tree_root`. -/
+The honest vote data of the epoch must not collide under `hash_tree_root`.
+
+`PqProposalConditions` asks that the honest votes verify (`HonestVotersSign.votesVerify`). -/
 theorem exists_honestBlock_gathersCoreVotes [LawfulSszType (BeaconBlockBody preset .pq)]
     [LawfulSszProjection (BeaconState preset .pq)] [NeZero preset.SYNC_COMMITTEE_SIZE.toNat]
     {gap : Nat}
@@ -200,7 +202,9 @@ Each proposal is that of `exists_honestBlock_gathersCoreVotes`.
 
 The voters that count are the honest validators outside the orbit of the epoch.
 
-At each slot of a proposal the state meets `PqProposalConditions`, and no vote data collide. -/
+At each slot of a proposal the state meets `PqProposalConditions`, and no vote data collide.
+
+`HonestVotersSign.votesVerify` gives the condition on the votes, for voters that sign them. -/
 theorem exists_epochStagePq [LawfulSszType (BeaconBlockBody preset .pq)]
     [LawfulSszProjection (BeaconState preset .pq)] [NeZero preset.SYNC_COMMITTEE_SIZE.toNat]
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
@@ -415,6 +419,8 @@ The specification's fork choice rejects such blocks during the EIP-8560 pause.
 The honest continuation starts at `x`.
 
 Every slot of `e + 1` and `e + 2` but the last of each has a proposal after it, within the gap.
+
+`plausible_liveness_pq_of_votersSign` is the form for validators that sign with their own keys.
 
 Take an honest run from `x` with blocks only at the slots of proposals.
 
@@ -755,5 +761,131 @@ theorem plausible_liveness_pq
         coreTargetQuorum_of_counted
           (justificationTargetIndices_ok_of_advance (show Fork.altair ≤ Fork.pq by decide) ok2
             lastZ2 lateZ2) counted2Ok quorum2⟩
+
+open Classical in
+/-- **Plausible liveness from PQ, for honest validators that sign with their registered keys.**
+
+It is `plausible_liveness_pq` for validators that hold their own keys, and has its conclusion.
+
+Each honest voter holds the seed of its registered key, and its signer returns a signature.
+
+So no premise asks that a signature of an honest vote verifies. -/
+theorem plausible_liveness_pq_of_votersSign
+    [∀ fork, LawfulSszProjection (BeaconState preset fork)]
+    [∀ fork, LawfulSszType (BeaconBlockBody preset fork)]
+    [NeZero preset.SYNC_COMMITTEE_SIZE.toNat]
+    -- The seed lookahead plus two is below the number of RANDAO mixes kept.
+    (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    -- The slots of a voting period on the deposit contract fit in 64 bits.
+    (periodFits :
+      preset.EPOCHS_PER_ETH1_VOTING_PERIOD.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
+    -- The buffer of block roots reaches the previous epoch.
+    (roots : preset.RootsReachPreviousEpoch)
+    -- That buffer holds two epochs.
+    (gloasRoots : 2 * preset.SLOTS_PER_EPOCH.toNat ≤ preset.SLOTS_PER_HISTORICAL_ROOT.toNat)
+    -- An increment of effective balance is not zero.
+    (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
+    -- The increment times the base reward factor fits in 64 bits.
+    (scaled : preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
+    -- The increment is at most the largest effective balance.
+    (incrementLe : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ preset.largestEffectiveBalance)
+    -- A vote may enter a block one slot later.
+    (inclusion : preset.MIN_ATTESTATION_INCLUSION_DELAY.toNat ≤ 1)
+    -- A slot has at least one committee position.
+    (committeesPositive : 0 < preset.MAX_COMMITTEES_PER_SLOT)
+    -- The signature cap of a block is at most the seats of the committees of one slot.
+    (signatureBudget : preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ≤
+      preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat)
+    -- The base reward curve has room.
+    (wide : preset.baseRewardCeilingAt .pq * 2 ^ 26 < 2 ^ 64)
+    -- The least seed lookahead plus one is at most the greatest.
+    (seedLookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- The caps on effective balances are in order.
+    (caps : CapOrder preset)
+    -- A run that crosses Izar needs Electra's largest effective balance to be at most Izar's.
+    (order : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    {g : ForkedBeaconState preset} {x : BeaconState preset .pq}
+    -- A run leads from `g` to the PQ state `x`.
+    (shared : Run config .bls g ⟨.pq, x⟩)
+    -- The state `g` is a genesis state.
+    (genesis : Genesis (config := config) (checks := .bls) g)
+    -- The epoch of `x` is not the first.
+    (late : 1 ≤ (getCurrentEpoch x).toNat)
+    {honest : Finset ValidatorIndex} {payloadVote : Slot → UInt64}
+    {key : ValidatorIndex → Signatures.SecretKey}
+    -- No honest validator is slashed at `x`.
+    (unslashed : ∀ i ∈ honest, (x.validators.data[i.toNat]?).map (·.slashed) = some false)
+    {old : Set (ValidatorIndex × AttestationData)}
+    -- The old votes make no honest validator slashable.
+    (safe : ∀ i ∈ honest, ¬SlashableIn old i)
+    -- No old vote of an honest validator is ahead of `x`.
+    (fresh : ∀ i ∈ honest, ∀ data, (i, data) ∈ old →
+      data.source.epoch ≤ x.currentJustifiedCheckpoint.epoch ∧
+        data.target.epoch ≤ getCurrentEpoch x)
+    {proposals : Set Slot} {gap : Nat}
+    -- Every slot of the next two epochs but the last of each has a proposal within the gap.
+    (covered : ∀ slot : Slot,
+      (getCurrentEpoch x).toNat < (computeEpochAtSlot preset slot).toNat →
+      (computeEpochAtSlot preset slot).toNat ≤ (getCurrentEpoch x).toNat + 2 →
+      (slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat ≠ 0 →
+      ∃ proposal ∈ proposals, slot < proposal ∧
+        computeEpochAtSlot preset proposal = computeEpochAtSlot preset slot ∧
+        proposal.toNat ≤ slot.toNat + gap)
+    -- Take an honest run from `x` with blocks only at proposal slots, up to two epochs later.
+    (continuation : ∀ (t : BeaconState preset .pq) (run : Run config .bls ⟨.pq, x⟩ ⟨.pq, t⟩),
+      run.Honest config honest payloadVote key → run.BlocksAt proposals →
+      (getCurrentEpoch t).toNat ≤ (getCurrentEpoch x).toNat + 2 →
+      -- Suppose that, at a proposal after the latest block, the honest votes of the gap verify.
+      (t.slot ∈ proposals → t.latestBlockHeader.slot < t.slot →
+        HonestVotesVerify config honest payloadVote gap t) →
+        -- Then the state meets the conditions of `plausible_liveness_pq`.
+        ContinuationConditionsPq config honest payloadVote key proposals gap t)
+    -- At each such proposal, the honest voters of the gap sign with their registered keys.
+    (voters : ∀ (t : BeaconState preset .pq) (run : Run config .bls ⟨.pq, x⟩ ⟨.pq, t⟩),
+      run.Honest config honest payloadVote key → run.BlocksAt proposals →
+      (getCurrentEpoch t).toNat ≤ (getCurrentEpoch x).toNat + 2 →
+      t.slot ∈ proposals → t.latestBlockHeader.slot < t.slot →
+        HonestVotersSign config honest payloadVote gap t)
+    -- The honest core quorum, at the last slots of `e + 1` and `e + 2` only.
+    --
+    -- Without the committees of that slot, the honest core members hold two thirds of its stake.
+    (quorum : ∀ (t : BeaconState preset .pq) (run : Run config .bls ⟨.pq, x⟩ ⟨.pq, t⟩),
+      run.Honest config honest payloadVote key → run.BlocksAt proposals →
+      (getCurrentEpoch x).toNat < (getCurrentEpoch t).toNat →
+      (getCurrentEpoch t).toNat ≤ (getCurrentEpoch x).toNat + 2 →
+      (t.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
+      ∀ (attestingSet : AttestingSet preset),
+        getAttestingSet t (by decide) (getCurrentEpoch t) = .ok attestingSet →
+      ∀ committees : List (Array ValidatorIndex), (List.range
+          (getCommitteeCountPerSlot t (getCurrentEpoch t)).toNat).mapM
+        (fun position => getBeaconCommittee t t.slot position.toUInt64) = .ok committees →
+      2 * stake (fun index => balanceAt t index.toNat) attestingSet.core.data.toList.toFinset ≤
+        3 * stake (fun index => balanceAt t index.toNat)
+          (honest.filter (· ∈ attestingSet.core.data) \
+            (committees.flatMap Array.toList).toFinset)) :
+    -- An honest run from `x` finalizes the next epoch.
+    --
+    -- The old votes and those of the run give no slashable pair for an honest validator.
+    (∃ (y : ForkedBeaconState preset) (run : Run config .bls ⟨.pq, x⟩ y),
+      run.Honest config honest payloadVote key ∧ (∀ vote ∈ run.votes, vote.1 ∈ honest) ∧
+      y.state.finalizedCheckpoint.epoch.toNat = (getCurrentEpoch x).toNat + 1 ∧
+      x.currentJustifiedCheckpoint.epoch < y.state.finalizedCheckpoint.epoch ∧
+      (∀ i ∈ honest, ¬SlashableIn (old ∪ run.votes) i) ∧
+      ∀ k ∈ [1, 2], ∃ (z : ForkedBeaconState preset) (start : Run config .bls ⟨.pq, x⟩ z)
+        (rest : Run config .bls z y), start.append rest = run ∧
+        start.Honest config honest payloadVote key ∧
+        (getCurrentEpoch z.state).toNat = (getCurrentEpoch x).toNat + k ∧
+        (z.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 ∧ CoreTargetQuorum z) ∨
+    -- Or an honest run from `x` reaches a state with a collision of vote data.
+    --
+    -- The vote data of two earlier slots of its epoch differ but have the same hash tree root.
+    ∃ (t : BeaconState preset .pq) (run : Run config .bls ⟨.pq, x⟩ ⟨.pq, t⟩),
+      run.Honest config honest payloadVote key ∧ VoteDataCollide payloadVote t := by
+  exact plausible_liveness_pq apart periodFits roots gloasRoots increment scaled incrementLe
+    inclusion committeesPositive signatureBudget wide seedLookahead caps order shared genesis late
+    unslashed safe fresh covered
+    (fun t run honestRun blocksRun high => continuation t run honestRun blocksRun high
+      fun proposed fresh' =>
+        (voters t run honestRun blocksRun high proposed fresh').votesVerify) quorum
 
 end EthLib.Consensus
