@@ -992,10 +992,10 @@ Mainnet and minimal meet all of these but the first.
 The `PqRing` and `KernelControls` targets hold review files.
 CI builds neither, and no file of the library, the proofs or the exports imports them.
 
-16 of the 46 `PqRing` files do not build.
+12 of the 46 `PqRing` files do not build.
 Do not cite a result from them until they build again.
 
-Ten fail on their own:
+Nine fail on their own:
 
 | File | First error | Cause |
 | --- | --- | --- |
@@ -1004,7 +1004,6 @@ Ten fail on their own:
 | `CoreEntryProgressControl` | line 44: the same | old record |
 | `RegistryQControl` | line 43: the same | old record |
 | `TargetExitControl` | line 94: the same | old record |
-| `DrawSyncControl` | line 56: invalid projection | old list bound; then the old record |
 | `RegistryElectraControl` | line 41: application type mismatch | old list bound; then the old record |
 | `RetainedGain` | line 34: `subst` failed | `applyDeltas_eq_ok_iff` has two more conjuncts; then the old cap |
 | `EntryCreditControl` | line 57: application type mismatch | the ranks are written for the old cap |
@@ -1016,16 +1015,13 @@ Ten fail on their own:
 
 The first two changes are older than that merge.
 
-Six fail because they import one of the ten.
+Three fail because they import one of the nine.
 Their own errors are not known:
 
 | File | Failing import |
 | --- | --- |
 | `CandidateDecayControl` | `TargetExitControl` |
 | `CrossingReplayControl` | `BoundaryControl` |
-| `DrawPtcControl` | `DrawSyncControl` |
-| `HeadWeakSlashedControl` | `DrawSyncControl` |
-| `OpeningSurplusControl` | `DrawSyncControl` |
 | `RegistryElectraPqControl` | `RegistryElectraControl` |
 
 The 14 files that covered only the two-step upgrade, or a rule that no longer holds, are removed.
