@@ -47,6 +47,13 @@ With the preset's caps in order (`CapOrder`), which these theorems assume, a run
 - Added: `Run.openingSweepExcessAt_eq_zero`, in `Consensus/Proofs/HonestCoreQuorumRiseFall.lean`. From Izar, under `CapOrder`, no position of a run from genesis has a sweep excess.
 - Removed: `StakeFall.registrySweepExcess`, in `Consensus/Proofs/StakeFall/Opening.lean`, which nothing uses now.
 
+### Removed: the largest credit that a block's flags pay
+
+The first form of the honest core quorum charged a block the most that its attestation flags could pay.
+The margin now charges the rewards that blocks do pay, inside the bound on credits, and nothing used the older count.
+
+- Removed from `Consensus/Proofs/HonestCoreQuorumRiseFall.lean`: `FlagPaid`, `flagCredit`, `flagPaid_bddAbove`, `credit_le_flagCredit`, `stepFlagCredit`, `stepWhistleblower`, `stepBlockCredit`, `blockCredits`, `blockFlagCredits`, `blockWhistleblower`, `blockCredits_eq`, `slashedAt`, `newlySlashedStake` and `newlySlashed_card_add`. Use `Run.blockRewardCredits_le_price` and `Run.slashingRewards_le` for what the blocks of a run pay.
+
 ### Removed: the separate price of a core's flag credits
 
 `flagCreditsWithin_of_orbit` priced the attestation rewards that blocks can pay in the two epochs after a state.
