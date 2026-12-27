@@ -18,6 +18,7 @@ The guide signs preferences with an Izar state (`izar/validator.md` line 266 at 
 The theorem is more general, since signing reads only the genesis validators root of the state.
 
 - Added: `getAttestationXmssSignature_verifies`, `isValidForkSignatureAtSlot_getPayloadAttestationMessageXmssSignature`, `isValidProposerPreferencesSignature_of_xmssSign` and `verifyExecutionPayloadBidSignature_of_xmssSign`, in `Consensus/Proofs/HonestXmssSigner.lean`. Each has the premise `chain`, that the two states have the same genesis validators root. The first two also ask for the same fork version at the epoch (`version`), and the bid theorem for `scheduled`, as its BLS form does.
+- Added: `validateSingleAttestationPq_eq_accept_of_xmssSign`, `validatePayloadAttestationMessage_eq_accept_of_xmssSign`, `validateProposerPreferences_eq_accept_of_xmssSign` and `validateExecutionPayloadBid_eq_accept_of_xmssSign`, in `Proofs/Gossip/HonestXmss.lean`. Gossip accepts an honest message exactly when its other checks pass, with no premise that the signature is valid.
 - Added: `Run.versionAt_currentEpoch_of_genesis`, in `Proofs/Transition/OnForkSchedule.lean`. It gives `scheduled` for a bid of the current epoch on a run from genesis.
 - Unchanged: the statement of `honestXmssBlockSignature_of_getBlockXmssSignature`.
 
