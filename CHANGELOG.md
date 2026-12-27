@@ -7,6 +7,23 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Changed: fast confirmation assumes less about epochs without blocks
+
+The headlines from PQ assumed `HeldHeadAdvanceInputs`: conditions under which every state that an honest store holds can pass empty epochs up to the horizon.
+The proof only needs an up-to-date honest node to take its head's state through the next two epochs, so they now assume that.
+
+**What to change.** Pass `headsAdvance : HonestHeadsAdvance horizon limit` in place of `heldAdvance`.
+`Execution.confirmedWalk_end_on_honest_heads_pq` and its `_of_genesisRoom` form also lose their explicit premises `projection`, `orbit` and `activationIncrement`.
+The mainnet and minimal forms never took those three.
+`HeldHeadAdvanceInputs.honestHeadsAdvance` gives the new premise from the old one.
+
+- Added: `HonestHeadsAdvance`, with `HonestHeadsAdvance.shufflingSourcesAdvance`, `HonestHeadsAdvance.receiverCommitteeWindowsRead` and `HonestHeadsAdvance.callerWindowCounts`, in `Consensus/Proofs/ForkChoice/FastConfirmation/HonestHeadsAdvance.lean`.
+- Changed: the headlines from PQ in `FastConfirmationSafety.lean` and `FastConfirmationUncharged.lean`, except the `windowsRead` forms, take it.
+- Changed: `ReceiverCommitteeWindowsRead` asks only where the receiver's store holds the parent block at its root. The premise `windowsRead` asks less through it.
+- Changed: `counts`, in the `windowsRead` forms, `Execution.callInvariant_of_run`, `Execution.segmentMembers_cover_of_run`, `Execution.confirmedRoot_covers`, `Execution.confirmedRoot_covers_of_lt_pq` and `StepCtx`, is `CallerWindowCounts u limit`. It asks only for the caller's own head above a parent that its store holds, while the caller is up to date.
+- Added: `Store.Reachable.registryWithinLimit_of_processSlots` and `Store.ForwardReachableWith.source_advances_of_child`, in `CallerWindows.lean`.
+- Removed: `HeldHeadAdvanceInputs.shufflingSourcesAdvance`, `HeldHeadAdvanceInputs.receiverCommitteeWindowsRead` and `HeldHeadAdvanceInputs.nearWindowCounts`, with the files `ReceiverWindowsRead.lean` and `CallerSourcesAdvance.lean`. Use the `HonestHeadsAdvance` forms.
+
 ### Changed: fast confirmation proves that honest validators stay unslashed
 
 The headline theorems of fast confirmation assumed that no honest store counts a state where an honest validator is slashed.
@@ -461,12 +478,12 @@ The new headlines from PQ imply the old ones, and their conclusions are the same
 ### Changed: the mainnet and minimal fast confirmation headlines ask for no network setting
 
 They assumed facts about the preset and the configuration that `scheduled` gives.
-They now ask only about the anchor, the run, the calls and the chain parameters of `heldAdvance`.
+They now ask only about the anchor, the run and the calls.
 The new headlines imply the old ones, and their conclusions are the same.
 
 - Changed: the mainnet and minimal headlines from PQ, charged and uncharged, lose `fit`, `exitWindow`, `ring`, `long`, `parameters`, `half`, `maxAligned`, `increment`, `band`, `delay`, `caps`, `activation` and `scoreFits`.
 - Changed: these headlines take `delaySmall` in place of `fits : DelayFits …`. It is `Δ < 9000` milliseconds on mainnet and `Δ < 4500` on minimal.
-- Changed: `projection`, `orbit` and `activationIncrement` move from `HeldHeadAdvanceInputs` to `HeldHeadAdvanceSetting`. The headlines at every preset that take `heldAdvance` ask for them as premises of their own.
+- Changed: `projection`, `orbit` and `activationIncrement` move from `HeldHeadAdvanceInputs` to `HeldHeadAdvanceSetting`.
 - Added: `delayFits_of_lt`, `Config.ScheduledFrom.delayFits_mainnet` and `Config.ScheduledFrom.delayFits_minimal` prove `DelayFits` from such a bound.
 
 ### Changed: only a window that holds a whole epoch pays the source window reserve

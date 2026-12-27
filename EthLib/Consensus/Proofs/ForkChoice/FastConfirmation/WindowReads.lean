@@ -26,11 +26,7 @@ So every window of a known head reads, once each behind source advances.
 
 That is `ShufflingSourcesAdvance`, an input of the readers of a window.
 
-From PQ `HeldHeadAdvanceInputs.shufflingSourcesAdvance` supplies it.
-
-That theorem takes `forkWindow`, PQ, an honest member and a time up to the limit.
-
-It also needs the epoch of the window's last slot within the horizon.
+From PQ `HonestHeadsAdvance.shufflingSourcesAdvance` supplies it for the head of an honest store.
 -/
 
 @[expose] public section
@@ -103,15 +99,9 @@ From PQ, processing that state to the epoch's start succeeds.
 
 From PQ its registry also stays within the limit.
 
-`HeldHeadAdvanceInputs.shufflingSourcesAdvance` proves it from PQ, given `forkWindow`.
+`HonestHeadsAdvance.shufflingSourcesAdvance` proves it from PQ, for the head of an honest store.
 
-It covers an honest store held at a time up to the limit, on a window within the horizon.
-
-That proof is conditional on the open fields of `HeldHeadAdvanceInputs`.
-
-They are `floor`, `draws`, `anchorChain`, `depositBudget`, `charged` and `epochsOpen`.
-
-It also rests on `conditions`, proved only on mainnet for one choice of the chain's parameters. -/
+The window ends there at most two epochs after a block at or below the head. -/
 def ShufflingSourcesAdvance (store : Store preset fork) (config : Config) (head : Root)
     (first last : Slot) : Prop :=
   ∀ slot, first ≤ slot → slot ≤ last → ∀ (ancestor : ForkChoiceNode) source start,

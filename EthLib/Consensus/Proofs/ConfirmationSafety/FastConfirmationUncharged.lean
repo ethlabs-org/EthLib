@@ -408,11 +408,8 @@ theorem Execution.confirmedWalk_mainnet_windowsRead_uncharged
     (reference : ∃ x ∈ J, ∃ m, ∃ ref finish : Slot, limit ≤ T m ∧ Ready m x ∧
       (S m x).getCurrentSlot config = .ok ref ∧ subChecked ref 1 = .ok finish)
     {u : ValidatorIndex} (caller : u ∈ J)
-    -- An assumption on the run: the caller's shuffling sources advance through each near window.
-    --
-    -- It is asked only for a parent at or after the slot of the anchor block.
-    (counts : ∀ parentRoot parent n callerHead, anchorBlock.slot ≤ parent.slot →
-      NearWindowCounts (e := e) parentRoot parent u n callerHead limit)
+    -- An assumption on the run: the caller's head advances through each near receiver's window.
+    (counts : CallerWindowCounts (e := e) u limit)
     {events : List ℕ} {firstSlot : Slot}
     -- An assumption on the run: the first slot's epoch is after the epoch of the anchor state.
     (anchorEpochBefore : getCurrentEpoch anchorState < computeEpochAtSlot Preset.mainnet firstSlot)
@@ -484,7 +481,6 @@ It follows from the charged form at margin `0`. -/
 theorem Execution.confirmedWalk_mainnet_uncharged [DecidablePred (· ∈ J)]
     {Δ limit : ℕ} {horizon : Epoch} {anchor : Store Preset.mainnet fork}
     {g : ForkedBeaconState Preset.mainnet}
-    {start : RunStart} {step : BlockStep} {limits : BlockLimits} {budget epochs lastEpoch : ℕ}
     -- A configuration that is mainnet with a finite, ordered fork schedule.
     (scheduled : config.ScheduledFrom Config.mainnet)
     -- PQ and every later fork.
@@ -529,9 +525,8 @@ theorem Execution.confirmedWalk_mainnet_uncharged [DecidablePred (· ∈ J)]
     -- From PQ the total is the balance of the core.
     (byzantine : ByzantineCountedStake (e := e) anchor.justifiedCheckpoint.epoch 0 limit)
     (included : TargetIncluded (e := e) limit)
-    -- An assumption on the run: held honest states advance through the epochs up to the horizon.
-    (heldAdvance : HeldHeadAdvanceInputs (e := e) start step limits budget epochs lastEpoch horizon
-      limit)
+    -- An assumption on the run: up-to-date honest heads advance through two epochs without blocks.
+    (headsAdvance : HonestHeadsAdvance (e := e) horizon limit)
     -- An honest store is up to date at or after the limit, and its slot has a checked predecessor.
     (reference : ∃ x ∈ J, ∃ m, ∃ ref finish : Slot, limit ≤ T m ∧ Ready m x ∧
       (S m x).getCurrentSlot config = .ok ref ∧ subChecked ref 1 = .ok finish)
@@ -585,7 +580,7 @@ theorem Execution.confirmedWalk_mainnet_uncharged [DecidablePred (· ∈ J)]
       scheduled pq pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
       initial anchorHeader anchorZero sync delaySmall admitted votes prompt windows
       room bounded roots absent clean proposers enough terminal
-      byzantine included heldAdvance reference caller anchorEpochBefore
+      byzantine included headsAdvance reference caller anchorEpochBefore
       (fun m member => upToDate m (List.mem_of_mem_take member)) cutSlots cut charged slotOk nextOk
       followingOk with
     safe | over | collision
@@ -683,11 +678,8 @@ theorem Execution.confirmedWalk_minimal_windowsRead_uncharged
     (reference : ∃ x ∈ J, ∃ m, ∃ ref finish : Slot, limit ≤ T m ∧ Ready m x ∧
       (S m x).getCurrentSlot config = .ok ref ∧ subChecked ref 1 = .ok finish)
     {u : ValidatorIndex} (caller : u ∈ J)
-    -- An assumption on the run: the caller's shuffling sources advance through each near window.
-    --
-    -- It is asked only for a parent at or after the slot of the anchor block.
-    (counts : ∀ parentRoot parent n callerHead, anchorBlock.slot ≤ parent.slot →
-      NearWindowCounts (e := e) parentRoot parent u n callerHead limit)
+    -- An assumption on the run: the caller's head advances through each near receiver's window.
+    (counts : CallerWindowCounts (e := e) u limit)
     {events : List ℕ} {firstSlot : Slot}
     -- An assumption on the run: the first slot's epoch is after the epoch of the anchor state.
     (anchorEpochBefore : getCurrentEpoch anchorState < computeEpochAtSlot Preset.minimal firstSlot)
@@ -765,7 +757,6 @@ Its drift reserve can fail there too. -/
 theorem Execution.confirmedWalk_minimal_uncharged [DecidablePred (· ∈ J)]
     {Δ limit : ℕ} {horizon : Epoch} {anchor : Store Preset.minimal fork}
     {g : ForkedBeaconState Preset.minimal}
-    {start : RunStart} {step : BlockStep} {limits : BlockLimits} {budget epochs lastEpoch : ℕ}
     -- A configuration that is minimal with a finite, ordered fork schedule.
     (scheduled : config.ScheduledFrom Config.minimal)
     -- PQ and every later fork.
@@ -810,9 +801,8 @@ theorem Execution.confirmedWalk_minimal_uncharged [DecidablePred (· ∈ J)]
     -- From PQ the total is the balance of the core.
     (byzantine : ByzantineCountedStake (e := e) anchor.justifiedCheckpoint.epoch 0 limit)
     (included : TargetIncluded (e := e) limit)
-    -- An assumption on the run: held honest states advance through the epochs up to the horizon.
-    (heldAdvance : HeldHeadAdvanceInputs (e := e) start step limits budget epochs lastEpoch horizon
-      limit)
+    -- An assumption on the run: up-to-date honest heads advance through two epochs without blocks.
+    (headsAdvance : HonestHeadsAdvance (e := e) horizon limit)
     -- An honest store is up to date at or after the limit, and its slot has a checked predecessor.
     (reference : ∃ x ∈ J, ∃ m, ∃ ref finish : Slot, limit ≤ T m ∧ Ready m x ∧
       (S m x).getCurrentSlot config = .ok ref ∧ subChecked ref 1 = .ok finish)
@@ -866,7 +856,7 @@ theorem Execution.confirmedWalk_minimal_uncharged [DecidablePred (· ∈ J)]
       scheduled pq pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
       initial anchorHeader anchorZero sync delaySmall admitted votes prompt windows
       room bounded roots absent clean proposers enough terminal
-      byzantine included heldAdvance reference caller anchorEpochBefore
+      byzantine included headsAdvance reference caller anchorEpochBefore
       (fun m member => upToDate m (List.mem_of_mem_take member)) cutSlots cut charged slotOk nextOk
       followingOk with
     safe | over | collision

@@ -636,7 +636,7 @@ public theorem Execution.rootViableAt_of_checked_or_evidence [DecidablePred (· 
 
 /-- From PQ an up-to-date honest receiver near a parent reads its committee window after it.
 
-The receiver's head covers the parent, and its store epoch is at most two after the parent's.
+The receiver holds the parent below its head, and its store epoch is at most two after the parent's.
 
 The window runs from the slot after the parent to the slot before the receiver's current slot.
 
@@ -650,8 +650,7 @@ That source is the head's ancestor at the slot, processed to the start of the sl
 
 No theorem shows that the processing succeeds unconditionally, so this is an assumption on the run.
 
-`HeldHeadAdvanceInputs.receiverCommitteeWindowsRead` (L3) derives it from the held-head advance.
--/
+`HonestHeadsAdvance.receiverCommitteeWindowsRead` derives it from the heads of honest stores. -/
 @[expose] public def ReceiverCommitteeWindowsRead (parentRoot : Root) (parent : BeaconBlock preset
   fork)
     (call time : ℕ) : Prop :=
@@ -659,6 +658,7 @@ No theorem shows that the processing succeeds unconditionally, so this is an ass
     (e.world call).time ≤ (e.world k).time → (e.world k).time ≤ time →
     UpToDate config checks sources (e.world k).time ((e.world k).view w) ((e.world k).state w) →
     ((e.world k).state w).getHead config = .ok head →
+    ((e.world k).state w).blocks[parentRoot]? = some parent →
     ((e.world k).state w).isAncestor head ⟨parentRoot, .pending⟩ = .ok true →
     ((e.world k).state w).getCurrentSlot config = .ok current →
     ((e.world k).state w).getCurrentStoreEpoch config = .ok epoch →
@@ -697,6 +697,21 @@ public theorem NearWindowCounts.mono {parentRoot : Root} {parent : BeaconBlock p
     NearWindowCounts (e := e) parentRoot parent u call callerHead earlier :=
   fun w hw k head current first last epoch low high =>
     counts w hw k head current first last epoch low (high.trans le)
+
+/-- From PQ `NearWindowCounts` holds for each call of `u` up to `time`, above each held parent.
+
+It asks only for the caller's own head, while the caller is up to date and holds the parent below.
+
+An assumption on the run; `HonestHeadsAdvance.callerWindowCounts` derives it. -/
+@[expose] public def CallerWindowCounts (u : ValidatorIndex) (time : ℕ) : Prop :=
+  ∀ (parentRoot : Root) (parent : BeaconBlock preset fork) (call : ℕ) (head : ForkChoiceNode),
+    (e.world call).time ≤ time →
+    UpToDate config checks sources (e.world call).time ((e.world call).view u)
+      ((e.world call).state u) →
+    ((e.world call).state u).getHead config = .ok head →
+    ((e.world call).state u).blocks[parentRoot]? = some parent →
+    ((e.world call).state u).isAncestor head ⟨parentRoot, .pending⟩ = .ok true →
+    NearWindowCounts (e := e) parentRoot parent u call head.root time
 
 /-- The caller windows read up to a time also read up to an earlier one. -/
 public theorem CallerEpochWindowsRead.mono {time earlier : ℕ}
@@ -1002,9 +1017,18 @@ public theorem Execution.honestHeadsCover_of_viableAt [DecidablePred (· ∈ J)]
         obtain ⟨window, windowOk⟩ : ∃ window, ((e.world k).state w).getCommitteesBetweenSlots
             config receiverHead.root first receiverLast = .ok window := by
           by_cases pq : Fork.pq ≤ fork
-          · exact windowsRead (Nat.le_trans (by decide) pq) w receiver k receiverHead current
-              first receiverLast receiverEpoch lowK highK upToDate receiverHeadOk receiverParent
-              currentOk receiverEpochOk nearParent firstOk receiverLastOk pq
+          · -- The receiver holds the parent as the caller does, since no two honest stores collide.
+            have receiverHolds : ((e.world k).state w).blocks[block.parentRoot]? = some parent := by
+              have read := receiverParent
+              simp only [Store.isAncestor, bind_ok_iff] at read
+              obtain ⟨held, heldOk, -⟩ := read
+              have heldFound := Store.block_ok_iff.mp heldOk
+              rw [(e.blocksAgree_or_collision time).resolve_right clear u caller w receiver n k
+                callerTime highK _ parent held (Store.block_ok_iff.mp parentOk) heldFound]
+              exact heldFound
+            exact windowsRead (Nat.le_trans (by decide) pq) w receiver k receiverHead current
+              first receiverLast receiverEpoch lowK highK upToDate receiverHeadOk receiverHolds
+              receiverParent currentOk receiverEpochOk nearParent firstOk receiverLastOk pq
           · exact Store.getCommitteesBetweenSlots_exists fit
               (Store.blockState_ok_iff.mpr headStateFound)
               ((registries w receiver k highK).1 _ headState headStateFound)
