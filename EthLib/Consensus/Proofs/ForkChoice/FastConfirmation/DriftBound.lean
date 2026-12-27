@@ -15,6 +15,8 @@ It adds up what honest voters can lose, what a window can gain and what the prop
 `runDriftReserve_driftBound` proves it, in `ConfirmationSafety/CoreDriftBound.lean`.
 
 `driftBound config J source ≤ shift` is enough for the reserve, and it is not needed for it.
+
+`coreOmitted` bounds the part of the same losses that a window's reserve pays for.
 -/
 
 @[expose] public section
@@ -123,6 +125,34 @@ def driftBound (config : Config) (J : Set ValidatorIndex) [DecidablePred (· ∈
       let core := config.CORE_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat
       4 * core + scoreRiseBound preset config core
   else 0
+
+/-- **A bound on the source's core stake that an attesting set of the next three epochs lacks.**
+
+A member that such a set lacks was turned over, exited or was displaced.
+
+Each entrant pays twice for the balance that it displaces, so half the entry budget pays for that.
+
+The bound counts every core member, honest or not, and it is the largest of the three epochs.
+
+Without the facts of the estimate it is the stake of the whole core. -/
+def coreOmitted (config : Config) (J : Set ValidatorIndex) [DecidablePred (· ∈ J)]
+    (source : BeaconState preset fork) : ℕ :=
+  if pq : .pq ≤ fork then
+    let core := coreSetAt source pq (getCurrentEpoch source)
+    if DriftFacts config source then
+      (Finset.range 3).sup fun k =>
+        coreTurnoverNext source + coreExitsWithin source (k + 1) +
+          driftBudget config pq source k / 2 + ∑ v ∈ core, coreMostLoss config J pq source k v
+    else ∑ v ∈ core, balanceAt source v.toNat
+  else 0
+
+/-- Each PQ source that a run from `g` reaches has its core omissions within `coreOmitted`.
+
+`runCoreOmittedWithin_coreOmitted` proves this for a genesis `g`. -/
+def CoreOmitsWithin (config : Config) (checks : SignatureChecks) (J : Set ValidatorIndex)
+    [DecidablePred (· ∈ J)] (g : ForkedBeaconState preset) (fork : Fork) : Prop :=
+  ∀ source : BeaconState preset fork, Nonempty (Run config checks g ⟨fork, source⟩) →
+    RunCoreOmittedWithin config checks J source (coreOmitted config J source)
 
 /-- Each PQ source that a run from `g` reaches has its drift within `driftBound`.
 

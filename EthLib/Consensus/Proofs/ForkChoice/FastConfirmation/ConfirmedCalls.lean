@@ -91,7 +91,7 @@ def MemberObligationsWith [DecidablePred (· ∈ J)] (reserve : BeaconState pres
     -- The member's margin then exceeds the committee weight, the boost and the adversary's weight.
     --
     -- With a positive `shift`, the margin asks more than the rule's one-confirmation test.
-    ∃ shift opening churn,
+    ∃ shift : ℕ,
       maximum.toNat + boost.toNat + 2 * adversary.toNat + shift <
         discount.toNat + 2 * support.toNat ∧
       -- The excess `shift` pays for the drift of each later window from the source's balances.
@@ -103,13 +103,6 @@ def MemberObligationsWith [DecidablePred (· ∈ J)] (reserve : BeaconState pres
       -- It buys the read of the source checkpoint that the drift bound asks for.
       (∀ target, ((e.world n).state u).getCurrentTarget config head = .ok target →
         EarlyJustifiedReadsSource (e := e) block.parentRoot parent n limit checkpoint target) ∧
-      -- From PQ the source's runs bound voters omitted when a set changes without an exit.
-      --
-      -- They bound the budget that each update opens with and its churn.
-      --
-      -- `coreFall` prices what the core loses by an update, and a headline proves that price.
-      (.pq ≤ fork → RunCoreOpeningWithin config checks source opening ∧
-        RunCoreChurnWithin config checks source churn) ∧
       -- From PQ the omission bound already includes exits; before PQ only near exits count.
       --
       -- The reserve of the member's windows is an assumption on the run too.
@@ -123,7 +116,7 @@ def MemberObligationsWith [DecidablePred (· ∈ J)] (reserve : BeaconState pres
         SourceWindowReserveWith (J := J) (config := config) ((e.world n).state u) head source
           block.slot parent.slot first last finish
           (if .pq ≤ fork then
-              nonExitOmitted source opening churn (coreFall config J source)
+              coreOmitted config J source
             else exitReserveNear source)) ∧
       -- The late duty majority of the parent's epoch holds from the call to the horizon.
       --
@@ -206,7 +199,7 @@ The bound is a number that the source and the honest set give.
 
 It replaces `RunDriftReserve` and nothing else.
 
-So `RunCoreOpeningWithin`, `RunCoreChurnWithin` and `EarlyJustifiedReadsSource` are still assumed.
+So `EarlyJustifiedReadsSource`, the window reserve and the other obligations are still assumed.
 
 `CallObligationsPriced.obligations` gives `CallObligations`. -/
 def CallObligationsPriced [DecidablePred (· ∈ J)] (margin limit : ℕ) (u : ValidatorIndex)
@@ -237,10 +230,10 @@ theorem CallObligationsPriced.obligations [DecidablePred (· ∈ J)] {anchor : S
   refine ⟨counts, recent, realized, fun member walked => ?_⟩
   intro block parent firstSlot last beforeBlock boost maximum support discount adversary
     participants h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11
-  obtain ⟨shift, opening, churn, exceeds, enough, rest⟩ := members member walked block parent
+  obtain ⟨shift, exceeds, enough, rest⟩ := members member walked block parent
     firstSlot last beforeBlock boost maximum support discount adversary participants h1 h2 h3 h4 h5
     h6 h7 h8 h9 h10 h11
-  exact ⟨shift, opening, churn, exceeds, (drifts source
+  exact ⟨shift, exceeds, (drifts source
     (Execution.run_to_checkpointState anchored start pre pq caller sourceOk)).mono enough, rest⟩
 
 /-! ## The confirmation of an honest store -/
@@ -2133,7 +2126,7 @@ theorem walk_holds [DecidablePred (· ∈ J)]
     Store.exists_stake_parentVotersOf_of_computeEmptySlotSupportDiscount blockOk parentOk
       firstOk (voters_of_adversarialWeight adversaryOk) discountOk
   -- The source window's reserve, at the reference store.
-  obtain ⟨_, _, _, -, -, -, -, reserveAll, -, -⟩ :=
+  obtain ⟨_, -, -, -, reserveAll, -, -⟩ :=
     members _ rootMem block parent first last beforeBlock boost maximum support discount adversary
       parentParticipants blockOk parentOk boostOk firstOk lastOk beforeOk maximumOk
       parentParticipantsOk supportOk discountOk adversaryOk
@@ -2328,8 +2321,8 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
     (ctx : StepCtx (e := e) pre Δ anchor limit horizon anchorEpoch u events firstSlot)
     -- The facts that the walk reads up to the horizon hold.
     (good : Good (e := e) horizon limit)
-    -- From PQ each source that a run from `g` reaches bounds its core's fall by `coreFall`.
-    (coreFalls : .pq ≤ fork → CoreFallsWithin config checks J g fork)
+    -- From PQ each source that a run from `g` reaches bounds its core's omissions by `coreOmitted`.
+    (coreOmits : .pq ≤ fork → CoreOmitsWithin config checks J g fork)
     -- The next consensus fork, if any, starts after the horizon.
     (forkWindow : ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat)
     {i n : ℕ} {fcr after : FastConfirmationStore}
@@ -2435,8 +2428,7 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
   obtain ⟨beforeBlock, participants, -, beforeOk, participantsOk, -, -⟩ :=
     Store.exists_stake_parentVotersOf_of_computeEmptySlotSupportDiscount blockOk parentOk
       firstOk (voters_of_adversarialWeight adversaryOk) discountOk
-  obtain ⟨shift, opening, churn, margin, runReserve, earlyReads,
-    omitted, reserveAll, late, newlyActive⟩ :=
+  obtain ⟨shift, margin, runReserve, earlyReads, reserveAll, late, newlyActive⟩ :=
     obligations m hm block parent first last beforeBlock boost maximum support discount
       adversary participants blockOk parentOk boostOk firstOk lastOk beforeOk maximumOk
       participantsOk supportOk discountOk adversaryOk
@@ -2456,33 +2448,20 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
   have twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat := UInt64.lt_iff_toNat_lt.mp ctx.long
   have exits : ReceiverWindowExitsNearWith (e := e) (computeEpochAtSlot preset parent.slot)
       source first (e.world n).time T
-      (if .pq ≤ fork then nonExitOmitted source opening churn (coreFall config J source)
+      (if .pq ≤ fork then coreOmitted config J source
        else exitReserveNear source) := by
     by_cases pq : .pq ≤ fork
     · have window := ctx.ringWindow pq
       have anchorRing := pre.ringHolds window.1 window.2
         (.of_lt (by rw [ctx.genesis.phase0]; decide) _ _)
-      -- Even the greatest slot lies below epoch 2^63 when an epoch has at least two slots.
-      have room : after.currentEpochObservedJustifiedCheckpoint.epoch.toNat + 3 < 2 ^ 64 := by
-        have bound := onChain.1
-        simp only [computeEpochAtSlot, UInt64.toNat_div] at bound
-        have := parent.slot.toNat_lt
-        have := Nat.div_le_div_left twoSlots (by omega : 0 < 2) (a := parent.slot.toNat)
-        omega
-      obtain ⟨o, c⟩ := omitted pq
-      -- The source follows from genesis, before PQ, so its sets are well formed.
-      have early : g.fork < .pq := by rw [ctx.genesis.phase0]; decide
       have sourceRun := Execution.run_to_checkpointState ctx.anchored ctx.start pre pq ctx.caller
         sourceOk
       rw [ite_eq_left pq]
       exact (Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq
         ctx.anchored ctx.start ctx.anchorSlot pq ctx.bls ctx.positive window
         (by have := ctx.ring; omega) anchorRing ctx.caller callerTime sourceOk
-        parentOk firstOk onChain parentCovers room ctx.exitWindow o c
-        (coreFalls pq source sourceRun)
-        (fun w hw k s le => ctx.unslashed w hw k s (le.trans hT))
-        (AttestingSetsWellFormed.of_run_of_lt window.seedRoom sourceRun.some early)
-        ).resolve_right noCollision
+        parentOk firstOk onChain parentCovers (coreOmits pq source sourceRun)
+        fun w hw k s le => ctx.unslashed w hw k s (le.trans hT)).resolve_right noCollision
     · have before : fork < .pq := Nat.lt_of_not_le pq
       rw [ite_eq_right pq]
       exact (Execution.receiverWindowExitsNear_of_sourceOnParentChain ctx.anchored ctx.start
@@ -2603,8 +2582,8 @@ theorem walkMembers_cover [DecidablePred (· ∈ J)]
     (ctx : StepCtx (e := e) pre Δ anchor limit horizon anchorEpoch u events firstSlot)
     -- The facts that the walk reads up to the horizon hold.
     (good : Good (e := e) horizon limit)
-    -- From PQ each source that a run from `g` reaches bounds its core's fall by `coreFall`.
-    (coreFalls : .pq ≤ fork → CoreFallsWithin config checks J g fork)
+    -- From PQ each source that a run from `g` reaches bounds its core's omissions by `coreOmitted`.
+    (coreOmits : .pq ≤ fork → CoreOmitsWithin config checks J g fork)
     -- The next fork, if there is one, starts after the horizon.
     (forkWindow : ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat)
     -- A call number, an event, and the rule's store before and after the call.
@@ -2709,7 +2688,7 @@ theorem walkMembers_cover [DecidablePred (· ∈ J)]
       .ok ((chain ++ [after.confirmedRoot]) ++ later) := by
     simpa using walked
   -- The walk is a one-confirmed segment above the start, which covers honest heads from the call.
-  refine (segmentMembers_cover ctx good coreFalls forkWindow calls nBound headOk slotOk
+  refine (segmentMembers_cover ctx good coreOmits forkWindow calls nBound headOk slotOk
       sourceOk walkedAll
     confirmedAll memberObligations onChainAll startBelow epochOk historicalEpochOk near
     epochStartOk epochStartTimeOk (honestHeadsCover_mono historyCovers le_rfl (by omega))

@@ -10,13 +10,15 @@ import Batteries.Data.UInt
 /-!
 # The stakes of a confirmed call drift at most `driftBound`
 
-`losses_core` bounds what honest members of the source's core lose.
+`losses_core` bounds what members of the source's core lose.
 
 `gains_core` and `rises_le` bound what the members of a later core gain.
 
 One ledger of the core updates gives both, so one entry budget pays for both.
 
 `runDriftReserve_driftBound` adds them up.
+
+`runCoreOmittedWithin_coreOmitted` uses only the losses, for the members that a later set lacks.
 -/
 
 @[expose] public section
@@ -152,8 +154,8 @@ theorem apart_of_previous {k : ℕ}
   exact List.disjoint_of_nodup_append whole (List.mem_toFinset.mp core)
     (Array.mem_toList_iff.mpr inOrbit)
 
-/-- **How an honest member of the source's core can count less at a later state.** -/
-theorem honest_cases {k : ℕ}
+/-- **How a member of the source's core can count less at a later state.** -/
+theorem member_cases {k : ℕ}
     -- The window from the source runs to its `k`-th later epoch.
     (setup : Setup history (epochsLater source k))
     -- The preset's maximum effective balances are whole increments.
@@ -170,8 +172,8 @@ theorem honest_cases {k : ℕ}
     -- `y` is one epoch after `mid`.
     (ends : (getCurrentEpoch y).toNat = (getCurrentEpoch source).toNat + k + 1)
     {v : ValidatorIndex}
-    -- The validator is unslashed at `y`.
-    (clean : (slashedFlagAt y v.toNat).getD false = false)
+    -- An honest validator is unslashed at `y`.
+    (clean : v ∈ J → (slashedFlagAt y v.toNat).getD false = false)
     -- It is in the source's core.
     (member : v ∈ coreSetAt source (Nat.le_refl _) (getCurrentEpoch source)) :
     -- The source's next core already lacks it.
@@ -224,10 +226,10 @@ theorem honest_cases {k : ℕ}
           rw [epochsLater_epoch (by have := setup.twoSlots; omega) reached, reached]
         have lost := coreMember_fall (J := J) (setup.sooner (early := epochsLater source i)
           (by omega) (by omega)) aligned params (pre.snoc (.slot computed)) later (by omega) active
-          (fun _ => by
+          (fun honest => by
             by_contra marked
             have := flag_kept (post.append toLast) (Bool.not_eq_false _ ▸ marked)
-            simp [clean] at this)
+            simp [clean honest] at this)
           (Apart.of_short (by dsimp only; omega))
         have same : balanceAt updates[i] v.toNat = balanceAt after v.toNat := by
           unfold balanceAt
@@ -302,7 +304,7 @@ theorem honest_cases {k : ℕ}
       rw [← reads, branch.read_succ 0 one]
       exact stays 0 (by omega)
     exact (coreMember_fall (J := J) setup aligned params (toMid.append toLast) epoch ends active
-      (fun _ => clean) apart).trans (most k (Nat.le_refl _))
+      clean apart).trans (most k (Nat.le_refl _))
 
 /-- The state's core of its epoch is the last core that the updates before it wrote. -/
 theorem last_core (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
@@ -512,7 +514,7 @@ theorem gains_core {k : ℕ}
     Finset.sum_le_sum_of_subset sub
   omega
 
-/-- **What honest members of the source's core lose has four parts.**
+/-- **What members of the source's core lose has four parts.**
 
 They are the turnover, the booked exits, the popped stake and the members' own losses. -/
 theorem losses_core {k : ℕ}
@@ -533,9 +535,9 @@ theorem losses_core {k : ℕ}
     (ends : (getCurrentEpoch y).toNat = (getCurrentEpoch source).toNat + k + 1)
     -- No honest validator is slashed at `y`.
     (clean : ∀ v ∈ J, (slashedFlagAt y v.toNat).getD false = false)
-    -- Take any honest members of the source's core.
-    (p : Finset ValidatorIndex) (honest : ∀ v ∈ p, v ∈ J)
-    -- They are members of its core at its own epoch.
+    -- Take any validators.
+    (p : Finset ValidatorIndex)
+    -- They are members of the source's core at its own epoch.
     (sub : p ⊆ coreSetAt source (Nat.le_refl _) (getCurrentEpoch source)) :
     -- What they lose is within four terms.
     ∑ v ∈ p, (balanceAt source v.toNat -
@@ -543,8 +545,7 @@ theorem losses_core {k : ℕ}
           balanceAt y v.toNat else 0) ≤
       coreTurnoverNext source + coreExitsWithin source (k + 1) +
         corePoppedSum config (Nat.le_refl _) updates +
-        ∑ v ∈ (coreSetAt source (Nat.le_refl _) (getCurrentEpoch source)).filter (· ∈ J),
-          coreMostLoss config J (Nat.le_refl _) source k v := by
+        ∑ v ∈ p, coreMostLoss config J (Nat.le_refl _) source k v := by
   classical
   set S := coreSetAt source (Nat.le_refl _) (getCurrentEpoch source) with SEq
   set N := coreSetAt source (Nat.le_refl _) (getCurrentEpoch source + 1) with NEq
@@ -583,8 +584,8 @@ theorem losses_core {k : ℕ}
       (if v ∈ S \ N then balanceAt source v.toNat else 0) +
         (if v ∈ X then balanceAt source v.toNat else 0) +
         (if v ∈ P then balanceAt source v.toNat - most v else 0) + most v := fun v inP => by
-    rcases honest_cases (J := J) setup aligned params epoch toMid ledger toLast midEpoch ends
-      (clean v (honest v inP)) (sub inP) with out | ⟨inNext, gone⟩ | pops | ⟨inT, le⟩
+    rcases member_cases (J := J) setup aligned params epoch toMid ledger toLast midEpoch ends
+      (clean v) (sub inP) with out | ⟨inNext, gone⟩ | pops | ⟨inT, le⟩
     · have : v ∈ S \ N := Finset.mem_sdiff.mpr ⟨sub inP, out⟩
       simp only [this, ↓reduceIte]
       omega
@@ -609,9 +610,6 @@ theorem losses_core {k : ℕ}
   have three : ∑ v ∈ p.filter (· ∈ P), (balanceAt source v.toNat - most v) ≤
       ∑ v ∈ P, (balanceAt source v.toNat - most v) :=
     Finset.sum_le_sum_of_subset fun v member => (Finset.mem_filter.mp member).2
-  have four : ∑ v ∈ p, most v ≤ ∑ v ∈ S.filter (· ∈ J), most v :=
-    Finset.sum_le_sum_of_subset fun v member =>
-      Finset.mem_filter.mpr ⟨sub member, honest v member⟩
   omega
 
 /-! ## The churn of the window's updates -/
@@ -906,7 +904,94 @@ theorem drift_of_parts {y : BeaconState preset .pq}
             omega
   omega
 
-/-! ## The bound -/
+/-! ## The bounds -/
+
+/-- **A run to a state `k + 1` epochs after the source has a window and an update ledger.** -/
+private theorem window_of_run
+    -- A run leads from the genesis state `g` to the source.
+    (history : Run config checks g ⟨.pq, source⟩) (genesis : Genesis config checks g)
+    -- The caps of the forks are in order, and activation is within the first of them.
+    (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
+    -- The largest cap of Electra is at most that of Izar.
+    (order : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    -- The ring window, the hysteresis bands and the upgrade delays fit.
+    (window : RingWindow preset) (bands : preset.IncrementWithinUpwardBand)
+    (delays : config.UpgradeDelayFits)
+    -- An epoch has two slots.
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    -- The randao mixes of the window stay apart.
+    (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    -- The facts of the estimate hold.
+    (facts : DriftFacts config source)
+    -- A run leads from the source to `y`.
+    {y : BeaconState preset .pq} (run : Run config checks ⟨.pq, source⟩ ⟨.pq, y⟩) {k : ℕ}
+    -- The end is in the epoch `k + 1` after the source's.
+    (ends : (getCurrentEpoch y).toNat = (getCurrentEpoch source).toNat + k + 1)
+    -- The state is at most four epochs after the source.
+    (few : k ≤ 3) :
+    -- The estimates apply to that window.
+    ∃ (_ : Setup history (epochsLater source k)) (mid : BeaconState preset .pq)
+      (toMid : Run config checks ⟨.pq, source⟩ ⟨.pq, mid⟩)
+      (_ : Run config checks ⟨.pq, mid⟩ ⟨.pq, y⟩)
+      (churn : ℕ) (updates : List (BeaconState preset .pq)),
+      Estimated config (epochsLater source k) source ∧
+      (getCurrentEpoch (epochsLater source k)).toNat = (getCurrentEpoch source).toNat + k ∧
+      (getCurrentEpoch mid).toNat = (getCurrentEpoch source).toNat + k ∧
+      Run.CoreLedger (Nat.le_refl _) toMid mid churn updates ∧
+      -- One entry budget pays for the entrants and, twice, for the members that they displace.
+      coreAdmittedSum config (Nat.le_refl _) updates +
+        2 * corePoppedSum config (Nat.le_refl _) updates ≤
+          driftBudget config (Nat.le_refl _) source k := by
+  obtain ⟨seed, delay, vector, quotient, narrow, room⟩ := facts
+  obtain ⟨⟨f, mid⟩, toMid, toLast, midEpoch, -⟩ :=
+    Run.exists_epoch_split run ((getCurrentEpoch source).toNat + k) (by dsimp only; omega)
+      (by dsimp only; omega)
+  obtain rfl : f = .pq := fork_eq_pq_of_le (fork_le_of_chainSteps toMid.chainSteps)
+  dsimp only at midEpoch
+  have later : getCurrentEpoch (epochsLater source k) = getCurrentEpoch mid :=
+    epochsLater_epoch (by omega) midEpoch
+  have epoch : (getCurrentEpoch (epochsLater source k)).toNat =
+      (getCurrentEpoch source).toNat + k := by rw [later, midEpoch]
+  have setup : Setup history (epochsLater source k) :=
+    { genesis, caps, activation, order, window, bands, delays, twoSlots, apart
+      delay := by omega
+      seed := by omega
+      vector := by omega
+      seedReach := by omega
+      delayReach := by omega
+      vectorReach := by omega
+      positive := history.epoch_pos_of_altair genesis (show Fork.altair ≤ Fork.pq by decide)
+      call := by omega
+      shallow := by omega
+      within := fun z ⟨reach⟩ inWindow => by
+        -- The registry grows by at most the deposits of three epochs.
+        have fork : z.fork = .pq := fork_eq_pq_of_le (fork_le_of_chainSteps reach.chainSteps)
+        have grown := (run_validators_size_le_of_gloas (by decide : Fork.glamsterdam ≤ Fork.pq)
+          reach (by rw [fork]; exact Nat.le_refl _)).2
+        dsimp only at grown
+        exact grown.trans ((Nat.add_le_add_left (Nat.mul_le_mul_left _ (by omega)) _).trans room) }
+  have estimated : Estimated config (epochsLater source k) source :=
+    ⟨by unfold pinDepth; omega, quotient, narrow⟩
+  have limited := limitsWithin_driftChurn setup estimated epoch
+  obtain ⟨updates, ledger, -, -⟩ := Run.coreLedger_of_genesis caps window.lookahead window.three
+    (Nat.le_refl _) genesis (fun _ => order) history toMid
+  have length := ledger.length
+  have spent := ledger.popped
+  have limits : coreEntryLimitSum config updates ≤
+      k * driftChurn config (Nat.le_refl _) source k := by
+    have count : updates.length = k := by omega
+    refine (List.sum_le_length_nsmul _ (driftChurn config (Nat.le_refl _) source k)
+      fun limit member => ?_).trans (by simp [count])
+    obtain ⟨u, listed, rfl⟩ := List.mem_map.mp member
+    obtain ⟨j, bound, rfl⟩ := List.mem_iff_getElem.mp listed
+    obtain ⟨m, input, mEpoch, reach⟩ := ledger.onRun j bound
+    have mNat := congrArg UInt64.toNat mEpoch
+    have epochJ := ledger.epochAt j bound
+    exact limited toMid input reach (by omega)
+  refine ⟨setup, mid, toMid, toLast, _, updates, estimated, epoch, midEpoch, ledger, ?_⟩
+  unfold driftBudget entryBudget
+  rw [Nat.add_sub_cancel]
+  omega
 
 /-- **The drift of a confirmed call's stakes is within `driftBound`.**
 
@@ -981,7 +1066,6 @@ theorem runDriftReserve_driftBound
           (weighs y (history.append run) W sub), ?_⟩
     omega
   rename_i facts
-  obtain ⟨seed, delay, vector, quotient, narrow, room⟩ := facts
   have low := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps run.chainSteps)
   dsimp only at low
   by_cases same : (getCurrentEpoch y).toNat = (getCurrentEpoch source).toNat
@@ -1014,63 +1098,24 @@ theorem runDriftReserve_driftBound
   -- The state is `k + 1` epochs after the source.
   obtain ⟨k, ends⟩ : ∃ k, (getCurrentEpoch y).toNat = (getCurrentEpoch source).toNat + k + 1 :=
     ⟨(getCurrentEpoch y).toNat - (getCurrentEpoch source).toNat - 1, by omega⟩
-  obtain ⟨⟨f, mid⟩, toMid, toLast, midEpoch, -⟩ :=
-    Run.exists_epoch_split run ((getCurrentEpoch source).toNat + k) (by dsimp only; omega)
-      (by dsimp only; omega)
-  obtain rfl : f = .pq := fork_eq_pq_of_le (fork_le_of_chainSteps toMid.chainSteps)
-  dsimp only at midEpoch
-  have later : getCurrentEpoch (epochsLater source k) = getCurrentEpoch mid :=
-    epochsLater_epoch (by omega) midEpoch
-  have epoch : (getCurrentEpoch (epochsLater source k)).toNat =
-      (getCurrentEpoch source).toNat + k := by rw [later, midEpoch]
-  have setup : Setup history (epochsLater source k) :=
-    { genesis, caps, activation, order, window, bands, delays, twoSlots, apart
-      delay := by omega
-      seed := by omega
-      vector := by omega
-      seedReach := by omega
-      delayReach := by omega
-      vectorReach := by omega
-      positive := history.epoch_pos_of_altair genesis (show Fork.altair ≤ Fork.pq by decide)
-      call := by omega
-      shallow := by omega
-      within := fun z ⟨reach⟩ inWindow => by
-        -- The registry grows by at most the deposits of three epochs.
-        have fork : z.fork = .pq := fork_eq_pq_of_le (fork_le_of_chainSteps reach.chainSteps)
-        have grown := (run_validators_size_le_of_gloas (by decide : Fork.glamsterdam ≤ Fork.pq)
-          reach (by rw [fork]; exact Nat.le_refl _)).2
-        dsimp only at grown
-        exact grown.trans ((Nat.add_le_add_left (Nat.mul_le_mul_left _ (by omega)) _).trans room) }
-  have estimated : Estimated config (epochsLater source k) source :=
-    ⟨by unfold pinDepth; omega, quotient, narrow⟩
+  obtain ⟨setup, mid, toMid, toLast, churn, updates, estimated, epoch, midEpoch, ledger, budget⟩ :=
+    window_of_run history genesis caps activation order window bands delays twoSlots apart facts run
+      ends (by omega)
   have limited := limitsWithin_driftChurn setup estimated epoch
-  obtain ⟨updates, ledger, -, -⟩ := Run.coreLedger_of_genesis caps window.lookahead window.three
-    (Nat.le_refl _) genesis (fun _ => order) history toMid
-  have length := ledger.length
-  have spent := ledger.popped
-  have limits : coreEntryLimitSum config updates ≤
-      k * driftChurn config (Nat.le_refl _) source k := by
-    have count : updates.length = k := by omega
-    refine (List.sum_le_length_nsmul _ (driftChurn config (Nat.le_refl _) source k)
-      fun limit member => ?_).trans (by simp [count])
-    obtain ⟨u, listed, rfl⟩ := List.mem_map.mp member
-    obtain ⟨j, bound, rfl⟩ := List.mem_iff_getElem.mp listed
-    obtain ⟨m, input, mEpoch, reach⟩ := ledger.onRun j bound
-    have mNat := congrArg UInt64.toNat mEpoch
-    have epochJ := ledger.epochAt j bound
-    exact limited toMid input reach (by omega)
   have rises := rises_le setup estimated limited epoch toMid toLast midEpoch ends
-  refine ⟨_, _, losses_core (J := J) setup aligned params epoch toMid ledger toLast midEpoch ends
-    clean, fun W sub => (gains_core setup toMid ledger toLast midEpoch ends W sub).trans
+  have own : ∀ p : Finset ValidatorIndex, (∀ v ∈ p, v ∈ J) →
+      p ⊆ coreSetAt source (Nat.le_refl _) (getCurrentEpoch source) →
+      ∑ v ∈ p, coreMostLoss config J (Nat.le_refl _) source k v ≤
+        ∑ v ∈ (coreSetAt source (Nat.le_refl _) (getCurrentEpoch source)).filter (· ∈ J),
+          coreMostLoss config J (Nat.le_refl _) source k v := fun p honest sub =>
+    Finset.sum_le_sum_of_subset fun v member =>
+      Finset.mem_filter.mpr ⟨sub member, honest v member⟩
+  refine ⟨_, _, fun p honest sub => (losses_core (J := J) setup aligned params epoch toMid ledger
+    toLast midEpoch ends clean p sub).trans (Nat.add_le_add_left (own p honest sub) _),
+    fun W sub => (gains_core setup toMid ledger toLast midEpoch ends W sub).trans
       (Nat.add_le_add_left rises _), ?_⟩
   refine le_trans ?_ (Finset.le_sup (f := fun k => driftAt config J (Nat.le_refl _) source k)
     (Finset.mem_range.mpr (by omega : k < 4)))
-  have budget : coreAdmittedSum config (Nat.le_refl _) updates +
-      2 * corePoppedSum config (Nat.le_refl _) updates ≤
-        driftBudget config (Nat.le_refl _) source k := by
-    unfold driftBudget entryBudget
-    rw [Nat.add_sub_cancel]
-    omega
   have score := scoreRiseBound_mono (preset := preset) (config := config)
     (show coreEntryNext source + coreAdmittedSum config (Nat.le_refl _) updates +
       driftMoves config (Nat.le_refl _) source k ≤ coreEntryNext source +
@@ -1078,6 +1123,89 @@ theorem runDriftReserve_driftBound
       by omega)
   unfold driftAt
   dsimp only
+  omega
+
+/-- **An attesting set of the next three epochs lacks at most `coreOmitted` of the source's core.**
+
+The premises are those of `runDriftReserve_driftBound`. -/
+theorem runCoreOmittedWithin_coreOmitted
+    -- A run leads from the genesis state `g` to the source.
+    (history : Run config checks g ⟨.pq, source⟩) (genesis : Genesis config checks g)
+    -- The caps of the forks are in order, and activation is within the first of them.
+    (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
+    -- The largest cap of Electra is at most that of Izar.
+    (order : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    -- The ring window, the hysteresis bands and the upgrade delays fit.
+    (window : RingWindow preset) (bands : preset.IncrementWithinUpwardBand)
+    (delays : config.UpgradeDelayFits)
+    -- An epoch has two slots.
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    -- The randao mixes of the window stay apart.
+    (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    -- The preset's maximum effective balances are whole increments.
+    (aligned : MaxEffectiveBalancesAligned preset) (params : IzarAlignment preset .pq) :
+    -- The bound asks only for states where no validator of `J` is slashed.
+    RunCoreOmittedWithin config checks J source (coreOmitted config J source) := by
+  classical
+  intro y ⟨run⟩ gap clean _ now nowOk
+  set S := coreSetAt source (Nat.le_refl _) (getCurrentEpoch source) with SEq
+  have core : now.core.data.toList.toFinset = S := by
+    rw [SEq]
+    unfold coreSetAt
+    rw [nowOk]
+  rw [core]
+  -- An omitted member is outside the later core.
+  set p := S.filter fun v => v ∉ coreSetAt y (Nat.le_refl _) (getCurrentEpoch y) with pEq
+  have start := RingHolds.of_lt (by rw [genesis.phase0]; decide) g.state
+    (getCurrentEpoch g.state).toNat
+  obtain ⟨final, finalOk⟩ := ((history.append run).ringHolds window.lookahead window.three
+    start).held_current (Nat.le_refl _)
+  have outside : S.filter (fun v => v ∉ getActiveValidatorIndices y (getCurrentEpoch y)) ⊆ p :=
+    fun v member => by
+      obtain ⟨inS, out⟩ := Finset.mem_filter.mp member
+      refine Finset.mem_filter.mpr ⟨inS, fun held => out ?_⟩
+      unfold coreSetAt at held
+      rw [finalOk] at held
+      exact (mem_getActiveValidatorIndices_of_held (Nat.le_refl _) finalOk).mpr
+        (.inl (List.mem_toFinset.mp held))
+  refine (Finset.sum_le_sum_of_subset outside).trans ?_
+  unfold coreOmitted
+  simp only [show Fork.pq ≤ Fork.pq from Nat.le_refl _, ↓reduceDIte, ← SEq]
+  split
+  swap
+  · exact Finset.sum_le_sum_of_subset (Finset.filter_subset _ _)
+  rename_i facts
+  have low := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps run.chainSteps)
+  dsimp only at low
+  by_cases same : (getCurrentEpoch y).toNat = (getCurrentEpoch source).toNat
+  · -- Within the source's epoch the core stays.
+    have kept : coreSetAt y (Nat.le_refl _) (getCurrentEpoch y) = S := by
+      rw [UInt64.toNat_inj.mp same]
+      exact coreSetAt_kept window (Nat.le_refl _) run (hi := (getCurrentEpoch y).toNat)
+        (fun E low high => by omega) (Nat.le_refl _)
+    have empty : p = ∅ := Finset.filter_eq_empty_iff.mpr fun v inS out => out (kept ▸ inS)
+    rw [empty, Finset.sum_empty]
+    exact Nat.zero_le _
+  -- The state is `k + 1` epochs after the source.
+  obtain ⟨k, ends⟩ : ∃ k, (getCurrentEpoch y).toNat = (getCurrentEpoch source).toNat + k + 1 :=
+    ⟨(getCurrentEpoch y).toNat - (getCurrentEpoch source).toNat - 1, by omega⟩
+  obtain ⟨setup, mid, toMid, toLast, churn, updates, -, epoch, midEpoch, ledger, budget⟩ :=
+    window_of_run history genesis caps activation order window bands delays twoSlots apart facts run
+      ends (by omega)
+  have lost := losses_core (J := J) setup aligned params epoch toMid ledger toLast midEpoch ends
+    clean p (Finset.filter_subset _ _)
+  have whole : ∑ v ∈ p, (balanceAt source v.toNat -
+      if v ∈ coreSetAt y (Nat.le_refl _) (getCurrentEpoch y) then balanceAt y v.toNat else 0) =
+        ∑ v ∈ p, balanceAt source v.toNat := Finset.sum_congr rfl fun v member => by
+    rw [ite_eq_right (Finset.mem_filter.mp member).2, Nat.sub_zero]
+  have most : ∑ v ∈ p, coreMostLoss config J (Nat.le_refl _) source k v ≤
+      ∑ v ∈ S, coreMostLoss config J (Nat.le_refl _) source k v :=
+    Finset.sum_le_sum_of_subset (Finset.filter_subset _ _)
+  rw [whole] at lost
+  refine le_trans ?_ (Finset.le_sup (f := fun k => coreTurnoverNext source +
+    coreExitsWithin source (k + 1) + driftBudget config (Nat.le_refl _) source k / 2 +
+      ∑ v ∈ S, coreMostLoss config J (Nat.le_refl _) source k v)
+        (Finset.mem_range.mpr (by omega : k < 3)))
   omega
 
 end EthLib.Consensus.PinMove

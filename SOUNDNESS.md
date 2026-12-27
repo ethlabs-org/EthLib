@@ -7292,11 +7292,12 @@ Before PQ that reserve is `exitReserveNear`, the active source stake already sch
 Before PQ, under `Preset.SeedLookaheadAtLeastThree`, `Execution.receiverWindowExitsNear_of_sourceOnParentChain` bounds each near receiver's exits by `exitReserveNear`.
 An exit that starts at the source's epoch or later lands at least `MAX_SEED_LOOKAHEAD + 1` epochs after it.
 The near window reaches three epochs past the source, so the proof needs a lookahead of three to keep each such exit out of it.
-From PQ the reserve is `nonExitOmitted`, which bounds the core stake that the near window omits, exits included.
+From PQ the reserve is `coreOmitted`, which bounds the core stake that the near window omits, exits included.
 It pays for the core turnover and the core exits that the source shows, for what entrants displace and for the fall of effective balances.
-`Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq` proves that bound from three run bounds: the entry balance and the churn at each core update, and the balance fall by it.
-`MemberObligations` assumes the first two.
-The headline theorems prove the third: `PinMove.runUpdateFallWithin_coreFall` bounds the fall by `coreFall`, which the source and the honest set give.
+The source and the honest set give it.
+The headline theorems prove that it is enough, with `PinMove.runCoreOmittedWithin_coreOmitted`, so for this amount `MemberObligations` assumes no bound on the entry balance, the churn or the balance fall of later core updates.
+It still assumes that the dishonest stake of each such window leaves room for the amount (`SourceWindowReserveWith`).
+`Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq` carries the bound to each near receiver's window.
 The margin's drift bound, `WindowMarginDriftNear`, compares the source's stakes with those of a near receiver's justified state.
 Outside the call step it remains an assumption on the run; the call step derives it below.
 It asks the bound only of the receivers that the proof reads, for every pair of honest sets.
@@ -7369,7 +7370,7 @@ The falls count honest validators only, since Byzantine validators can slash the
 Before Gloas, `runDriftReserve_of_guard` derives `RunDriftReserve` from the direct-safety guard at the source, apart from one assumption described below.
 From PQ, `PinMove.runDriftReserve_driftBound` proves it at `driftBound`, which the source and the honest set give, for a source on a run from genesis.
 `CallObligationsPriced` asks each member's excess to be at least `driftBound`, and `CallObligationsPriced.obligations` derives `CallObligations` from it.
-It replaces only `RunDriftReserve`: the other assumptions of `MemberObligations` stay, among them `RunCoreOpeningWithin`, `RunCoreChurnWithin` and `EarlyJustifiedReadsSource`.
+It replaces only `RunDriftReserve`: the other assumptions of `MemberObligations` stay, among them `EarlyJustifiedReadsSource` and the source window reserve.
 `Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_driftBound` takes this form; the other headline theorems keep the assumption.
 `runDriftReserve_of_within` in `MarginDrift.lean` splits `RunDriftReserve` into two assumptions on the same runs.
 `RunFallWithin` bounds the falls of the unslashed active balances of any set of honest validators, each counted alone.

@@ -12,7 +12,6 @@ import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CallerWindows
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreExitEnvelope
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinBranchDrift
 import EthLib.Consensus.Proofs.ConfirmationSafety.CoreDriftBound
-import EthLib.Consensus.Proofs.ConfirmationSafety.CoreFallBound
 import EthLib.Consensus.Proofs.ConfirmationSafety.PinMoveDrift
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinCoreLedger
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.StakeCeilingPq
@@ -654,12 +653,12 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
       (by have : 3 ≤ preset.MAX_SEED_LOOKAHEAD.toNat := exitWindow; omega)
       band (by omega) caps activation ringWindow (UInt64.lt_iff_toNat_lt.mp long) izarCap
       (by have := pqFits; rw [Nat.mul_assoc] at this; omega) delays
-  -- The core of each source loses at most the price that the source shows.
-  have coreFalls : CoreFallsWithin config .bls J g fork := by
+  -- A later attesting set lacks at most what the source shows of its core.
+  have coreOmits : CoreOmitsWithin config .bls J g fork := by
     obtain rfl : fork = .pq := PinBranchDrift.eq_pq_of_le pq
-    exact fun source ⟨history⟩ => PinMove.runUpdateFallWithin_coreFall history genesis caps
-      activation (izarCap (by decide)) ringWindow band delays withdrawDelay
-      (UInt64.lt_iff_toNat_lt.mp long) exitWindow vector (by omega) maxAligned params
+    exact fun source ⟨history⟩ => PinMove.runCoreOmittedWithin_coreOmitted history genesis
+      caps activation (izarCap (by decide)) ringWindow band delays
+      (UInt64.lt_iff_toNat_lt.mp long) (by omega) maxAligned params
   -- A receiver after the limit is not asked about, so a late following slot is vacuous.
   by_cases late : limit < following.toNat
   · exact .inl (.inl fun _ _ _ _ low high _ _ =>
@@ -716,7 +715,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
       fit anchored anchorSlot anchorBoundary initial rfl increment bounded roots unslashed ceiling
       scoreFits parameters genesis enough terminal absent (fun _ => pinned)
       (fun _ izar => absurd pq (Nat.not_le_of_lt (Nat.lt_trans izar (by decide))))
-      anchorHeader anchorZero delay byzantine (fun _ => drift) (fun _ => coreFalls)
+      anchorHeader anchorZero delay byzantine (fun _ => drift) (fun _ => coreOmits)
       (fun _ => pqFits) izarCap band (by omega) (fun _ => delays) caps activation forkWindow
       included
       -- From PQ the stale-head premise is not read.

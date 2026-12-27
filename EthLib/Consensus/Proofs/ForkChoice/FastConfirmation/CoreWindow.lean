@@ -946,34 +946,23 @@ def coreExitsWithin (source : BeaconState preset fork) (epochs : ℕ) : ℕ :=
     | _, _ => 0
   else 0
 
-/-- The source's core omissions over the near window `c .. c + 3`, with the window's run reserves.
+/-- A bound on the runs from a source: a later attesting set lacks at most `omitted` of its core.
 
-From PQ the fork choice counts only the core of the source, so no orbit stake is charged here.
+It reads each state that a run reaches in the near window, from epoch `c` to `c + 3`.
 
-`coreTurnoverNext` pays for a core member of `c` that the core of `c + 1` lacks.
+A core member that the later draw puts in the orbit still attests, so it is not omitted.
 
-`coreExitsWithin` pays for the other core members that the source shows exited by `c + 3`.
-
-Each of the two updates of the window pays half its budget, and the fall.
-
-Its budget is the opening balance and the churn.
-
-An entrant pays twice for the balance that it displaces, so half the budget covers it.
-
-It bounds every core omission, exits included (`Run.coreOmittedAt_le_nonExitOmitted`).
-
-It is 0 before PQ, where every omission is an exit. -/
-def nonExitOmitted (source : BeaconState preset fork) (opening churn fall : ℕ) : ℕ :=
-  if .pq ≤ fork then
-    coreTurnoverNext source + coreExitsWithin source 3 + 2 * ((opening + churn) / 2 + fall)
-  else 0
-
-/-- Before PQ there is no non-exit omission. -/
-theorem nonExitOmitted_of_lt (before : fork < .pq) (source : BeaconState preset fork)
-    (opening churn fall : ℕ) :
-    nonExitOmitted source opening churn fall = 0 := by
-  have late : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt before
-  simp only [nonExitOmitted, late, ↓reduceIte]
+It asks only of a state where no honest validator is slashed. -/
+def RunCoreOmittedWithin (config : Config) (checks : SignatureChecks) (J : Set ValidatorIndex)
+    (source : BeaconState preset fork) (omitted : ℕ) : Prop :=
+  ∀ state : BeaconState preset fork,
+    Nonempty (Run config checks ⟨fork, source⟩ ⟨fork, state⟩) →
+    (getCurrentEpoch state).toNat ≤ (getCurrentEpoch source).toNat + 3 →
+    (∀ v ∈ J, (slashedFlagAt state v.toNat).getD false = false) →
+    ∀ (pq : .pq ≤ fork) (now : AttestingSet preset),
+      getAttestingSet source pq (getCurrentEpoch source) = .ok now →
+      stake (fun v => balanceAt source v.toNat) {v ∈ now.core.data.toList.toFinset |
+        v ∉ getActiveValidatorIndices state (getCurrentEpoch state)} ≤ omitted
 
 /-! ## The updates of the window
 
@@ -1272,63 +1261,5 @@ theorem Run.coreOmitted_le {config : Config} {checks : SignatureChecks}
         ((opening + churn) / 2 + fall) ≤ updates * ((opening + churn) / 2 + fall) :=
       Nat.mul_le_mul_right _ (by omega)
     omega
-
-/-- **The near window bound for the core of the source, against a whole set.**
-
-A run from the source reaches a state at an epoch `e` of the window `c .. c + 3`.
-
-The part of the source's core outside the state's set of `e` weighs at most `nonExitOmitted`.
-
-A core member that the later draw puts in the orbit still attests, so it is not omitted. -/
-theorem Run.coreOmittedAt_le_nonExitOmitted {config : Config} {checks : SignatureChecks}
-    -- The preset draws seeds one epoch ahead and holds the attesting sets of three epochs.
-    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (three : preset.ATTESTING_SET_EPOCHS = 3)
-    -- A run keeps the activity of each source validator through the next three epochs.
-    (seed : preset.SeedLookaheadAtLeastThree)
-    -- The fork is PQ or later.
-    (pq : .pq ≤ fork) {source state : BeaconState preset fork}
-    (run : Run config checks ⟨fork, source⟩ ⟨fork, state⟩)
-    -- The source holds the sets of the window of its epoch, so each state of the run does.
-    (ring : RingHolds source (getCurrentEpoch source).toNat)
-    {now : AttestingSet preset}
-    -- The attesting set of the source at its own epoch is `now`.
-    (nowOk : getAttestingSet source pq (getCurrentEpoch source) = .ok now)
-    -- The state is at epoch `e`.
-    {e : Epoch} (atState : getCurrentEpoch state = e)
-    -- That epoch is not before the source's epoch.
-    (low : (getCurrentEpoch source).toNat ≤ e.toNat)
-    -- It is at most three epochs after it.
-    (high : e.toNat ≤ (getCurrentEpoch source).toNat + 3)
-    -- The window's epochs fit 64 bits.
-    (room : (getCurrentEpoch source).toNat + 3 < 2 ^ 64)
-    {opening churn fall : ℕ} {J : Set ValidatorIndex}
-    (openings : RunCoreOpeningWithin config checks source opening)
-    (churns : RunCoreChurnWithin config checks source churn)
-    (falls : RunUpdateFallWithin config checks J source fall)
-    -- No honest validator is slashed in the last state.
-    (clean : ∀ v ∈ J, (slashedFlagAt state v.toNat).getD false = false)
-    -- The source's sets name validators active at their epochs.
-    (sets : AttestingSetsWellFormed source) :
-    -- The source's core members outside the state's set of `e` hold at most the reserve.
-    stake (fun v => balanceAt source v.toNat)
-        {v ∈ now.core.data.toList.toFinset | v ∉ getActiveValidatorIndices state e} ≤
-      nonExitOmitted source opening churn fall := by
-  subst atState
-  have c1 : (getCurrentEpoch source + 1).toNat = (getCurrentEpoch source).toNat + 1 := by
-    rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]
-  obtain ⟨next, nextOk⟩ := (ring pq (getCurrentEpoch source + 1)).mpr ⟨by omega, by omega⟩
-  obtain ⟨final, finalOk⟩ := (run.ringHolds lookahead three ring pq (getCurrentEpoch state)).mpr
-    ⟨Nat.le_succ _, Nat.le_succ _⟩
-  have core : stake (fun v => balanceAt source v.toNat)
-      {v ∈ now.core.data.toList.toFinset | v ∉ final.core.data.toList} ≤
-        coreTurnoverNext source + coreExitsWithin source 3 + 2 * ((opening + churn) / 2 + fall) :=
-    Run.coreOmitted_le lookahead three pq run nowOk nextOk finalOk (updates := 2) (by omega) low
-      high seed room openings churns falls clean sets
-  simp only [nonExitOmitted, pq, ↓reduceIte]
-  refine Nat.le_trans (stake_mono (w := fun v : ValidatorIndex => balanceAt source v.toNat)
-    fun v member => ?_) core
-  obtain ⟨inCore, gone⟩ := Finset.mem_filter.mp member
-  exact Finset.mem_filter.mpr ⟨inCore, fun stays =>
-    gone ((mem_getActiveValidatorIndices_of_held pq finalOk).mpr (.inl stays))⟩
 
 end EthLib.Consensus.Models.Network

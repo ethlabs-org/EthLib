@@ -57,24 +57,32 @@ So the assumption is gone, and nothing replaces it.
 The whole-epoch reserve now counts the core exits that the source has booked, not once per update, and half of each update's entry budget.
 
 - Removed: `RunCoreDepartedWithin`, from `MemberObligations` too, and its producer `runCoreDepartedWithin_of_run`.
-- Changed: `nonExitOmitted` drops `departed`. It adds `coreExitsWithin source 3`, and charges each update half its budget plus the fall.
 - Changed: `Run.coreOmitted_le`, in `CoreWindow.lean`, holds for up to three updates and replaces `Run.coreOmitted_le_four`.
 - Changed: `UpdateInputWithin.removed_le` bounds what one update drops of the voters that are active at the source at the epoch written. It drops `departs`, `sized` and `nodup`, and takes `fixed`: the source fixes activity at the epoch written.
-- Changed: `Run.coreOmitted_le`, `Run.coreOmittedAt_le_nonExitOmitted`, `runFallWithin_of_pq`, `runDriftReserve_of_pq` and `Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq` drop `departs`. They take `AttestingSetsWellFormed` of the source in place of `AttestingSetsSized` and `AttestingSetsNodup`, and a seed lookahead of three epochs, or four in `MarginDrift.lean`.
+- Changed: `Run.coreOmitted_le`, `runFallWithin_of_pq` and `runDriftReserve_of_pq` drop `departs`. They take `AttestingSetsWellFormed` of the source in place of `AttestingSetsSized` and `AttestingSetsNodup`, and a seed lookahead of three epochs, or four in `MarginDrift.lean`.
 - Added: `coreExitsWithin`, the stake in both of the source's cores that the source shows exited by a near epoch.
 - Added: `computeCoreIndicesFrom_active_removed`, in `CoreDisplacement.lean`, which replaces `computeCoreIndicesFrom_removed_left`. `processAttestingSetUpdate_core`, in `CoreWindow.lean`, replaces `processAttestingSetUpdate_removed`.
 - Removed: `UpdateInputWithin.nodup`, which no proof reads.
 
-### Changed: fast confirmation proves how much effective balance the core loses
+### Changed: fast confirmation proves how much core stake later attesting sets lack
 
-A confirming call assumed a bound on the effective balance that the core of its source loses by the next three core updates.
-The source and the honest set now give such a bound, and the headline theorems prove it.
-So the part of a window's reserve that pays for this loss is fixed, and the call no longer chooses it.
+A window that holds a whole epoch pays a reserve for core stake that a later attesting set lacks.
+A confirming call assumed three bounds for it, on every run from its source: the entry balance of the core at each update, the entry churn, and the balance that the core loses.
+The source and the honest set now give the whole reserve, `coreOmitted`, and the headline theorems prove that it is enough.
+So the call no longer chooses any part of it.
 
-- Added: `coreFall`, in `Consensus/Proofs/ForkChoice/FastConfirmation/CoreFall.lean`, that bound, and `CoreFallsWithin`, which says that it holds at each source of a run.
+**What to change.** Drop the three bounds and their values from each member's obligations, and prove `SourceWindowReserveWith` at `coreOmitted config J source`.
+The new reserve charges the source's entry balance once, not at each update.
+It can still be larger than a reserve that took smaller values for the three bounds, and then the call must prove more.
+
+- Added: `coreFall`, in `Consensus/Proofs/ForkChoice/FastConfirmation/CoreFall.lean`, a bound on the balance that the core loses by a core update.
 - Added: `PinMove.runUpdateFallWithin_coreFall`, in `Consensus/Proofs/ConfirmationSafety/CoreFallBound.lean`, which proves `RunUpdateFallWithin` at `coreFall` from PQ, for a source on a run from genesis.
-- Changed: `MemberObligations` drops `RunUpdateFallWithin` and the value `fall`. Its window reserve uses `coreFall config J source`. The reserve grows with `fall`. So a caller that proved it with a `fall` of at least `coreFall` has the new one, and a caller with a smaller `fall` must prove more.
-- Changed: `segmentMembers_cover`, `walkMembers_cover`, `Execution.callInvariant_of_run`, `Execution.segmentMembers_cover_of_run` and `Execution.confirmedRoot_covers` take `coreFalls : .pq ≤ fork → CoreFallsWithin config checks J g fork`. The headline theorems supply it, so their own premises change only through `MemberObligations`.
+- Added: `coreOmitted` and `CoreOmitsWithin`, in `DriftBound.lean`, and `RunCoreOmittedWithin`, in `CoreWindow.lean`. The first is the reserve, the last says what it bounds, and `CoreOmitsWithin` says that it holds at each source of a run.
+- Added: `PinMove.runCoreOmittedWithin_coreOmitted`, in `CoreDriftBound.lean`, which proves `RunCoreOmittedWithin` at `coreOmitted` from PQ, for a source on a run from genesis.
+- Changed: `MemberObligations` drops `RunCoreOpeningWithin`, `RunCoreChurnWithin` and `RunUpdateFallWithin`, with the values `opening`, `churn` and `fall`. Its window reserve from PQ is `coreOmitted config J source`.
+- Changed: `segmentMembers_cover`, `walkMembers_cover`, `Execution.callInvariant_of_run`, `Execution.segmentMembers_cover_of_run` and `Execution.confirmedRoot_covers` take `coreOmits : .pq ≤ fork → CoreOmitsWithin config checks J g fork`. The headline theorems supply it, so their own premises change only through `MemberObligations`.
+- Changed: `Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq` takes one premise `omits : RunCoreOmittedWithin config checks J source omitted`. It drops `openings`, `churns`, `falls`, `departs`, `room`, `seed` and the premises on the source's sets.
+- Removed: `nonExitOmitted`, `nonExitOmitted_of_lt` and `Run.coreOmittedAt_le_nonExitOmitted`. Use `coreOmitted`, or `Run.coreOmitted_le` for other values of the three bounds.
 - Changed: `PinMove.member_moves` drops the premise `Estimated`, which it does not need.
 
 ### Added: a number for the drift that a confirmed root must survive

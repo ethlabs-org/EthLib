@@ -77,12 +77,4 @@ def coreFall (config : Config) (J : Set ValidatorIndex) [DecidablePred (· ∈ J
     else ∑ v ∈ sourceCore source, balanceAt source v.toNat
   else 0
 
-/-- Each source that a run from `g` reaches bounds the fall of its core by `coreFall`.
-
-`runUpdateFallWithin_coreFall` proves this for a genesis `g`. -/
-def CoreFallsWithin (config : Config) (checks : SignatureChecks) (J : Set ValidatorIndex)
-    [DecidablePred (· ∈ J)] (g : ForkedBeaconState preset) (fork : Fork) : Prop :=
-  ∀ source : BeaconState preset fork, Nonempty (Run config checks g ⟨fork, source⟩) →
-    RunUpdateFallWithin config checks J source (coreFall config J source)
-
 end EthLib.Consensus.Models.Network
