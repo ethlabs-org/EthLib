@@ -46,6 +46,118 @@ It leaves the dates of a validator that is not legacy, that is slashed, or whose
 - Added: `Run.exactExitDates`, in `Consensus/Proofs/Transition/ActivationExitOrder.lean`. Take a run from Izar on whose first state satisfies `Invariant`. It keeps the exact delay of a validator (`ExactExitDates`), and an exit assigned in the run has it, as long as the validator is not slashed in the last state.
 - Added: `Run.withdrawableEpoch_kept_or_upgrade`, in `Consensus/Proofs/Transition/RegistryKept.lean`. Along any run, also one that crosses the upgrade, the withdrawable epoch of a validator with an assigned exit never falls. If it changes, the validator is slashed in the last state, or the run crosses the upgrade and the new date is the one above.
 
+The six theorems of `TargetCount.lean` on the committees so far and to come stop before PQ, and they keep their statements.
+Their companions are in `Proofs/ForkChoice/FastConfirmation/TargetCountPq.lean`.
+
+- Added: `Store.not_mem_iff_mem_getCommitteesBetweenSlots_of_active_of_pq`, `Store.not_mem_iff_mem_getCommitteesBetweenSlots_of_pulledUp_of_pq` and `Store.remaining_stake_bound_iff_committees_to_come_of_pq`. Each takes a store built from its anchor.
+- Added: `TargetCountBounds.of_remaining_core` and `TargetCountBounds.of_committees_to_come_core`. Their bounds read the core, where the theorems before PQ read the active validators.
+- Added: `Store.mem_getActiveValidatorIndices_of_getPulledUpHeadState_of_le_add_one`, at every fork, for a head at most one epoch behind the store.
+
+### Changed: fast confirmation from PQ charges booked exits and no departed stake
+
+A confirmed root assumed a bound on the core stake that departs at each update, on every run from its source.
+A run can slash dishonest members, and each one counted as departed, so the bound had to cover them.
+In the core rule slashing alone removes no member, and the source already shows every exit of its members in the window.
+So the assumption is gone, and nothing replaces it.
+The whole-epoch reserve now counts the core exits that the source has booked, not once per update, and half of each update's entry budget.
+
+- Removed: `RunCoreDepartedWithin`, from `MemberObligations` too, and its producer `runCoreDepartedWithin_of_run`.
+- Changed: `Run.coreOmitted_le`, in `CoreWindow.lean`, holds for up to three updates and replaces `Run.coreOmitted_le_four`.
+- Changed: `UpdateInputWithin.removed_le` bounds what one update drops of the voters that are active at the source at the epoch written. It drops `departs`, `sized` and `nodup`, and takes `fixed`: the source fixes activity at the epoch written.
+- Changed: `Run.coreOmitted_le`, `runFallWithin_of_pq` and `runDriftReserve_of_pq` drop `departs`. They take `AttestingSetsWellFormed` of the source in place of `AttestingSetsSized` and `AttestingSetsNodup`, and a seed lookahead of three epochs, or four in `MarginDrift.lean`.
+- Added: `coreExitsWithin`, the stake in both of the source's cores that the source shows exited by a near epoch.
+- Added: `computeCoreIndicesFrom_active_removed`, in `CoreDisplacement.lean`, which replaces `computeCoreIndicesFrom_removed_left`. `processAttestingSetUpdate_core`, in `CoreWindow.lean`, replaces `processAttestingSetUpdate_removed`.
+- Removed: `UpdateInputWithin.nodup`, which no proof reads.
+
+### Changed: fast confirmation proves how much core stake later attesting sets lack
+
+A window that holds a whole epoch pays a reserve for core stake that a later attesting set lacks.
+A confirming call assumed three bounds for it, on every run from its source: the entry balance of the core at each update, the entry churn, and the balance that the core loses.
+The source and the honest set now give the whole reserve, `coreOmitted`, and the headline theorems prove that it is enough.
+So the call no longer chooses any part of it.
+
+**What to change.** Drop the three bounds and their values from each member's obligations, and prove `SourceWindowReserveWith` at `coreOmitted config J source`.
+The new reserve charges the source's entry balance once, not at each update.
+It can still be larger than a reserve that took smaller values for the three bounds, and then the call must prove more.
+
+- Added: `coreFall`, in `Consensus/Proofs/ForkChoice/FastConfirmation/CoreFall.lean`, a bound on the balance that the core loses by a core update.
+- Added: `PinMove.runUpdateFallWithin_coreFall`, in `Consensus/Proofs/ConfirmationSafety/CoreFallBound.lean`, which proves `RunUpdateFallWithin` at `coreFall` from PQ, for a source on a run from genesis.
+- Added: `coreOmitted` and `CoreOmitsWithin`, in `DriftBound.lean`, and `RunCoreOmittedWithin`, in `CoreWindow.lean`. The first is the reserve, the last says what it bounds, and `CoreOmitsWithin` says that it holds at each source of a run.
+- Added: `PinMove.runCoreOmittedWithin_coreOmitted`, in `CoreDriftBound.lean`, which proves `RunCoreOmittedWithin` at `coreOmitted` from PQ, for a source on a run from genesis.
+- Changed: `MemberObligations` drops `RunCoreOpeningWithin`, `RunCoreChurnWithin` and `RunUpdateFallWithin`, with the values `opening`, `churn` and `fall`. Its window reserve from PQ is `coreOmitted config J source`.
+- Changed: `segmentMembers_cover`, `walkMembers_cover`, `Execution.callInvariant_of_run`, `Execution.segmentMembers_cover_of_run` and `Execution.confirmedRoot_covers` take `coreOmits : .pq ≤ fork → CoreOmitsWithin config checks J g fork`. The headline theorems supply it, so their own premises change only through `MemberObligations`.
+- Changed: `Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq` takes one premise `omits : RunCoreOmittedWithin config checks J source omitted`. It drops `openings`, `churns`, `falls`, `departs`, `room`, `seed` and the premises on the source's sets.
+- Removed: `nonExitOmitted`, `nonExitOmitted_of_lt` and `Run.coreOmittedAt_le_nonExitOmitted`. Use `coreOmitted`, or `Run.coreOmitted_le` for other values of the three bounds.
+- Changed: `PinMove.member_moves` drops the premise `Estimated`, which it does not need.
+
+### Added: a number for the drift that a confirmed root must survive
+
+A confirmed root needs votes to spare for what balances and the core do over the next four epochs.
+The theorems assumed that the spare votes cover it, on every run from the source.
+From PQ the source and the honest set now give an amount that covers it, for every source that a run from genesis reaches.
+The headline theorems keep their premises, and a new mainnet form asks for that amount instead.
+
+- Added: `driftBound`, in `Consensus/Proofs/ForkChoice/FastConfirmation/DriftBound.lean`, that amount, with its parts `driftAt`, `driftMoves`, `driftBudget`, `driftChurn`, `driftTotal` and `coreMostLoss`, the facts `DriftFacts`, and `CoreDriftsWithin`, which says that it covers each source of a run.
+- Added: `PinMove.runDriftReserve_driftBound`, in `Consensus/Proofs/ConfirmationSafety/CoreDriftBound.lean`, which proves `RunDriftReserve` at `driftBound` from PQ, for a source on a run from genesis.
+- Added: `CallObligationsPriced`, whose members need an excess of at least `driftBound`, `CallObligationsPriced.obligations`, which gives `CallObligations`, and `Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_driftBound`.
+- Changed: `MemberObligations` and `CallObligations` are `MemberObligationsWith` and `CallObligationsWith` at `RunDriftReserve`. They mean the same as before.
+- Now public: `forkChoiceBalances_exists_of_computeProposerScore`, `score_sub_le` and `mem_unslashedBalancesOf_of_mem`, in `MarginDrift.lean`.
+
+### Changed: the move charge of the pin covers one more epoch and any entry budget
+
+The bounds on what balances can move after a finalized state covered three epoch ends.
+They now cover four, and price entrants at any bound on the churn.
+Outside `PinMove` only the entrants' definitions and `pinEntrantCount_le` change, and the charge keeps its value.
+
+- Changed: `PinMove.Setup` covers a call up to three epochs after the finalized state, with the new fields `seedReach`, `delayReach` and `vectorReach`. `PinMove.call_moves`, `PinMove.call_drift_le` and `PinMove.counted_held` take the old limit of two epochs as `three`.
+- Changed: `entryBudget`, `entrantCount`, `entrantStake`, `entrantMoves`, `outsideRise` and `outsideFall` replace `pinEntryBudget`, `pinEntrantCount`, `pinEntrantStake`, `pinOutsideRise` and `pinOutsideFall`, and take the churn or the validators to leave out. `pinEntrantMoves` keeps its value. `entrantCount_le` replaces `pinEntrantCount_le`.
+- Changed: `own_votes`, `gains_le`, `losses_le`, `low_of_present`, `present_of_active`, `member_moves`, `branch_moves`, `entrants_total`, `debit_unslashed` and `coreMember_fall`, all in `PinMove`, have new premises or arguments for the longer window, the churn or the validators to leave out.
+- Now public: `PinMove.sum_le_top`.
+
+### Changed: the core window bounds of fast confirmation skip runs that slash honest validators
+
+Some assumptions of the fast confirmation rule bound stake on every run from a source state.
+A run can slash an honest validator, although the honest validator never signs the messages.
+They now ask only of states where no honest validator is slashed, as `RunDriftReserve` does.
+The headline theorems keep their premises, and what they assume of a call gets weaker.
+
+- Changed: `RunUpdateFallWithin` and `RunEffectiveFallWithin`, in `Consensus/Proofs/ForkChoice/FastConfirmation/CoreWindow.lean`, take the honest set `J` after `checks`, and skip states where one of its members is slashed. A caller with the old bound discards the new hypothesis.
+- Changed: the theorems of that file that take them, and `stake_source_le_add_fall`, also take `clean`: no honest validator is slashed in the state that they conclude on.
+- Changed: `RunUpdateFallWithin` counts only the source's core at its own epoch, not its orbit or its next core. A caller with the old bound has the new one, by `balanceDrift_mono`.
+- Added: `sourceCore`, in `CoreWindow.lean`, that core as a set.
+- Changed: `RunUpdateFallUpTo`, in `CoreDrift.lean` (same folder), bounds the fall of the core and orbit members of the source up to any epoch, and skips those states too.
+- Changed: `UpdateInputUpTo.removed_carry_le` (same file) drops `departs`, and asks with `clean` that no honest validator is slashed at the update. It now bounds twice the stake that an update drops while still active, with no term for the stake that departs. The fall counts twice too, since the stake does. A caller that needs the total turnover bounds the members inactive at the epoch written separately. It states the cores with `updateRead` and `updateWritten`.
+- Removed: `RunCoreDepartedUpTo` (same file). The core rule tests a member's activity, not its slashed flag, and a departure frees no entry budget.
+- Changed: `runFallWithin_of_pq` and `runDriftReserve_of_pq`, in `MarginDrift.lean` (same folder), take `updateFalls` for `J`.
+- Changed: `Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq`, in `ReceiverExits.lean` (same folder), takes `unslashed : HonestCountedStatesUnslashed time`.
+
+### Changed: the honest core quorum asks for unslashed honest validators at one state
+
+The theorems bound balances on every run from a state.
+A run checks that signatures verify, and it does not know what an honest validator signed.
+So a premise that no run slashes an honest validator can be false.
+The conclusions now ask it only of the state that reads the core.
+The premises on rises, falls, movements and credits ask only of runs that end in such a state.
+
+- Changed: `HonestUnslashed` moves to `Consensus/Proofs/HonestCoreQuorum.lean` and speaks of one state: `HonestUnslashed honest state`.
+- Changed: `quorum_of_margins`, `quorum_of_x`, `quorum_of_genesis`, `quorum_of_genesis_top`, `quorum_of_genesis_band` and `quorum_of_genesis_sums` (`Consensus/Proofs/HonestCoreQuorum*.lean`) take `HonestUnslashed honest t` for the state `t` that they conclude on. Their premises `rises`, `subsetRises`, `falls`, `moves`, `dLater` and `atUpdate` get it as a hypothesis, which a caller can discard. `quorum_of_genesis_sums` drops the premise over every run.
+- Changed: `falls_of_sums` and `subsetRises_of_sums` take it for the later state `u`, and `falls_of_sums` drops the premise over every run.
+- Changed: `updateMargin_of_x`, `quorum_two_epochs_top` and `sum_riseCharge_le` take `clean`, the same for the last state of the run.
+- Changed: `CreditsWithin` takes the honest set, and bounds only runs that end with it unslashed. That changes the type of `credits` in `subsetRises_of_sums`, `sum_riseCharge_le`, `quorum_of_genesis_sums`, `quorum_of_genesis_band_sums` and `finalized_of_leakRun_included_pq`.
+- Added: `HonestUnslashed.of_run`. If no honest validator is slashed at the end of a run, none is at its start.
+
+### Added: finality resumes after an inactivity leak at Izar too
+
+The theorem that a long leak lets the voters finalize again stopped before Izar, where justification weighs only the core.
+A new one covers the complete Izar state, for the two epochs right after the leak.
+It joins the bound on the absent members of the core with the honest core quorum.
+As before Izar, it assumes that blocks include the honest votes.
+
+- Added: `finalized_of_leakRun_included_pq`, in `Consensus/Proofs/LeakFinalityPq.lean`.
+- Added: `AbsentCoreLeakRun` and `core_effectiveBalance_le_of_leakRun`, in `Consensus/Proofs/Transition/InactivityLeakCore.lean`. A long leak brings each absent member of the core to the threshold, and no premise says that the member is eligible for penalties.
+- Changed: `quorum_of_genesis_band_sums`, in `Consensus/Proofs/HonestCoreQuorumBandSums.lean`, drops `HonestUnslashed`. It asks instead that no honest validator be slashed at the state that it concludes on.
+- Changed: `coreFrozen_of_kept` and `coreFrozen_of_leakRun`, in `Consensus/Proofs/Transition/InactivityLeakCore.lean`, also say that the cores of the last state are nested. A caller that matched `⟨final, read, chain⟩` now matches `⟨nested, final, read, chain⟩`.
+
 ### Changed: a validator's withdrawals pay its set address at Izar too
 
 The theorem on the address of later withdrawals asked for a last state before Izar.

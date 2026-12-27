@@ -465,15 +465,25 @@ theorem stake_upOf_le {checks : SignatureChecks} {g : ForkedBeaconState preset}
 
 They are at most the credits `Cred` and `x`'s opening surplus. -/
 theorem sum_riseCharge_le {checks : SignatureChecks} {x t : BeaconState preset .pq}
+    -- A run leads from `x` to `t`.
     (tail : Run config checks ⟨.pq, x⟩ ⟨.pq, t⟩)
+    -- It ends at most two epochs after `x`.
     (within : (getCurrentEpoch t).toNat ≤ (getCurrentEpoch x).toNat + 2) {high : Nat}
     {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events)
-    {K Cred : Nat} (credits : CreditsWithin config checks x K Cred)
+    -- These are the honest validators.
+    {K Cred : Nat} {honest : Finset ValidatorIndex}
+    -- No honest validator is slashed in the last state.
+    (clean : HonestUnslashed honest t)
+    -- The credits of any `K` validators are at most `Cred`.
+    (credits : CreditsWithin config checks x honest K Cred)
+    -- The set has at most `K` members.
     {S : Finset ValidatorIndex} (card : S.card ≤ K)
+    -- They are in the registry of `x`.
     (inside : ∀ v ∈ S, v.toNat < x.validators.data.size) :
+    -- Their rises are at most the credits and the opening surplus.
     ∑ v ∈ S, riseCharge ⟨.pq, x⟩ events v ≤
       Cred + openingSurplus (⟨.pq, x⟩ : ForkedBeaconState preset) := by
-  have creditSum := credits tail replayed within S card
+  have creditSum := credits tail replayed within clean S card
   have surplus : ∑ v ∈ S, openingSurplusAt (⟨.pq, x⟩ : ForkedBeaconState preset) v.toNat ≤
       openingSurplus (⟨.pq, x⟩ : ForkedBeaconState preset) :=
     sum_toNat_le_range _ inside
@@ -654,7 +664,9 @@ So `Cred + openingSurplus x` is charged three times.
 
 The coefficient 3 is the rise of an honest member in the committees.
 
-`Cred` and `Par` are premises, not produced by task 494, and the honest members are unslashed.
+`Cred` and `Par` are premises, not produced by task 494.
+
+The honest members are unslashed at the state that reads the core.
 
 `x` has the registry room to `e + 2`.
 
@@ -671,9 +683,8 @@ theorem quorum_of_genesis_band_sums (caps : CapOrder preset)
     {x : BeaconState preset .pq} (shared : Run config .bls g ⟨.pq, x⟩)
     (honest : Finset ValidatorIndex)
     (room : AnchorRegistryRoom preset x (getCurrentEpoch x + 2))
-    (unslashed : HonestUnslashed config .bls x honest)
     {Cred Pen Par : Nat}
-    (credits : CreditsWithin config .bls x (2 * config.CORE_SIZE.toNat) Cred)
+    (credits : CreditsWithin config .bls x honest (2 * config.CORE_SIZE.toNat) Cred)
     (penalties : PenaltiesWithin config .bls x config.CORE_SIZE.toNat Pen)
     (partials : PartialsWithin config .bls x config.CORE_SIZE.toNat Par)
     (active : ∀ v ∈ honest.filter
@@ -702,6 +713,8 @@ theorem quorum_of_genesis_band_sums (caps : CapOrder preset)
     ∀ (t : BeaconState preset .pq) (_ : Run config .bls ⟨.pq, x⟩ ⟨.pq, t⟩),
       (getCurrentEpoch x).toNat < (getCurrentEpoch t).toNat →
       (getCurrentEpoch t).toNat ≤ (getCurrentEpoch x).toNat + 2 →
+      -- No honest validator is slashed in the state that reads the core.
+      HonestUnslashed honest t →
       ∀ (attestingSet : AttestingSet preset),
         getAttestingSet t (by decide) (getCurrentEpoch t) = .ok attestingSet →
       ∀ committees : List (Array ValidatorIndex), (List.range
@@ -712,7 +725,7 @@ theorem quorum_of_genesis_band_sums (caps : CapOrder preset)
           (honest.filter (· ∈ attestingSet.core.data) \
             (committees.flatMap Array.toList).toFinset) := by
   classical
-  intro t run after within attestingSet read committees committeesOk
+  intro t run after within unslashed attestingSet read committees committeesOk
   have early : g.fork < .pq := by rw [genesis.phase0]; decide
   have order := lookahead_order lookahead seedLookahead
   have sized : AttestingSetsSized config x := shared.attestingSetsSized_of_lt early
@@ -744,7 +757,7 @@ theorem quorum_of_genesis_band_sums (caps : CapOrder preset)
   have cardW : W.card ≤ config.CORE_SIZE.toNat := card_le_coreSize sizedT read (fun _ h => h)
   have cardHT : (H ∩ T).card ≤ N := (Finset.card_le_card Finset.inter_subset_right).trans count
   have unslashedH : ∀ v ∈ H, ∀ w', t.validators.data[v.toNat]? = some w' → w'.slashed = false :=
-    fun v member => unslashed t ⟨run⟩ within v (Finset.mem_filter.mp member).1
+    fun v member => unslashed v (Finset.mem_filter.mp member).1
   have disjointUp : ∀ S : Finset ValidatorIndex, (∀ v ∈ S, v ∉ H) → Disjoint S (H ∩ T) :=
     fun S out => Finset.disjoint_left.mpr fun v inS both => out v inS (Finset.mem_inter.mp both).1
   by_cases next : (getCurrentEpoch t).toNat = (getCurrentEpoch x).toNat + 1
@@ -776,7 +789,7 @@ theorem quorum_of_genesis_band_sums (caps : CapOrder preset)
     have union := Finset.sum_union
       (disjointUp (C₁ \ H) fun v member => (Finset.mem_sdiff.mp member).2)
       (f := riseCharge ⟨.pq, x⟩ events)
-    have riseSum := sum_riseCharge_le (run.append .nil) within replayed credits
+    have riseSum := sum_riseCharge_le (run.append .nil) within replayed unslashed credits
       (S := (C₁ \ H) ∪ (H ∩ T))
       ((Finset.card_le_card (Finset.union_subset Finset.sdiff_subset
         (Finset.inter_subset_left.trans hSub))).trans
@@ -854,7 +867,7 @@ theorem quorum_of_genesis_band_sums (caps : CapOrder preset)
     have cardU : (C₁ ∪ W).card ≤ 2 * config.CORE_SIZE.toNat :=
       (Finset.card_union_le _ _).trans (by omega)
     have riseSum := sum_riseCharge_le (pre.append rest) within replayed
-      credits (S := ((C₁ ∪ W) \ H) ∪ (H ∩ T))
+      unslashed credits (S := ((C₁ ∪ W) \ H) ∪ (H ∩ T))
       ((Finset.card_le_card (Finset.union_subset Finset.sdiff_subset
         (Finset.inter_subset_left.trans (hSub.trans Finset.subset_union_left)))).trans cardU)
       fun v member => by

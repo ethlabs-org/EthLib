@@ -13,6 +13,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ConfirmedRoot
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ConfirmedWalk
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.Contexts
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreChain
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreFall
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreReserves
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreSpend
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreWindow
@@ -60,6 +61,8 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveActivat
 public import EthLib.Consensus.Proofs.ConfirmationSafety.JustifiedPin
 public import EthLib.Consensus.Proofs.ConfirmationSafety.PinMoveActive
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveBand
+public import EthLib.Consensus.Proofs.ConfirmationSafety.CoreFallBound
+public import EthLib.Consensus.Proofs.ConfirmationSafety.CoreDriftBound
 public import EthLib.Consensus.Proofs.ConfirmationSafety.PinMoveBranch
 public import EthLib.Consensus.Proofs.ConfirmationSafety.PinMoveCall
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveCharge

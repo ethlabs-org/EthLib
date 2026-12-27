@@ -94,7 +94,7 @@ private theorem window_of_active (setup : Setup history state) {t : Epoch}
 `fin` already fixes who they are. -/
 private theorem drawn_run (setup : Setup history state) {y : ForkedBeaconState preset}
     (run : Run config checks ⟨.pq, fin⟩ y)
-    (near : (getCurrentEpoch y.state).toNat ≤ (getCurrentEpoch fin).toNat + 3) :
+    (near : (getCurrentEpoch y.state).toNat ≤ (getCurrentEpoch state).toNat + 1) :
     Drawn (pinWindowActive state fin).card ((getCurrentEpoch fin).toNat + 2)
       ((getCurrentEpoch state).toNat + 1) y.state := by
   induction run with
@@ -146,7 +146,7 @@ private theorem drawn_run (setup : Setup history state) {y : ForkedBeaconState p
       have keptHead := (stepKeeps_epochTrace altair head).2
       have epochC : getCurrentEpoch run.cached = getCurrentEpoch m.state := by
         rw [cachedEq]; rfl
-      have seed := setup.seed
+      have seed := setup.seedReach
       have shallow := setup.shallow
       have fm := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
       dsimp only at fm

@@ -70,18 +70,25 @@ theorem closed_losses (setup : Setup history state) {m y : BeaconState preset .p
   exact Nat.add_le_add_left (paid_le_due setup pre early (setup.small inside)) _
 
 /-- **A core member moves by at most its own terms, its shared credits and its slashing.** -/
-theorem member_moves (setup : Setup history state) (estimated : Estimated config state fin)
+theorem member_moves (setup : Setup history state)
+    -- A run from `fin` leads to `m`, and the next slot step ends an epoch at `y`.
     {m y : BeaconState preset .pq} (pre : Run config checks ⟨.pq, fin⟩ ⟨.pq, m⟩)
     (ok : advanceSlotAcross config checks ⟨.pq, m⟩ = .ok ⟨.pq, y⟩)
+    -- That epoch is no later than the call's.
     (early : (getCurrentEpoch m).toNat ≤ (getCurrentEpoch state).toNat)
     (short : (getCurrentEpoch y).toNat ≤ (getCurrentEpoch state).toNat + 1)
     (cross : getCurrentEpoch m < getCurrentEpoch y) {i : ℕ}
+    -- The validator is in the registry of `fin` and can't withdraw by then.
     (inside : i < fin.validators.data.size)
-    (present : Present config ⟨.pq, fin⟩ i (getCurrentEpoch y).toNat) :
+    (present : Present config ⟨.pq, fin⟩ i (getCurrentEpoch y).toNat)
+    -- No orbit that the window writes holds it at a later end.
+    (apart : Apart (pre.snoc (.slot ok)) i) :
+    -- Its rises are within its own rise, its shared credits and their tolls.
     (pre.snoc (.slot ok)).keyEndRise i ≤
         pinMemberRise config (Nat.le_refl _) state fin (pinDepth state fin - 1) i +
           runSum (stepShared i) (pre.snoc (.slot ok)) +
             runSum (stepToll i) (pre.snoc (.slot ok)) ∧
+      -- Its falls are within its own fall, its slashing debits and their fines.
       (pre.snoc (.slot ok)).keyEndFall i ≤
         pinMemberFall config (Nat.le_refl _) state fin (pinDepth state fin - 1) i +
           runSum (stepDebit i) (pre.snoc (.slot ok)) +
@@ -96,15 +103,14 @@ theorem member_moves (setup : Setup history state) (estimated : Estimated config
     tolls, fines⟩ := closed_path setup pre ok early short cross inside present
   have capped : effectiveAt ⟨.pq, fin⟩ i ≤ capAt ⟨.pq, fin⟩ i :=
     setup.effective_le_cap .nil inside
-  have own := gains_le setup (pre.snoc (.slot ok)) short inside
+  have own := gains_le setup (pre.snoc (.slot ok)) short inside apart
   have missed := (own_votes setup (pre.snoc (.slot ok)) (ends := pinDepth state fin - 1)
-    (floor := pinFloor config (Nat.le_refl _) state fin) inside (by omega)
-    (by dsimp only; omega) fun {k} head _ lt total based => floor_le_total setup head (by
+    (floor := pinFloor config (Nat.le_refl _) state fin) inside
+    (by dsimp only; omega) apart fun {k} head _ lt total based => floor_le_total setup head (by
       have := UInt64.lt_iff_toNat_lt.mp lt
       dsimp only at this
       omega) based).2
   have lost := closed_losses setup pre ok early inside
-  have narrow := estimated.narrow
   have wide : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ preset.upwardBand := setup.bands.2
   have balance : balanceAt fin i = effectiveAt ⟨.pq, fin⟩ i := rfl
   have cap : PinTerms.capAt ⟨.pq, fin⟩ i = capAt ⟨.pq, fin⟩ i := rfl

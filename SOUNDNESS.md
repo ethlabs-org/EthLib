@@ -6343,11 +6343,25 @@ The theorem asks nothing at the end of `e` on the voters' activity and slashing.
 Each included voter is active in its epoch, since it attests in a committee of the epoch (`Run.active_of_included`), and a slashed flag never clears.
 `VoteCoverage.included` supplies the two inclusion premises separately under the network and chain conditions below.
 It leaves the bounds on missed stake and the slashing conditions to the caller.
-`PlausibleLivenessLeak.lean` covers the second case, from Altair (`finality_after_leakRun`).
+At Izar, with the tag `.pq`, `finalized_of_leakRun_included_pq` (`Consensus/Proofs/LeakFinalityPq.lean`) joins the leak with the honest core quorum.
+Either some epoch of the leak run does not leak or raises the finalized epoch, or at some epoch transition no member of the core of the next epoch is active in the epoch after it, or two epochs finalize the first.
+**Those are the two epochs right after the epoch in which the leak run ends**, since the quorum covers no later one.
+Before Izar the two epochs may come later, at the price of a larger margin.
+The honest validators outside the committees of the last slot of each epoch must have their votes in its blocks.
+The caller chooses the honest set, and a validator in it must have its vote included unless it is in those committees.
+A core member that may miss its vote can be left out of that set, and its stake then counts in `removed` if it is not absent.
+`SingleVoteCoverage.included` supplies the included votes separately, under its own conditions on the network and the proposers.
+The theorem also takes the premises of `quorum_of_genesis_band_sums` at the end of the run: bounds on credits, penalties and partial withdrawals, and room in the registry.
+The bounds hold on every run over the next two epochs, not only on the one that finalizes.
+The bound on credits leaves out the runs that slash an honest validator.
+No honest validator may be slashed at the end of the second epoch.
+The honest members of the core must also be active two epochs later, by the exits booked at the end of the run.
+No theorem shows that one run meets all these premises.
+Before Izar, `PlausibleLivenessLeak.lean` covers a leak run that ends with two thirds for the voters, from Altair (`finality_after_leakRun`).
 Either some epoch of the run does not leak or raises the finalized epoch, or an honest run of the voters from its end finalizes the next epoch.
 No voter becomes slashable in that honest run.
 This is plausible liveness: some honest run finalizes, not every run.
-It applies `plausible_liveness_beacon_fork`, so it holds at every fork from Altair, Gloas included, for a leak run that stays within one fork.
+It applies `plausible_liveness_beacon_fork`, so it holds at every fork from Altair up to Heze, for a leak run that stays within one fork.
 It assumes that the voters' stake at the end covers twice the number of absent validators times the threshold, the margin of plausible liveness and three times `removed`.
 Here `removed` bounds the voters' stake in any set of `bound` validators.
 Each removal of plausible liveness takes at most `bound` validators.
@@ -7157,7 +7171,7 @@ A call qualifies only if its support also covers that charge, so a very large ch
 The charge reads the finalized state.
 What happens later can change it only through the call's epoch, its cores and its slashed flags.
 One validator whose lower bound on its balance is zero no longer forces the whole registry into the count of entrants.
-With the other inputs fixed it adds at most one to that count (`pinEntrantCount_le`).
+With the other inputs fixed it adds at most one to that count (`entrantCount_le`).
 Its falls from queued withdrawals cost at most its stored maximum at each epoch end, times a weight of at most 10.
 On mainnet that term is at most 245,760 ETH at depth 4.
 That caps the direct term only: the queue also enters the entrants' stake and votes, and the floor below.
@@ -7278,8 +7292,12 @@ Before PQ that reserve is `exitReserveNear`, the active source stake already sch
 Before PQ, under `Preset.SeedLookaheadAtLeastThree`, `Execution.receiverWindowExitsNear_of_sourceOnParentChain` bounds each near receiver's exits by `exitReserveNear`.
 An exit that starts at the source's epoch or later lands at least `MAX_SEED_LOOKAHEAD + 1` epochs after it.
 The near window reaches three epochs past the source, so the proof needs a lookahead of three to keep each such exit out of it.
-From PQ the reserve is `nonExitOmitted`, which bounds the core stake that the near window omits, exits included.
-`Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq` proves that bound from the four run bounds that `MemberObligations` assumes.
+From PQ the reserve is `coreOmitted`, which bounds the core stake that the near window omits, exits included.
+It pays for the core turnover and the core exits that the source shows, for what entrants displace and for the fall of effective balances.
+The source and the honest set give it.
+The headline theorems prove that it is enough, with `PinMove.runCoreOmittedWithin_coreOmitted`, so for this amount `MemberObligations` assumes no bound on the entry balance, the churn or the balance fall of later core updates.
+It still assumes that the dishonest stake of each such window leaves room for the amount (`SourceWindowReserveWith`).
+`Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq` carries the bound to each near receiver's window.
 The margin's drift bound, `WindowMarginDriftNear`, compares the source's stakes with those of a near receiver's justified state.
 Outside the call step it remains an assumption on the run; the call step derives it below.
 It asks the bound only of the receivers that the proof reads, for every pair of honest sets.
@@ -7350,7 +7368,11 @@ The third is the rise of the proposer score.
 A window weighs at most its source weight plus that rise, whether it covers a whole epoch or reads its committees, and the two honest sets of the margin fall by at most the fall of their union.
 The falls count honest validators only, since Byzantine validators can slash themselves and drop any amount of stake in one epoch.
 Before Gloas, `runDriftReserve_of_guard` derives `RunDriftReserve` from the direct-safety guard at the source, apart from one assumption described below.
-`runDriftReserve_of_within` in the same file splits it into two assumptions on the same runs.
+From PQ, `PinMove.runDriftReserve_driftBound` proves it at `driftBound`, which the source and the honest set give, for a source on a run from genesis.
+`CallObligationsPriced` asks each member's excess to be at least `driftBound`, and `CallObligationsPriced.obligations` derives `CallObligations` from it.
+It replaces only `RunDriftReserve`: the other assumptions of `MemberObligations` stay, among them `EarlyJustifiedReadsSource` and the source window reserve.
+`Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_driftBound` takes this form; the other headline theorems keep the assumption.
+`runDriftReserve_of_within` in `MarginDrift.lean` splits `RunDriftReserve` into two assumptions on the same runs.
 `RunFallWithin` bounds the falls of the unslashed active balances of any set of honest validators, each counted alone.
 Those falls come from exits already scheduled, consolidations of honest sources, inactivity penalties and downward hysteresis.
 `RunRiseWithin` bounds the active rise.

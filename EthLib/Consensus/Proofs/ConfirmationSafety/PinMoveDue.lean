@@ -91,7 +91,7 @@ theorem paid_le_due {g : ForkedBeaconState preset} {fin state : BeaconState pres
     | snoc pre step ih =>
       simp only [runSum, runQueuePaid, ih, stepPaid_eq i step (Setup.pq pre)]
   have shallow := setup.shallow
-  have delay := setup.delay
+  have delay := setup.delayReach
   rw [same]
   refine (run.pinPartialPaid_le_due_of_pq (Nat.le_refl _) (getCurrentEpoch state).toNat
     (by dsimp only; omega) early (UInt64.ofNat i)).trans (le_of_eq ?_)

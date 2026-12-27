@@ -465,7 +465,7 @@ theorem WindowExitBoundWith.mono {config : Config} {store : Store preset fork}
     fun pq finish window members firstLe finishLe windowOk membersOk covered =>
       (bound.2 pq finish window members firstLe finishLe windowOk membersOk covered).trans le⟩
 
-/-- **From PQ a window omits at most `nonExitOmitted` of its counted members past a whole epoch.**
+/-- **From PQ a window omits at most `omitted` of its counted members past a whole epoch.**
 
 The reference of a whole epoch of the window is the shuffling source of its first slot.
 
@@ -477,22 +477,19 @@ The prefix's committees then hold the reference's set of the epoch.
 
 A counted member that the prefix lacks is a core member of the source outside that set.
 
-`Run.coreOmittedAt_le_nonExitOmitted` bounds those.
+`RunCoreOmittedWithin` bounds those.
 
 The pre-PQ clause holds vacuously. -/
 private theorem windowExitBoundWith_of_pq {config : Config} {checks : SignatureChecks}
     (store : Store preset fork) (source : BeaconState preset fork) (head : Root) (first last : Slot)
-    (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
-    (three : preset.ATTESTING_SET_EPOCHS = 3) (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
+    -- The fork is PQ or later, and an epoch has a slot.
+    (pq : .pq ≤ fork) (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     -- The source holds the sets of the window of its epoch.
     (sourceRing : RingHolds source (getCurrentEpoch source).toNat)
-    (room : (getCurrentEpoch source).toNat + 3 < 2 ^ 64)
-    {opening churn departed fall : ℕ}
-    (openings : RunCoreOpeningWithin config checks source opening)
-    (churns : RunCoreChurnWithin config checks source churn)
-    (departs : RunCoreDepartedWithin config checks source departed)
-    (falls : RunUpdateFallWithin config checks source fall)
-    (sized : AttestingSetsSized config source) (nodup : AttestingSetsNodup source)
+    {omitted : ℕ} {J : Set ValidatorIndex}
+    -- A later attesting set lacks at most `omitted` of the source's core.
+    (omits : RunCoreOmittedWithin config checks J source omitted)
+    -- A run from the source reaches the reference of each whole epoch, with the same committees.
     (near : ∀ (epoch : Epoch) (start : Slot) (reference : BeaconState preset fork),
       first.toNat ≤ epoch.toNat * preset.SLOTS_PER_EPOCH.toNat →
       (epoch.toNat + 1) * preset.SLOTS_PER_EPOCH.toNat ≤ last.toNat + 1 →
@@ -502,14 +499,15 @@ private theorem windowExitBoundWith_of_pq {config : Config} {checks : SignatureC
         getCurrentEpoch reference = epoch ∧
         (getCurrentEpoch source).toNat + 1 ≤ epoch.toNat ∧
         epoch.toNat ≤ (getCurrentEpoch source).toNat + 3 ∧
+        (∀ v ∈ J, (slashedFlagAt reference v.toNat).getD false = false) ∧
         ∀ (slot : Slot) (shuffled : BeaconState preset fork),
           computeEpochAtSlot preset slot = epoch →
           store.SlotShufflingSource config head slot shuffled →
           getCommitteeCountPerSlot shuffled epoch = getCommitteeCountPerSlot reference epoch ∧
             ∀ index, getBeaconCommittee shuffled slot index =
               getBeaconCommittee reference slot index) :
-    WindowExitBoundWith (config := config) store source head first last
-      (nonExitOmitted source opening churn departed fall) := by
+    -- Each window that starts at `first` and ends by `last` omits at most `omitted`.
+    WindowExitBoundWith (config := config) store source head first last omitted := by
   refine ⟨fun before => absurd pq (Nat.not_le_of_lt before), fun _ => ?_⟩
   intro finish window members firstLe finishLe windowOk membersOk covered
   simp only [isFullValidatorSetCovered, bind_ok_iff, mapError_ok_iff, pure, Except.pure,
@@ -550,13 +548,14 @@ private theorem windowExitBoundWith_of_pq {config : Config} {checks : SignatureC
     (UInt64.le_iff_toNat_le.mpr (by omega))
     (UInt64.le_iff_toNat_le.mpr (by rw [Nat.succ_mul] at high; omega))
   obtain ⟨reference, referenceOk, -⟩ := exists_slotShufflingSource_committees pq startRead
-  obtain ⟨⟨run⟩, atReference, lowEpoch, highEpoch, agree⟩ :=
+  obtain ⟨⟨run⟩, atReference, lowEpoch, highEpoch, clean, agree⟩ :=
     near epoch _ reference low (by omega) startOk referenceOk
   obtain ⟨now, nowOk⟩ := (sourceRing pq (getCurrentEpoch source)).mpr ⟨by omega, by omega⟩
   refine Nat.le_trans (stake_mono (w := fun v : ValidatorIndex => balanceAt source v.toNat)
     (T := {v ∈ now.core.data.toList.toFinset | v ∉ getActiveValidatorIndices reference epoch}) ?_)
-    (Run.coreOmittedAt_le_nonExitOmitted lookahead three pq run sourceRing nowOk atReference
-      (by omega) highEpoch room openings churns departs falls sized nodup)
+    (by
+      have bound := omits reference ⟨run⟩ (by rw [atReference]; exact highEpoch) clean pq now nowOk
+      rwa [atReference] at bound)
   -- A counted member that the prefix lacks is a core member outside the reference's set.
   intro v member
   rw [Finset.mem_sdiff, Store.mem_countedMembers, Store.mem_countedMembers] at member
@@ -849,7 +848,7 @@ theorem Execution.run_to_checkpointState {anchor : Store preset fork}
 
 /-- **The near exit bound of a call from PQ, from the call's source on the parent's chain.**
 
-Past a whole epoch, a near receiver's window omits at most `nonExitOmitted` of counted members.
+Past a whole epoch, a near receiver's window omits at most `omitted` of counted members.
 
 That epoch is the one after the parent's, at most three epochs after the source's.
 
@@ -879,21 +878,13 @@ theorem Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq
     -- The bound needs a checkpoint at most two epochs before the parent.
     (onChain : SourceOnParentChain ((e.world n).state u) checkpoint block.parentRoot parent)
     (parentCovers : HonestHeadsCover (e := e) block.parentRoot (e.world n).time (time + 1))
-    -- The call has at least two slots per epoch, and the checkpoint is no later than the parent.
-    --
-    -- Its epoch is therefore below 2^63, leaving room for the next three epochs.
-    (room : checkpoint.epoch.toNat + 3 < 2 ^ 64)
-    {opening churn departed fall : ℕ}
-    (openings : RunCoreOpeningWithin config checks source opening)
-    (churns : RunCoreChurnWithin config checks source churn)
-    (departs : RunCoreDepartedWithin config checks source departed)
-    (falls : RunUpdateFallWithin config checks source fall)
-    -- The source's sets are within `CORE_SIZE` and `ORBIT_SIZE` and repeat no member.
-    --
-    -- Every run from before PQ gives both.
-    (sourceSized : AttestingSetsSized config source) (sourceNodup : AttestingSetsNodup source) :
+    {omitted : ℕ}
+    -- A later attesting set lacks at most `omitted` of the source's core.
+    (omits : RunCoreOmittedWithin config checks J source omitted)
+    -- No honest validator is slashed in a state that an honest store counts by the horizon.
+    (unslashed : HonestCountedStatesUnslashed (e := e) time) :
     ReceiverWindowExitsNearWith (e := e) (computeEpochAtSlot preset parent.slot) source first
-        (e.world n).time time (nonExitOmitted source opening churn departed fall) ∨
+        (e.world n).time time omitted ∨
       HonestCollision (e := e) time := by
   subst bls
   -- The honest stores by the horizon agree on their blocks, or two of them collide.
@@ -923,10 +914,7 @@ theorem Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq
   have sourceRing := (e.reachable (fun a ha => (start a ha) ▸ Store.Reachable.anchor anchored)
     n u caller).ringHolds_of_checkpointState window anchorRing
     (Store.checkpointState_ok_iff.mp sourceOk)
-  refine windowExitBoundWith_of_pq _ source head.root first finish pq window.lookahead window.three
-    positive sourceRing (by rw [sourceEpoch]; omega) openings churns departs falls sourceSized
-    sourceNodup
-    ?_
+  refine windowExitBoundWith_of_pq _ source head.root first finish pq positive sourceRing omits ?_
   intro epoch epochStart reference firstLe lastLe startOk referenceOk
   have firstNat := (addChecked_ok_iff.mp firstOk).2
   have finishNat := subChecked_ok_iff.mp finishOk
@@ -1002,7 +990,13 @@ theorem Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq
   -- PQ is the last fork, so the run reaches the reference.
   have last : config.nextConsensusFork fork = none := by
     cases fork <;> first | rfl | exact absurd pq (by decide)
-  refine ⟨runsTo.2 (by simp [last]), atReference, lowEpoch, highEpoch, ?_⟩
+  have clean : ∀ v ∈ J, (slashedFlagAt reference v.toNat).getD false = false := by
+    intro v honest
+    have held := unslashed w receiver k ancestorState highK ⟨_, _, ancestorFound, .inl rfl⟩ v honest
+    rcases reach with rfl | ⟨_, processed⟩
+    · exact held
+    · exact (slashedFlagAt_processSlots processed v.toNat).trans held
+  refine ⟨runsTo.2 (by simp [last]), atReference, lowEpoch, highEpoch, clean, ?_⟩
   -- Each slot of the epoch reads its committees in a source that agrees with the reference.
   intro slot shuffled slotEpoch shuffledOk
   obtain ⟨kept, count⟩ := forward.committeesKept_of_slotShufflingSource_of_lookahead

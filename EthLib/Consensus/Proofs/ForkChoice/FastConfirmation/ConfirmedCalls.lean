@@ -1,5 +1,7 @@
 module
 
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreFall
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.DriftBound
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalReads
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ReceiverExits
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.RootViability
@@ -9,6 +11,7 @@ public import EthLib.Consensus.Proofs.Transition.EffectiveKept
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HonestHeads
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.MarginDrift
 public import EthLib.Consensus.Proofs.ForkChoice.HeadTotality
+import EthLib.Consensus.Proofs.ForkChoice.AttestingSetsHold
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.Committees
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ConfirmedWalk
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalCoverage
@@ -61,10 +64,12 @@ def CallAt (u : ValidatorIndex) (optimistic : ℕ → OptimisticStore preset for
       (fun fcr call => call.1.onFastConfirmation config call.2 fcr) first = .ok fcr ∧
     ((e.world n).state u).onFastConfirmation config (optimistic n) fcr = .ok after
 
-/-- The inputs of the coverage step for one walked member of one call. -/
-def MemberObligations [DecidablePred (· ∈ J)] (u : ValidatorIndex) (n : ℕ) (head : Root)
-    (checkpoint : Checkpoint) (source : BeaconState preset fork) (slot : Slot) (member : Root)
-    (limit : ℕ) : Prop :=
+/-- The inputs of the coverage step for one walked member of one call.
+
+`reserve source shift` says that the excess `shift` covers the drift of the runs from the source. -/
+def MemberObligationsWith [DecidablePred (· ∈ J)] (reserve : BeaconState preset fork → ℕ → Prop)
+    (u : ValidatorIndex) (n : ℕ) (head : Root) (checkpoint : Checkpoint)
+    (source : BeaconState preset fork) (slot : Slot) (member : Root) (limit : ℕ) : Prop :=
   -- They read the member's block, its parent, the proposer score and the windows of the parent.
   ∀ (block parent : BeaconBlock preset fork) (first last beforeBlock : Slot)
     (boost maximum support discount adversary : Gwei)
@@ -86,25 +91,18 @@ def MemberObligations [DecidablePred (· ∈ J)] (u : ValidatorIndex) (n : ℕ) 
     -- The member's margin then exceeds the committee weight, the boost and the adversary's weight.
     --
     -- With a positive `shift`, the margin asks more than the rule's one-confirmation test.
-    ∃ shift opening churn departed fall,
+    ∃ shift : ℕ,
       maximum.toNat + boost.toNat + 2 * adversary.toNat + shift <
         discount.toNat + 2 * support.toNat ∧
       -- The excess `shift` pays for the drift of each later window from the source's balances.
       --
-      -- An assumption on the runs from the source: the excess covers their drift over four epochs.
-      --
       -- A near receiver's justified state is such a run's last state, unless two stores collide.
-      RunDriftReserve (config := config) (checks := checks) (J := J) source shift ∧
+      reserve source shift ∧
       -- An assumption on the run: the other early justified checkpoints read the source.
       --
       -- It buys the read of the source checkpoint that the drift bound asks for.
       (∀ target, ((e.world n).state u).getCurrentTarget config head = .ok target →
         EarlyJustifiedReadsSource (e := e) block.parentRoot parent n limit checkpoint target) ∧
-      -- From PQ the source's runs bound voters omitted when a set changes without an exit.
-      (.pq ≤ fork → RunCoreOpeningWithin config checks source opening ∧
-        RunCoreChurnWithin config checks source churn ∧
-        RunCoreDepartedWithin config checks source departed ∧
-        RunUpdateFallWithin config checks source fall) ∧
       -- From PQ the omission bound already includes exits; before PQ only near exits count.
       --
       -- The reserve of the member's windows is an assumption on the run too.
@@ -117,8 +115,9 @@ def MemberObligations [DecidablePred (· ∈ J)] (u : ValidatorIndex) (n : ℕ) 
         subChecked referenceSlot 1 = .ok finish →
         SourceWindowReserveWith (J := J) (config := config) ((e.world n).state u) head source
           block.slot parent.slot first last finish
-          (if .pq ≤ fork then nonExitOmitted source opening churn departed fall
-           else exitReserveNear source)) ∧
+          (if .pq ≤ fork then
+              coreOmitted config J source
+            else exitReserveNear source)) ∧
       -- The late duty majority of the parent's epoch holds from the call to the horizon.
       --
       -- An assumption on the run: the late duty majority and the newly active voters of the window.
@@ -132,6 +131,15 @@ def MemberObligations [DecidablePred (· ∈ J)] (u : ValidatorIndex) (n : ℕ) 
       -- They buy the voters activated two epochs after the parent.
       NewlyActiveVotersInHeadWindow (e := e) block.parentRoot (e.world n).time limit
 
+/-- `MemberObligationsWith` for the drift reserve itself.
+
+An assumption on the runs from the source: the excess covers their drift over four epochs. -/
+def MemberObligations [DecidablePred (· ∈ J)] (u : ValidatorIndex) (n : ℕ) (head : Root)
+    (checkpoint : Checkpoint) (source : BeaconState preset fork) (slot : Slot) (member : Root)
+    (limit : ℕ) : Prop :=
+  MemberObligationsWith (e := e) (RunDriftReserve (config := config) (checks := checks) (J := J))
+    u n head checkpoint source slot member limit
+
 /-- The inputs of one confirming call that the call step assumes.
 
 They apply only when the call walks from its head to the start it selected, through the stored root.
@@ -142,10 +150,12 @@ The rule checks none of them.
 
 They buy the call's honest target count and the realized justification of each walked root.
 
-A call that keeps its start walks no roots, so it assumes nothing. -/
-def CallObligations [DecidablePred (· ∈ J)] (margin limit : ℕ) (u : ValidatorIndex)
-    (optimistic : ℕ → OptimisticStore preset fork) (n : ℕ) (fcr after : FastConfirmationStore) :
-    Prop :=
+A call that keeps its start walks no roots, so it assumes nothing.
+
+`reserve` is the drift reserve that each member's excess has to meet (`MemberObligationsWith`). -/
+def CallObligationsWith [DecidablePred (· ∈ J)] (reserve : BeaconState preset fork → ℕ → Prop)
+    (margin limit : ℕ) (u : ValidatorIndex) (optimistic : ℕ → OptimisticStore preset fork) (n : ℕ)
+    (fcr after : FastConfirmationStore) : Prop :=
   ∀ (head : ForkChoiceNode) (slot : Slot) (start : Root) (source : BeaconState preset fork)
     (chain later : List Root),
     ((e.world n).state u).getHead config = .ok head →
@@ -173,8 +183,58 @@ def CallObligations [DecidablePred (· ∈ J)] (margin limit : ℕ) (u : Validat
     AcceptedRealizedHead ((e.world n).state u) config head.root (chain ++ [after.confirmedRoot]) ∧
     -- They include each member's inputs.
     ∀ member ∈ chain ++ [after.confirmedRoot],
-      MemberObligations (e := e) u n head.root after.currentEpochObservedJustifiedCheckpoint source
-        slot member limit
+      MemberObligationsWith (e := e) reserve u n head.root
+        after.currentEpochObservedJustifiedCheckpoint source slot member limit
+
+/-- `CallObligationsWith` for the drift reserve itself. -/
+def CallObligations [DecidablePred (· ∈ J)] (margin limit : ℕ) (u : ValidatorIndex)
+    (optimistic : ℕ → OptimisticStore preset fork) (n : ℕ) (fcr after : FastConfirmationStore) :
+    Prop :=
+  CallObligationsWith (e := e) (RunDriftReserve (config := config) (checks := checks) (J := J))
+    margin limit u optimistic n fcr after
+
+/-- The obligations of a call from PQ whose excess is at least `driftBound`.
+
+The bound is a number that the source and the honest set give.
+
+It replaces `RunDriftReserve` and nothing else.
+
+So `EarlyJustifiedReadsSource`, the window reserve and the other obligations are still assumed.
+
+`CallObligationsPriced.obligations` gives `CallObligations`. -/
+def CallObligationsPriced [DecidablePred (· ∈ J)] (margin limit : ℕ) (u : ValidatorIndex)
+    (optimistic : ℕ → OptimisticStore preset fork) (n : ℕ) (fcr after : FastConfirmationStore) :
+    Prop :=
+  CallObligationsWith (e := e) (fun source shift => driftBound config J source ≤ shift)
+    margin limit u optimistic n fcr after
+
+/-- **An excess of at least `driftBound` meets the drift reserve, so the obligations follow.** -/
+theorem CallObligationsPriced.obligations [DecidablePred (· ∈ J)] {anchor : Store preset fork}
+    -- The fork is PQ or later.
+    {g : ForkedBeaconState preset} (pq : .pq ≤ fork)
+    -- The fork-choice store built from the anchor is `anchor`.
+    (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
+    -- Every honest store starts there, and a run from `g` reaches its state.
+    (start : ∀ x ∈ J, e.start x = anchor) (pre : Run config checks g ⟨fork, anchorState⟩)
+    -- Each source that a run from `g` reaches has its drift within `driftBound`.
+    (drifts : CoreDriftsWithin config checks J g fork)
+    -- The caller is honest.
+    {u : ValidatorIndex} (caller : u ∈ J) {margin limit n : ℕ} {fcr after : FastConfirmationStore}
+    -- Each member's excess is at least `driftBound`.
+    (priced : CallObligationsPriced (e := e) margin limit u optimistic n fcr after) :
+    -- The call then meets the obligations with the drift reserve.
+    CallObligations (e := e) margin limit u optimistic n fcr after := by
+  intro head slot first source chain later headOk slotOk selects sourceOk rootsOk
+  obtain ⟨counts, recent, realized, members⟩ :=
+    priced head slot first source chain later headOk slotOk selects sourceOk rootsOk
+  refine ⟨counts, recent, realized, fun member walked => ?_⟩
+  intro block parent firstSlot last beforeBlock boost maximum support discount adversary
+    participants h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11
+  obtain ⟨shift, exceeds, enough, rest⟩ := members member walked block parent
+    firstSlot last beforeBlock boost maximum support discount adversary participants h1 h2 h3 h4 h5
+    h6 h7 h8 h9 h10 h11
+  exact ⟨shift, exceeds, (drifts source
+    (Execution.run_to_checkpointState anchored start pre pq caller sourceOk)).mono enough, rest⟩
 
 /-! ## The confirmation of an honest store -/
 
@@ -2066,7 +2126,7 @@ theorem walk_holds [DecidablePred (· ∈ J)]
     Store.exists_stake_parentVotersOf_of_computeEmptySlotSupportDiscount blockOk parentOk
       firstOk (voters_of_adversarialWeight adversaryOk) discountOk
   -- The source window's reserve, at the reference store.
-  obtain ⟨_, _, _, _, _, -, -, -, -, reserveAll, -, -⟩ :=
+  obtain ⟨_, -, -, -, reserveAll, -, -⟩ :=
     members _ rootMem block parent first last beforeBlock boost maximum support discount adversary
       parentParticipants blockOk parentOk boostOk firstOk lastOk beforeOk maximumOk
       parentParticipantsOk supportOk discountOk adversaryOk
@@ -2261,6 +2321,8 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
     (ctx : StepCtx (e := e) pre Δ anchor limit horizon anchorEpoch u events firstSlot)
     -- The facts that the walk reads up to the horizon hold.
     (good : Good (e := e) horizon limit)
+    -- From PQ each source that a run from `g` reaches bounds its core's omissions by `coreOmitted`.
+    (coreOmits : .pq ≤ fork → CoreOmitsWithin config checks J g fork)
     -- The next consensus fork, if any, starts after the horizon.
     (forkWindow : ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat)
     {i n : ℕ} {fcr after : FastConfirmationStore}
@@ -2366,8 +2428,7 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
   obtain ⟨beforeBlock, participants, -, beforeOk, participantsOk, -, -⟩ :=
     Store.exists_stake_parentVotersOf_of_computeEmptySlotSupportDiscount blockOk parentOk
       firstOk (voters_of_adversarialWeight adversaryOk) discountOk
-  obtain ⟨shift, opening, churn, departed, fall, margin, runReserve, earlyReads,
-    omitted, reserveAll, late, newlyActive⟩ :=
+  obtain ⟨shift, margin, runReserve, earlyReads, reserveAll, late, newlyActive⟩ :=
     obligations m hm block parent first last beforeBlock boost maximum support discount
       adversary participants blockOk parentOk boostOk firstOk lastOk beforeOk maximumOk
       participantsOk supportOk discountOk adversaryOk
@@ -2387,31 +2448,20 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
   have twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat := UInt64.lt_iff_toNat_lt.mp ctx.long
   have exits : ReceiverWindowExitsNearWith (e := e) (computeEpochAtSlot preset parent.slot)
       source first (e.world n).time T
-      (if .pq ≤ fork then nonExitOmitted source opening churn departed fall
+      (if .pq ≤ fork then coreOmitted config J source
        else exitReserveNear source) := by
     by_cases pq : .pq ≤ fork
     · have window := ctx.ringWindow pq
       have anchorRing := pre.ringHolds window.1 window.2
         (.of_lt (by rw [ctx.genesis.phase0]; decide) _ _)
-      -- Even the greatest slot lies below epoch 2^63 when an epoch has at least two slots.
-      have room : after.currentEpochObservedJustifiedCheckpoint.epoch.toNat + 3 < 2 ^ 64 := by
-        have bound := onChain.1
-        simp only [computeEpochAtSlot, UInt64.toNat_div] at bound
-        have := parent.slot.toNat_lt
-        have := Nat.div_le_div_left twoSlots (by omega : 0 < 2) (a := parent.slot.toNat)
-        omega
-      obtain ⟨o, c, d, f⟩ := omitted pq
-      -- The source follows from genesis, before PQ, so its sets are sized and repeat none.
-      have early : g.fork < .pq := by rw [ctx.genesis.phase0]; decide
       have sourceRun := Execution.run_to_checkpointState ctx.anchored ctx.start pre pq ctx.caller
         sourceOk
       rw [ite_eq_left pq]
       exact (Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq
         ctx.anchored ctx.start ctx.anchorSlot pq ctx.bls ctx.positive window
         (by have := ctx.ring; omega) anchorRing ctx.caller callerTime sourceOk
-        parentOk firstOk onChain parentCovers room o c d f
-        (sourceRun.some.attestingSetsSized_of_lt early)
-        (sourceRun.some.attestingSetsNodup_of_lt early)).resolve_right noCollision
+        parentOk firstOk onChain parentCovers (coreOmits pq source sourceRun)
+        fun w hw k s le => ctx.unslashed w hw k s (le.trans hT)).resolve_right noCollision
     · have before : fork < .pq := Nat.lt_of_not_le pq
       rw [ite_eq_right pq]
       exact (Execution.receiverWindowExitsNear_of_sourceOnParentChain ctx.anchored ctx.start
@@ -2532,6 +2582,8 @@ theorem walkMembers_cover [DecidablePred (· ∈ J)]
     (ctx : StepCtx (e := e) pre Δ anchor limit horizon anchorEpoch u events firstSlot)
     -- The facts that the walk reads up to the horizon hold.
     (good : Good (e := e) horizon limit)
+    -- From PQ each source that a run from `g` reaches bounds its core's omissions by `coreOmitted`.
+    (coreOmits : .pq ≤ fork → CoreOmitsWithin config checks J g fork)
     -- The next fork, if there is one, starts after the horizon.
     (forkWindow : ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat)
     -- A call number, an event, and the rule's store before and after the call.
@@ -2636,7 +2688,7 @@ theorem walkMembers_cover [DecidablePred (· ∈ J)]
       .ok ((chain ++ [after.confirmedRoot]) ++ later) := by
     simpa using walked
   -- The walk is a one-confirmed segment above the start, which covers honest heads from the call.
-  refine (segmentMembers_cover ctx good forkWindow calls nBound headOk slotOk
+  refine (segmentMembers_cover ctx good coreOmits forkWindow calls nBound headOk slotOk
       sourceOk walkedAll
     confirmedAll memberObligations onChainAll startBelow epochOk historicalEpochOk near
     epochStartOk epochStartTimeOk (honestHeadsCover_mono historyCovers le_rfl (by omega))
