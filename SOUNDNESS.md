@@ -8236,10 +8236,12 @@ It also rests on `latestBlockHash_processBlock`, which shows that from Gloas the
 `latestBlockHeader_processBlock` shows that at every fork a block leaves its header, with a zero state root, as the latest block header.
 These rest on `PayloadInputs`, the fields that the checks of a payload and of a bid read.
 From Gloas the parent, header, RANDAO and bid steps each change one of them, and the other steps keep them all.
-`verifyExecutionPayloadEnvelopeSignature_of_sign` shows that an envelope signed with the key of its signer passes the check of its signature.
-`verifyExecutionPayloadEnvelope_of_payloadForSlot` composes these into the whole check of an envelope, `verifyExecutionPayloadEnvelope`.
+`verifyExecutionPayloadEnvelopeSignature_of_sign` shows that before Izar an envelope signed with the BLS key of its signer passes the check of its signature.
+From Izar, `verifyExecutionPayloadEnvelopeSignature_of_xmssSign` (`Consensus/Proofs/HonestXmssSigner.lean`) shows the same for the leanXMSS key that the state registers for the signer.
+`verifyExecutionPayloadEnvelope_of_payloadForSlot` shows that the envelope of an honest builder passes the whole check, `verifyExecutionPayloadEnvelope`.
 It proves the checks of the roots, the builder, the mix, the gas limit, the block hash, the requests and the parent hash, and the bound on the blob commitments of the bid.
-It proves the signature check from the premise that the builder signs with the key of the signer of the envelope.
+It takes the signature check as a premise, so it holds at every fork from Gloas.
+The two signature theorems above give that premise for the real signature checks `.bls`, and the block may have been processed with other checks.
 That theorem takes the time, the slot number and the withdrawals of the payload as premises, in `EnvelopePayloadForSlot`, as the check reads them in the state after the block.
 That premise also asks that the count of the expected withdrawals fit the 256-bit word mixed into their root.
 The answer of the execution engine of the checking node stays a premise too.

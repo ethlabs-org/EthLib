@@ -14,7 +14,11 @@ It states what a bid and an envelope hold when they are built.
 
 From Gloas, the envelope of a bid passes most checks against the state after the block of that bid.
 
-It passes the whole check when its payload has the time, slot and withdrawals of that state.
+It passes the whole check on three conditions.
+
+Its payload has the time, slot and withdrawals of that state.
+
+Its signature passes the check, and the execution engine accepts its request.
 
 A bid or an envelope signed with the key of its signer passes its check.
 -/
@@ -315,48 +319,45 @@ structure EnvelopePayloadForSlot (config : Config) (state : BeaconState preset f
   /-- The count of the expected withdrawals fits the 256-bit word mixed into their root. -/
   withdrawalsSized : SszType.Sized (state.payloadExpectedWithdrawals gloas)
 
-/-- From Gloas to Heze: the signed envelope of an honest builder passes the whole check. -/
+/-- From Gloas: the signed envelope of an honest builder passes the whole check.
+
+The check of its signature is a premise, since from Izar on a builder signs with another scheme.
+
+Before Izar, `verifyExecutionPayloadEnvelopeSignature_of_sign` gives it for a BLS key.
+
+From Izar, `verifyExecutionPayloadEnvelopeSignature_of_xmssSign` gives it for a leanXMSS key. -/
 theorem verifyExecutionPayloadEnvelope_of_payloadForSlot {config : Config}
-    {checks : SignatureChecks} {engine : ExecutionEngine preset fork}
+    {blockChecks checks : SignatureChecks} {engine : ExecutionEngine preset fork}
     {pre post : BeaconState preset fork}
     -- The fork is Gloas or later.
     (gloas : .glamsterdam ≤ fork)
-    -- The fork is before Izar, where a BLS key signs the envelope.
-    (before : fork < .izar)
     {block : BeaconBlock preset fork} {payload : ExecutionPayload preset fork}
     {requests : ExecutionRequests preset fork}
     {blobKzgCommitments : BlobKZGCommitments preset fork} {slot : Slot}
     {feeRecipient : ExecutionAddress} {builderIndex : BuilderIndex} {value : Gwei}
-    {envelope : ExecutionPayloadEnvelope preset fork} {key : Signatures.SecretKey}
-    {signature : BLSSignature}
+    {signed : SignedExecutionPayloadEnvelope preset fork}
     -- The bid and the envelope are built from one payload and its requests.
     (built : getExecutionPayloadBid state payload requests blobKzgCommitments slot feeRecipient
       builderIndex value =
         .ok (block.body.signedExecutionPayloadBid gloas).message)
-    -- The block of the bid passes block processing from `pre` to `post`.
-    (processed : processBlock config checks engine pre block = .ok post)
+    -- The block of the bid passes block processing from `pre` to `post`, with any signature checks.
+    (processed : processBlock config blockChecks engine pre block = .ok post)
     -- The block commits to the root of the state after it.
     (committed : SszType.hashTreeRoot post = .ok block.stateRoot)
     -- The envelope is built from the block, the payload and its requests.
-    (enveloped : getExecutionPayloadEnvelope block gloas payload requests = .ok envelope)
+    (enveloped : getExecutionPayloadEnvelope block gloas payload requests = .ok signed.message)
     -- Assumed: the payload has the time, slot number and withdrawals of the state after the block.
-    (forSlot : EnvelopePayloadForSlot config post gloas envelope)
+    (forSlot : EnvelopePayloadForSlot config post gloas signed.message)
     -- Assumed: the execution engine of the checking node accepts the request of the envelope.
-    (accepted : ∀ bound, engine.verifyAndNotifyNewPayload (envelope.newPayloadRequest
+    (accepted : ∀ bound, engine.verifyAndNotifyNewPayload (signed.message.newPayloadRequest
       (post.latestExecutionPayloadBid gloas).blobKzgCommitments.data bound) = .ok true)
-    -- The builder signs with the key of the signer of the envelope.
-    (owned : envelopeSignerKey post gloas envelope.builderIndex = .ok (Signatures.skToPk key))
-    -- The signature `signature` is the envelope signed with `key` on the state after the block.
-    (signedBy : getExecutionPayloadEnvelopeSignature config post envelope key = .ok signature) :
+    -- The signature of the envelope passes its check on the state after the block.
+    (signatureOk : verifyExecutionPayloadEnvelopeSignature config checks post gloas signed =
+      .ok true) :
     -- The whole check of the signed envelope passes on the state after the block.
-    verifyExecutionPayloadEnvelope config .bls engine post gloas
-        { message := envelope, signature := fun _ => signature
-          xmssSignature := fun late => absurd late (Nat.not_le_of_lt before) } = .ok () := by
+    verifyExecutionPayloadEnvelope config checks engine post gloas signed = .ok () := by
   obtain ⟨stateRoot, parentRoot, builder, randao, gasLimit, blockHash, requestsRoot, -,
     parentHash⟩ := getExecutionPayloadEnvelope_checks gloas built processed committed enveloped
-  have signatureOk := verifyExecutionPayloadEnvelopeSignature_of_sign (state := post) gloas before
-    (signed := ⟨envelope, fun _ => signature, fun late => absurd late (Nat.not_le_of_lt before)⟩)
-    owned signedBy
   -- The expected withdrawals have a root, which the payload's withdrawals share.
   obtain ⟨withdrawalsRoot, withdrawalsRooted⟩ := SszType.hashTreeRoot_total forSlot.withdrawalsSized
   -- The list type of the bid bounds its commitments.

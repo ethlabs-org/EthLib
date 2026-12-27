@@ -573,6 +573,16 @@ A run that starts in Heze and crosses into Izar must have `PqKeysDistinct` at it
 The draw reads the validator of each candidate, so it needs no fact on the attesting sets that give the candidates from the tag `.pq` on.
 The upgrade keeps the committees of the epoch before, each cut to its first `PTC_SIZE_IZAR` members, and draws the others again.
 
+### An honest payload envelope passes the whole check
+
+`verifyExecutionPayloadEnvelope_of_payloadForSlot` (`Proofs/HonestBuilder.lean`) stopped before Izar, since it built the signature check from a BLS key.
+It now takes that check as a premise and holds at every fork from Gloas.
+The rule changes on purpose: from Izar the signer uses the leanXMSS key that the state registers for it.
+For a self-build the signer is the proposer of the latest block, and otherwise it is the builder.
+For the real signature checks `.bls`, `verifyExecutionPayloadEnvelopeSignature_of_sign` gives the premise before Izar, and `verifyExecutionPayloadEnvelopeSignature_of_xmssSign` gives it from Izar.
+The block may have been processed with other checks, as before.
+So the old statement follows from the new one, with the first of these theorems.
+
 ### Finality resumes after a leak
 
 `finalized_of_leakRun_included` (`Proofs/LeakFinality.lean`) shows that a long leak lets the remaining voters finalize again.
