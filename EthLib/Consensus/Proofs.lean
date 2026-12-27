@@ -566,7 +566,6 @@ public import EthLib.Consensus.Proofs.Transition.IzarCapAtUpgrade
 public import EthLib.Consensus.Proofs.Transition.IzarCapChange
 public import EthLib.Consensus.Proofs.Transition.IzarConsolidations
 public import EthLib.Consensus.Proofs.Transition.IzarEffectiveBalance
-public import EthLib.Consensus.Proofs.Transition.IzarPause
 public import EthLib.Consensus.Proofs.Transition.IzarThresholds
 public import EthLib.Consensus.Proofs.Transition.JustificationCoreReads
 public import EthLib.Consensus.Proofs.Transition.LegacyRequests

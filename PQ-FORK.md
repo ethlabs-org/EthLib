@@ -567,6 +567,23 @@ A run from before Gloas must also not reach Gloas and Izar at the same slot, sin
 Heze refuses a registration whose key another one holds, so a run keeps that, and a run from genesis has it.
 A run that starts in Heze and crosses into Izar must have `PqKeysDistinct` at its start.
 
+### Registrations do not stop before Izar, so two branches can give one builder different keys
+
+`RegistrationPause.lean` and `IzarPause.lean` (`Proofs/Transition/`) are gone.
+They assumed that no registration is written in the last 1,024 epochs before Izar.
+They took two branches that share a finalized block written after that stop began.
+Such branches hold the same registrations just before Izar (`stores_eq`), so each validator gets the same key on both (`validator_keys_eq`, `upgrade_keys_eq`).
+A builder does too, if it has asked to exit on both branches or on neither (`builder_keys_eq`).
+The planned design has no such stop, so these theorems, although true, said nothing about it.
+
+**Validators:** `usableKey_eq_of_branches` replaces them, in the work on late registration, which is not on this branch yet.
+It says that two validators at one index of two branches at Izar have the same key, unless a key is one that the upgrade derives.
+It needs a common state, reached from genesis, past the first slot of epoch `IZAR_FORK_EPOCH - 2`, and one of the branches must have finalized no epoch that starts at or after that state.
+
+**Builders:** nothing replaces `builder_keys_eq`.
+The upgrade uses the latest registration of a builder, even if it is not finalized.
+So two branches with the same finalized checkpoint can give one builder different keys, as the note on `get_eligible_builder_pq_registrations` in izar/fork.md says.
+
 ### The payload committees name only validators
 
 `Run.ptcMembersInside` (`Proofs/Transition/PtcMembers.lean`) holds at every fork from Gloas.
