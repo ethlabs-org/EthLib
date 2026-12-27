@@ -6354,6 +6354,10 @@ A core member that may miss its vote can be left out of that set, and its stake 
 The theorem also takes the premises of `quorum_of_genesis_band_sums` at the end of the run: bounds on credits, penalties and partial withdrawals, and room in the registry.
 The bounds hold on every run over the next two epochs, not only on the one that finalizes.
 The bound on credits leaves out the runs that slash an honest validator.
+That theorem takes it for any set of validators, so the bound must also cover deposits to validators that can withdraw, which the deposit churn does not limit.
+`finalized_of_leakRun_included_pq_of_coreCredits` takes it only for validators whose exit epoch is the last epoch or later, and `coreCreditsWithin_card` and `coreCreditsWithin_of_reserves` (`Consensus/Proofs/CoreCredits.lean`) prove that bound.
+The proofs assume a floor on the total stake and a bound on the candidates for each orbit seat, at every state of every run over the two epochs.
+No theorem shows that a run meets those two assumptions.
 No honest validator may be slashed at the end of the second epoch.
 The honest members of the core must also be active two epochs later, by the exits booked at the end of the run.
 No theorem shows that one run meets all these premises.
