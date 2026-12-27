@@ -810,6 +810,12 @@ private theorem lt_size_of_mem_forkVoters
     · simp at voter
   · exact Finset.mem_range.mp (Finset.mem_of_mem_filter _ voter)
 
+/-- A voter of fork choice, read as a 64-bit index, is the same voter. -/
+private theorem toNat_mem_forkVoters {state : BeaconState preset fork} {i : ℕ}
+    (indexable : state.RegistryIndexable) (voter : i ∈ Store.forkVoters state) :
+    i.toUInt64.toNat ∈ Store.forkVoters state := by
+  rwa [toNat_toUInt64_of_indexable indexable (lt_size_of_mem_forkVoters voter)]
+
 open Models.ForkChoice in
 /-- A voter counted for a parent supports no child of that parent, among any voters.
 
@@ -1262,7 +1268,81 @@ the store's slot processing and the rule's can then differ. -/
     previous.toNat + 1 = attestation.data.target.epoch.toNat →
     v ∈ getActiveValidatorIndices headState previous → .pq ≤ fork → v ∈ members
 
-/-- Each voter below the parent is in the head's window, given the premise for newly active ones.
+/-- A validator active in the head's state at the epoch before a far vote's target is in the window.
+
+The target is two epochs after the parent, so the window holds that whole epoch.
+
+From PQ the window reads other states than the head's, so there it takes a premise. -/
+private theorem Execution.mem_window_of_active_before_target
+    {parentRoot : Root} {first last : Nat}
+    -- An epoch has at least one slot.
+    (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
+    -- From PQ the voters active in the head's state at that epoch are in the window.
+    (activeVoters : ActiveVotersInHeadWindow (e := e) parentRoot first last)
+    -- The validator `w` is honest.
+    {w : ValidatorIndex} (honest : w ∈ J) {k : ℕ}
+    -- The time of event `k` is at or after `first`.
+    (after : first ≤ (e.world k).time)
+    -- The time of event `k` is at or before `last`.
+    (time : (e.world k).time ≤ last)
+    {parent : BeaconBlock preset fork} {members : Std.TreeSet ValidatorIndex}
+    {v : ValidatorIndex} {attestation : Attestation preset fork}
+    -- The vote is below the parent, with a slot in the head's window.
+    (inWindow : VoteInHeadWindow config ((e.world k).state w) parentRoot parent members v
+      attestation)
+    {head : ForkChoiceNode} {headState : BeaconState preset fork}
+    -- The head of the store is `head`.
+    (headRead : ((e.world k).state w).getHead config = .ok head)
+    -- The store's state of the head is `headState`.
+    (headFound : ((e.world k).state w).blockState head.root = .ok headState)
+    -- The target is two epochs after the parent.
+    (far : (computeEpochAtSlot preset parent.slot).toNat + 2 =
+      attestation.data.target.epoch.toNat)
+    {previous : Epoch}
+    -- The epoch `previous` is the one before the target.
+    (previousNat : previous.toNat + 1 = attestation.data.target.epoch.toNat)
+    -- The voter is active in the head's state at that epoch.
+    (active : v ∈ getActiveValidatorIndices headState previous) :
+    -- The voter is in the window.
+    v ∈ members := by
+  by_cases pq : Fork.pq ≤ fork
+  · exact activeVoters w honest k after time parent members v attestation head headState
+      previous inWindow headRead headFound far previousNat active pq
+  have before := Nat.lt_of_not_le pq
+  obtain ⟨head', current, first, finish, epoch, headRead', -, -, slotRead, -, -, firstOk, lastOk,
+    window, origin, -, -, -⟩ := inWindow
+  obtain rfl : head' = head := Except.ok.inj (headRead'.symm.trans headRead)
+  -- The vote is in the past, so the current slot is at or after the start of the target epoch.
+  obtain ⟨slot, slotOk, past⟩ := origin.past
+  rw [slotRead, Except.ok.injEq] at slotOk
+  subst slot
+  have targetNat : attestation.data.target.epoch.toNat =
+      attestation.data.slot.toNat / preset.SLOTS_PER_EPOCH.toNat := by
+    rw [origin.targetEpoch, computeEpochAtSlot, UInt64.toNat_div]
+  have currentLe : attestation.data.target.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat ≤
+      current.toNat := by
+    have := Nat.div_mul_le_self attestation.data.slot.toNat preset.SLOTS_PER_EPOCH.toNat
+    rw [← targetNat] at this
+    exact Nat.le_trans this (UInt64.le_iff_toNat_le.mp (UInt64.le_of_lt past))
+  -- The parent is before the start of the epoch before the target.
+  have firstNat := (addChecked_ok_iff.mp firstOk).2
+  have finishNat := (subChecked_ok_iff.mp lastOk)
+  simp only [UInt64.toNat_one] at firstNat finishNat
+  have parentLt : parent.slot.toNat < previous.toNat * preset.SLOTS_PER_EPOCH.toNat := by
+    have := Nat.lt_div_mul_add (a := parent.slot.toNat) positive
+    have parentNat : (computeEpochAtSlot preset parent.slot).toNat =
+        parent.slot.toNat / preset.SLOTS_PER_EPOCH.toNat := by
+      rw [computeEpochAtSlot, UInt64.toNat_div]
+    rw [← parentNat] at this
+    have same : previous.toNat = (computeEpochAtSlot preset parent.slot).toNat + 1 := by omega
+    rw [same, Nat.succ_mul]
+    exact this
+  exact Store.mem_getCommitteesBetweenSlots_of_active before positive window headFound
+    (by omega) (by rw [previousNat]; omega) active
+
+/-- Each counted voter below the parent is in the head's window.
+
+The premise covers the newly active ones.
 
 A vote two epochs after the parent has a window that holds the whole epoch before its target. -/
 public theorem Execution.votersInHeadWindow_of_newlyActive {anchor : Store preset fork}
@@ -1284,7 +1364,7 @@ public theorem Execution.votersInHeadWindow_of_newlyActive {anchor : Store prese
     -- an open assumption on the run (PQ-FORK).
     (activeVoters : ActiveVotersInHeadWindow (e := e) parentRoot first last) :
     VotersInHeadWindow (e := e) parentRoot first last := by
-  intro w honest k after time parent members v attestation inWindow
+  intro w honest k after time parent members v attestation state stateRead counted inWindow
   obtain ⟨head, current, first, finish, epoch, headRead, parentFound, descends, slotRead,
     epochRead, horizon, firstOk, lastOk, window, origin, voteDescends, low, high⟩ := id inWindow
   have reached := e.forwardReachableWith
@@ -1335,32 +1415,14 @@ public theorem Execution.votersInHeadWindow_of_newlyActive {anchor : Store prese
       origin voteDescends (by omega) previousNat stored (Store.blockState_ok_iff.mp headFound)
       (fun pq => ⟨(ringWindow pq).1, (ringWindow pq).2, headRecent⟩)
     with active | fresh | fresh
-  · by_cases pq : Fork.pq ≤ fork
-    · exact activeVoters w honest k after time parent members v attestation head headState
-        previous inWindow headRead headFound far previousNat active pq
-    have before := Nat.lt_of_not_le pq
-    -- Before PQ the window holds the whole epoch before the target.
-    have firstNat := (addChecked_ok_iff.mp firstOk).2
-    have finishNat := (subChecked_ok_iff.mp lastOk)
-    simp only [UInt64.toNat_one] at firstNat finishNat
-    have parentLt : parent.slot.toNat < previous.toNat * preset.SLOTS_PER_EPOCH.toNat := by
-      have := Nat.lt_div_mul_add (a := parent.slot.toNat) positive
-      rw [← parentNat] at this
-      have same : previous.toNat = (computeEpochAtSlot preset parent.slot).toNat + 1 := by omega
-      rw [same, Nat.succ_mul]
-      exact this
-    have currentLe : attestation.data.target.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat ≤
-        current.toNat := by
-      have := Nat.div_mul_le_self current.toNat preset.SLOTS_PER_EPOCH.toNat
-      rw [← currentNat] at this
-      exact Nat.le_trans (Nat.mul_le_mul_right _ targetLe) this
-    exact Store.mem_getCommitteesBetweenSlots_of_active before positive window headFound
-      (by omega) (by rw [previousNat]; omega) active
-  · exact newVoters w honest k after time parent members v attestation targetState inWindow
-      far stored (.inl fresh)
+  · exact Execution.mem_window_of_active_before_target positive activeVoters honest after time
+      inWindow headRead headFound far previousNat active
+  · exact newVoters w honest k after time parent members v attestation targetState state
+      stateRead counted inWindow far stored (.inl fresh)
   · obtain ⟨pq, joined, absent⟩ := fresh
-    exact newVoters w honest k after time parent members v attestation targetState inWindow
-      far stored (.inr ⟨pq, previous, previousNat, joined, absent⟩)
+    exact newVoters w honest k after time parent members v attestation targetState state
+      stateRead counted inWindow far stored
+      (.inr ⟨pq, previous, previousNat, joined, absent⟩)
 
 /-- Take voters active in an honest head's state at the epoch before a far vote's target.
 
@@ -1462,11 +1524,10 @@ public theorem Execution.activeVotersInHeadWindow_of_bls {anchor : Store preset 
   exact reached.headCommittees_of_shufflingSource anchorSlot (ringWindow pq) maxLookahead
     (by omega) headOk headLow headHigh sourceOk
 
-/-- Every child supporter lies in the actual window, through the window-membership premise. -/
-private theorem mem_window_of_mem_supporters {voterSet : Finset ℕ} {since last n : Nat} {u :
-  ValidatorIndex}
+/-- Every counted child supporter lies in the actual window, through the membership premise. -/
+private theorem mem_window_of_mem_supporters {since last n : Nat} {u : ValidatorIndex}
     {parentRoot : Root}
-    -- From `since` to `last`, each voter below the parent is in each honest head's window.
+    -- From `since` to `last`, each counted voter below the parent is in each honest head's window.
     (membership : VotersInHeadWindow (e := e) parentRoot since last)
     -- The validator `u` is honest.
     (honest : u ∈ J)
@@ -1504,11 +1565,20 @@ private theorem mem_window_of_mem_supporters {voterSet : Finset ℕ} {since last
       .ok members)
     -- In the block tree, `c` is a child of the parent.
     (child : (Store.blockTree lower).IsChild c (some parentRoot))
-    -- The position `i` is in the voter set, and its latest vote is in the subtree of `c`.
-    (supporter : i ∈ Models.ForkChoice.supporters voterSet
+    {state : BeaconState preset fork}
+    -- The justified state of the store is `state`.
+    (stateRead : ((e.world n).state u).checkpointState
+      ((e.world n).state u).justifiedCheckpoint = .ok state)
+    -- Each position of the registry of `state` fits a 64-bit validator index.
+    (indexable : state.RegistryIndexable)
+    -- The position `i` is a voter of `state`, and its latest vote is in the subtree of `c`.
+    (supporter : i ∈ Models.ForkChoice.supporters (Store.forkVoters state)
       (Store.view lower nodes) c) :
     -- The validator at position `i` is among the `members`.
     i.toUInt64 ∈ members := by
+  classical
+  have counted : i.toUInt64.toNat ∈ Store.forkVoters state :=
+    toNat_mem_forkVoters indexable (Finset.mem_of_mem_filter _ supporter)
   obtain ⟨childRoot, childBlock, attestation, -, childFound, childParent, origin, above⟩ :=
     exists_voteOrigin_of_mem_supporters_any reached child supporter
   obtain ⟨low, high⟩ := Store.slot_mem_range_of_voteOrigin lower parentFound childFound childParent
@@ -1518,16 +1588,15 @@ private theorem mem_window_of_mem_supporters {voterSet : Finset ℕ} {since last
     Store.blockTree_isChild_iff.mpr ⟨childBlock, childFound, childParent⟩
   have voteDescends := Store.isAncestor_of_blockTree_ancestor (lower := lower)
     votedFound parentFound (isChild.ancestor.trans above)
-  exact membership u honest n after time parent members _ attestation
+  exact membership u honest n after time parent members _ attestation state stateRead counted
     ⟨head, current, first, finish, epoch, headRead, parentFound, descends, slotRead, epochRead,
       horizon, firstOk, lastOk, window, origin, voteDescends, low, high⟩
 
 open Models.ForkChoice in
 /-- From Gloas, a supporter of a strict descendant of the parent's pending node is in the window. -/
-private theorem mem_window_of_mem_nodeSupporters {voterSet : Finset ℕ} {since last n : Nat} {u :
-  ValidatorIndex}
+private theorem mem_window_of_mem_nodeSupporters {since last n : Nat} {u : ValidatorIndex}
     {parentRoot : Root}
-    -- From `since` to `last`, each voter below the parent is in each honest head's window.
+    -- From `since` to `last`, each counted voter below the parent is in each honest head's window.
     (membership : VotersInHeadWindow (e := e) parentRoot since last)
     -- The validator `u` is honest.
     (honest : u ∈ J)
@@ -1570,11 +1639,19 @@ private theorem mem_window_of_mem_nodeSupporters {voterSet : Finset ℕ} {since 
     (below : (Store.nodeTree lower).Ancestor (some parentRoot, none) c)
     -- The node `c` is not the parent's pending node.
     (strict : c ≠ (some parentRoot, none))
-    -- The position `i` is in the voter set, and its latest vote is in the subtree of `c`.
-    (supporter : i ∈ supporters voterSet (Store.nodeView lower nodes) c) :
+    {state : BeaconState preset fork}
+    -- The justified state of the store is `state`.
+    (stateRead : ((e.world n).state u).checkpointState
+      ((e.world n).state u).justifiedCheckpoint = .ok state)
+    -- Each position of the registry of `state` fits a 64-bit validator index.
+    (indexable : state.RegistryIndexable)
+    -- The position `i` is a voter of `state`, and its latest vote is in the subtree of `c`.
+    (supporter : i ∈ supporters (Store.forkVoters state) (Store.nodeView lower nodes) c) :
     -- The validator at position `i` is among the `members`.
     i.toUInt64 ∈ members := by
   classical
+  have counted : i.toUInt64.toNat ∈ Store.forkVoters state :=
+    toNat_mem_forkVoters indexable (Finset.mem_of_mem_filter _ supporter)
   simp only [supporters, Finset.mem_filter] at supporter
   obtain ⟨-, m, latest, above⟩ := supporter
   change ((e.world n).state u).latestNode i.toUInt64 = some m at latest
@@ -1638,7 +1715,7 @@ private theorem mem_window_of_mem_nodeSupporters {voterSet : Finset ℕ} {since 
     have := UInt64.lt_iff_toNat_lt.mp later
     rw [UInt64.le_iff_toNat_le]
     omega
-  exact membership u honest n after time parent members _ attestation
+  exact membership u honest n after time parent members _ attestation state stateRead counted
     ⟨head, current, first, finish, epoch, headRead, parentFound, descends, slotRead, epochRead,
       horizon, firstOk, lastOk, window, origin, voteDescends, low, high⟩
 
@@ -2077,7 +2154,7 @@ open Models.ForkChoice in
 /-- A finite-window margin makes a block heavier than a sibling, including the boost. -/
 private theorem sibling_weight_lt_of_window_margin [DecidablePred (· ∈ J)]
     {since last n : Nat} {u : ValidatorIndex} {root : Root} {block parent : BeaconBlock preset fork}
-    -- From `since` to `last`, each voter below the parent is in each honest head's window.
+    -- From `since` to `last`, each counted voter below the parent is in each honest head's window.
     (membership : VotersInHeadWindow (e := e) block.parentRoot since last)
     -- The validator `u` is honest.
     (honest : u ∈ J)
@@ -2091,6 +2168,9 @@ private theorem sibling_weight_lt_of_window_margin [DecidablePred (· ∈ J)]
     -- In that store, each known block with a known parent is at a later slot than its parent.
     (lower : ((e.world n).state u).ParentsBelow)
     {head : ForkChoiceNode} {state : BeaconState preset fork}
+    -- The justified state of the store is `state`.
+    (stateRead : ((e.world n).state u).checkpointState
+      ((e.world n).state u).justifiedCheckpoint = .ok state)
     -- Each position of the registry of `state` fits a 64-bit validator index.
     (indexable : state.RegistryIndexable)
     -- The nodes of the view, the boosted block and the score of the boost.
@@ -2161,7 +2241,7 @@ private theorem sibling_weight_lt_of_window_margin [DecidablePred (· ∈ J)]
       obtain ⟨c, isChild, supporter⟩ := child
       have member := mem_window_of_mem_supporters membership honest after time reached
         lower headRead parentFound descends slotRead epochRead horizon firstOk lastOk window
-        isChild supporter
+        isChild stateRead indexable supporter
       exact mem_countedMembers_of_forkVoters indexable
         (Finset.mem_of_mem_filter _ supporter) member)
     (N := {v ∈ ((e.world n).state u).parentVotersOf state participants block parent | v ∈ J})
@@ -2306,7 +2386,7 @@ private theorem guarded_parentVoters_le [DecidablePred (· ∈ J)]
 
 /-- A source margin and approved drift give head ancestry or a collision at the caller's parent.
 
-The voters below the parent lie in the head's window by the window-membership premise.
+The counted voters below the parent lie in the head's window by the window-membership premise.
 
 The drift bound asks the receiver's store to be up to date.
 
@@ -2479,7 +2559,7 @@ public theorem ancestor_head_of_window_margin [DecidablePred (· ∈ J)]
       (nodes := nodes) found parentFound
       (fun c low ne i member => mem_window_of_mem_nodeSupporters membership honest later time
         reached lower gloas headRead parentFound headDescends slotRead epochRead horizon firstOk
-        lastOk window low ne member)
+        lastOk window low ne stateRead indexable member)
       (fun v member => Store.mem_getCommitteesBetweenSlots_of_le shortWindow window shortBefore
         member)
       ((Store.boostScoreOfGloas_le_boostScore gloas).trans boostBound) margin
@@ -2606,7 +2686,7 @@ public theorem ancestor_head_of_window_margin [DecidablePred (· ∈ J)]
       intro sibling member distinct
       -- Before Gloas the voters of fork choice are the model's voters.
       have lt := sibling_weight_lt_of_window_margin membership honest later time reached
-        lower indexable nodes store.boostedRoot
+        lower stateRead indexable nodes store.boostedRoot
         (store.boostScore config) headRead found parentFound descends slotRead
         epochRead horizon firstOk lastOk window shortWindow shortBefore member distinct modelMargin
       rwa [Store.forkVoters_of_lt (Nat.lt_trans before (by decide))] at lt
