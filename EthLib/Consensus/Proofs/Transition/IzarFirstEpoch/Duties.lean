@@ -202,11 +202,16 @@ private def reseat (window : PayloadTimelinessCommitteeWindow preset .pq)
 private theorem consolidations_reseat {pre : BeaconState preset .hegota} {epoch : Epoch}
     {party : BeaconState preset .pq → ValidatorIndex → Except AccessorError ConsolidationParty}
     {maxEffective : BeaconState preset .pq → ValidatorIndex → Except AccessorError Gwei}
+    -- Any other committees.
     (window : PayloadTimelinessCommitteeWindow preset .pq)
+    -- A party of a consolidation does not depend on the committees.
     (sameParty : ∀ s i, party (reseat window s) i = party s i)
+    -- Nor does the maximum effective balance.
     (sameMax : ∀ s i, maxEffective (reseat window s) i = maxEffective s i)
     {first moved : BeaconState preset .pq}
+    -- The consolidations take `first` to `moved`.
     (ok : processConsolidations pre epoch party maxEffective first = .ok moved) :
+    -- With the other committees, they take the one to the other too.
     processConsolidations pre epoch party maxEffective (reseat window first) =
       .ok (reseat window moved) := by
   simp only [processConsolidations, processConsolidationsWith, bind_ok_iff] at ok ⊢
@@ -235,12 +240,17 @@ private theorem consolidations_reseat {pre : BeaconState preset .hegota} {epoch 
 
 That is, for its stored proposers, and for its stored payload timeliness committees. -/
 private theorem upgrade_of_other_draws {pre : BeaconState preset .hegota}
+    -- The upgrade takes `pre` to `post`.
     {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post)
+    -- Any other proposers.
     (held : Vector ValidatorIndex
       ((preset.MIN_SEED_LOOKAHEAD.toNat + 1) * preset.SLOTS_PER_EPOCH.toNat))
+    -- Any other committees, except for the epoch before the upgrade.
     (window : PayloadTimelinessCommitteeWindow preset .hegota)
+    -- The committees of that epoch are those of `pre`.
     (previous : ∀ position < preset.SLOTS_PER_EPOCH.toNat,
       window.elements[position]? = (pre.ptcWindow (by decide)).elements[position]?) :
+    -- The upgrade gives the same state.
     upgradeToIzar1880 config
       { pre with proposerLookahead := fun _ => held, ptcWindow := fun _ => window } = .ok post := by
   simp only [upgradeToIzar1880, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
@@ -368,45 +378,47 @@ theorem duties_from_projection
     (history : 3 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     -- The slots of three epochs fit in 64 bits.
     (windowFits : 3 * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
-    -- Slots and blocks lead from `early` to the head state `head`, in the last Heze epoch.
+    -- Slots and blocks lead from `early` to the head state `head`.
     {early head : BeaconState preset .hegota}
     (heze : Run config checks ⟨.hegota, early⟩ ⟨.hegota, head⟩)
+    -- Both are in the last Heze epoch.
     (sameEpoch : getCurrentEpoch head = getCurrentEpoch early)
-    -- `E` is the next epoch, and `start` is its first slot.
+    -- `E` is the next epoch.
     {E : Epoch} (next : E.toNat = (getCurrentEpoch early).toNat + 1)
+    -- `start` is its first slot.
     {start : Slot} (startOk : computeStartSlotAtEpoch preset E = .ok start)
     -- Gloas is active in `E`, so `E` has payload timeliness committees.
     (gloas : config.GLOAS_FORK_EPOCH ≤ E)
-    -- The projection of `head`: empty slots to `start`, where the upgrade gives `post`.
     {post : BeaconState preset .pq}
+    -- The projection of `head`: empty slots to `start`, where the upgrade gives `post`.
     (projected : processSlotsAcross config checks ⟨.hegota, head⟩ start = .ok ⟨.pq, post⟩)
     -- No other Heze block comes: slots and blocks of `E` lead from `post` to `after`.
     {after : BeaconState preset .pq} (izar : Run config checks ⟨.pq, post⟩ ⟨.pq, after⟩)
+    -- The state `after` is still in `E`.
     (first : getCurrentEpoch after = E) :
     -- `E` is the Izar fork epoch.
     E = config.IZAR_FORK_EPOCH ∧
-    -- **Known in the whole last Heze epoch:** the seeds of `E`, for every kind of duty.
+    -- Known in the whole last Heze epoch: the seeds of `E`, for every kind of duty.
     (∀ domain, ∃ seed, getSeed early E domain = .ok seed ∧ getSeed after E domain = .ok seed) ∧
     -- `pre` is the Heze state just before the upgrade, `head` run through empty slots.
     ∃ pre : BeaconState preset .hegota,
       advanceSlots config checks (start.toNat - head.slot.toNat) head = .ok pre ∧
-      -- **Attesters:** each state of `E` has the committees that the reference computes from `pre`.
+      -- Attesters: each state of `E` has the committees that the reference computes from `pre`.
       (∃ count, getCommitteeCountPerSlotChecked post E = .ok count ∧
         getCommitteeCountPerSlotChecked after E = .ok count ∧
         ∀ slot index, computeEpochAtSlot preset slot = E → index < count → ∃ members,
           committee config pre slot index = .ok members ∧
           getBeaconCommittee post slot index = .ok members ∧
           getBeaconCommittee after slot index = .ok members) ∧
-      -- **Proposers:** it has those that `post` draws, for `E` and for the epoch after it.
+      -- Proposers: it has those that `post` draws, for `E` and for the epoch after it.
       initializeProposerLookahead post = .ok (after.proposerLookahead (by decide)) ∧
       post.proposerLookahead (by decide) = after.proposerLookahead (by decide) ∧
-      -- **Payload timeliness committees:** it has those that `post` draws.
+      -- Payload timeliness committees: it has those that `post` draws.
       (∀ slot, computeEpochAtSlot preset slot = E → ∃ members,
         computePtc post slot = .ok members ∧
         getPtc config post (by decide) slot = .ok members ∧
         getPtc config after (by decide) slot = .ok members) ∧
-      -- **Not those of Heze:** other stored proposers, or other stored committees from `E` on,
-      -- give the same upgraded state.
+      -- Not those of Heze: other stored draws for `E` and later give the same upgraded state.
       (∀ (proposers : Vector ValidatorIndex
             ((preset.MIN_SEED_LOOKAHEAD.toNat + 1) * preset.SLOTS_PER_EPOCH.toNat))
           (window : PayloadTimelinessCommitteeWindow preset .hegota),
