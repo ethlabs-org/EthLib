@@ -143,8 +143,7 @@ theorem finalized_of_leakRun_included_pq_of_coreCredits
         (StakeFall.windowTerm preset *
             (2 * ((C \ H).card + config.CORE_SIZE.toNat) + H.card + 3 * N) +
           3 * (Cred + openingSurplus (⟨.pq, x⟩ : ForkedBeaconState preset)) +
-          (Pen + Par + positionsDeficit (⟨.pq, x⟩ : ForkedBeaconState preset) +
-            StakeFall.registrySweepExcess (⟨.pq, x⟩ : ForkedBeaconState preset))) ≤
+          (Pen + Par + positionsDeficit (⟨.pq, x⟩ : ForkedBeaconState preset))) ≤
       stake (weightAt x) H)
     {first last nextFirst nextLast : BeaconState preset .pq} {after : ForkedBeaconState preset}
     -- A run leads from the end of the leak run to `first`.
@@ -240,6 +239,9 @@ theorem finalized_of_leakRun_included_pq_of_coreCredits
     (by rw [← coreEq, ← honestEq]; exact active) (by
       rw [← coreEq, ← honestEq, ← slotCount]
       rw [Nat.mul_assoc] at strong
+      -- The quorum charges the surplus below the maximum only, which is at most the whole.
+      have surplus := belowCapSurplus_le_openingSurplus (x := ⟨.pq, x⟩)
+        (show Fork.izar ≤ .pq by decide)
       unfold stake at strong absentStake others ⊢
       omega)
   have altair : Fork.altair ≤ .pq := by decide
@@ -398,8 +400,7 @@ theorem finalized_of_leakRun_included_pq
         (StakeFall.windowTerm preset *
             (2 * ((C \ H).card + config.CORE_SIZE.toNat) + H.card + 3 * N) +
           3 * (Cred + openingSurplus (⟨.pq, x⟩ : ForkedBeaconState preset)) +
-          (Pen + Par + positionsDeficit (⟨.pq, x⟩ : ForkedBeaconState preset) +
-            StakeFall.registrySweepExcess (⟨.pq, x⟩ : ForkedBeaconState preset))) ≤
+          (Pen + Par + positionsDeficit (⟨.pq, x⟩ : ForkedBeaconState preset))) ≤
       stake (weightAt x) H)
     {first last nextFirst nextLast : BeaconState preset .pq} {after : ForkedBeaconState preset}
     -- A run leads from the end of the leak run to `first`.

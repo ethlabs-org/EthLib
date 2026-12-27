@@ -38,10 +38,6 @@ theorem opening_floor {s : ForkedBeaconState preset} (izar : .izar ≤ s.fork) {
   simp only [openingSweepExcessAt, izar, true_and]
   split <;> omega
 
-/-- The opening sweep excess summed over all positions, including inactive validators. -/
-noncomputable def registrySweepExcess (s : ForkedBeaconState preset) : Nat :=
-  ∑ i ∈ Finset.range s.state.validators.data.size, openingSweepExcessAt s i
-
 /-- Before Izar the cap-rise charge covers a position at its maximum.
 
 From Izar a later rise can recover an intervening fall even at such a position. -/

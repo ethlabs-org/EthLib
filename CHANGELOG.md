@@ -199,8 +199,7 @@ A core member cannot withdraw yet, so its credits have a proved bound, and new f
 The new forms assume less, and they may need a larger honest share of the core.
 In the example of `PQ-FORK.md`, a core of 32 ETH members needs 80.25% if the 7,680 largest balances of the registry are 32 ETH each, and 86.82% if each slashed validator is priced at 8,192 ETH.
 The 79.85% on record took the credits as given.
-These shares assume no opening surplus: no validator's balance is more than 1.25 ETH above its effective balance at the start.
-Counted by Izar's rule, mainnet had 37,375 ETH of opening surplus at the first state of epoch 498755, so the shares do not apply to that state as they stand.
+They hold from the first state of an epoch, under the assumptions that `PQ-FORK.md` lists; the next entry says why the balances above the maximum do not matter there.
 
 - Added: `coreCreditsWithin_of_genesis`, in `Consensus/Proofs/CoreCredits.lean`, bounds the credits of validators whose exit epoch is the last epoch or later, on a run from genesis. For the states of the two epochs it takes a floor on the total stake and a bound on the candidates for each orbit seat. It also takes a bound on the slashing rewards, which the next two theorems prove.
 - Added: `coreCreditsWithin_card` (same file) prices each slashed validator at the cap, 15,360 ETH of rewards on mainnet. `coreCreditsWithin_of_reserves` prices them at the 7,680 largest balances of the first state, plus what they are credited later.
@@ -211,6 +210,22 @@ Counted by Izar's rule, mainnet had 37,375 ETH of opening surplus at the first s
 - Added: `Run.newlySlashed_card_le`, in `Consensus/Proofs/SlashingCount.lean`. From PQ a run slashes at most 80 validators a block on mainnet.
 - Added: `Run.slashingRewards_le` (same file). The slashing rewards of a run are at most 1 / 4,096 of each slashed validator's effective balance just before its slashing.
 
+### Changed: the honest core quorum charges surplus only below the maximum
+
+The opening surplus is the balance that a validator holds above its effective balance and the upward band, 1.25 ETH on mainnet.
+The band form of the quorum charged three times the opening surplus of the whole registry.
+A validator at its maximum effective balance cannot rise, so its surplus costs the quorum nothing.
+By Izar's rule mainnet had 37,375 ETH of opening surplus at the first state of epoch 498755.
+Counted with the maximums of that day, 32 or 2,048 ETH, all of it was at validators at their maximum.
+That is an observation about one state; the theorem reads the maximum that each validator stores from Izar on.
+The new charge counts only validators below their maximum, and it is zero at the first state of an epoch.
+
+- Changed: `quorum_of_genesis_sums`, `quorum_of_genesis_band_sums` and their forms with the suffix `_of_coreCredits` take `belowCapSurplus` in place of `openingSurplus` in the margin. A caller with the old margin gets the new one from `belowCapSurplus_le_openingSurplus`.
+- Added: `quorum_of_genesis_band_sums_of_coreCredits_of_epochStart`, in `Consensus/Proofs/HonestCoreQuorumBandSums.lean`. It starts right after the slot step into an epoch, and its margin has no surplus and no deficit.
+- Added: `position_rise_of_belowCap`, `belowCapSurplus_eq_zero_of_hysteresis` and `positionsDeficit_eq_zero_of_hysteresis`, in `Consensus/Proofs/HonestCoreQuorumRiseFall.lean`.
+- Changed: `subsetRise_le_charges`, `subsetRises_of_sums`, `upOf_le` and `stake_upOf_le` no longer take `caps`. They, `sum_riseCharge_le`, `riseCharge` and `subsetRiseCharges` use the new surplus.
+- `openingSurplus` and the theorems on accountable safety and on finality after a leak keep their statements.
+
 ### Changed: the bound on a core's penalties asks for its premises over two epochs only
 
 `PenaltiesWithin` bounds what validators pay in the two epochs after a state.
@@ -219,6 +234,23 @@ A long run of empty slots leaks stake and ejects validators, so a floor such as 
 They now end two epochs after the state.
 
 - Changed: `penaltiesWithin_of_genesis` and `penaltiesWithin_card`, in `Consensus/Proofs/HonestCoreQuorumRiseFall.lean`. `floor` and `uplift` ask only of states whose epoch is at most two after `x`'s, and in the first theorem so do `weight` and `orbitLe`. A caller with the old premises discards the new hypothesis.
+
+### Changed: the honest core quorum no longer charges a sweep excess
+
+The margins of the honest core quorum and of finality after a leak charged validators whose effective balance is above their maximum.
+With the preset's caps in order (`CapOrder`), which these theorems assume, a run from genesis has no such validator from Izar on. So the charge was always zero.
+
+- Changed: `quorum_of_genesis_sums`, `quorum_of_genesis_band_sums`, `finalized_of_leakRun_included_pq` and their forms with the suffix `_of_coreCredits` drop the term `StakeFall.registrySweepExcess x` from their margin. A caller drops it too.
+- Changed: `position_fall_between`, `subsetFallCharges` and `falls_of_sums`, in `Consensus/Proofs/HonestCoreQuorumRiseFall.lean`, and `fallFirst_le`, `downOf_le`, `fallCharge` and `sum_fallCharge_le`, in `HonestCoreQuorumBandSums.lean` (same folder), drop it as well.
+- Added: `Run.openingSweepExcessAt_eq_zero`, in `Consensus/Proofs/HonestCoreQuorumRiseFall.lean`. From Izar, under `CapOrder`, no position of a run from genesis has a sweep excess.
+- Removed: `StakeFall.registrySweepExcess`, in `Consensus/Proofs/StakeFall/Opening.lean`, which nothing uses now.
+
+### Removed: the largest credit that a block's flags pay
+
+The first form of the honest core quorum charged a block the most that its attestation flags could pay.
+The margin now charges the rewards that blocks do pay, inside the bound on credits, and nothing used the older count.
+
+- Removed from `Consensus/Proofs/HonestCoreQuorumRiseFall.lean`: `FlagPaid`, `flagCredit`, `flagPaid_bddAbove`, `credit_le_flagCredit`, `stepFlagCredit`, `stepWhistleblower`, `stepBlockCredit`, `blockCredits`, `blockFlagCredits`, `blockWhistleblower`, `blockCredits_eq`, `slashedAt`, `newlySlashedStake` and `newlySlashed_card_add`. Use `Run.blockRewardCredits_le_price` and `Run.slashingRewards_le` for what the blocks of a run pay.
 
 ### Removed: the separate price of a core's flag credits
 
@@ -491,8 +523,7 @@ That a signature fails under the second key is a premise, since no theorem here 
 
 PQ-FORK.md and the entries below priced the core at 2,048 ETH a member, and Izar allows 8,192 ETH.
 A core of 32 ETH members needs a 79.85% honest share with no core entry carry, not 76.58%, and 86.90% at the largest carry, not 78.33%.
-These shares, and those of this core in the entries below, assume no opening surplus: no validator's balance is more than 1.25 ETH above its effective balance at the start.
-Counted by Izar's rule, mainnet had 37,375 ETH of opening surplus at the first state of epoch 498755, so the shares do not apply to that state as they stand.
+These shares hold from the first state of an epoch, under the assumptions that `PQ-FORK.md` lists.
 The theorems keep their statements.
 
 ### Changed: the minimal configuration has smaller attesting sets
