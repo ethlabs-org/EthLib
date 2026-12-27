@@ -48,6 +48,7 @@ public import EthLib.Consensus.Proofs.CoreDisplacement
 public import EthLib.Consensus.Proofs.CoreRankedUpdate
 public import EthLib.Consensus.Proofs.CoreEntryProgress
 public import EthLib.Consensus.Proofs.CoreDisplacementOrder
+public import EthLib.Consensus.Proofs.CoreBalanceFirst
 public import EthLib.Consensus.Proofs.CoreRank
 public import EthLib.Consensus.Proofs.CoreEntryStep
 public import EthLib.Consensus.Proofs.UpgradeAttestingSets
