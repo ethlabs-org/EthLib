@@ -1045,6 +1045,7 @@ The `LeakWitness` files build.
 
 The entries below record earlier pins. References to a separate `PQ_FORK_EPOCH`, a two-step upgrade or a registration that rules out a booked exit apply only to those versions.
 The direct upgrade recomputes effective balances; an entry below that says the upgrade keeps them applies to the older upgrades only.
+Figures below use the limits of their time, such as a maximum effective balance of 2,048 ETH, and some of the theorems named here give other values now.
 
 **Spec pin:** `pq-orbit` at [eda0e51e7](https://github.com/ethlabs-org/consensus-specs/tree/eda0e51e7ff0411b57e2947a285225c4f5ad059a/specs/_features/pq), which scales the orbit signature cap to the orbit size, after 160-bit leanXMSS at e956b70f8 (the migration upstream consensus-specs PR 6005 merged) and `CORE_SIZE` 7,168 / `ORBIT_SIZE` 1,024 at fb56b74f1; the PQ known answers are generated there (pq-orbit-swarm task 452).
 Before those three commits the pin was c9ff9d9a8, on the line of [ab9d310cc](https://github.com/ethlabs-org/consensus-specs/tree/ab9d310cc46eaeaf88d643bf84853e96185a856a/specs/_features/pq), which drops unfinalized validator and builder registrations at the upgrade, after the removal of the mass consolidation at `dcf80de99`; that line merges `621f48f1c` and the deposit binding of `9b46ad6ce`.
@@ -4475,25 +4476,28 @@ So the upgrade keeps every validator's cap, and each statement below holds with 
 
 ### Mainnet figures at 2,048 ETH
 
-Each new figure has its own `decide` proof; every one that read the cap is four times smaller, or smaller by the cap's share.
+Izar raises the maximum to 8,192 ETH again, so most of these theorems no longer give the figures of this change.
+The last column gives what each states now.
 
-| Statement | Old, at 8,192 ETH | New, at 2,048 ETH |
-|---|---:|---:|
-| `coreChurnBudget_mainnet` (accountable core drift; removed by pq-orbit-swarm task 374, see `coreMembershipBudgetPq_mainnet`) | 106,496 + 16,896·e ETH | 26,624 + 4,224·e ETH |
-| largest PQ total `pinCoreTotal` | 67,108,864 ETH | 16,777,216 ETH |
-| `pinCoreChurn_mainnet` (core entry churn, the exit churn since 5f07d0fe8) | 2,048 ETH | 512 ETH |
-| `pinExitChurn_mainnet` | 2,048 ETH | 512 ETH |
-| `pinConsolidationChurn_mainnet` | 1,024 ETH | 256 ETH |
-| `pinExitEnvelope_mainnet_four` | 28,672 ETH | 7,168 ETH |
-| `pinCoreCharge_mainnet_four` (empty cohort) | 364,544 ETH | 91,136 ETH |
-| `pinCoreCharge_mainnet_control` (32 × 2,048 ETH cohort) | 823,296 ETH, 16.7% of the margin | 549,888 ETH, 11.2% of the margin |
-| `exitReserveBoundWithin_mainnet_pq` (3 epochs) | 20,992 ETH | 8,704 ETH |
-| `baseRewardCeiling_mainnet` | 16,579,846,144 Gwei | 4,144,961,536 Gwei |
-| `orbitFloorBound_mainnet` | 1,393,230,062,551,040 Gwei | 348,307,515,637,760 Gwei |
-| `epochOrbitFits_of_floor_pqMainnet` | 10,884,609,863,680 Gwei | 2,721,152,465,920 Gwei |
-| `blockChargeCapped_mainnet` | 512 epochs | 128 epochs |
-| `epochConsolidationChargeCapped_mainnet` | 1,576,960 epochs | 394,240 epochs |
-| carry `core_entry_balance` (`CoreEntryWithin`), or 0 | below 3 · 8,192 ETH | below 3 · 2,048 ETH |
+Each new figure had its own `decide` proof at that change; every one that read the cap was four times smaller, or smaller by the cap's share.
+
+| Statement | Old, at 8,192 ETH | New, at 2,048 ETH | Now, from Izar |
+|---|---:|---:|---:|
+| `coreChurnBudget_mainnet` (accountable core drift; removed by pq-orbit-swarm task 374, see `coreMembershipBudgetPq_mainnet`) | 106,496 + 16,896·e ETH | 26,624 + 4,224·e ETH | removed |
+| largest PQ total `pinCoreTotal` | 67,108,864 ETH | 16,777,216 ETH | 67,108,864 ETH |
+| `pinCoreChurn_mainnet` (core entry churn, the exit churn since 5f07d0fe8) | 2,048 ETH | 512 ETH | 2,048 ETH |
+| `pinExitChurn_mainnet` | 2,048 ETH | 512 ETH | 2,048 ETH |
+| `pinConsolidationChurn_mainnet` | 1,024 ETH | 256 ETH | 1,024 ETH |
+| `pinExitEnvelope_mainnet_four` | 28,672 ETH | 7,168 ETH | 28,672 ETH |
+| `pinCoreCharge_mainnet_four` (then an empty cohort, now zero carry) | 364,544 ETH | 91,136 ETH | 8,192 ETH, by a later rule |
+| `pinCoreCharge_mainnet_control` (32 × 2,048 ETH cohort) | 823,296 ETH, 16.7% of the margin | 549,888 ETH, 11.2% of the margin | removed |
+| `exitReserveBoundWithin_mainnet_pq` (3 epochs) | 20,992 ETH | 8,704 ETH | 20,992 ETH |
+| `baseRewardCeiling_mainnet` | 16,579,846,144 Gwei | 4,144,961,536 Gwei | 4,144,961,536 Gwei, before Izar; `baseRewardCeilingAt_pq_mainnet` gives 16,579,846,144 Gwei |
+| `orbitFloorBound_mainnet` | 1,393,230,062,551,040 Gwei | 348,307,515,637,760 Gwei | 1,393,230,062,551,040 Gwei |
+| `epochOrbitFits_of_floor_pqMainnet` | 10,884,609,863,680 Gwei | 2,721,152,465,920 Gwei | 10,884,609,863,680 Gwei |
+| `blockChargeCapped_mainnet` | 512 epochs | 128 epochs | 512 epochs |
+| `epochConsolidationChargeCapped_mainnet` | 1,576,960 epochs | 394,240 epochs | 459,776 epochs, by a later rule |
+| carry `core_entry_balance` (`CoreEntryWithin`), or 0 | below 3 · 8,192 ETH | below 3 · 2,048 ETH | below 3 · 8,192 ETH |
 
 ### The pin rows on the capped ring: every Threshold row confirms
 

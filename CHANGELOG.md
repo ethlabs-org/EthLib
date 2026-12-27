@@ -1754,6 +1754,9 @@ The balance-weighted draws compare against `MAX_EFFECTIVE_BALANCE_ELECTRA` again
   blockChargeCapped_mainnet               old: 512 epochs                      new: 128 epochs
   epochConsolidationChargeCapped_mainnet  old: 1576960 epochs                  new: 394240 epochs
   ```
+  Izar raises the maximum to 8,192 ETH again, so most of the new values above are not those of this release.
+  `pinExitChurn_mainnet` and `pinCoreChurn_mainnet` give 2,048 ETH, and `pinConsolidationChurn_mainnet` gives 1,024 ETH.
+  The table in `PQ-FORK.md` lists the current values. `orbitDeltaFit_mainnet`, which is not in it, uses 2^13 * 10^9 again.
 - **Statement change (reversed at depth 0):** `pinCoreCharge_mainnet_stress` now states that the charge of the 6,144 × 32 ETH stress core is below its margin at depth 0 and above it at depth 4.
 
   ```text
