@@ -1526,38 +1526,33 @@ section
 
 open Cryptography.Bls
 
-/-- From Electra the upgrades of a slot record no event. -/
-theorem upgradeBalanceReplay_electra_nil {u v : ForkedBeaconState preset}
+/-- From Electra the upgrades of a slot record no event.
+
+The replay records an event only for the upgrade from Deneb and for a state with the tag `.izar`.
+
+No upgrade is due at that tag, and the upgrade from Heze goes straight to PQ.
+
+That upgrade moves balances, and the replay does not record them. -/
+theorem upgradeBalanceReplay_electra_nil {u : ForkedBeaconState preset}
     {crossings : List (BalanceEvent preset)} (electra : .pectra ≤ u.fork)
-    (ok : processUpgrades config checks u = .ok v) (within : PqUncrossed u.fork v.fork)
     (replayed : upgradeBalanceReplay (config := config) (checks := checks) u = .ok crossings) :
     crossings = [] := by
   fun_induction upgradeBalanceReplay (config := config) (checks := checks) u
     generalizing crossings with
   | case1 s due ih =>
-    obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp replayed
+    obtain ⟨next, -, rest⟩ := bind_ok_iff.mp replayed
     obtain ⟨prior, priorOk, last⟩ := bind_ok_iff.mp rest
-    rw [processUpgrades] at ok
-    simp only [due, ↓reduceIte, nextOk] at ok
-    have upgraded : processUpgrades config checks next.val = .ok v := ok
     have nextElectra := Nat.le_trans electra (Nat.le_of_lt next.property)
-    have empty := ih next nextElectra upgraded
-      (PqUncrossed.suffix within (Nat.le_of_lt next.property)) priorOk
+    have empty := ih next nextElectra priorOk
     have notDencun : s.fork ≠ .dencun := by
       intro dencun
       rw [dencun] at electra
       exact absurd electra (by decide)
-    -- The Izar upgrade leads to PQ, which the upgrades do not cross into.
-    have notHegota : s.fork ≠ .izar := by
-      intro hegota
-      rcases within with beforePq | late
-      · have later := Nat.lt_of_lt_of_le next.property (processUpgrades_fork_le upgraded)
-        rw [hegota] at later
-        revert later beforePq
-        cases v.fork <;> decide
-      · rw [hegota] at late
-        exact absurd late (by decide)
-    simp only [notDencun, notHegota, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at last
+    -- The schedule has no next fork for the tag `.izar`.
+    have notIzar : s.fork ≠ .izar := by
+      intro izar
+      simp [upgradeDue, izar, Config.nextConsensusFork] at due
+    simp only [notDencun, notIzar, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at last
     exact last ▸ empty
   | case2 =>
     cases replayed
@@ -1671,8 +1666,7 @@ theorem reservedReplay_upgrades {x u v : ForkedBeaconState preset} {high : Nat}
       -- The retired activations and both covers hold at `v`.
       RetiredActivated v.state owned'.retired ∧
       EndpointCoverAll x v owned' ∧ FutureEffectiveCover x v owned' := by
-  have within : PqUncrossed u.fork v.fork := .inl (Nat.lt_trans early (by decide))
-  obtain rfl := upgradeBalanceReplay_electra_nil electra ok within replayed
+  obtain rfl := upgradeBalanceReplay_electra_nil electra replayed
   obtain ⟨_, _, _, assignment, _, erasure, _, reserve, _⟩ := frame
   obtain ⟨epoch, reserveV, erasureV, retiredV, coverV, futureV⟩ :=
     upgrades_reserved_facts electra ok early reserve erasure retired cover future

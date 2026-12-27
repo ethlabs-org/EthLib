@@ -27,6 +27,14 @@ They hold from the first state of an epoch, under the assumptions that `PQ-FORK.
 - Added: `Run.newlySlashed_card_le`, in `Consensus/Proofs/SlashingCount.lean`. From PQ a run slashes at most 80 validators a block on mainnet.
 - Added: `Run.slashingRewards_le` (same file). The slashing rewards of a run are at most 1 / 4,096 of each slashed validator's effective balance just before its slashing.
 
+### Changed: the upgrades from Electra on record no balance event
+
+`upgradeBalanceReplay_electra_nil` says that the balance replay of a slot's upgrades is empty from Electra on.
+It left out the upgrade to Izar, because the older two-step upgrade recorded an event there.
+The direct upgrade records none, so the theorem now covers it.
+
+- Changed: `upgradeBalanceReplay_electra_nil`, in `Consensus/Proofs/DirectSafety/Apriori/Assembly.lean`, takes only the fork premise and the successful replay. `within` and the premise that `processUpgrades` succeeds are gone; a caller drops both arguments.
+
 ### Changed: the honest core quorum charges surplus only below the maximum
 
 The opening surplus is the balance that a validator holds above its effective balance and the upward band, 1.25 ETH on mainnet.

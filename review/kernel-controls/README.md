@@ -1,5 +1,9 @@
-# Historical quorum witness
+# Kernel controls
 
-`KernelControls/QuorumWitnessSetup.lean` uses the [two-step ring control](../pq-ring/README.md).
-[EthLib 6c6216cd](https://github.com/ethlabs-org/EthLib/commit/6c6216cd024ef05742c7218ea3dfa98c745d2c99) adapted the witness to the separate Izar and PQ upgrades in [specification b73d7584e](https://github.com/ethlabs-org/consensus-specs/tree/b73d7584ea95e67838d12441c898216855480293/specs).
-The witness does not check the direct upgrade. Use the [historical checkout](https://github.com/ethlabs-org/EthLib/tree/d2aa130bad2b757f92fbb2bfc58618540f26ea43/review/kernel-controls) for the original setup.
+`lake build KernelControls` builds these files. CI does not.
+[BUILDING.md](../../BUILDING.md#kernel-controls) lists what each one checks and how much memory it needs.
+
+`BalanceWeightsWitnessControl` does not build now, as [PQ-FORK.md](../../PQ-FORK.md#review-files-that-are-removed) says.
+
+The honest core quorum witness ran on the older two-step upgrade and is removed.
+[An earlier commit](https://github.com/ethlabs-org/EthLib/tree/d2aa130bad2b757f92fbb2bfc58618540f26ea43/review/kernel-controls) has it.
