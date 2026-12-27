@@ -1768,10 +1768,14 @@ private theorem validators_size_processParentExecutionPayload {gloas : .glamster
 /-- From Gloas, the proposer of a block whose steps pass names a validator of the state.
 
 The header step reads it after the parent payload, which keeps the number of validators. -/
-private theorem processBlock_proposer_registered (gloas : .glamsterdam ≤ fork)
+theorem processBlock_proposer_registered
+    -- The fork is Gloas or later.
+    (gloas : .glamsterdam ≤ fork)
     {state after : BeaconState preset fork} {block : BeaconBlock preset fork}
     {engine : ExecutionEngine preset fork}
+    -- The block passes its steps from `state` to `after`.
     (processed : processBlock config checks engine state block = .ok after) :
+    -- The state holds a validator at the proposer index of the block.
     ∃ proposer, getValidator state block.proposerIndex = .ok proposer := by
   obtain ⟨_, _, started, -⟩ := processBlock_operationsInput processed
   obtain ⟨run, -⟩ := started.exists_run
