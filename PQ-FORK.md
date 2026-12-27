@@ -1897,7 +1897,7 @@ with no opening surplus at `x` and no cap-rise allowance. The proof splits at th
 
 ### The sibling headline
 
-- `headroomRiseAt` reads a present key's headroom at its cap at `x`, and adds its credits, a window term and its conversion excess only if its cap rises. `riseCapRiseAt` is the smaller of it and task 494's `riseCapAt`, so it is at most `riseCapAt` (`riseCapRiseAt_le`), and `key_rise_capRise` proves it bounds the key's rise from its least held price.
+- `headroomRiseAt` reads a present key's headroom at its cap at `x` and its fall to its least price, and adds its credits, a second window term and its opening surplus only if its cap rises. `riseCapRiseAt` is the smaller of it and task 494's `riseCapAt`, so it is at most `riseCapAt` (`riseCapRiseAt_le`), and `key_rise_capRise` proves it bounds the key's rise from its least held price.
 - `balanceChargesCapRise` is `balanceChargesCap` with `riseCapRiseAt`; `balanceChargesCapRise_le` compares it with the landed charge.
 - `Run.balanceChargesCapRise_le_priced` is task 494's headline with `headroomRiseOf` (the headroom at `x`) and `capRiseChargesOf` in place of `headroomOf`. Its other terms are task 494's.
 - `capRiseChargesOf_le`: the cap-risers' charges are their credits, a window term each, and the opening surplus of `x` once. Their credits include the rewards of the blocks that they propose, so no separate block-credit term remains.
@@ -2826,6 +2826,9 @@ Those rewards are the part of `Cred` that `B` stands for, so `coreCreditsWithin_
   + (Pen + Par + positionsDeficit x + registrySweepExcess x) ≤ 3·S(H)
 ```
 
+`registrySweepExcess x` is 0 at every state `x` that this theorem covers, so the figures lose nothing by leaving it out.
+It counts only validators whose effective balance exceeds their stored maximum, and a run from genesis has none from Izar on (`Run.effectiveBalance_le_maxEffectiveBalance`).
+
 Here `C₁` is `x`'s core of `e + 1`, `H` its honest members, `N` = 256 the members of a slot's committees and `w` = `StakeFall.windowTerm`, 1.5 ETH on mainnet.
 A member outside `H` pays twice its rise, a member of `H` once its fall, and a member of `H` in the last slot's committees three times its rise besides (`charge_le_dir`).
 The `CORE_SIZE` term counts the members the update at `e` may admit, whose identity `x` cannot know.
@@ -2955,7 +2958,8 @@ X_R = Cred,  X_F = Pen + Par
 - `B` is the part of `Cred` that blocks pay as rewards. The figures below set the rest of `Cred` to 0.
 - `blockCredits` is another count of what blocks pay: `blockFlagCredits` plus `blockWhistleblower` (`blockCredits_eq`). No theorem of the quorum uses it.
 - `flagCredit` is the largest credit `c` that a block's flags pay: `c · 448 + recentFlagSum s ≤ recentFlagSum t` at every weight that `s` reads, zero off its registry. A credit that the flags pay is at most that (`credit_le_flagCredit`).
-- The opening surplus and deficit are 0 at the first state of an epoch.
+- The opening deficit is 0 at the first state of an epoch. From Izar the opening surplus can be positive there, since a balance above its maximum adds some.
+- `registrySweepExcess x` is 0 at every state `x` that the theorem covers, since a run from genesis has no effective balance above its stored maximum from Izar on (`Run.effectiveBalance_le_maxEffectiveBalance`).
 
 ### Mainnet figures
 
@@ -2970,7 +2974,7 @@ The smallest honest share, in per mille steps, that meets the margin at `X_R = X
 Assumptions:
 - `CORE_SIZE = 7,168` and `ORBIT_SIZE = 1,024` from `Config.mainnet`. `Top` is 256 stakes, `⌈(7,168 + 1,024) / 32⌉`.
 - `cc = 2,048 ETH`, from 8,192 × 8,192 ETH / 32,768.
-- `x` is the first state of an epoch, so the opening terms are 0.
+- `x` is the first state of an epoch, so the opening deficit is 0. The opening surplus is taken as 0, which is an assumption.
 - Task 459's terms count as 0 in this table. Each 1,000 ETH of `X_R` adds 1.45 points to the 32 ETH row, and each 1,000 ETH of `X_F` adds 0.87.
 
 **The penalty part of `X_F` is now priced** (`penalty_price_mainnet`, at a base-reward total of 34 million ETH, scores starting at zero and `U = 1,036`, about 1.06 million candidates on 1,024 orbit seats).
