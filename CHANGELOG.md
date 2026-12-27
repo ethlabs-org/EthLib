@@ -7,6 +7,179 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Changed: a validator's withdrawals pay its set address at Izar too
+
+The theorem on the address of later withdrawals asked for a last state before Izar.
+It now holds for a last state at every fork from Capella, also when the upgrade to Izar comes between the two states.
+
+- Changed: `getExpectedWithdrawals_address_of_chainSteps`, in `Consensus/Proofs/Transition/WithdrawalCredentials.lean`, drops the premise `early`.
+  It asks for an execution credential only when the first state is before Izar, so a caller passes `fun _ => executes`.
+  It concludes with `withdrawalAddress first.fork v`, which before Izar is by definition the address in the credentials.
+- Added: `withdrawalAddress_of_chainSteps` (same file). Along any chain, a validator keeps the address that its withdrawals pay, if it has an execution credential or the chain starts from Izar on.
+- Added: `recordKept_advanceSlot`, in `Consensus/Proofs/Transition/BoundKeySteps.lean`. From Izar, a slot keeps the position, the key and the execution address of each validator.
+
+### Changed: the link of an honest vote in an anchored epoch holds at Izar too
+
+In an anchored epoch, all up-to-date honest heads descend from one block at the first slot of the epoch.
+Each honest vote then names that block as its target, and the justified checkpoint of its state as its source.
+The theorem for a run of the chain stopped before Izar, and now holds at every fork.
+A quorum of an epoch before Izar can also fix the source of the votes in a next epoch at Izar.
+
+- Changed: `AnchoredRun.link_of_vote`, in `Consensus/Proofs/VoteInclusion.lean`, drops the premise `early`, and `VoteCoverage.next_source` (same file) drops `nextEarly`. A caller drops the argument.
+- Changed: `Run.getAttestingIndices_eq_of_recent`, in `Consensus/Proofs/Transition/EpochAttesters.lean`, replaces the premise `early` by `ring`: from PQ, no epoch transition of the run writes over the attesting set of the vote's epoch. Before PQ a caller discards it.
+- Changed: `Run.getAttestingIndices_eq_of_same_epoch` (same file) drops the premise `early`.
+
+### Changed: the theorems on collected attestations drop premises that they never used
+
+An attestation that the Izar collector emits holds its members' signatures, and its type bounds their number.
+So the theorems that read it need no bound on the registry, on the signature cap or on the size of the group.
+A caller drops the arguments.
+
+- Changed: `CollectedGroup.reads`, in `Consensus/Proofs/HonestBlockAttestations.lean`, drops the registry limit, the signature cap and the size of the group. `processAttestation_collectedGroup`, in `Consensus/Proofs/HonestBlockAttestationStep.lean`, drops the last two.
+- Changed: `CollectedGroups.orbitSignatureCount_le`, in `Consensus/Proofs/HonestBlockAttestationCap.lean`, drops `within` and `budget`.
+- Changed: `foldlM_processAttestation_collected`, `processBlock_honestBlock_collected` and `processBlock_honestBlock_gathersTimely` drop `signatureBudget`.
+- Changed: `CollectedGroup.validAttestation`, `CollectedGroups.validAttestations` and `CollectedGroups.orbitCount`, in `Consensus/Proofs/BlockAccepted/HonestAttestations.lean`, drop `within` and `budget`, and the first also drops `few`.
+- Changed: `HonestBlock.validIzarBlock` and `HonestIzarBlock.validIzarBlock`, in `Consensus/Proofs/BlockAccepted`, drop `within` and `budget`.
+
+### Changed: no two builders share a key at Izar too
+
+The theorem that a run keeps the builder keys distinct stopped before Izar.
+It now also covers a run that starts from Izar on or crosses into it.
+Across the upgrade it assumes that no builder registration names a key that the upgrade derives for another builder.
+The registration contract's proof of possession supports that.
+
+- Changed: `Run.builderKeysDistinct`, in `Consensus/Proofs/Transition/BuilderKeys.lean`, drops the premise `early` and takes `registered`, `possessed`, `clear` and `separate`. For a run that does not cross into Izar, `run.builderKeysHold BuilderKeyLaw.nodup uncrossed (fun _ => JoinsLaw.nodup)` needs none of them.
+- Changed: `Run.builderKeysHold` (same file) takes `uncrossed` in place of `early`, and `unsigned`: from Izar, a new key keeps the law without a signature. A caller with `early` passes `.inl early`, and proves `unsigned` by contradiction, as `Run.builderKeysValid` does. The theorems of `BuilderKeysHold` for a block and its parts take `unsigned` in place of `early`.
+- Changed: `BuilderKeyLaw` (same file) keeps `nil`, and has one field `joins` in place of `replaced` and `appended`.
+- Added: `Run.BuilderRegistrationsPossessed` and `upgradeToIzar1880_builderKeysDistinct` (same file).
+- Changed: `PqKeysDistinct`, in `Consensus/Proofs/Transition/RegistrationKeys.lean`, also says that the registrations of builders hold distinct keys. A caller that read its second part as `held.2` now reads `held.2.1`. So the theorems on validator keys that take `PqKeysDistinct`, such as `upgradeToIzar1880_pubkeysDistinct`, now ask for that too. Every run from genesis has it (`Run.validatorPqKeysDistinct`).
+- Added: `Run.pqKeysDistinct` (same file), which gives `PqKeysDistinct` from any start that has it.
+
+### Added: Izar votes reach a block without aggregators, and finalize
+
+Izar has no aggregators, so the theorems on the inclusion of honest votes stopped before it.
+The new ones follow each vote alone, from its voter to an honest proposer to a block of the chain.
+They assume the proposer's choice and order of votes, and that a vote fits in the block.
+The guide's order of priority does not guarantee either.
+
+- Added: `SingleVoteCoverage.included` and `AnchoredEpoch.included_of_packed_singles`, in `Consensus/Proofs/SingleVoteInclusion.lean`. Blocks include the honest votes of an epoch or of a slot that proposers pack. The other outcome is `VoteDataCollision`: two votes in one proposer's list have different data with the same root.
+- Added: `CollectsVotes`, `PacksSingleVote`, `FitsBlock` and `SingleVoteRoom` (same file), the assumptions of these theorems.
+- Added: `SingleVoteCoverage.next_source` and `SingleVoteCoverage.finalized` (same file). They need no premise that blocks include the votes, and exclude the collision. The voters must still hold two thirds of the core's stake.
+- Added: `Execution.slotPaymentReleased_of_packed_singles`, in `Consensus/Proofs/SingleVotePayment.lean`. It drops the same premise for the builder payment, and asks for the voters' head at the deadline in place of a synchronous proposal. The premises on flags, balances, sent votes, the payment and the quorum stay.
+- Added: `Run.flagged_of_included`, in `Consensus/Proofs/ForkChoice/ProposerPayment.lean`, and `Run.previousJustified_of_next_epoch`, in `Consensus/Proofs/SingleVoteInclusion.lean`.
+
+### Added: the Izar collector takes a vote that its voter's chain read as valid
+
+Take a state in the epoch of a vote that reads the vote as valid.
+A proposer on the same chain, in that epoch or the next, then passes the vote through its collector, if the block can include the vote's data.
+
+- Added: `collectCheck_of_isSingleOf` and `IsSingleOf`, in `Consensus/Proofs/SingleVoteInclusion.lean`.
+- Added: `AnchoredEpoch.reads_of_vote`, in `Consensus/Proofs/ForkChoice/AnchoredVote.lean`. The boundary state of an anchored epoch reads an honest vote as its voter's store does.
+- Now public: `VoteReadsKept` and `Store.Reachable.votedSlot_eq_of_sameSlot`, in `Consensus/Proofs/Gossip/CollectorAccepts.lean`.
+
+### Added: a vote that the Izar collector groups is in the block
+
+An honest proposer groups the votes it received by their data, and builds one attestation from each group.
+Each grouped vote is then in an attestation of the block, and the state reads its attester there.
+
+- Added: `CollectedGroups.exists_attestation`, in `Consensus/Proofs/HonestBlockAttestations.lean`. The attestation also passes the committee check, and its indexed form is valid.
+
+### Changed: an attester duty keeps its committee count at Izar too
+
+A validator reads its duty on one state, and a node checks its vote on another.
+The theorems that both states give one committee count held only before Izar.
+They now also hold for two chains that start from Izar on.
+
+- Changed: `getActiveValidatorIndices_eq_of_chainSteps` and `getCommitteeCountPerSlot_eq_of_chainSteps` move from `Consensus/Proofs/Transition/ActiveKept.lean` to `Consensus/Proofs/Transition/RunKept.lean`. They take `IzarUncrossed` for each chain in place of a fork before Izar, and `ring`: from PQ, no epoch step of either chain writes over the attesting set of the epoch. Before Izar a caller passes `.inl early` and discards `ring`. They ask `fixed` only before PQ, so a caller passes `fun _ => fixed`.
+- Changed: `AttesterDuty.committeesAtSlot_eq_of_chainSteps` and `BeaconCommitteeSubscription.subnet_of_attesterDuties`, in `Consensus/Proofs/BeaconApi/Preparation.lean`, in the same way.
+
+### Changed: a consolidation request read twice changes nothing at Izar too
+
+A block can hold the same consolidation request twice.
+The theorem that the copy changes nothing stopped before Izar, which adds a cap on the consolidated balance.
+A copy that finds the queue full returns before the cap, and a copy that reaches the cap reads the same balances and the same cap.
+So the theorem now covers every fork from Electra.
+
+- Changed: `processConsolidationRequest_replay_noop`, in `Consensus/Proofs/Transition/ConsolidationReplay.lean`, drops the premise `early`. A caller drops the argument.
+
+### Changed: the decoding of a vote on an attestation subnet covers Izar
+
+The theorems stopped before Izar, where a vote carries an XMSS signature.
+From the tag `.izar` it has 2,408 bytes instead of 240.
+From the tag `.pq`, which holds the complete Izar state, a node also accepts only subnet 0.
+
+- Changed: `topicPayloadBound_beaconAttestation_of_electra`, in `Consensus/Proofs/Gossip/Bounds.lean`, and `decodeGossipAtTopic_beaconAttestation_eq_ok_iff`, in `Consensus/Proofs/Gossip/Decode.lean`, drop the premise `early`. The subnet test and the size now depend on the fork. For a fork before Izar, `Nat.not_le_of_lt early` gives `¬.izar ≤ fork`, and `Nat.not_le_of_lt (Nat.lt_trans early (by decide))` gives `¬.pq ≤ fork`. These two facts remove both tests.
+
+### Changed: finality with votes that arrive late holds at Izar too
+
+The theorem on votes for the second epoch that arrive in the third asked for a fork before PQ.
+It now holds at every fork from Altair, and the first epoch may end just before the upgrade to Izar.
+The epochs in which the late votes can arrive still share one fork.
+
+- Changed: `Run.finalized_of_delayed_included`, in `Consensus/Proofs/Transition/DelayedFinality.lean`, drops the premise `beforePq` and takes `core` and `nextCore`. Before PQ a caller discards both. It states `quorum` and `enough` on `justificationVoters`, which `justificationVoters_eq_of_lt` turns into the active validators before PQ.
+- Changed: `CurrentTargetQuorum` (same file) counts from PQ only the core, as justification does. Before PQ it means the same as before.
+- Now public: `mem_active_of_mem_justificationVoters`, in `Consensus/Proofs/Transition/IncludedJustification.lean`.
+
+### Changed: an included vote sets its flag without a premise on the registry
+
+A block checks each vote, and that check accepts only signers in the registry.
+So a voter is in the registry when a block includes its vote, which is all the proof needs.
+
+- Renamed: `Run.targetFlag_of_included_of_registered` is now `Run.hasTargetFlag_of_included`, in `Consensus/Proofs/Transition/IncludedJustification.lean`. It drops the premise `registered`, so a caller drops the argument.
+
+### Changed: the payload committees name only validators at Izar too
+
+On a run, each member of a payload timeliness committee in the state is a validator of the registry.
+The theorem started at genesis and stopped before Izar.
+It now covers every fork from Gloas, and any start whose committees name only validators, so also every start before Gloas.
+
+- Changed: `Run.ptcMembersInside`, in `Consensus/Proofs/Transition/PtcMembers.lean`, drops the premise `early` and takes `start : PtcMembersInside x.state` in place of `genesis`. From genesis the caller proves it from `genesis.phase0`, since no state before Gloas has a committee.
+- Removed: the premise `early` of `Step.ptcMembersInside` and `PtcMembersInside.advanceSlotAcross` (same file). A caller drops the argument.
+- Now public: `processConsolidations_fields`, in `Consensus/Proofs/Transition/ForkBoundary.lean`. The consolidations of the upgrade to Izar write only the balances.
+
+### Changed: the bound on the payment of a withheld block holds at Izar too
+
+Only dishonest committee members add weight to the payment of a block withheld from the honest ones.
+If the weight at the start plus their stake is below the quorum, the slot step that ends the epoch after the slot's epoch does not release that payment.
+The theorems that say so asked for a run that ends before Izar, and now also cover a run that starts from Izar on.
+A run across the upgrade stays out: the upgrade changes the committees, and it settles the payments of builders without a registration.
+
+- Changed: `Execution.slotPaymentWeight_le_of_withheld_endCommittees` and `Execution.slotPaymentNotReleased_of_withheld`, in `Consensus/Proofs/ForkChoice/BuilderWithhold.lean`, replace the premise `beforeIzar` by `uncrossed` and `ring`.
+  A caller with `beforeIzar` passes `.of_lt_izar beforeIzar`, and shows that the start is before PQ to discard `ring`.
+  From PQ, `ring` says that no epoch transition of the run writes over the attesting set of the slot's epoch. `RingApart.of_window` gives it for mainnet and minimal.
+- Changed: `RingApart.of_window`, in `Consensus/Proofs/Transition/RunKept.lean`, allows the two states to have different forks.
+- Added: `fork_eq_of_chainSteps_of_izar` (same file). A chain that starts from Izar on keeps its fork.
+- Now public: `runKept_of_chainSteps` (same file).
+
+### Changed: votes in blocks justify and finalize at Izar too
+
+The theorems on the target votes that blocks include asked for a fork before PQ.
+They now hold at every fork from Altair, and the two epochs of finality may lie on either side of the upgrade to Izar.
+Izar's justification weighs only the core, so there the voters must be in the core, and a quorum is two thirds of its stake.
+The code tags the complete Izar state `.pq`, so the new premises ask for the core from `.pq`.
+
+- Changed: `Run.counted_of_included`, in `Consensus/Proofs/Transition/IncludedJustification.lean`, drops the premise `early` and takes `core`. Before PQ a caller passes `fun pq => absurd pq (Nat.not_le_of_lt early)`.
+- Changed: `Run.currentJustified_of_included` (same file) makes the same change, and states `quorum` on `justificationVoters`. Before PQ, `justificationVoters_eq_of_lt early` turns that into the active validators.
+- Changed: `Run.finalized_of_included` (same file) drops the premise `nextEarly`. It takes `core` and `quorum` for the first epoch, and `nextCore` and `nextQuorum` for the second. A caller with `nextEarly` gets the bound on the first epoch from it, since a run never moves the fork back.
+- Now public: `justificationVoters_eq_of_lt` (same file).
+- Added: `Run.validators_size_of_same_epoch`, in `Consensus/Proofs/Transition/EpochReads.lean`. From Izar, a run within one epoch keeps the size of the registry.
+- Removed: `PinBranchDrift.size_of_same_epoch`, the same fact from PQ. Use `Run.validators_size_of_same_epoch`.
+
+### Added: an honest proposer's collector accepts the votes that gossip accepted elsewhere
+
+From PQ, take a gossip store and the proposer's store that the handlers build from one anchor.
+A single that gossip accepted passes the proposer's collector when both chains have one dependent root for the epoch of the vote.
+The single must also have the proposer's justified checkpoint as its source, a recent enough target and the inclusion delay behind it.
+The block then holds the vote of each such single in a prefix of the proposer's list that fits its limits.
+
+- Added: `Store.ForwardReachableWith.collectCheck_of_gossip_accept`, in `Consensus/Proofs/Gossip/CollectorAccepts.lean`. The other outcome is two different blocks at one root in the two stores.
+- Added: `Store.ForwardReachableWith.computeBlockAttestations_covers_of_gossip` (same file). For each vote of the prefix, an attestation of the block has its data, passes the committee check, has a valid indexed form and names the voter among its signers. The theorem can also end in two singles of the list with different data and one data root.
+- For a nonzero index, both also assume the anchor's transition invariant, that the anchor state does not hash to zero, and that the vote is after the anchor state. When that vote is at or after the parent's slot, the parent state must not hash to zero either.
+- Added: `Store.ForwardReachableWith.blockStates_eq_or_collision`, in `Consensus/Proofs/ForkChoice/StoreAgreement.lean`: two stores from one anchor hold one state at a shared root, or different blocks at one root.
+- Added: `AttestingSetsNodup.of_processSlots` and `Store.Reachable.attestingSetsNodup_of_blockState`, in `Consensus/Proofs/ForkChoice/AttestingSetsHold.lean`.
+- Now public: `Store.ForwardReachableWith.held_of_dependentRoot` and `start_of_dependentRoot`, in `Consensus/Proofs/ForkChoice/DependentRoot.lean`.
+- No existing statement changes.
+
 ### Corrected: the mainnet figures of the honest core quorum
 
 PQ-FORK.md and the entries below priced the core at 2,048 ETH a member, and Izar allows 8,192 ETH.
@@ -24,6 +197,16 @@ Two slots of attestations then need 64 signatures, which fit a block beside its 
   Updates that retain 224 to 7,167 members no longer meet this premise.
 - Removed: `minimal_attestationFloor_lt_twoSlots`, which said that two slots do not fit. It is false at the new sizes.
 
+### Added: one dependent root fixes the committees of an epoch
+
+Two blocks of one store with one shuffling dependent root for an epoch run on from one state, at or after the start of its lookahead.
+
+- `Store.ForwardReachableWith.relation_of_dependentRoot` (`Consensus/Proofs/ForkChoice/BlockRuns.lean`) gives that state, for any relation that slots and blocks keep.
+- `Store.ForwardReachableWith.committees_agree_of_dependentRoot` (`Consensus/Proofs/ForkChoice/DependentRoot.lean`) gives the epoch the same committees after both blocks.
+  It also compares two stores that hold one state at that root.
+  From PQ it needs that no epoch step has overwritten the attesting set of the epoch.
+- `Store.ForwardReachableWith.getPtc_of_dependentRoot` (same file) gives a slot the same payload committee, from Gloas.
+
 ### Changed: theorems on slashings ask for a nonzero penalty quotient
 
 `slashValidator` gives an error when `MIN_SLASHING_PENALTY_QUOTIENT` is zero, so a theorem that a slashing succeeds needs a nonzero one.
@@ -39,7 +222,7 @@ From PQ the quorum reads the attesting set of the epoch after the slot, not the 
 
 - Removed: the premise `early` of `advanceSlot_paymentRelease_iff` and `Run.slotPaymentReleased_of_quorum`, in `Consensus/Proofs/ProposerPayment.lean`. A caller drops the argument.
 - Removed: the premise `beforePq` of `Execution.slotPaymentReleased_of_headAtDeadline`, `Execution.slotPaymentReleased_of_synchronous_proposal` and `Execution.slotPaymentReleased_of_included_votes`, in `Consensus/Proofs/ForkChoice/ProposerPayment.lean`. A caller drops the argument.
-- Added: `Run.targetFlag_of_included_of_registered`, in `Consensus/Proofs/Transition/IncludedJustification.lean`. It gives the target flag of an included vote at every fork from Altair, for a voter in the registry at the start of the run.
+- Added: `Run.hasTargetFlag_of_included`, in `Consensus/Proofs/Transition/IncludedJustification.lean`. It gives the target flag of an included vote at every fork from Altair.
 - Changed: `inside_of_slotEpochFlags`, in `Consensus/Proofs/PaymentWeight.lean`, is now public.
 
 ### Added: the members of a slot's committees read whenever the committees do

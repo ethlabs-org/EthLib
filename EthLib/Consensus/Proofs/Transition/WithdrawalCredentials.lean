@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.Transition.Trace
 import EthLib.Consensus.Proofs.Transition.ActiveKept
+import EthLib.Consensus.Proofs.Transition.BoundKeyProvenance
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 import EthLib.Consensus.Proofs.Transition.Requests
 import EthLib.Consensus.Proofs.Transition.Withdrawals
@@ -14,7 +15,7 @@ import EthLib.Consensus.Proofs.Transition.ForkVersions
 
 Along slots, epochs, fork upgrades and blocks, a validator's credentials change in two ways only.
 
-The upgrade that crosses into Izar is excluded.
+The upgrade that crosses into Izar is excluded, since Izar stores no credentials.
 
 A consolidation request turns the `0x01` prefix into the compounding prefix `0x02`.
 
@@ -26,7 +27,9 @@ A signed change in a block turns BLS credentials into an execution address.
 
 So an execution address stays fixed along a chain that does not cross into Izar.
 
-Every expected withdrawal of that validator, other than a builder withdrawal, pays it before Izar.
+The upgrade to Izar copies that address from the credentials, and no later step writes it.
+
+So from Capella, each expected withdrawal of that validator pays it, except builder withdrawals.
 -/
 
 @[expose] public section
@@ -857,6 +860,20 @@ theorem withdrawalCredentials_of_run
     rw [target]
     exact set
 
+/-- An execution withdrawal credential can only become a compounding one with the same address. -/
+private theorem address_of_move {P : Nat → Bytes32 → ExecutionAddress → Prop} {n : Nat}
+    {v w : Validator} (executes : hasExecutionWithdrawalCredential v = true)
+    (move : CredentialMove P n v.withdrawalCredentials w.withdrawalCredentials) :
+    hasExecutionWithdrawalCredential w = true ∧
+      credentialAddress w.withdrawalCredentials = credentialAddress v.withdrawalCredentials := by
+  rcases move with same | ⟨-, same⟩ | ⟨bls, -⟩
+  · refine ⟨?_, by rw [same]⟩
+    simpa only [hasExecutionWithdrawalCredential, hasEth1WithdrawalCredential,
+      hasCompoundingWithdrawalCredential, same] using executes
+  · exact ⟨by simp [hasExecutionWithdrawalCredential, compounding_set w _ same],
+      by rw [same, credentialAddress_set_zero]⟩
+  · exact absurd bls (prefix_ne_bls_of_execution executes)
+
 /-- Along any chain, an execution withdrawal credential keeps its address. -/
 theorem executionWithdrawalAddress_of_chainSteps
     -- The first and last forked states.
@@ -874,13 +891,7 @@ theorem executionWithdrawalAddress_of_chainSteps
       hasExecutionWithdrawalCredential w = true ∧
       credentialAddress w.withdrawalCredentials = credentialAddress v.withdrawalCredentials := by
   obtain ⟨w, read, move⟩ := moves_of_chainSteps chain within n v found
-  rcases move with same | ⟨-, same⟩ | ⟨bls, -⟩
-  · refine ⟨w, read, ?_, by rw [same]⟩
-    simpa only [hasExecutionWithdrawalCredential, hasEth1WithdrawalCredential,
-      hasCompoundingWithdrawalCredential, same] using executes
-  · exact ⟨w, read, by simp [hasExecutionWithdrawalCredential, compounding_set w _ same],
-      by rw [same, credentialAddress_set_zero]⟩
-  · exact absurd bls (prefix_ne_bls_of_execution executes)
+  exact ⟨w, read, address_of_move executes move⟩
 
 /-- From an execution credential, a later change of BLS credentials for the validator fails. -/
 theorem processBlsToExecutionChange_eq_error_of_chainSteps
@@ -903,18 +914,160 @@ theorem processBlsToExecutionChange_eq_error_of_chainSteps
   exact processBlsToExecutionChange_eq_error_of_execution
     (getValidator_eq_ok_iff.mpr (named ▸ read)) kept
 
-/-- From an execution credential, later validator withdrawals pay the address of the first state. -/
+/-! ### The address across the upgrade to Izar -/
+
+private theorem withdrawalAddress_of_lt {v : Validator} (early : fork < .izar) :
+    withdrawalAddress fork v = credentialAddress v.withdrawalCredentials :=
+  ite_eq_right (Nat.not_le_of_lt early)
+
+private theorem withdrawalAddress_of_le {v : Validator} (izar : .izar ≤ fork) :
+    withdrawalAddress fork v = v.executionAddress :=
+  ite_eq_left izar
+
+/-- Validator `n` withdraws to `address`, and before Izar it has an execution credential. -/
+private def WithdrawsTo (n : Nat) (address : ExecutionAddress)
+    (forked : ForkedBeaconState preset) : Prop :=
+  ∃ w, forked.state.validators.data[n]? = some w ∧
+    withdrawalAddress forked.fork w = address ∧
+    (forked.fork < .izar → hasExecutionWithdrawalCredential w = true)
+
+/-- Before Izar, moves of the credentials keep the address of an execution credential. -/
+private theorem WithdrawsTo.of_moves {P : Nat → Bytes32 → ExecutionAddress → Prop} {n : Nat}
+    {address : ExecutionAddress} {x y : ForkedBeaconState preset}
+    (holds : WithdrawsTo n address x) (forward : x.fork ≤ y.fork) (early : y.fork < .izar)
+    (moves : CredentialMoves P x.state y.state) : WithdrawsTo n address y := by
+  obtain ⟨v, found, pays, executes⟩ := holds
+  obtain ⟨w, read, move⟩ := moves n v found
+  have before : x.fork < .izar := Nat.lt_of_le_of_lt forward early
+  obtain ⟨kept, same⟩ := address_of_move (executes before) move
+  refine ⟨w, read, ?_, fun _ => kept⟩
+  rw [withdrawalAddress_of_lt early, same, ← withdrawalAddress_of_lt before, pays]
+
+/-- From Izar, a step that keeps the execution address of each validator keeps this one. -/
+private theorem WithdrawsTo.of_records {n : Nat} {address : ExecutionAddress}
+    {s t : BeaconState preset fork} (izar : .izar ≤ fork)
+    (holds : WithdrawsTo n address ⟨fork, s⟩) (records : RecordKept s t) :
+    WithdrawsTo n address ⟨fork, t⟩ := by
+  obtain ⟨v, found, pays, -⟩ := holds
+  obtain ⟨w, read, -, same⟩ := records n v found
+  refine ⟨w, read, ?_, fun early => absurd izar (Nat.not_le_of_lt early)⟩
+  rw [withdrawalAddress_of_le izar] at pays ⊢
+  exact same.trans pays
+
+/-- The upgrade to Izar copies the address of an execution credential. -/
+private theorem WithdrawsTo.of_upgradeToIzar {n : Nat} {address : ExecutionAddress}
+    {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
+    (holds : WithdrawsTo n address ⟨.hegota, pre⟩) (ok : upgradeToIzar1880 config pre = .ok post) :
+    WithdrawsTo n address ⟨.pq, post⟩ := by
+  obtain ⟨v, found, pays, executes⟩ := holds
+  obtain ⟨_, -, size, -⟩ := upgradeToIzar1880_keys ok
+  have inside : n < post.validators.data.size := by
+    rw [size]
+    exact (Array.getElem?_eq_some_iff.mp found).1
+  have read := Array.getElem?_eq_getElem inside
+  obtain ⟨_, u, -, located, copied, -⟩ := upgradeToIzar1880_key_cases ok read
+  obtain rfl := Option.some.inj (found.symm.trans located)
+  refine ⟨_, read, ?_, fun early => absurd early (by decide : ¬ Fork.pq < .izar)⟩
+  have early : Fork.hegota < .izar := by decide
+  have late : Fork.izar ≤ .pq := by decide
+  rw [withdrawalAddress_of_lt early] at pays
+  rw [withdrawalAddress_of_le late, copied, upgradeExecutionAddress, ite_eq_left (executes early),
+    ← pays]
+  -- Both sides are bytes 12 to 31 of the credentials.
+  ext i inside
+  simp only [credentialAddress, Vector.getElem_ofFn, Vector.getElem_cast, Vector.getElem_extract,
+    Nat.add_comm]
+
+/-- An upgrade keeps the address, and the upgrade to Izar copies it from the credentials. -/
+private theorem WithdrawsTo.of_upgradeNext {n : Nat} {address : ExecutionAddress}
+    {pre : ForkedBeaconState preset}
+    {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
+    (holds : WithdrawsTo n address pre) (ok : upgradeNext config checks pre = .ok post) :
+    WithdrawsTo n address post.val := by
+  by_cases early : post.val.fork < .izar
+  · exact holds.of_moves (Nat.le_of_lt post.property) early
+      (CredentialMoves.of_upgradeNext (P := fun _ _ _ => True) ok (.inl early))
+  have late := Nat.le_of_not_lt early
+  by_cases before : pre.fork < .izar
+  · obtain ⟨heze, -⟩ := upgradeNext_eq_pq_of_crossing ok before late
+    obtain ⟨_, state⟩ := pre
+    dsimp only at heze
+    subst heze
+    obtain ⟨after, upgraded, same⟩ := bind_ok_iff.mp ok
+    cases same
+    exact holds.of_upgradeToIzar upgraded
+  · have izar := Nat.le_of_not_lt before
+    obtain ⟨v, found, pays, -⟩ := holds
+    refine ⟨v, by rw [upgradeNext_validators_of_izar_le ok izar]; exact found, ?_,
+      fun early' => absurd early' early⟩
+    rw [withdrawalAddress_of_le izar] at pays
+    rw [withdrawalAddress_of_le late, pays]
+
+/-- Along any chain, a validator with a set address keeps the address that its withdrawals pay.
+
+Before Izar, a set address means an execution credential.
+
+That address is the one in its credentials, and from Izar it is its execution address. -/
+theorem withdrawalAddress_of_chainSteps
+    -- The first and last forked states.
+    {first last : ForkedBeaconState preset}
+    -- Steps of a chain from `first` to `last`, which may cross into Izar.
+    (chain : Relation.ReflTransGen (ChainStep config checks) first last)
+    -- The validator at registry position `n` in the first state.
+    {n : Nat} {v : Validator} (found : first.state.validators.data[n]? = some v)
+    -- If the chain starts before Izar, the validator has an execution withdrawal credential.
+    (executes : first.fork < .izar → hasExecutionWithdrawalCredential v = true) :
+    -- The validator stays at `n` and withdraws to the same address.
+    ∃ w, last.state.validators.data[n]? = some w ∧
+      withdrawalAddress last.fork w = withdrawalAddress first.fork v ∧
+      -- Before Izar it still has an execution withdrawal credential.
+      (last.fork < .izar → hasExecutionWithdrawalCredential w = true) := by
+  change WithdrawsTo n (withdrawalAddress first.fork v) last
+  induction chain with
+  | refl => exact ⟨v, found, rfl, executes⟩
+  | @tail middle _ _ step holds =>
+    cases step with
+    | slot ok =>
+      obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
+      refine processUpgrades_induction (fun before ok => before.of_upgradeNext ok) ?_ upgrades
+      by_cases early : middle.fork < .izar
+      · exact holds.of_moves (y := ⟨middle.fork, advanced⟩) (Nat.le_refl _) early
+          (CredentialMoves.of_advanceSlot (P := fun _ _ _ => True) slotOk)
+      · have izar := Nat.le_of_not_lt early
+        exact .of_records izar holds (recordKept_advanceSlot izar slotOk)
+    | @block blockFork _ _ engine signed validateResult ok =>
+      obtain ⟨blockRun, same⟩ := applySignedBlock_steps ok
+      by_cases early : blockFork < .izar
+      · have moves := moves_of_processBlock blockRun.processedOk
+        change CredentialMoves _ _ blockRun.result at moves
+        rw [← same] at moves
+        exact holds.of_moves (Nat.le_refl _) early moves
+      · have izar := Nat.le_of_not_lt early
+        have kept := (depositsKept_processBlock izar blockRun.processedOk).records
+        change RecordKept _ blockRun.result at kept
+        rw [← same] at kept
+        exact .of_records izar holds kept
+
+/-- From Capella, later withdrawals of a validator with a set address pay that address.
+
+Before Izar, a set address means an execution credential.
+
+A signed change can replace BLS credentials, and it can name any address.
+
+The chain may start at any fork, and it may cross into Izar.
+
+A validator with BLS credentials at the upgrade gets the zero address there.
+
+Izar processes no change of credentials. -/
 theorem getExpectedWithdrawals_address_of_chainSteps
     -- The first and last forked states.
     {first last : ForkedBeaconState preset}
     -- Steps of a chain from `first` to `last`.
     (chain : Relation.ReflTransGen (ChainStep config checks) first last)
-    -- The chain ends before Izar, where the credentials hold the withdrawal address.
-    (early : last.fork < .izar)
     -- The validator at registry position `n` in the first state.
     {n : Nat} {v : Validator} (found : first.state.validators.data[n]? = some v)
-    -- The validator already has an execution withdrawal credential.
-    (executes : hasExecutionWithdrawalCredential v = true)
+    -- If the chain starts before Izar, the validator has an execution withdrawal credential.
+    (executes : first.fork < .izar → hasExecutionWithdrawalCredential v = true)
     -- The last state is at or after Capella.
     (capella : .shapella ≤ last.fork) {expected : ExpectedWithdrawals}
     -- The last state computes its expected withdrawals.
@@ -923,10 +1076,9 @@ theorem getExpectedWithdrawals_address_of_chainSteps
     {x : Withdrawal} (member : x ∈ expected.withdrawals) (named : x.validatorIndex.toNat = n)
     -- The withdrawal is not a Gloas builder withdrawal.
     (apart : last.fork < .glamsterdam ∨ isBuilderIndex x.validatorIndex = false) :
-    -- The withdrawal pays the validator's execution address of the first state.
-    x.address = credentialAddress v.withdrawalCredentials := by
-  obtain ⟨w, read, -, sameAddress⟩ :=
-    executionWithdrawalAddress_of_chainSteps chain (.of_lt_izar early) found executes
+    -- The withdrawal pays the validator's withdrawal address of the first state.
+    x.address = withdrawalAddress first.fork v := by
+  obtain ⟨w, read, sameAddress, -⟩ := withdrawalAddress_of_chainSteps chain found executes
   rcases getExpectedWithdrawals_address ok x member with ⟨gloas, builder⟩ | ⟨u, located, pays⟩
   · rcases apart with before | plain
     · exact absurd gloas (Nat.not_le_of_lt before)
@@ -934,8 +1086,7 @@ theorem getExpectedWithdrawals_address_of_chainSteps
       cases builder
   · have atN := getValidator_eq_ok_iff.mp located
     rw [named, read] at atN
-    have before : ¬ Fork.izar ≤ last.fork := Nat.not_le_of_lt early
-    rw [pays, withdrawalAddress, ite_eq_right before, ← Option.some.inj atN, sameAddress]
+    rw [pays, ← Option.some.inj atN, sameAddress]
 
 end WithdrawalCredentials
 

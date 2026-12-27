@@ -406,6 +406,130 @@ It takes a scheduled configuration, an anchor epoch after `IZAR_FORK_EPOCH` and 
 Its conclusion gains two alternatives, `PinSlashOverAt` and `LegacyKeyCollision`.
 Whether the present statement is false from PQ is not settled.
 
+## Theorems extended to Izar
+
+Each theorem here stopped before Izar and now covers it.
+
+### A validator's withdrawals pay its set address
+
+`getExpectedWithdrawals_address_of_chainSteps` (`Proofs/Transition/WithdrawalCredentials.lean`) holds for a last state at every fork from Capella, and across the upgrade.
+The rule moves at Izar, and the property holds.
+Izar stores an execution address in place of the credentials.
+The upgrade copies the address from execution credentials, and no later step writes it.
+
+A validator with BLS credentials at the upgrade gets the zero address, and Izar processes no change of credentials.
+So the theorem still asks for an execution credential when the first state is before Izar.
+The specification states this limit in a note on `upgrade_validators_to_izar`.
+
+### Votes in blocks justify and finalize
+
+`Run.currentJustified_of_included` and `Run.finalized_of_included` (`Proofs/Transition/IncludedJustification.lean`) hold at every fork from Altair.
+The two epochs of finality may lie on either side of the upgrade.
+
+The electorate changes on purpose: from Izar `process_justification_and_finalization` weighs only the core.
+A vote of an orbit member can be included and sets its flag, but it does not count.
+The complete Izar state has the tag `.pq`, so from `.pq` the theorems ask that the voters are in the core and hold two thirds of its stake.
+Before `.pq` both statements say the same as the old ones.
+At the tag `.izar`, which no run from genesis reaches, the library still weighs the active validators.
+
+`Run.finalized_of_delayed_included` (`Proofs/Transition/DelayedFinality.lean`) changes in the same way, for votes that arrive one epoch late.
+From `.pq` the late voters must be in the core of their target epoch.
+Their stake, with the balances at the end of the next epoch, must be at least two thirds of the stake of that next epoch's own core.
+The specification weighs both epochs against the current core.
+
+### The committee count of an attester duty
+
+`getActiveValidatorIndices_eq_of_chainSteps` and `getCommitteeCountPerSlot_eq_of_chainSteps` (`Proofs/Transition/RunKept.lean`) compare two states that chains reach from one state.
+`AttesterDuty.committeesAtSlot_eq_of_chainSteps` and `BeaconCommitteeSubscription.subnet_of_attesterDuties` (`Proofs/BeaconApi/Preparation.lean`) read them for a validator's duty and a node's head state.
+They held only for two states before Izar, and now also hold for two chains that start from Izar on.
+
+From the tag `.pq` the count reads the attesting set of the epoch, which a state keeps in a ring.
+So the premise `ring` asks that no epoch step of either chain writes over that set.
+`RingApart.of_window` proves it for mainnet and minimal, when the epoch is at most one after the current epoch of the common state and both chains end at most one epoch after it.
+The step out of the epoch after it can already overwrite the set.
+A chain across the upgrade stays out, since the upgrade exits validators and draws new sets.
+
+### The target and source of an honest vote
+
+`AnchoredRun.link_of_vote` (`Proofs/VoteInclusion.lean`) gives the slot, target, source and signer of an honest vote on a run within one epoch.
+It assumes that all up-to-date honest heads of that epoch descend from one block at its first slot.
+The rule is the same at Izar, and the theorem needs no new premise.
+The run stays in the epoch of the vote, so no epoch step writes over the attesting set that gives the vote's committee.
+
+### Honest votes reach a block without aggregators
+
+Before Izar, `VoteCoverage.included` and `AnchoredEpoch.included_of_packed_votes` (`Proofs/VoteInclusion.lean`) show that honest votes reach a block.
+They join BLS aggregates, so they stop before Izar on purpose: Izar has no aggregators, and each vote travels alone.
+`SingleVoteCoverage.included` and `AnchoredEpoch.included_of_packed_singles` (`Proofs/SingleVoteInclusion.lean`) replace them at the tag `.pq`.
+A vote then reaches the proposer in one network delay instead of two.
+
+**The proposer's choice and order of votes, and that a vote fits in the block, are assumptions.**
+The definition `PacksSingleVote` states them, and the guide's order of priority does not guarantee them.
+The guide leaves out a vote that earns its voter no new flag.
+Earlier votes with 16 different data can also block a later one.
+On mainnet a slot has 256 seats, so the 896 signatures that full slashings leave cover the votes of three slots, if the caps on data and on orbit signatures allow it.
+
+`compute_block_attestations` groups votes by the root of their data.
+So the theorems have a second outcome: two votes in one proposer's list have different data with the same root.
+Only the results on finality, on the next epoch's source and on the builder payment exclude that case, with a premise.
+
+A vote of epoch 1 in a block of epoch 2 needs one more fact.
+Epochs 0 and 1 end without justification, so the state must start with two equal justified checkpoints, as every run from genesis has.
+Otherwise the block asks for another source than the vote names.
+The theorem on one slot and the one on the builder payment take that as a premise; the others stay within one epoch and need none.
+
+| Izar theorem | premise it no longer needs | what stays |
+| --- | --- | --- |
+| `SingleVoteCoverage.next_source` | that blocks include the votes, `included` | the anchored epochs, and unslashed core members with two thirds of the core's stake |
+| `SingleVoteCoverage.finalized` | `included` and `nextIncluded` | the same, for each of the two epochs |
+| `Execution.slotPaymentReleased_of_packed_singles` | `included` | the anchored epoch, the voters' flags and balances, that their votes in the run were sent, the funded payment and the quorum; it asks for the voters' head at the deadline directly, in place of the synchronous proposal that gave it |
+
+### No two builders share a key
+
+`Run.builderKeysDistinct` (`Proofs/Transition/BuilderKeys.lean`) stopped before Izar and now also covers a run that starts from Izar on or crosses into it.
+From Izar a new builder needs no signature, but its key must still be that of no builder.
+
+The upgrade rewrites every builder key, so a run across it needs two facts on the keys.
+**No builder registration may name the key that the upgrade derives for another builder** (`Run.BuilderRegistrationsPossessed`).
+The upgrade writes a registered key without comparing it with the derived ones.
+So two builders would share a key if one took a registered key and the other took the same key as its derived one.
+The premise asks more than that: it covers every registration, also one that the upgrade ignores because its builder has started to exit.
+The specification states this limit only for validators, in the note on `is_legacy_validator` in izar/fork.md.
+It says that a registered key can never be a derived one, because the registration contract checks a proof of possession.
+For builders the same reason holds: EIP-8483 has the builder contract check a proof of possession for every request.
+
+The other fact is that no two BLS keys derive one key (`NoLegacyKeyCollision`), as for validators.
+Its list of keys already holds the builder keys that the upgrade reads.
+A run from before Gloas must also not reach Gloas and Izar at the same slot, since that list reads the builders of the state before the upgrades of the slot.
+
+`PqKeysDistinct` (`Proofs/Transition/RegistrationKeys.lean`) now also says that the registrations of builders hold distinct keys.
+Heze refuses a registration whose key another one holds, so a run keeps that, and a run from genesis has it.
+A run that starts in Heze and crosses into Izar must have `PqKeysDistinct` at its start.
+
+### The payload committees name only validators
+
+`Run.ptcMembersInside` (`Proofs/Transition/PtcMembers.lean`) holds at every fork from Gloas.
+The draw reads the validator of each candidate, so it needs no fact on the attesting sets that give the candidates from the tag `.pq` on.
+The upgrade keeps the committees of the epoch before, each cut to its first `PTC_SIZE_IZAR` members, and draws the others again.
+
+### The bound on the payment of a withheld block
+
+`Execution.slotPaymentWeight_le_of_withheld_endCommittees` and `Execution.slotPaymentNotReleased_of_withheld` (`Proofs/ForkChoice/BuilderWithhold.lean`) also hold for a run that starts from Izar on.
+A withheld block gets no honest vote of its slot, so only dishonest committee members add weight to its payment.
+If the weight at the start plus their stake is below the quorum, the slot step that ends the epoch after the slot's epoch does not release the payment.
+
+From the tag `.pq`, the committees and the quorum read the attesting sets.
+A state keeps these sets in a ring, and an epoch step of the run must not write over the set of the slot's epoch.
+The new premise `ring` says so, and a run within one epoch meets it at once.
+A run into the next epoch would lose that set in a ring of two sets with a lookahead of one epoch.
+Mainnet and minimal keep three sets, and `RingApart.of_window` proves the premise for them.
+
+A run across the upgrade stays out.
+The upgrade exits validators without a registration, leaves the previous epoch with an empty attesting set, and draws new sets for the current and next epochs.
+It also settles the payments of builders without a registration (izar/fork.md).
+For unregistered builders, `compute_builder_pending_withdrawals` queues a withdrawal for each nonzero payment that reached the Heze quorum.
+`compute_builder_pending_payments` clears every nonzero payment of those builders, whether or not it reached the quorum.
+
 ## Izar ends the pause of attester slashings
 
 [EIP-8560, Activation and End](https://github.com/ethereum/EIPs/blob/ac34b0a5761332f33805f910d6aab52ccc495954/EIPS/eip-8560.md#activation-and-end) sets `ATTESTER_SLASHINGS_DISABLED_EPOCH` to 501248 on mainnet, 373880 on Sepolia and 148672 on Hoodi.
@@ -13229,7 +13353,7 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
 - **Additions:** `CollectedGroups.signatureCount_le` (`Proofs/HonestBlockAttestationCap`): a body with the emitted groups and the slashings they were collected for has `getAttestationSignatureCount body ≤ cap`.
   `slashingSignatureCount_le_of_computeBlockAttestations`: a successful run has `c ≤ cap`.
 - **Readers:** `exists_honestBlock_gathersVotesPq` (`LivenessBlock`) keeps its statement; its proof passes no slashing, so `slashingsFit` is `0 ≤ cap` there.
-  `processAttestation_collectedGroup` and `CollectedGroup.reads` keep `few : members.length ≤ cap`, which the budget still gives.
+  `processAttestation_collectedGroup` and `CollectedGroup.reads` ask no bound on the members of a group, since the signature list of the emitted attestation already bounds them.
 - **Control:** the known answers `minimal/pq/validator/block_attestations`, run by `lake exe known-answers` as `pq-block-attestations`.
   The specification at `55b1cd6c3` wrote all eleven; `compute_block_attestations` and its unit tests are unchanged since `fcf6be687`, and the ten cases first written there come out with the same bytes.
   Seven are the calls of the specification's own unit tests, and four are scenarios that EthLib wrote; the executable specification gave every expected result.

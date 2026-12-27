@@ -111,14 +111,11 @@ theorem HonestBlock.validIzarBlock (honest : HonestBlock config state key block)
     -- The proposer is in the registry and not slashed.
     (unslashed : ∃ validator, getValidator state block.proposerIndex = .ok validator ∧
       validator.slashed = false)
-    (sized : Sized block.body) (within : state.RegistryWithinLimit)
+    (sized : Sized block.body)
     -- The slot is a leaf of the VRF tree of the proposer.
     (inTree : state.slot.toNat < 2 ^ VRF_TREE_DEPTH.toNat)
     -- A slot has at least one committee position.
-    (positions : 0 < preset.MAX_COMMITTEES_PER_SLOT.toNat)
-    -- One attestation has room for the signature cap of a block.
-    (budget : preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ≤
-      preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat) :
+    (positions : 0 < preset.MAX_COMMITTEES_PER_SLOT.toNat) :
     -- The block is a valid Izar block on the state.
     ValidBlock config checks state (by decide) block :=
   .of_izar (honest.validHeader fresh unslashed sized inTree) honest.validParent honest.validBid
@@ -128,8 +125,8 @@ theorem HonestBlock.validIzarBlock (honest : HonestBlock config state key block)
       proposerSlashings := by simp [honest.proposerSlashings]
       proposersApart := by simp [honest.proposerSlashings]
       attesterSlashings := by simp [honest.attesterSlashings]
-      attestations := collected.validAttestations within positions budget
-      orbitCount := fun _ => collected.orbitCount within positions budget }
+      attestations := collected.validAttestations positions
+      orbitCount := fun _ => collected.orbitCount positions }
 
 /-- The envelope of an honest block is valid.
 

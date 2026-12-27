@@ -183,6 +183,58 @@ theorem Execution.slotPaymentReleased_of_headAtDeadline
 
 /-! ## From proposal to payment -/
 
+/-- A voter whose vote for an epoch is in a block has a flag at the end of the next epoch.
+
+The run stays on one fork, and the voter starts with no flags for the epoch. -/
+theorem _root_.EthLib.Consensus.Run.flagged_of_included {x : ForkedBeaconState preset}
+    {endFork : Fork} {middle : BeaconState preset endFork}
+    (run : Run config checks x { fork := endFork, state := middle })
+    -- The ring of RANDAO mixes holds more than the seed lookahead plus two epochs.
+    (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    -- No upgrade separates the votes from the end of the run, from Altair.
+    (same : endFork = x.fork) (altair : .altair ≤ endFork)
+    -- The votes are for the epoch of this slot.
+    {slot : Slot}
+    -- The run ends in the next epoch.
+    (following : (computeEpochAtSlot preset slot).toNat + 1 = (getCurrentEpoch middle).toNat)
+    -- A set of tracked voters.
+    {voters : Finset ValidatorIndex}
+    -- The voters start with no flags for the epoch of the slot.
+    (unflagged : ∀ i ∈ voters, x.slotEpochFlags slot i = some 0)
+    -- The target root of the votes.
+    {targetRoot : Root}
+    -- The last state reads it at the first slot of that epoch.
+    (target : getBlockRoot middle (computeEpochAtSlot preset slot) = .ok targetRoot)
+    -- A block of the run includes the vote of each voter for that checkpoint.
+    (included : ∀ i ∈ voters,
+      run.IncludesTargetVote { epoch := computeEpochAtSlot preset slot, root := targetRoot } i) :
+    -- At the end of the run, each voter has a nonzero flag in that epoch.
+    ∀ i ∈ voters, ∃ flags,
+      ({ fork := endFork, state := middle } : ForkedBeaconState preset).slotEpochFlags slot i =
+        some flags ∧ flags ≠ 0 := by
+  intro i member
+  -- Wherever the vote is included, its target flag is in the previous epoch's list at the end.
+  have registered := inside_of_slotEpochFlags (unflagged i member)
+  obtain ⟨flags, found, set⟩ := run.hasTargetFlag_of_included apart same altair
+    following.symm.le target (included i member)
+  have inside := Nat.lt_of_lt_of_le registered (registryGrows_of_chainSteps run.chainSteps)
+  have earlier : computeEpochAtSlot preset slot ≠ getCurrentEpoch middle :=
+    UInt64.ne_of_lt (UInt64.lt_iff_toNat_lt.mpr following.le)
+  have previous : computeEpochAtSlot preset slot = getPreviousEpoch middle := by
+    apply UInt64.toNat_inj.mp
+    rw [getPreviousEpoch_toNat]
+    omega
+  -- A byte with the target bit set is not zero.
+  refine ⟨flags, ?_, ?_⟩
+  · dsimp only at found inside
+    rw [beq_eq_false_iff_ne.mpr earlier] at found
+    simp only [ForkedBeaconState.slotEpochFlags, altair, inside, earlier, ↓reduceIte,
+      ite_eq_left previous]
+    exact found
+  · intro zero
+    subst flags
+    exact absurd set (by decide)
+
 section SynchronousProposal
 
 open Serialization.Ssz
@@ -479,31 +531,9 @@ theorem Execution.slotPaymentReleased_of_included_votes
   refine e.slotPaymentReleased_of_synchronous_proposal network anchored start sound anchorSlot
     nonzeroState window anchorEarly proposer proposal rooted nonzero uniqueSend unforged sync
     dueOk inSlot clear voters honest processed ancestry atDeadline positive apart run gloasStart
-    started funded atSlot assigned unflagged ?_ balance balanceLe signedVotes holds
-    computed ends following reaches
-  intro i member
-  have altair : .altair ≤ endFork := Nat.le_trans (by decide) gloas
-  -- Wherever the vote is included, its target flag is in the previous epoch's list at the end.
-  have registered := inside_of_slotEpochFlags (unflagged i member)
-  obtain ⟨flags, found, set⟩ := run.targetFlag_of_included_of_registered apart same altair
-    following.symm.le target (included i member) registered
-  have inside := Nat.lt_of_lt_of_le registered (registryGrows_of_chainSteps run.chainSteps)
-  have earlier : computeEpochAtSlot preset slot ≠ getCurrentEpoch middle :=
-    UInt64.ne_of_lt (UInt64.lt_iff_toNat_lt.mpr following.le)
-  have previous : computeEpochAtSlot preset slot = getPreviousEpoch middle := by
-    apply UInt64.toNat_inj.mp
-    rw [getPreviousEpoch_toNat]
-    omega
-  -- A byte with the target bit set is not zero.
-  refine ⟨flags, ?_, ?_⟩
-  · dsimp only at found inside
-    rw [beq_eq_false_iff_ne.mpr earlier] at found
-    simp only [ForkedBeaconState.slotEpochFlags, altair, inside, earlier, ↓reduceIte,
-      ite_eq_left previous]
-    exact found
-  · intro zero
-    subst flags
-    exact absurd set (by decide)
+    started funded atSlot assigned unflagged
+    (run.flagged_of_included apart same (Nat.le_trans (by decide) gloas) following unflagged target
+      included) balance balanceLe signedVotes holds computed ends following reaches
 
 end SynchronousProposal
 

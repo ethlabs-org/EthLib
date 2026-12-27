@@ -856,4 +856,46 @@ theorem processPendingDeposits_walk {electra : .pectra ≤ fork}
   obtain ⟨-, last⟩ := facts.walk move apply holds
   exact ⟨_, _, _, last, validators, balances, by rw [queue]; simp⟩
 
+/-! ## The records across a slot -/
+
+/-- From Izar, the pending deposits keep each validator's position, key and execution address.
+
+A new validator goes at the end. -/
+private theorem recordKept_processPendingDeposits (izar : .izar ≤ fork) {electra : .pectra ≤ fork}
+    {state after : BeaconState preset fork}
+    (computed : processPendingDeposits config checks state electra = .ok after) :
+    RecordKept state after := by
+  obtain ⟨last, _, _, kept, validators, -, -⟩ := processPendingDeposits_walk computed
+    (walk := fun reached _ _ => RecordKept state reached) (fun kept _ => kept)
+    (fun kept applied => by
+      rcases applyPendingDeposit_registry_izar izar applied with ⟨same, -⟩ | ⟨-, v, pushed, -⟩
+      · exact kept.trans (.of_validators same)
+      · refine kept.trans fun i old found => ⟨old, ?_, rfl, rfl⟩
+        have inside := (Array.getElem?_eq_some_iff.mp found).1
+        simpa [pushed, Array.getElem?_push, Nat.ne_of_lt inside] using found)
+    (.refl state)
+  exact kept.trans (.of_validators validators)
+
+/-- From Izar, a slot keeps each validator's position, key and execution address.
+
+That includes the epoch transition. -/
+theorem recordKept_advanceSlot (izar : .izar ≤ fork) {state after : BeaconState preset fork}
+    (computed : advanceSlot config checks state = .ok after) : RecordKept state after := by
+  obtain ⟨run, rfl⟩ := advanceSlot_steps computed
+  have cached := (recordsKept_processSlot run.cachedOk).kept.records
+  have epoched : RecordKept run.cached run.epoched := by
+    rcases processEpochIfLastSlot_cases run.epochedOk with ⟨-, crossed⟩ | ⟨-, same⟩
+    · refine (processEpoch_trace crossed).transport RecordKept .refl
+        (fun one two => one.trans two) fun k _ _ _ action => ?_
+      have edge := EpochStage.action_cases.mp action
+      by_cases deposits : k = .pendingDeposits
+      · subst deposits
+        simp only [EpochStage.Edge] at edge
+        split at edge
+        · exact recordKept_processPendingDeposits izar edge
+        · exact edge ▸ .refl _
+      · exact recordKept_epochStage deposits edge
+    · exact same ▸ .refl _
+  exact cached.trans (epoched.trans (.of_validators rfl))
+
 end EthLib.Consensus

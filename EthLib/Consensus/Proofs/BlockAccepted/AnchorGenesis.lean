@@ -225,7 +225,8 @@ theorem AnchorRoom.of_genesis {builders index ether budget : Nat}
               builders := counted gloas }
           queues := { gloas, sums, index := indexed _ }
           weights := weights gloas
-          committees := run.ptcMembersInside genesis
+          committees := fun _ => run.ptcMembersInside fun during =>
+            absurd during (by rw [genesis.phase0]; decide)
           keys, votes }
     · -- A run from genesis is only at consensus forks, and Fulu is the last one before Gloas.
       have consensus := run.consensus (by rw [genesis.phase0]; rfl)

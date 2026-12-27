@@ -7,6 +7,7 @@ public import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 public import EthLib.Consensus.Proofs.Transition.RingHolds
 public import EthLib.Consensus.Proofs.Transition.AttestingSetsSized
 import EthLib.Consensus.Proofs.Transition.ActiveKept
+import EthLib.Consensus.Proofs.Transition.RunKept
 public import EthLib.Consensus.Proofs.Transition.EpochDecomposition
 
 /-!
@@ -747,17 +748,8 @@ theorem UpdateInputWithin.removed_le {config : Config} {checks : SignatureChecks
 /-- From PQ a run keeps its fork: no upgrade is due. -/
 theorem Run.fork_eq_of_pq {config : Config} {checks : SignatureChecks}
     {first last : ForkedBeaconState preset} (run : Run config checks first last)
-    (pq : .pq ≤ first.fork) : last.fork = first.fork := by
-  induction run with
-  | nil => rfl
-  | @snoc middle last pre step ih =>
-    have same := ih
-    cases step with
-    | slot computed =>
-      obtain ⟨advanced, -, upgraded⟩ := bind_ok_iff.mp computed
-      rw [processUpgrades_eq_of_pq (forked := ⟨middle.fork, advanced⟩) (same ▸ pq) upgraded]
-      exact same
-    | block => exact same
+    (pq : .pq ≤ first.fork) : last.fork = first.fork :=
+  fork_eq_of_chainSteps_of_izar run.chainSteps (Nat.le_trans (by decide) pq)
 
 /-- From PQ, a run past an epoch `E` that starts by `E` runs `E` in one slot.
 

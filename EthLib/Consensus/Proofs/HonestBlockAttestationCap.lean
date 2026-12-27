@@ -141,10 +141,7 @@ theorem CollectedGroups.orbitSignatureCount_le {config : Config} {checks : Signa
     {body : BeaconBlockBody preset .pq}
     (collected : CollectedGroups config checks state singles attesterSlashings groups
       body.attestations.data)
-    (within : state.RegistryWithinLimit)
     (positions : 0 < preset.MAX_COMMITTEES_PER_SLOT.toNat)
-    (budget : preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ≤
-      preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat)
     (held : ∀ g ∈ groups, ∃ set, getAttestingSet state (by decide) g.1.target.epoch = .ok set)
     (slotEpoch : ∀ g ∈ groups, g.1.target.epoch = computeEpochAtSlot preset g.1.slot)
     (payload : ∀ g ∈ groups, g.1.index < 2) :
@@ -171,8 +168,7 @@ theorem CollectedGroups.orbitSignatureCount_le {config : Config} {checks : Signa
   | @cons g a gs as group _ ih =>
     have gIn := sub g (List.mem_cons_self ..)
     obtain ⟨set, setOk⟩ := held g gIn
-    obtain ⟨-, indicesOk, -⟩ := group.reads within positions budget
-      (collected.length_le g gIn) (slotEpoch g gIn) (payload g gIn)
+    obtain ⟨-, indicesOk, -⟩ := group.reads positions (slotEpoch g gIn) (payload g gIn)
     have dataEq : a.data = g.1 := group.1
     -- A member's orbit read is that of the set of the group's target epoch.
     have orbitEq : ∀ m ∈ g.2, isOrbitSingle state m = set.orbit.data.contains m.attesterIndex := by

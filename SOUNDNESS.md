@@ -6319,8 +6319,9 @@ A switch from a balance at most the activation balance queues nothing.
 Either some epoch of the run does not leak or raises the finalized epoch, or the voters hold two thirds of the active stake at the end.
 The first case is the expected one on mainnet when the voters vote: they should reach two thirds before the bound, and finality should resume.
 `twoThirds_of_leakRun` reads the balance of the voters in the final state.
-From Altair, `Run.finalized_of_included` finalizes an epoch when the blocks of that epoch and of the next include votes for their own epoch from unslashed voters with two thirds of the active stake, read with effective balances at the end of each epoch.
-`finalized_of_leakRun_included` (`Consensus/Proofs/LeakFinality.lean`) joins the two, the leak part of [#6516](https://github.com/ethereum/EthLib/issues/6516).
+From Altair, `Run.finalized_of_included` finalizes an epoch when the blocks of that epoch and of the next include votes for their own epoch from unslashed voters with two thirds of the stake that justification weighs, read with effective balances at the end of each epoch.
+That is the active stake before PQ, and the core stake from PQ, the tag of the complete Izar state.
+Before Izar, `finalized_of_leakRun_included` (`Consensus/Proofs/LeakFinality.lean`) joins the two, the leak part of [#6516](https://github.com/ethereum/EthLib/issues/6516).
 Either some epoch of the leak run does not leak or raises the finalized epoch, or the slot step at the end of `e + 1` finalizes `(e, C)`.
 Here `e` and `e + 1` are two epochs in a row, the first at or after the epoch of the end of the run, and `C` is the block root of `e`.
 The blocks of each epoch must include a vote for it from every voter outside a missed set, which may differ between the two epochs.
@@ -6405,6 +6406,7 @@ The committee aggregate it sends reaches an honest proposer within a further del
 The aggregator must select the vote and successfully construct the aggregate using the committees at the start of the run.
 The voter's cached target state is the boundary state because the boundary block is at the first slot of the epoch.
 The committees stay fixed through the run, so its first state reads the same voter in the message.
+`AnchoredRun.link_of_vote` (same file) states this for a vote at every fork, together with its slot, target and source.
 From Electra the aggregator reads the voter and committee from each received message it uses as a single attestation.
 The result concerns attestation messages in the network model and assumes the aggregator's participation.
 The aggregator is any honest validator that sends the aggregate after that delay, from any pool of messages that holds the vote.
@@ -6428,6 +6430,7 @@ The proposal comes strictly after the vote's slot and still in the same epoch.
 A last-slot vote can only be included in the next epoch, where it counts toward justification only at the end of that epoch, too late for this result.
 
 From Altair, `VoteCoverage.next_source` links consecutive anchored epochs.
+The first epoch is before Izar, and the second may be at Izar.
 The first run must end at its last slot past the first two epochs and read `C` as its epoch root.
 If the covered voters are unslashed and hold two thirds of the active stake there, the slot step justifies `(e, C)`.
 The next run starts at the result of that step, which may upgrade the state.
@@ -6436,6 +6439,37 @@ The two executions may have different honest validators; only the chain links th
 The theorem does not construct a network execution across a fork upgrade, and an upgrade epoch has no such anchor on a real chain.
 Honest votes at their deadlines in the next epoch then have source `(e, C)` and target the next boundary block.
 Synchrony alone supplies neither a whole epoch of common heads nor a proposer with room.
+
+From Izar no aggregator joins votes, so the theorems above on inclusion do not apply.
+`SingleVoteCoverage.included` (`Consensus/Proofs/SingleVoteInclusion.lean`) gives `Run.IncludesTargetVote` there, for a run at the tag `.pq` of the complete Izar state.
+Each covered voter sends its vote at its deadline, and it reaches an honest proposer within one network delay instead of two.
+The anchored epoch, the first sender of a block and the slot that the run records are as above.
+
+`CollectsVotes` says what the proposer does.
+It computes the state for its block from the parent state in its store, and the run applies the block on that state.
+It has one list of votes for the block, and the body holds what `computeBlockAttestations` gives for that list.
+`PacksSingleVote` adds that a vote that reached the proposer is in a front part of the list that fits the block.
+The front part must fit the caps on signatures, on different data and on signatures of orbit members.
+The proposer's choice and order of votes, and that a vote fits in the block, are assumptions.
+The guide's order of priority does not guarantee them.
+The vote must have one committee and one signature, as gossip requires of a single attestation.
+
+The collector groups votes by the root of their data, so two data with one root can share a group.
+The theorem keeps that case in its conclusion: `VoteDataCollision` names such a pair in the list of one proposal.
+That the collector takes the vote is proved, not assumed (`collectCheck_of_isSingleOf`).
+The voter's store read the vote with a valid signature on the boundary state, and the chain keeps the committees, the signing domain and the key up to the block.
+`SingleVoteRoom` lists what the theorem asks of the preset and the chain: mainnet and minimal meet its conditions on the preset.
+It asks that the attesting sets of the first state name validators of its registry, each once, which the upgrade to Izar and every later run give.
+
+`AnchoredEpoch.included_of_packed_singles` (same file) covers the votes of one slot, whose block may be in the next epoch.
+For a run into the next epoch, it also asks that the boundary state has two equal justified checkpoints if it is in one of the first two epochs.
+Those epochs end without justification, so a block of the next epoch would otherwise ask for another source than the vote names.
+Every run from genesis meets that (`Run.justifiedEarly`).
+Until the last slot of the run, honest stores must also hold nonzero state roots, and no two of them may hold different blocks at one root.
+Within one epoch the anchored epoch already gives both.
+`SingleVoteCoverage.next_source` and `SingleVoteCoverage.finalized` (same file) rule out the collision and give the source of the next epoch's votes and finality.
+They need no premise that blocks include the votes.
+The covered voters must still be unslashed members of the core with two thirds of its stake, and each epoch must be anchored.
 
 ### Fast confirmation rule
 
@@ -7851,7 +7885,7 @@ The index of the aggregate is then below the count of its target epoch.
 `target_epoch_eq_of_getCommitteeAssignment` shows that the target epoch of that data is the epoch of the assignment.
 The count is read in the state of the assignment, while block processing reads it in its own state.
 The two states give the same count when chain steps reach both of them from one common state.
-`getCommitteeCountPerSlot_eq_of_chainSteps` shows this, through `ActiveKept.getCommitteeCountPerSlot_eq`.
+`getCommitteeCountPerSlot_eq_of_chainSteps` (`Consensus/Proofs/Transition/RunKept.lean`) shows this, when neither chain crosses into Izar and, from PQ, neither writes over the attesting set of the epoch.
 A step keeps the active validators of each epoch up to the current epoch plus `MAX_SEED_LOOKAHEAD` of the state it starts from.
 So the theorems ask that the target epoch be at most the current epoch of the common state plus `MAX_SEED_LOOKAHEAD`.
 For an honest validator the common state can be the head state from which the duty state is computed.
@@ -9237,18 +9271,22 @@ That form starts at Altair because plausible liveness starts at Altair; before A
 `Run.currentJustified_of_included` (`Consensus/Proofs/Transition/IncludedJustification.lean`) derives the vote hypothesis of one such step from the blocks of the epoch, Part 2 of [#6516](https://github.com/ethereum/EthLib/issues/6516).
 Take a run that stays in one epoch `e` from Altair and ends at its last slot, whose last state reads `C` as the block root of `e`.
 Assume that each voter is an attester of an attestation with target `(e, C)` that a block of the run includes.
-Assume also that the voters are not slashed at the last state, and hold two thirds of its active stake with effective balances.
-Each voter is then active in `e`, since it attests in a committee of `e`.
+Assume also that the voters are not slashed at the last state, and hold two thirds of the stake that justification weighs, with effective balances.
+Before PQ that is the active stake, and each voter is active in `e`, since it attests in a committee of `e`.
+From PQ, the tag of the complete Izar state, it is the stake of the core of `e`, and the theorem asks that each voter is in that core.
+A vote of an orbit member can be included, but justification does not count it.
 Then the slot step at the last slot makes `(e, C)` the current justified checkpoint.
 The run may hold any other blocks, which keep the flags; it needs no honest proposer.
 A block accepts an attestation only when its source is the justified checkpoint that the state holds for its target epoch.
 The attesters of the last slot of `e` are not included in `e`, so the voters must hold two thirds without them, as above.
-For an anchored epoch, `VoteCoverage.included` gives the inclusion hypothesis under the delivery, aggregation, proposal and chain conditions of [Inactivity leak](#inactivity-leak).
+Before Izar, for an anchored epoch, `VoteCoverage.included` gives the inclusion hypothesis under the delivery, aggregation, proposal and chain conditions of [Inactivity leak](#inactivity-leak).
+From Izar, `SingleVoteCoverage.included` gives it under the conditions listed there, without an aggregator.
 
 `Run.finalized_of_included` (same file) chains two such epochs `e` and `e + 1`, the first half of Part 3 of [#6516](https://github.com/ethereum/EthLib/issues/6516).
 The run of `e + 1` starts at the state after the slot step that ends `e`.
 Its voters meet the same assumptions at its own last state, with its own root `C'`.
-The two sets of voters need not overlap, and each set and its active set are read at the last state of its own epoch.
+The two sets of voters need not overlap, and each set and the stake it is held against are read at the last state of its own epoch.
+The upgrade from Heze to PQ may come between the two epochs.
 Then the slot step at the end of `e + 1` finalizes `(e, C)`.
 It applies the rule of the specification that finalizes the old current justified checkpoint when the last two epochs are justified.
 `Run.justification_of_same_epoch` (`Consensus/Proofs/Transition/EpochReads.lean`) shows that the run of `e + 1` keeps the justified checkpoint and the bits that the end of `e` left.
@@ -9259,20 +9297,22 @@ That checkpoint is then the current justified checkpoint of the first state of t
 So the votes for `e` that blocks of `e + 1` include cannot replace the first quorum: they justify `e` only at the end of `e + 1`, and then `e` is not finalized at the end of `e + 1`.
 
 `Run.finalized_of_delayed_included` (`Consensus/Proofs/Transition/DelayedFinality.lean`) gives the finalized checkpoint at the end of `e + 2` when the votes for `(e + 1, C')` arrive in `e + 1` or `e + 2`.
-Keep the first quorum above, with `e` past the first two epochs and the fork at Altair or later.
+Keep the first quorum above, with `e` past the first two epochs, and all three runs from Altair.
 Add a run inside `e + 2`, and connect the three runs by successful slot steps at the ends of the epochs.
 The last two runs stay on one fork, a limit of the proof: the spec's upgrades from Altair keep the participation flags.
 The committee seed needs `MIN_SEED_LOOKAHEAD + 2 < EPOCHS_PER_HISTORICAL_VECTOR`.
 The history holds at least two epochs of roots, and the last state of `e + 1` reads `C'` as its epoch root.
-Each voter for `(e + 1, C')` is active in `e + 1`, since its vote was included.
+Before PQ, each voter for `(e + 1, C')` is active in `e + 1`, since its vote was included.
+From PQ, the tag of the complete Izar state, the theorem asks that each voter is in the core of `e + 1`.
 The voters must be unslashed at the end of `e + 2`.
-Their effective balances then must cover at least two thirds of the active balance of `e + 2`.
+Their effective balances then must cover at least two thirds of the stake that justification weighs for `e + 2`.
+That is the active stake of `e + 2` before PQ, and the stake of its own core from PQ.
 
 At the end of `e + 2`, case 2 of the four-case rule of [Gasper, §8.5](https://arxiv.org/pdf/2003.03052v3#page=28) selects `(e, C)`.
 If `e + 1` missed quorum at its own end, case 3 can only select that same checkpoint.
 Case 4 replaces it with `(e + 1, C')` exactly when both `e + 1` and `e + 2` reached quorum at their own ends.
-`CurrentTargetQuorum` (same file) tests all current target voters at each of those states.
-The target and active balances each have a floor of one effective balance increment.
+`CurrentTargetQuorum` (same file) tests all current target voters at each of those states, and from PQ those in the core.
+The target balance and the total each have a floor of one effective balance increment.
 
 `quorum_of_stakeMargin` (`Consensus/Proofs/StakeMovement.lean`) moves the two-thirds hypothesis of those steps to a starting state `x`.
 It takes a branch from `x` to a later state `w`, before Gloas, inside the window of the a priori drift and under its guard.
@@ -9313,6 +9353,16 @@ It also assumes that the signatures of the honest members on the data do not agg
 With the BLS checks, the signature verifies when the secret keys of the honest members do not sum to zero, and the block accepts the attestation from Altair.
 Each honest member of the committee then holds the timely target flag, under the same condition on the target root.
 If the secret keys summed to zero, the aggregate key would be the point at infinity, which key validation rejects.
+
+From PQ, `Store.ForwardReachableWith.collectCheck_of_gossip_accept` (`Consensus/Proofs/Gossip/CollectorAccepts.lean`) shows that the collector of a proposer accepts a single that gossip accepted at another node, or that the two stores hold different blocks at one root.
+The handlers build both stores from one anchor, whose attesting sets name validators of its registry.
+The head of the gossip store and the parent of the block have one shuffling dependent root for the epoch of the vote.
+The source of the vote, its target epoch and its inclusion delay stay premises, since gossip does not check them against the state of the block.
+For a vote with a nonzero index, it also assumes that the anchor state keeps the transition invariant and does not hash to the zero root, and that the vote is after the anchor state.
+When such a vote is at or after the slot of the parent, the parent state must not hash to the zero root either.
+`Store.ForwardReachableWith.computeBlockAttestations_covers_of_gossip` (same file) puts in the block the vote of each attester for each data of a prefix of the list that fits the limits of the block.
+It also assumes that no attesting set of the anchor state names a validator twice.
+Its other outcomes are different blocks at one root in two stores, and two singles of the list with different data and one data root.
 
 `processAttestation_honestSlotAggregate` (`Consensus/Proofs/HonestSlotAggregate.lean`) covers a whole slot with one attestation, from Electra.
 From Electra a block holds at most 8 attestations on mainnet, so it carries one attestation over several committees, as EIP-7549 allows.
@@ -9543,7 +9593,8 @@ Two branches can justify the same checkpoint in different states; its set of wei
 `activeSetAt_eq_of_chainSteps` (`Consensus/Proofs/Transition/FfgSlackActive.lean`) shows it for two branches that are runs of steps of a chain from one shared state.
 Both read one active set in each epoch up to the current epoch of the shared state plus `MAX_SEED_LOOKAHEAD`, capped at `2^64 - 1`.
 A step sets an activation or an exit epoch only after that bound, through [`compute_activation_exit_epoch`](https://github.com/ethereum/consensus-specs/blob/36888ee87b0faa6ad7804b017a0184e8e6e6a1c6/specs/phase0/beacon-chain.md#compute_activation_exit_epoch), so each branch keeps the activity of the shared state up to it (`activeKept_of_chainSteps`).
-`getActiveValidatorIndices_eq_of_chainSteps` (`Consensus/Proofs/Transition/ActiveKept.lean`) states the same for the lists of active indices, and the theorem on the model's sets follows from it.
+`getActiveValidatorIndices_eq_of_chainSteps` (`Consensus/Proofs/Transition/RunKept.lean`) states the same for the lists of active indices.
+It also covers two branches that start from Izar on, when from PQ, the tag of the complete Izar state, neither writes over the attesting set of the epoch.
 For a checkpoint of epoch `e`, a caller discharges the shared state with the run that both branches share, up to a state at or after the first slot of epoch `e - MAX_SEED_LOOKAHEAD`.
 The theorem takes no premise on the checkpoint, and it covers neither its justification, its weights nor the votes of its links.
 It covers the second set of the checkpoint, the active set of epoch `e + 1`, only when that epoch is within the bound too.
@@ -11824,7 +11875,10 @@ Its sync request must hold only selections of the current slot, and the answer o
 When an answer repeats a validator at a slot, EthLib reads the first selection, since the source gives no rule.
 A sync committee subscription with a seat outside the committee is refused with code 400, a choice of EthLib, since the source gives no rule for it.
 `BeaconCommitteeSubscription.subnet_of_attesterDuties` (`Consensus/Proofs/BeaconApi/Preparation.lean`) covers the subnet of a subscription built from an attester duty.
-Take a duty state and another state, both reached by chain steps from one state at which activity of the duty epoch is fixed.
+Take a duty state and another state, both reached by chain steps from one state.
+Before PQ, activity of the duty epoch must be fixed at that state.
+Neither chain may cross into Izar, whose upgrade exits validators and draws new attesting sets.
+From PQ, the tag of the complete Izar state, neither may write over the attesting set of the duty epoch either.
 `AttesterDuty.committeesAtSlot_eq_of_chainSteps` (same file) shows that the duty has the count of committees per slot of the other state.
 The committee index of the duty is then below that count, and the subscription gives the subnet result that gossip computes from it.
 This applies to gossip when its head state is reached in that way, which no theorem shows for a store.
@@ -14041,17 +14095,33 @@ In the upgrade it does not read whether the key names a validator or a pending d
 No theorem proves the converse: that a builder registry whose keys pass validation comes from such a run.
 
 `BuilderKeysDistinct` (same file) states that no two builders of the registry share a key.
-`Run.builderKeysDistinct` (same file) proves it at the end of a run with any signature checks whose start has distinct builder keys.
+`Run.builderKeysDistinct` (same file) proves it at the end of a run, at any fork and with any signature checks, whose start has distinct builder keys.
 A start before Gloas has no builder registry, so it meets that premise (`BuilderKeysDistinct.of_lt`).
+A run that crosses into Izar must meet the conditions below.
 Both steps that add a builder look the key up first, and add it only when `findBuilderByPubkey` finds no builder.
 `findBuilderByPubkey_eq_none_iff` (`Consensus/Proofs/Transition/BuilderRequests.lean`) shows that the lookup finds none exactly when no position of the registry holds the key.
 So the new key differs from every key of the registry, whether it takes a reused position or comes at the end.
 A reused position drops the key it held, so the keys are distinct within each state but not tied to positions.
 Along a run, a position may hold several keys in turn.
-A dropped key may return at another position, through a new deposit whose signature the check accepts.
-This proof does not read the signature check, so it holds with every setting of the checks.
-Both results come from one induction over the run, `Run.builderKeysHold`, for any law of the list of keys that the empty list meets and a new key keeps (`BuilderKeyLaw`).
-A new key is one that the list lacks, with a deposit signature that the check accepts.
+A dropped key may return at another position, through a new deposit.
+This proof does not read the signature check, so it holds with every setting of the checks, and from Izar, where a new builder needs no signature.
+
+The upgrade to Izar rewrites every builder key.
+A builder with a registration takes its registered key, if a builder with that BLS key has not started to exit.
+Any other builder takes a key derived from its BLS key.
+So the theorem assumes four things of a run that crosses into Izar.
+No registration names the key derived for another builder (`Run.BuilderRegistrationsPossessed`).
+The registration contract for builders checks a proof of possession for each registered key ([EIP-8483](https://eips.ethereum.org/EIPS/eip-8483)), and a proof for a derived key would need a secret key whose public key equals a hash.
+No two BLS keys that the upgrade reads derive one key (`NoLegacyKeyCollision`), which would be a collision of Keccak-256.
+Gloas and Izar do not start in the same epoch, if the run starts before Gloas; mainnet meets that.
+Two registered keys differ because Heze refuses a registration whose key another builder registration holds.
+A run keeps that (`PqKeysDistinct`), and a run from genesis has it (`Run.validatorPqKeysDistinct`).
+A run that starts in Heze must have it at its start, where it also speaks of the registrations of validators.
+A builder may still register the key of a validator.
+
+On a run that does not cross into Izar, both results come from one induction, `Run.builderKeysHold`.
+It holds for any law of the list of keys that the empty list meets and a new key keeps (`BuilderKeyLaw`).
+A new key is one that the list lacks, before Izar with a deposit signature that the check accepts.
 No theorem outside `Consensus/Proofs/Transition/BuilderKeys.lean` uses `BuilderKeysValid` or `BuilderKeysDistinct`: the run theorems still read only `KeysValid`.
 A builder key may equal the key of a validator, and no theorem relates the keys of the two registries.
 After the fork to Gloas, [EIP-8282](https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8282.md#motivation) keys the two registries independently.
@@ -14155,6 +14225,8 @@ It reads the voters on the end state of a run that starts in the epoch of the sl
 Each voter then sits in a committee of the slot on that end state, and weighs at most the larger of its effective balances at the start and at the end.
 The committees agree along the run because their seed and active set are fixed at its start.
 The effective balances of the validators of the start state change only at an epoch step, and the run crosses at most one.
+The run ends before Izar or starts from Izar on, so it does not cross the upgrade.
+From PQ, the tag of the complete Izar state, no epoch step of the run may write over the attesting set of the slot's epoch, which `RingApart.of_window` shows for mainnet and minimal.
 `Execution.slotPaymentNotReleased_of_withheld` (same file) puts that bound against the quorum of the slot step that ends the epoch after the slot.
 Take a set that holds each committee member of the slot outside the honest set, on the end state.
 If the weight at the start plus the stake of that set, each member at its larger balance, is below the quorum, that step does not release the payment.
@@ -14207,9 +14279,8 @@ It takes a nonzero participation byte for each voter at the end of the run.
 Each voter must start with no flags for the proposal epoch.
 A block of the run must include that voter's attestation to the root that the last state reads for the proposal epoch.
 The authenticity and committee assumptions still apply to every vote of that epoch by a tracked voter in the run.
-`Run.targetFlag_of_included_of_registered` (`Consensus/Proofs/Transition/IncludedJustification.lean`) gives the target flag on a run that stays on one fork from Altair on.
-It asks that the voter is in the registry at the start of the run, which the premise on the starting flags gives.
-Before PQ, `Run.targetFlag_of_included` (same file) needs no such premise, and it also gives that the voter is active in the target epoch.
+`Run.hasTargetFlag_of_included` (`Consensus/Proofs/Transition/IncludedJustification.lean`) gives the target flag on a run that stays on one fork from Altair on.
+Before PQ, `Run.targetFlag_of_included` (same file) also gives that the voter is active in the target epoch.
 The target epoch must still be current or previous at the last state.
 If the block includes the vote in the proposal epoch, the epoch step copies the flag to the previous epoch's list.
 If a block of the following epoch first includes the vote, the vote sets the flag in that list directly.
@@ -14229,6 +14300,16 @@ Validation puts the vote in the current or previous epoch of the block.
 The chain goes from the boundary to the state just before that block.
 Along it, the active indices and the shuffle seed of the voting epoch stay fixed.
 So the block reads the same signers, even across the epoch step.
+
+From Izar, `Execution.slotPaymentReleased_of_packed_singles` (`Consensus/Proofs/SingleVotePayment.lean`) needs neither the inclusion premise nor an aggregator.
+`AnchoredEpoch.included_of_packed_singles` gives the inclusion, under the conditions of [Inactivity leak](#inactivity-leak) for Izar.
+So the proposer's choice and order of votes, and that each vote fits, are assumptions there too.
+It also assumes that no two votes in one proposer's list have different data with one data root.
+It asks directly that the voters' stores head the block at the deadline, where the older theorem derives that from a synchronous proposal.
+`Execution.headAtDeadline_of_synchronous_proposal` still proves it from those premises.
+The voters need no premise on their committees, since each has one in the slot that it votes in.
+The other premises of the payment stay.
+Among them, the voters start with no flags, their balances have a lower bound, every tracked vote of the epoch in the run was sent, the payment is still funded, and the stake reaches the quorum.
 
 The initial weight plus the voters' stake must reach the quorum, even with full honest participation.
 The network model alone derives neither the packing conditions nor the quorum ([#6515](https://github.com/ethereum/EthLib/issues/6515)).

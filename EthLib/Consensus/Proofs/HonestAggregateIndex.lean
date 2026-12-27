@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.HonestAggregation
 public import EthLib.Consensus.Proofs.HonestValidator
 public import EthLib.Consensus.Proofs.Transition.ActiveKept
+import EthLib.Consensus.Proofs.Transition.RunKept
 
 /-!
 # Proofs: an honest aggregate names a committee of its slot
@@ -162,8 +163,10 @@ theorem index_lt_of_constructAggregate_of_chainSteps {config : Config}
   obtain ⟨target, below⟩ :=
     index_lt_of_constructAggregate_getCommitteeAssignment assigned atSlot made built
   rw [target] at below ⊢
-  rwa [getCommitteeCountPerSlot_eq_of_chainSteps fixed toDuty toLast
-    (Nat.lt_trans before (by decide)) lastBefore]
+  have beforeIzar : fork < .izar := Nat.lt_trans before (by decide)
+  rwa [getCommitteeCountPerSlot_eq_of_chainSteps (fun _ => fixed) toDuty toLast (.inl beforeIzar)
+    (.inl lastBefore) fun pq => absurd (Nat.le_trans pq (fork_le_of_chainSteps toDuty))
+      (Nat.not_le_of_lt (Nat.lt_trans beforeIzar (by decide)))]
 
 /-- From Electra, an honest aggregate names indices below the count in a later state. -/
 theorem lt_of_mem_getCommitteeIndices_constructAggregateOfSingleAttestations_of_chainSteps
@@ -207,6 +210,8 @@ theorem lt_of_mem_getCommitteeIndices_constructAggregateOfSingleAttestations_of_
   obtain ⟨target, below⟩ := lt_of_mem_getCommitteeIndices_constructAggregateOfSingleAttestations
     electra assigned atSlot made built
   rw [target] at below ⊢
-  rwa [getCommitteeCountPerSlot_eq_of_chainSteps fixed toDuty toLast before lastBefore]
+  rwa [getCommitteeCountPerSlot_eq_of_chainSteps (fun _ => fixed) toDuty toLast (.inl before)
+    (.inl lastBefore) fun pq => absurd (Nat.le_trans pq (fork_le_of_chainSteps toDuty))
+      (Nat.not_le_of_lt (Nat.lt_trans before (by decide)))]
 
 end EthLib.Consensus
