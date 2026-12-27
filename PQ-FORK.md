@@ -3182,7 +3182,7 @@ That rules out cancellation by conservation alone; it does not say that the term
   `stateDrift_ge_of_transfer` is conditional: if `S` is an unslashed reference key at `x` outside the recent reference keys at `y`, and `T` is a reference key at `x` and recent at `y`, then `stateDrift x y` is at least twice `S`'s weight at `x` plus `T`'s rise.
   `stateDrift_ge_of_transfer_example` takes `S` and `T` at 32 ETH at `x` and `T` at 64 ETH at `y`: the drift is at least 96 ETH.
   In the illustrative case where only `S` and `T` are current at `x` and only `T` at `y`, total current-core weight is 64 ETH at both ends.
-- **The size:** twice the consolidation churn at `pinCoreTotal`, 1,024 ETH (`pinConsolidationChurn_mainnet`), over 1,575 epochs is 3,225,600 ETH.
+- **The size:** twice the consolidation churn at `pinCoreTotal`, 1,024 ETH (`pinConsolidationChurn_mainnet`), over 1,575 epochs is 3,225,600 ETH (`consolidationTerm_mainnet`).
   That is 5.49% of a core with 8,192 ETH a seat, 58,720,256 ETH, and two thirds of it is about 3.66 points of accountable stake.
   For a core with 2,048 ETH a seat, 14,680,064 ETH, it is 21.97%, and two thirds of it is about 14.65 points.
   With the former cap of 2,048 ETH the churn was 256 ETH and the term 806,400 ETH.
