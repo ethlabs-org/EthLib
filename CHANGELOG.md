@@ -7,6 +7,34 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Changed: fast confirmation assumes less about epochs without blocks
+
+The headlines from PQ assumed `HeldHeadAdvanceInputs`: conditions under which every state that an honest store holds can pass empty epochs up to the horizon.
+The proof only needs an up-to-date honest node to take its head's state through the next two epochs, so they now assume that.
+
+**What to change.** Pass `headsAdvance : HonestHeadsAdvance horizon limit` in place of `heldAdvance`.
+`Execution.confirmedWalk_end_on_honest_heads_pq` and its `_of_genesisRoom` form also lose their explicit premises `projection`, `orbit` and `activationIncrement`.
+The mainnet and minimal forms never took those three.
+`HeldHeadAdvanceInputs.honestHeadsAdvance` gives the new premise from the old one.
+
+- Added: `HonestHeadsAdvance`, with `HonestHeadsAdvance.shufflingSourcesAdvance`, `HonestHeadsAdvance.receiverCommitteeWindowsRead` and `HonestHeadsAdvance.callerWindowCounts`, in `Consensus/Proofs/ForkChoice/FastConfirmation/HonestHeadsAdvance.lean`.
+- Changed: the headlines from PQ in `FastConfirmationSafety.lean` and `FastConfirmationUncharged.lean`, except the `windowsRead` forms, take it.
+- Changed: `ReceiverCommitteeWindowsRead` asks only where the receiver's store holds the parent block at its root. The premise `windowsRead` asks less through it.
+- Changed: `counts`, in the `windowsRead` forms, `Execution.callInvariant_of_run`, `Execution.segmentMembers_cover_of_run`, `Execution.confirmedRoot_covers`, `Execution.confirmedRoot_covers_of_lt_pq` and `StepCtx`, is `CallerWindowCounts u limit`. It asks only for the caller's own head above a parent that its store holds, while the caller is up to date.
+- Added: `Store.Reachable.registryWithinLimit_of_processSlots` and `Store.ForwardReachableWith.source_advances_of_child`, in `CallerWindows.lean`.
+- Removed: `HeldHeadAdvanceInputs.shufflingSourcesAdvance`, `HeldHeadAdvanceInputs.receiverCommitteeWindowsRead` and `HeldHeadAdvanceInputs.nearWindowCounts`, with the files `ReceiverWindowsRead.lean` and `CallerSourcesAdvance.lean`. Use the `HonestHeadsAdvance` forms.
+
+### Changed: fast confirmation proves that honest validators stay unslashed
+
+The headline theorems of fast confirmation assumed that no honest store counts a state where an honest validator is slashed.
+Honest votes never conflict, so attester slashings cannot do that, and the theorems now prove it.
+What stays assumed is about the anchor state and about proposer slashings, since the network model does not track who signed a block.
+
+**What to change.** In place of `unslashed`, pass `clean`, that the anchor state shows no honest validator slashed, and `proposers : HonestProposersNotNamed limit`.
+
+- Added: `HonestProposersNotNamed` and `Execution.honestCountedStatesUnslashed`, in `Consensus/Proofs/ForkChoice/FastConfirmation/HonestUnslashed.lean`.
+- Changed: each `Execution.confirmedWalk_…` theorem of `FastConfirmationSafety.lean` and `FastConfirmationUncharged.lean`, in `Consensus/Proofs/ConfirmationSafety`, takes `clean` and `proposers` in place of `unslashed`.
+
 ### Breaking change: the configuration names the Izar values as the specification does
 
 `/eth/v1/config/spec` and the Python functions for the configuration and the presets give four values new names, at every fork:
@@ -24,6 +52,17 @@ The fields of `Preset` keep their names in Lean.
 - Renamed: the field `Config.SUBNETS_PER_NODE_PQ` is now `Config.SUBNETS_PER_NODE_IZAR`.
 - Changed: a replacement of a configuration value uses the new name. One under `SUBNETS_PER_NODE_PQ` fails with code 0, and the message gives the new name.
 - Added: a replacement of `ATTESTATION_SUBNET_COUNT_IZAR` by another value than 1 fails with code 0.
+
+### Changed: the source window reserve asks only for the windows that the proof reads
+
+The premise bounded dishonest stake in every window after a block's parent, single slots included.
+The proof reads only two kinds of window of each block, so the premise now asks for those.
+The old premise implies the new one (`SourceWindowReserveWith.of_every_window`), and no theorem that takes the premise changes its conclusion.
+PQ-FORK.md says what this gains when committees are drawn unevenly.
+
+- Changed: `SourceWindowReserveWith` and `SourceWindowReserve`, in `FastConfirmation/HistoricalStatements.lean`, take the slots of the block and its parent and the call's last slot. They ask for the empty slots before the block, and for the windows from the start of its adversary range to the call's last slot or later, at most one epoch after the parent's if later. `MemberObligations` asks less through them, at every fork.
+- Added: `AdversaryRangeStart`, `WindowWithinReserve` and `SourceWindowReserveWith.of_every_window`, in the same file. A caller with the former premise passes it to the last one.
+- Changed: `Store.adversaryRange_start`, in `FastConfirmation/SourceWindowMargin.lean`, gives the exact start of the range as `AdversaryRangeStart`, in place of a bound on it.
 
 ### Added: the leanXMSS signatures of honest validators and builders verify
 
@@ -132,6 +171,8 @@ A confirmed root needs votes to spare for what balances and the core do over the
 The theorems assumed that the spare votes cover it, on every run from the source.
 From PQ the source and the honest set now give an amount that covers it, for every source that a run from genesis reaches.
 The headline theorems keep their premises, and a new mainnet form asks for that amount instead.
+That form also asks for a genesis registry of at most `2^20` validators and a horizon below `2^30` epochs, not for room in the anchor's registry.
+A caller that knows only the room of its anchor passes `CallObligationsPriced.obligations` to `Execution.confirmedWalk_end_on_honest_heads_pq_mainnet`.
 
 - Added: `driftBound`, in `Consensus/Proofs/ForkChoice/FastConfirmation/DriftBound.lean`, that amount, with its parts `driftAt`, `driftMoves`, `driftBudget`, `driftChurn`, `driftTotal` and `coreMostLoss`, the facts `DriftFacts`, and `CoreDriftsWithin`, which says that it covers each source of a run.
 - Added: `PinMove.runDriftReserve_driftBound`, in `Consensus/Proofs/ConfirmationSafety/CoreDriftBound.lean`, which proves `RunDriftReserve` at `driftBound` from PQ, for a source on a run from genesis.
@@ -403,17 +444,6 @@ The block then holds the vote of each such single in a prefix of the proposer's 
 - Added: `AttestingSetsNodup.of_processSlots` and `Store.Reachable.attestingSetsNodup_of_blockState`, in `Consensus/Proofs/ForkChoice/AttestingSetsHold.lean`.
 - Now public: `Store.ForwardReachableWith.held_of_dependentRoot` and `start_of_dependentRoot`, in `Consensus/Proofs/ForkChoice/DependentRoot.lean`.
 - No existing statement changes.
-### Changed: the source window reserve asks only for the windows that the proof reads
-
-The premise bounded dishonest stake in every window after a block's parent, single slots included.
-The proof reads only two kinds of window of each block, so the premise now asks for those.
-The old premise implies the new one (`SourceWindowReserveWith.of_every_window`), and no theorem that takes the premise changes its conclusion.
-PQ-FORK.md says what this gains when committees are drawn unevenly.
-
-- Changed: `SourceWindowReserveWith` and `SourceWindowReserve`, in `FastConfirmation/HistoricalStatements.lean`, take the slots of the block and its parent and the call's last slot. They ask for the empty slots before the block, and for the windows from the start of its adversary range to the call's last slot or later, at most one epoch after the parent's if later. `MemberObligations` asks less through them, at every fork.
-- Added: `AdversaryRangeStart`, `WindowWithinReserve` and `SourceWindowReserveWith.of_every_window`, in the same file. A caller with the former premise passes it to the last one.
-- Changed: `Store.adversaryRange_start`, in `FastConfirmation/SourceWindowMargin.lean`, gives the exact start of the range as `AdversaryRangeStart`, in place of a bound on it.
-
 ### Changed: the anchor of fast confirmation can be in the first Izar epoch
 
 The theorems from PQ asked for an anchor after the Izar fork epoch.
@@ -586,12 +616,12 @@ The new headlines from PQ imply the old ones, and their conclusions are the same
 ### Changed: the mainnet and minimal fast confirmation headlines ask for no network setting
 
 They assumed facts about the preset and the configuration that `scheduled` gives.
-They now ask only about the anchor, the run, the calls and the chain parameters of `heldAdvance`.
+They now ask only about the anchor, the run and the calls.
 The new headlines imply the old ones, and their conclusions are the same.
 
 - Changed: the mainnet and minimal headlines from PQ, charged and uncharged, lose `fit`, `exitWindow`, `ring`, `long`, `parameters`, `half`, `maxAligned`, `increment`, `band`, `delay`, `caps`, `activation` and `scoreFits`.
 - Changed: these headlines take `delaySmall` in place of `fits : DelayFits …`. It is `Δ < 9000` milliseconds on mainnet and `Δ < 4500` on minimal.
-- Changed: `projection`, `orbit` and `activationIncrement` move from `HeldHeadAdvanceInputs` to `HeldHeadAdvanceSetting`. The headlines at every preset that take `heldAdvance` ask for them as premises of their own.
+- Changed: `projection`, `orbit` and `activationIncrement` move from `HeldHeadAdvanceInputs` to `HeldHeadAdvanceSetting`.
 - Added: `delayFits_of_lt`, `Config.ScheduledFrom.delayFits_mainnet` and `Config.ScheduledFrom.delayFits_minimal` prove `DelayFits` from such a bound.
 
 ### Changed: only a window that holds a whole epoch pays the source window reserve

@@ -6608,6 +6608,22 @@ The store of the validator fixes the data of that vote.
 An execution in which the check forbids that vote at every event of such a deadline does not satisfy `Votes`, so no theorem that takes `Votes` covers it.
 `Execution.isSlashableAttestationData_honest` does not take `Votes`, so it holds for such an execution too.
 
+`Execution.honestCountedStatesUnslashed` (`Consensus/Proofs/ForkChoice/FastConfirmation/HonestUnslashed.lean`) proves that no honest validator is slashed in a state that an honest store counts, for honest stores that start at one anchor.
+An attester slashing can slash only validators in both of its attestations, and the theorem above excludes two conflicting votes of an honest one.
+An honest validator can be in one of the two attestations.
+It assumes that the anchor state shows no honest validator slashed, and `HonestProposersNotNamed`: no held block after the anchor has a proposer slashing of an honest validator.
+The network model gives a block no signed statement of its proposer, so it cannot derive the second.
+The headline theorems of fast confirmation take these two assumptions.
+
+From PQ, the headline theorems of fast confirmation that do not take `windowsRead` assume `HonestHeadsAdvance` (`Consensus/Proofs/ForkChoice/FastConfirmation/HonestHeadsAdvance.lean`).
+It says that an up-to-date honest node can take the state of its head through the next two epochs as if no block came, up to the horizon.
+The node needs that state to read the committees of slots after its head.
+It fails only if an epoch transition on the way fails: too few candidates, a draw that does not end, or an overflow.
+No theorem excludes those from the specification alone, so it is an assumption on the run.
+`HeldHeadAdvanceInputs` is the older and stronger assumption: conditions on every state that an honest store holds, up to the horizon.
+`HeldHeadAdvanceInputs.honestHeadsAdvance` proves that it implies this one, under facts of the preset, the configuration and the anchor that the other premises give on mainnet and minimal.
+Two epochs are enough, since the proof reads committees at most two epochs after a block at or below the head.
+
 `Execution.notSlashable_of_viableHead` takes an honest validator `v` at the attestation deadline of its slot, with the vote that [the FFG vote](https://github.com/ethereum/consensus-specs/blob/aa16bb4c156184e9548a997d53efaf2a228a6304/specs/phase0/validator.md#ffg-vote) builds from the head of its store.
 The vote takes the current justified checkpoint of the head state, advanced to the slot, as its source.
 No vote of `v` in its view is slashable with it, in either order, by [`is_slashable_attestation_data`](https://github.com/ethereum/consensus-specs/blob/aa16bb4c156184e9548a997d53efaf2a228a6304/specs/phase0/beacon-chain.md#is_slashable_attestation_data).
@@ -7376,6 +7392,7 @@ From PQ, `PinMove.runDriftReserve_driftBound` proves it at `driftBound`, which t
 `CallObligationsPriced` asks each member's excess to be at least `driftBound`, and `CallObligationsPriced.obligations` derives `CallObligations` from it.
 It replaces only `RunDriftReserve`: the other assumptions of `MemberObligations` stay, among them `EarlyJustifiedReadsSource` and the source window reserve.
 `Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_driftBound` takes this form; the other headline theorems keep the assumption.
+It also takes a genesis registry of at most `2^20` validators and a horizon below `2^30` epochs in place of `AnchorRegistryRoom`.
 `runDriftReserve_of_within` in `MarginDrift.lean` splits `RunDriftReserve` into two assumptions on the same runs.
 `RunFallWithin` bounds the falls of the unslashed active balances of any set of honest validators, each counted alone.
 Those falls come from exits already scheduled, consolidations of honest sources, inactivity penalties and downward hysteresis.

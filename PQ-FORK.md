@@ -617,13 +617,37 @@ A slashed flag never clears, so every earlier state of such a run meets it too.
 `RunDriftReserve` and the bounds next to it (`Proofs/ForkChoice/FastConfirmation/MarginDrift.lean`) already had this form.
 The core window bounds `RunUpdateFallWithin` and `RunEffectiveFallWithin` (`CoreWindow.lean`, same folder) now have it too.
 So does `RunUpdateFallUpTo` (`CoreDrift.lean`), which runs up to any epoch and serves no headline theorem yet.
-The fast confirmation theorems need no new premise for this: they already assume that no honest store counts a state where an honest validator is slashed.
+The fast confirmation theorems need no new premise for this: they prove that no honest store counts a state where an honest validator is slashed ([below](#honest-validators-stay-unslashed-in-fast-confirmation)).
 
 The other premises still range over every run.
 `bounded`, `count` and `churns` bound weights, committees and churn, and runs from genesis meet them.
 `PenaltiesWithin` counts only validators unslashed at the end, and `PartialsWithin` counts withdrawals, which a slashing does not pay.
 The bound on credits still covers runs that slash other validators, so it must cover the rewards of their reporters.
 No theorem here gives a number for those rewards.
+
+### Honest validators stay unslashed in fast confirmation
+
+**The fast confirmation headlines no longer assume that honest validators stay unslashed: `Execution.honestCountedStatesUnslashed` proves it** (`HonestUnslashed.lean`, in `Proofs/ForkChoice/FastConfirmation`).
+They assumed it of every state that an honest store counts, at every fork.
+
+```text
+old: HonestCountedStatesUnslashed limit
+new: no honest validator is slashed in the anchor state, and
+     HonestProposersNotNamed limit: no block that an honest store holds after the anchor
+       has a proposer slashing of an honest validator
+```
+
+A block slashes a validator only through a slashing that names it.
+An attester slashing holds two conflicting votes of each validator that it slashes.
+In the network model an honest validator checks each vote against its earlier ones, and no other sender can make up a vote of it (`Execution.isSlashableAttestationData_honest`).
+So no honest validator is in both attestations of an attester slashing in a block held after the anchor.
+It can be in one of them, which does not slash it.
+The anchor block is left out: honest stores start from its state and never process it.
+
+**Proposer slashings stay an assumption, because the network model does not track block signatures.**
+Its messages carry votes as signed statements, and a block says nothing there about who signed it.
+So the model allows a block with two headers that an honest proposer never signed.
+An honest proposer signs one block in a slot, so an honest run meets the assumption as long as nobody forges its signature.
 
 ### The bound on the payment of a withheld block
 
@@ -797,7 +821,11 @@ CallObligationsPriced:         driftBound config J source ≤ shift
 
 `CallObligationsPriced.obligations` gives the first from the second, for each PQ form of the theorem.
 `Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_driftBound` is the mainnet theorem with the second.
-It replaces only this assumption: `EarlyJustifiedReadsSource`, the window reserve and the other obligations of a call stay.
+Among the obligations of a call it replaces only this one: `EarlyJustifiedReadsSource`, the window reserve and the others stay.
+That theorem also derives the anchor's registry room, from a genesis registry of at most `2^20` validators and a horizon below `2^30` epochs.
+It needs no bound on the anchor's epoch: the calls come after it, and honest stores stay within the horizon.
+The two bounds give the room, but the room does not give them.
+A caller that knows only the room uses `CallObligationsPriced.obligations` with the form that takes `room`.
 The second form is sufficient, not necessary: a smaller excess can still meet the reserve.
 
 The bound is the largest over the next four epoch ends. For each it adds:
@@ -1025,7 +1053,7 @@ Four of their premises depend on sizes that are small on minimal:
 - **The target count** (`TargetCountJointBounds`) is needed at each call that confirms a root after the first slot of an epoch. Honest stake has to cover the votes that the rule counts and a third of `pinReserve`. The two uncharged forms take `CallObligationsUncharged` and the smaller `pinReserveUncharged`. Both reserves price core churn at 8,192 ETH a seat, whatever the validators hold.
 - **The drift reserve** (`RunDriftReserve`) is needed at each confirmed root. The margin of its votes has to exceed three times the honest stake that any run from the source can lose in four epochs, plus what the window and the boost can gain.
 - **The window reserve** (`SourceWindowReserveWith`) is needed at each confirmed root. Dishonest stake has to stay within 25% of each window of the block that the proof reads. In a window that holds a whole epoch, half of `coreOmitted` comes off that limit.
-- **The held-head advance** (`HeldHeadAdvanceInputs`) is taken by the two forms without `windowsRead`. No instance is proved for minimal.
+- **The advance of honest heads** (`HonestHeadsAdvance`) is taken by the two forms without `windowsRead`. It is not shown for minimal, where few validators can leave too few candidates.
 
 **In this example the target count fails.**
 **The drift reserve fails there for a window of one slot with 28 core members, if a run from the source can displace one honest member of the source's core.**
@@ -5996,7 +6024,7 @@ Its only readers are the branches of `processEpoch_exists_ok_of_run` before PQ (
 These results took the arm and held only vacuously there:
 - at a PQ state whose next epoch starts a sync period, whose ready stages succeed and whose registry holds such a key: `processEpoch_exists_ok_of_run` and `PqRunInputs.epochInputs` (`Totality/RunStep.lean`), which take `EpochDrawsEnd` of that state, and `ChainHolds.advanceSlotAcross_exists_ok` (`Totality/ChainHolds.lean`), which takes it at an epoch end;
 - on runs through the upgrade that reach such an end: `ChainHolds.processSlotsAcross_exists_ok`, `processSlotsAcross_exists_ok_of_chain` and `processSlotsAcross_exists_ok_of_chain_pqMainnet` (`Totality/ChainRun.lean`), which take `DrawsEnd`;
-- through `DrawsEnd.of_candidates`, `HeldHeadAdvanceInputs.advance` and the PQ fast-confirmation headlines that take `heldAdvance`, for horizons with such an end after a held state.
+- through `DrawsEnd.of_candidates`, `HeldHeadAdvanceInputs.advance` and the PQ fast-confirmation headlines that then took `heldAdvance`, for horizons with such an end after a held state.
 
 `advanceSlotsAcross_exists_ok_of_run`, `processSlotsAcross_exists_ok_of_run`, `processSlotsAcross_exists_ok_mainnet` (`Totality/Run.lean`) and `processSlotsAcross_exists_ok_of_chain_mainnet` (`Totality/ChainRun.lean`) also take `DrawsEnd`.
 Their premise `EpochsBeforePq` keeps every epoch end of the run before PQ, so the arm never bound them.
@@ -6054,7 +6082,7 @@ The new field asks less: it drops the arm before PQ, the key arm and the upgrade
 `HeldHeadAdvanceInputs.advance` derives them, so its statement does not change.
 `EpochDrawsEndOfCandidates.of_pq` (new) refutes the arm before PQ and the key arm from `.pq ≤ fork`.
 No upgrade is due before the next fork, which the horizon precedes, so the upgrade arm says nothing.
-The readers of the structure (`shufflingSourcesAdvance`, `receiverCommitteeWindowsRead`, `nearWindowCounts` and the `heldAdvance` headlines) do not change.
+The readers of the structure do not change.
 
 The other sites that assume the end of these draws ask more, so the field does not reuse them.
 `ProposersDrawEnd` (`Totality/ProposerLookahead.lean`) and `EpochDraws.proposersPq` and `ptcPq` ask it for any list, the empty one included, and without the bounds of the draw.
@@ -6685,14 +6713,14 @@ new: fork < .pq → StaleHeadVotersInWindow (e := e) limit
   Take a PQ anchor at an epoch boundary and a `parent` at slot `anchorBlock.slot - 2`: the old premise demands a committee at slot `anchorBlock.slot - 1`, before the history of the anchor.
   That is a premise stronger than the proof needs, not a reachable failure.
   The one reader, `segmentMembers_cover`, applies both to a parent that the caller's store holds, and a held block is at or after the anchor block (`Store.Reachable.anchorSlot_le`).
-  The premises still leave `parentRoot` and `parent` unrelated, as the two definitions do.
+  These premises still left `parentRoot` and `parent` unrelated; they are [linked now](#honest-heads-need-to-advance-through-two-epochs-only).
 - **`stale` is asked only before PQ.**
   Its one reader, `Execution.honestTargetVotes_of_jointBounds`, takes `fork < .pq → StaleHeadVotersInWindow …`, and `walk_inputs` passed it `fun _ => ctx.stale`.
   From PQ the premise was asked and never read.
 
 The PQ headline and its two corollaries take `windowsRead` and `counts` in the new form, without the fork gate, and take no `stale`.
-[L3 later replaced `windowsRead` there](#the-receivers-committee-window-read-is-proved-from-the-held-head-advance).
-Before PQ no statement changes: `Execution.confirmedWalk_end_on_honest_heads` and `Execution.confirmedRoot_covers_of_lt_pq` keep theirs, and pass their unrestricted premises to the weaker ones.
+[A premise on honest heads later replaced `windowsRead` there](#honest-heads-need-to-advance-through-two-epochs-only).
+Before PQ no statement changes: `Execution.confirmedWalk_end_on_honest_heads` and `Execution.confirmedRoot_covers_of_lt_pq` kept theirs at that change, and passed their unrestricted premises to the weaker ones.
 
 ### The premises of the PQ headline
 
@@ -6715,8 +6743,8 @@ The premises that were gated on a fork are stated without the gate.
 | ~~`order : ExitChurnOrder config`~~ | the churn quotients and floors are ordered as the exit reserve bound reads them | no longer a premise: only the pin past depth 4 read it | L8(v) (task 338) |
 | ~~`carries : PinUpgradeCarries config .bls g`~~ | at the first PQ state each departure queue that a booking there would read carries at most one churn at `pinCoreTotal` | no longer a premise: false at ordinary churn, so the deep reserve [charges the carry instead](#the-carries-that-pq-inherits-are-charged-not-assumed) (`pinCarryExcess fin`) | L8(v) (tasks 338, 339, 437) |
 | ~~`callerWindows : CallerEpochWindowsRead (e := e) limit`~~ | each caller's window of an epoch reads and covers the epoch's active validators | no longer a premise: [proved](#callerepochwindowsread-is-proved-for-windows-that-the-heads-chain-reaches) by `Execution.callerEpochWindowsRead_of_run` | L2 |
-| `heldAdvance : HeldHeadAdvanceInputs (e := e) start step limits budget epochs lastEpoch horizon limit` | held honest states advance through the epochs up to the horizon; in the `heldAdvance` headlines it replaces `windowsRead`, which [follows from it](#the-receivers-committee-window-read-is-proved-from-the-held-head-advance), and `counts`, which also [follows from it](#the-callers-near-window-counts-are-proved-from-the-held-head-advance); the `_of_windowsRead` forms keep `windowsRead` and `counts` | [open fields](#a-held-head-advances-through-an-epoch-that-no-block-ran-given-a-candidate-floor) | L3, L4, L12, L13 |
-| ~~`voterTotals : CheckpointVoterTotalsRead (e := e) limit`~~ | each honest store reads the fork-choice voters of its justified state, and their total | no longer a premise, in the `heldAdvance` headlines and the `_of_windowsRead` forms: [proved](#checkpointvotertotalsread-is-proved-from-the-run) by `Execution.checkpointVoterTotalsRead` | L5 |
+| `headsAdvance : HonestHeadsAdvance (e := e) horizon limit` | an up-to-date honest node can take its head's state through the next two epochs without blocks; it [gives `windowsRead` and `counts`](#honest-heads-need-to-advance-through-two-epochs-only), which the `_of_windowsRead` forms keep | an assumption on the run; [`HeldHeadAdvanceInputs`](#a-held-head-advances-through-an-epoch-that-no-block-ran-given-a-candidate-floor) implies it | L3, L4, L12, L13 |
+| ~~`voterTotals : CheckpointVoterTotalsRead (e := e) limit`~~ | each honest store reads the fork-choice voters of its justified state, and their total | no longer a premise: [proved](#checkpointvotertotalsread-is-proved-from-the-run) by `Execution.checkpointVoterTotalsRead` | L5 |
 | ~~`supply : CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) limit`~~ | honest justified states bound each weight of the weak-head test | no longer a premise: [follows from `ceiling`](#checkpointheadweightceiling-follows-from-the-stake-ceiling-from-pq) by `CheckpointHeadWeightCeiling.of_stakeCeiling` | L6 |
 | `stakeFits : (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat ≤ 2 * 10 ^ 17` | the attesting sets at the PQ cap hold at most `2 * 10 ^ 17` Gwei; it replaces `ceiling` ([entry](#checkpointstakeceiling-follows-from-the-run-from-pq)) | proved on both (`checkpointStakeFits_mainnet`, `_minimal`) | L7 |
 | `pqFits` | four attesting sets at the PQ cap fit a Gwei value | proved on both presets (`windowVoterStakeFits_mainnet`, `_minimal`) | L1 |
@@ -6748,7 +6776,6 @@ The headlines from PQ do not take four premises of the theorem before Gloas, whi
 They ask for no network setting: `scheduled` gives every one that the form at every preset asks for.
 In place of `DelayFits` they ask for a delay bound: `Δ < 9000` milliseconds on mainnet and `Δ < 4500` on minimal.
 That is the slot duration less the time at which attestations are due from Gloas.
-The parameters of the chain, in `conditions` and `covers` of `HeldHeadAdvanceInputs`, stay a choice of the caller.
 
 ### `CallerEpochWindowsRead` is proved for windows that the head's chain reaches
 
@@ -8883,7 +8910,7 @@ jointDrift_le_ends (PQ, split at or after fin, clean held cores, the branches' c
 ### A held head advances through an epoch that no block ran, given a candidate floor
 
 **Status: new lemmas, cross-family review pending.
-No existing statement changes; L3 later gives the PQ headlines a `heldAdvance` form ([L3](#the-receivers-committee-window-read-is-proved-from-the-held-head-advance)).**
+No existing statement changes; the PQ headlines now read it only through [the advance of honest heads](#honest-heads-need-to-advance-through-two-epochs-only).**
 
 **Only the PQ read runs an epoch transition from a held head.**
 Before PQ, `Store.getSlotCommittee` (`Consensus/ForkChoice/FastConfirmation.lean`) takes the shuffling from the head state, `store.blockState head`, and cuts the committees with that state's seed under the seed lookahead.
@@ -8939,9 +8966,8 @@ A committee count times `SLOTS_PER_EPOCH` is at most the set it cuts (`committee
 **The advance theorem.**
 `HeldHeadAdvanceInputs start step limits budget epochs lastEpoch horizon limit` (`FastConfirmation/HeldHeadAdvance.lean`, new) groups what the chain law `ChainHolds.processSlotsAcross_exists_ok` reads for an advance of a held honest state.
 `HeldHeadAdvanceInputs.advance` proves that such a state advances to the start of each later epoch up to the horizon, within the registry limit, when the horizon precedes the next fork.
-`HeldHeadAdvanceInputs.shufflingSourcesAdvance` gives `ShufflingSourcesAdvance` for any honest store up to the limit: the receiver's read for L3, and the caller's for L4.
-Both infer `limits` from `inputs`, and their conclusions are unchanged.
-The `heldAdvance` headlines take this structure in place of `windowsRead` ([L3](#the-receivers-committee-window-read-is-proved-from-the-held-head-advance)), and drop `counts` through the same theorem ([L4](#the-callers-near-window-counts-are-proved-from-the-held-head-advance)).
+It infers `limits` from `inputs`.
+`HeldHeadAdvanceInputs.honestHeadsAdvance` gives from it [what the headlines assume](#honest-heads-need-to-advance-through-two-epochs-only).
 
 | Field | What it says | How it is discharged |
 |---|---|---|
@@ -8954,9 +8980,9 @@ The `heldAdvance` headlines take this structure in place of `windowsRead` ([L3](
 | `covers` | the step covers the limits of a block | `blockStep_covers_pqMainnet` (`Transition/Totality/ChainRun.lean`) gives `covers` only for `BlockLimits.mainnet`, `BlockStep.pqMainnet`, `RunStart.mainnet startEpoch`, `2 ^ 57` and 1894 epochs, not for an arbitrary `limits` |
 | `conditions : ChainConditions` | the bounds of the chain | on mainnet, `chainConditions_pqMainnet` (`Transition/Totality/ChainRun.lean`) proves it only for `start = RunStart.mainnet startEpoch`, `step = BlockStep.pqMainnet`, `budget = 2 ^ 57`, `epochs = 1894` and `lastEpoch = startEpoch + 1894`, with `startEpoch ≤ 2 ^ 40`; the other fields must then hold at those same parameters. No producer on minimal |
 
-The advance also reads `HeldHeadAdvanceSetting`, which is no premise of a headline.
-The form at every preset takes `projection`, `orbit` and `activationIncrement` as premises of their own, and the mainnet and minimal forms prove them.
-The headline's other premises give the rest: `slashingsNonzero` (from `vector`), `delays`, `params`, `inclusion` (from `delay`), `checksBls` (by definition, since a headline fixes `.bls`), `consensus` (from `pq`), `stores` (from `anchored` and `initial`) and `fresh` (from `anchorHeader` and `anchorSlot`).
+The advance also reads `HeldHeadAdvanceSetting`. The headlines no longer take the advance, so only a caller that derives `HonestHeadsAdvance` from it needs the setting.
+Its fields `projection`, `orbit` and `activationIncrement` hold on mainnet and minimal.
+The premises of a headline give the rest: `slashingsNonzero` (from `vector`), `delays`, `params`, `inclusion` (from `delay`), `checksBls` (by definition, since a headline fixes `.bls`), `consensus` (from `pq`), `stores` (from `anchored` and `initial`) and `fresh` (from `anchorHeader` and `anchorSlot`).
 
 `HeldHeadAdvanceInputs.chainWitness` derives each held state's `ChainWitness`, which the field `chain` assumed before.
 It gives a witness only for a held state within the horizon, while `chain` gave one for every held state; but the epoch clause of `chain` said nothing beyond the horizon, and `advance` reads only states within it.
@@ -9064,7 +9090,7 @@ The bridge starts at the anchor state, not at genesis, for two reasons.
 - `chainConditions_pqMainnet` covers 1894 epochs from the chain's first epoch, so `ChainHolds` counted from genesis has no usable `ChainConditions` at a PQ anchor far from genesis.
 
 So `ChainHolds` at every held state reduces to four inputs: `ChainHolds` at the anchor state, the deposit budget of the store's runs (`Run.DepositBudget`, as before PQ), and the two PQ inputs above.
-The headline supplies the store facts besides them through `HeldHeadAdvanceInputs`; the standalone `…_pqMainnet` still takes `reachable`, `imported` and `fresh`, and derives the absence of a next fork and `consensus` from `.pq ≤ fork`.
+`HeldHeadAdvanceInputs.chainWitness` takes the store facts besides them from `HeldHeadAdvanceSetting`; the standalone `…_pqMainnet` still takes `reachable`, `imported` and `fresh`, and derives the absence of a next fork and `consensus` from `.pq ≤ fork`.
 The signers' bound before PQ (`Run.SignersAtEnds`) holds on every run from a PQ state (`Run.signersAtEnds_of_pq`), so the mainnet PQ form does not take it.
 `PqEpochSupplyOpenAt` is open already ([the PQ run supply bound is open](#the-pq-run-supply-bound-is-open)); `PqEpochsOpen` implies it at the step's epoch orbit term.
 The orbit charge has no producer from the run alone; `Run.pqBlocksCharged_of_floored` gives it under `TotalActiveFloor` after each block ([below](#the-orbit-charge-of-held-runs-follows-from-the-active-floor)).
@@ -9120,67 +9146,45 @@ The independent arithmetic: `√(2^57)` rounds down to 379,625,062, and `2 · 56
 At the range of a `Gwei` total, `2^64 - 1`, the floor bound is 15,762,598,703,136,768 Gwei, 11.3 times the step's bound.
 So the charge needs the chain's budget, not only the range of the total.
 
-### The receiver's committee window read is proved from the held-head advance
+### Honest heads need to advance through two epochs only
 
-Leaf L3 (pq-orbit-swarm task 160) proves the receiver's committee window read from `HeldHeadAdvanceInputs`.
-`HeldHeadAdvanceInputs.receiverCommitteeWindowsRead` (`FastConfirmation/ReceiverWindowsRead.lean`, new) gives it from the structure and from premises that every PQ headline already takes: `forkWindow`, `ringWindow`, `fit`, `slots`, `pre`, `genesis`, `anchored`, `initial`, `anchorSlot`, `bounded`, `room` and `absent`.
-The receiver's window ends at the slot before its current slot, so its last epoch is at most the receiver's store epoch, which `bounded` keeps within the horizon.
-`HeldHeadAdvanceInputs.shufflingSourcesAdvance` then advances each shuffling source of the window.
-`Store.Reachable.getCommitteesBetweenSlots_exists_of_pq` reads the window from those advances, the anchor's ring and well-formed sets (the run to the anchor starts before PQ), and the held registries within the limit (`room` and `bounded`).
-
-**Two forms of each PQ headline.**
-The theorems that took `windowsRead` keep it, under new names:
-`Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead`, `…_pq_mainnet_of_windowsRead` and `…_pq_minimal_of_windowsRead`.
-Their statements are the earlier ones word for word.
-The names `Execution.confirmedWalk_end_on_honest_heads_pq`, `…_pq_mainnet` and `…_pq_minimal` now carry the `heldAdvance` form.
-Each is the `windowsRead` form applied to `receiverCommitteeWindowsRead`, so the conclusions are the same.
+**The headlines from PQ now assume one thing about empty epochs: an up-to-date honest node can take its head's state through the next two epochs without blocks** (`HonestHeadsAdvance`, in `FastConfirmation/HonestHeadsAdvance.lean`).
+Before, they took `HeldHeadAdvanceInputs`: named conditions on every state that an honest store holds, for every epoch up to the horizon.
 
 ```text
-_of_windowsRead (the earlier statement):
-     (windowsRead : ∀ parentRoot parent n, anchorBlock.slot ≤ parent.slot →
-       ReceiverCommitteeWindowsRead (e := e) parentRoot parent n limit)
-heldAdvance form, in its place:
-     {start : RunStart} {step : BlockStep} {limits : BlockLimits} {budget epochs lastEpoch : ℕ}
-     (heldAdvance : HeldHeadAdvanceInputs (e := e) start step limits budget epochs lastEpoch horizon
-       limit)
+old: HeldHeadAdvanceInputs start step limits budget epochs lastEpoch horizon limit
+     and, at every preset, projection, orbit and activationIncrement
+new: HonestHeadsAdvance horizon limit
 ```
 
-**The net cost.**
-Under the headline's other premises, `heldAdvance` implies the old read, so the old read is no stronger; whether it is strictly weaker is unknown.
-So the `windowsRead` forms stay public, and a caller picks either.
-All three `heldAdvance` headlines need the open fields `floor`, `draws`, `anchorChain`, `depositBudget`, `charged` and `epochsOpen`.
-When L3 was reviewed, the chain part was one field, `chain`: a `ChainWitness` for each held state plus `PqEpochsOpen` for it.
-The bridge above replaced it with `anchorChain`, `depositBudget` and `charged`, and `epochsOpen` now asks `PqEpochsOpen` of every witness of a held state.
-All forms also need the chain parameters `conditions` and `covers`, and the generic form needs `projection`, `orbit` and `activationIncrement`.
-The mainnet and minimal forms prove those three.
-`conditions` has a mainnet producer only for one choice of the chain parameters, and none on minimal ([the field table above](#a-held-head-advances-through-an-epoch-that-no-block-ran-given-a-candidate-floor)).
-The `heldAdvance` headlines no longer take `counts` ([L4, below](#the-callers-near-window-counts-are-proved-from-the-held-head-advance)); they still take the held stake floors `enough` and `terminal`, and the candidate floor bounds the candidates at the epoch ends of held states, not those stake floors.
-No counterexample to the old read was found.
-The call invariant and `StepCtx` keep the hypothesis `windowsRead`; only the `heldAdvance` headlines discharge it.
+`HeldHeadAdvanceInputs.honestHeadsAdvance` proves that the old premise implies the new one, so no run is lost.
+The new premise assumes the outcome, where the old one named conditions that give it.
+It fails only if an epoch transition from an honest head fails: too few candidates, a draw that does not end, or an overflow.
 
-### The caller's near-window counts are proved from the held-head advance
+**Why the head alone, and why two epochs.**
+The proof reads the committees of two windows: that of a receiver after a parent (`ReceiverCommitteeWindowsRead`), and that of the caller for each such receiver (`NearWindowCounts`).
+The committees of a slot come from the state of the head's ancestor at the slot, processed to the start of the slot's epoch.
 
-Leaf L4 (pq-orbit-swarm task 161) removes the premise `counts` from the `heldAdvance` headlines `Execution.confirmedWalk_end_on_honest_heads_pq`, `…_pq_mainnet` and `…_pq_minimal`.
-It adds no premise: the proof reads `heldAdvance`, which these headlines take since L3.
-The conclusions do not change.
-The `_of_windowsRead` forms keep `counts`, with their earlier statements.
+- If that ancestor is below the head, a held block above the slot already ran those empty slots (`Store.ForwardReachableWith.source_advances_of_child`).
+- If it is the head itself, the premise gives the advance. Each window ends before the receiver's current slot, at most two epochs after the parent, and the parent is at or below the head.
+
+`HonestHeadsAdvance.receiverCommitteeWindowsRead` and `HonestHeadsAdvance.callerWindowCounts` prove both reads.
+The registry of the advanced state stays within its limit by the anchor's `room`.
+
+**Two premises of the `_of_windowsRead` forms had to ask less first.**
+They bound the root and the block of the parent independently, so they also spoke of a block value that nobody holds, many epochs after the head.
+A head would then have to advance through all those epochs.
 
 ```text
-old: (counts : ∀ parentRoot parent n callerHead, anchorBlock.slot ≤ parent.slot →
-       NearWindowCounts (e := e) parentRoot parent u n callerHead limit)
-new: (no premise)
+ReceiverCommitteeWindowsRead, windowsRead:
+  new: the receiver's store holds the parent at its root
+counts:
+  old: for all roots, parents, calls and heads of the caller, NearWindowCounts
+  new: CallerWindowCounts u limit: the same at each call where the caller is up to date,
+       for its own head and a parent that its store holds below that head
 ```
 
-`HeldHeadAdvanceInputs.nearWindowCounts` (`FastConfirmation/CallerSourcesAdvance.lean`, new) proves the old premise from the structure, `forkWindow`, `bounded` and `caller`.
-It proves it for every parent, without the bound `anchorBlock.slot ≤ parent.slot`, and for every call and head of the caller.
-`NearWindowCounts` asks that the caller's shuffling sources advance through the window of each near receiver, `parent.slot + 1 .. current − 1`.
-It asks this for receivers at times from the call up to the limit.
-That window ends before the receiver's current slot, so its last epoch is at most the receiver's store epoch, which `bounded` keeps within the horizon.
-The caller's store at the call is honest and held at a time up to the limit.
-So `HeldHeadAdvanceInputs.shufflingSourcesAdvance` advances each of its sources through the window.
-Each `heldAdvance` headline passes this term to its `_of_windowsRead` form in place of `counts`.
-
-The call invariant and `StepCtx` keep the hypothesis `counts`; only the `heldAdvance` headlines discharge it.
+The new premises follow from the old ones, and the call invariant takes them too.
 
 ### The PQ headline takes no premise on the upgrade epoch
 
@@ -10836,8 +10840,8 @@ These transition laws change statement at PQ (R3, `work/fradamt/pq-ring-r718`; R
   - `NewlyActiveVotersInHeadWindow`: the PQ case "its attester record starts at the target" becomes "it joined the attesting set at the target": active at the target in the target state, and not active there at the epoch `previous` with `previous + 1 = target`, as in `active_or_newlyActive_of_voteOrigin`.
   - `LateMargin` gains the store and counts the voters of `store.forkChoiceBalances config state`, following L0's DutySupport move. Before PQ that read is the unslashed active list, so the pre-PQ statement keeps its meaning.
   - `WindowMarginDriftNear` counts the voters of the receiver store's `forkChoiceBalances` in each state (below). Before PQ that read is the unslashed active list, so the pre-PQ statement keeps its meaning.
-  - **Proved from the held-head advance (L3), after it was accepted as open (public tracking: pq-orbit-swarm task 160; proved in EthLib PR 32):** `ReceiverCommitteeWindowsRead`, from PQ the honest receivers' committee windows read (HistoricalCoverage, on R3's threading head).
-    `HeldHeadAdvanceInputs.receiverCommitteeWindowsRead` now produces it ([L3](#the-receivers-committee-window-read-is-proved-from-the-held-head-advance)), and only the `heldAdvance` headlines discharge it that way.
+  - **Proved from the advance of honest heads (L3), after it was accepted as open (public tracking: pq-orbit-swarm task 160; proved in EthLib PR 32):** `ReceiverCommitteeWindowsRead`, from PQ the honest receivers' committee windows read (HistoricalCoverage, on R3's threading head).
+    `HonestHeadsAdvance.receiverCommitteeWindowsRead` now produces it ([entry](#honest-heads-need-to-advance-through-two-epochs-only)).
     Then the planned route was PQ `processSlots`/`processEpoch` totality on the shuffling sources, whose sets RingStore holds.
     The upgrade half of that totality is proved on runs: `upgradeToPq_exists_ok_of_run_draws`, under the named premise `PqUpgradeDrawsEnd`.
   - `8b789c219` narrows `ReceiverCommitteeWindowsRead parentRoot parent call time` to up-to-date honest receivers at times from the call to `time`; `9df41800e` reads it only in the near branch. The receiver's head must descend from the parent, its store epoch must be at most the parent's epoch plus two, and the window must be the one after the parent, `parent.slot + 1 .. current − 1`. The shorter window `.. block.slot − 1` follows by reading each slot of the long window. The read is used only in the near branch. Before PQ, `getCommitteesBetweenSlots_exists` gives it from the held head state. `StepCtx`/`callInvariant_*` quantify the narrowed read over parents and calls.
@@ -10867,14 +10871,10 @@ These transition laws change statement at PQ (R3, `work/fradamt/pq-ring-r718`; R
     - `Store.getSlotCommittee_exists_of_source`: a slot reads in a shuffling source that holds its epoch's set, with well formed sets, a registry within the limit, and a fitting seed. This is `getBeaconCommittee_exists`, which holds at every fork.
     - `Store.Reachable.getCommitteesBetweenSlots_exists_of_pq`: a reachable store reads every window of a known head from the anchor's slot on. Each block state holds its ring window and well formed sets (RingStore, AttestingSetsHold), and `RingHolds.of_processSlots` and `AttestingSetsWellFormed.of_processSlots` carry both to a processed source.
     - **Statement change:** `source_surplus_or_historical_evidence_with` takes `pqWindows` (the committee windows fit) and `callerAdvances` from PQ. `RingWindow.seedRoom` supplies the lookahead bound. The run from genesis supplies the anchor's ring and well-formed sets.
-    - **Proved from the held-head advance:** `callerAdvances : ShufflingSourcesAdvance`, that each behind shuffling source processes to its epoch's start within the registry limit.
-      This entry listed it as open, narrower; it is no longer open.
-      `HeldHeadAdvanceInputs.shufflingSourcesAdvance` (`FastConfirmation/HeldHeadAdvance.lean`) proves it from PQ, given `forkWindow`.
-      It covers an honest store held at a time up to the limit, on a window whose last epoch is within the horizon.
-      `HeldHeadAdvanceInputs.nearWindowCounts` gives the caller's `NearWindowCounts` from it (L4), and `HeldHeadAdvanceInputs.receiverCommitteeWindowsRead` gives the receiver's `ReceiverCommitteeWindowsRead` (L3).
-      Only the `heldAdvance` headlines discharge them.
+    - **Proved from the advance of honest heads:** `callerAdvances : ShufflingSourcesAdvance`, that each behind shuffling source processes to its epoch's start within the registry limit.
+      `HonestHeadsAdvance.shufflingSourcesAdvance` proves it from PQ, for the head of an honest store and a window that ends at most two epochs after a block at or below it ([entry](#honest-heads-need-to-advance-through-two-epochs-only)).
       The `_of_windowsRead` forms and the `callInvariant_*` theorems keep `windowsRead` and `counts` as hypotheses, through `StepCtx`.
-      What stays open are the open fields of `HeldHeadAdvanceInputs`: `floor`, `draws`, `anchorChain`, `depositBudget`, `charged` and `epochsOpen` ([the held-head advance](#a-held-head-advances-through-an-epoch-that-no-block-ran-given-a-candidate-floor)).
+      What stays open is `HonestHeadsAdvance`; `HeldHeadAdvanceInputs` implies it, with its open fields ([the held-head advance](#a-held-head-advances-through-an-epoch-that-no-block-ran-given-a-candidate-floor)).
       So is `conditions`, which `chainConditions_pqMainnet` proves only on mainnet for 1894 epochs from the chain's start.
       The route this entry planned, R1's `processEpoch_exists_ok_of_run` (8062e9aa8) under a store-level run bound, is superseded.
       The advance reads the chain law `ChainHolds.processSlotsAcross_exists_ok` at each held state's chain witness instead.
@@ -10900,7 +10900,7 @@ These transition laws change statement at PQ (R3, `work/fradamt/pq-ring-r718`; R
     - With the guard, `last + 1 = first + SLOTS_PER_EPOCH`, so the window is the whole epoch. A one-slot window occurs only when an epoch has one slot.
     - Reading needs each slot's shuffling source processed with `.bls` to the epoch start.
       This entry called that the totality gap of R3's `ReceiverCommitteeWindowsRead`.
-      That read is now produced from the held-head advance ([L3](#the-receivers-committee-window-read-is-proved-from-the-held-head-advance)).
+      That read is now produced from the advance of honest heads ([entry](#honest-heads-need-to-advance-through-two-epochs-only)).
       Coverage is proved by `Store.ForwardReachableWith.mem_getCommitteesBetweenSlots_of_active_of_pq` (`FastConfirmation/EpochWindowCoverage.lean`). It takes a store reached with `.bls` checks from an anchor state that holds its ring, `RingWindow` and a ring of mixes longer than the minimum lookahead plus two. Then a successful read of the whole window holds every validator that the head state lists as active in the epoch. `Execution.callerEpochWindowsRead_of_run` proves the read when the head descends from a block of the epoch.
     - Before PQ it is vacuous, and `duty_of_active` reads the window from the head state as before.
     - **Anchor guard.** The premise also takes `anchorBlock.slot ≤ first`, before `.pq ≤ fork`.
@@ -11539,7 +11539,7 @@ This summary repeats, in short, what the entries below record; each item links t
 | `covered` (block credits) | bounds the leavers of a boundary; read by the band row's `leavers` ([entry](#within-a-pq-epoch-a-balance-stays-within-the-band-plus-the-block-credits)) | open; pending row (discharge (a1) by `Run.leaverStake_le`, which keeps the block credit constant and carries the leavers' gains as a separate run sum) | pending |
 | `attestingTotal` | at most `2^14 · 2048` ETH of attesting balance; booked part at most 2,560 ETH per epoch | discharged by `RecordsWellFormed.counted`, through `getTotalActiveBalance_le_of_wellFormed`; pending row `work/caspar/pq-unit3-seating` | comes with the `seating_le` review |
 | `chained = false` (no chained consolidations) | a behaviour premise, not a protocol fact: no booking whose source has a consolidation pending into it ([entry](#the-reserve-potential-pays-the-reserve-issuance-of-a-run)) | open by design; the main bound (`chained = true`) does without it | proposed corollary |
-| **The open premises of the PQ fast-confirmation headline** (`Execution.confirmedWalk_end_on_honest_heads_pq`) | the open fields of `HeldHeadAdvanceInputs` are named premises that no theorem derives from PQ ([entry](#the-premises-of-the-pq-headline)); `ReceiverCommitteeWindowsRead` ([L3](#the-receivers-committee-window-read-is-proved-from-the-held-head-advance)) and `NearWindowCounts` ([L4](#the-callers-near-window-counts-are-proved-from-the-held-head-advance)) follow from `HeldHeadAdvanceInputs`, and the `_of_windowsRead` forms keep both as premises; `QuorumDriftWithin` follows from the run, given `delays` ([entry](#quorumdriftwithin-has-a-producer-from-pq)); `PinBalanceDriftWithin`, which also pays the ledger bridge, follows from the run (`PinMove.pinBalanceDriftWithin_of_pq`, [entry](#the-call-pays-for-what-balances-can-move)); `CheckpointStakeCeiling` follows from the run ([entry](#checkpointstakeceiling-follows-from-the-run-from-pq)), and `CheckpointHeadWeightCeiling` from `CheckpointStakeCeiling` ([entry](#checkpointheadweightceiling-follows-from-the-stake-ceiling-from-pq)); `CallerEpochWindowsRead` is proved ([entry](#callerepochwindowsread-is-proved-for-windows-that-the-heads-chain-reaches)), and so is `CheckpointVoterTotalsRead` ([entry](#checkpointvotertotalsread-is-proved-from-the-run)); `PinCoreLedgerLaw` is proved ([entry](#pincoreledgerlaw-holds-at-update-input-prices-and-the-balance-premise-carries-the-ledger-bridge)), and so is `PinExitEnvelopeLaw` ([entry](#the-split-cores-scheduled-exits)) | open; the open fields of `HeldHeadAdvanceInputs` | cross-family review pending |
+| **The open premises of the PQ fast-confirmation headline** (`Execution.confirmedWalk_end_on_honest_heads_pq`) | `HonestHeadsAdvance` is a named premise that no theorem derives from PQ ([entry](#the-premises-of-the-pq-headline)); `ReceiverCommitteeWindowsRead` and `CallerWindowCounts` [follow from it](#honest-heads-need-to-advance-through-two-epochs-only), and the `_of_windowsRead` forms take `ReceiverCommitteeWindowsRead` and `CallerWindowCounts` as premises; `QuorumDriftWithin` follows from the run, given `delays` ([entry](#quorumdriftwithin-has-a-producer-from-pq)); `PinBalanceDriftWithin`, which also pays the ledger bridge, follows from the run (`PinMove.pinBalanceDriftWithin_of_pq`, [entry](#the-call-pays-for-what-balances-can-move)); `CheckpointStakeCeiling` follows from the run ([entry](#checkpointstakeceiling-follows-from-the-run-from-pq)), and `CheckpointHeadWeightCeiling` from `CheckpointStakeCeiling` ([entry](#checkpointheadweightceiling-follows-from-the-stake-ceiling-from-pq)); `CallerEpochWindowsRead` is proved ([entry](#callerepochwindowsread-is-proved-for-windows-that-the-heads-chain-reaches)), and so is `CheckpointVoterTotalsRead` ([entry](#checkpointvotertotalsread-is-proved-from-the-run)); `PinCoreLedgerLaw` is proved ([entry](#pincoreledgerlaw-holds-at-update-input-prices-and-the-balance-premise-carries-the-ledger-bridge)), and so is `PinExitEnvelopeLaw` ([entry](#the-split-cores-scheduled-exits)) | open; `HonestHeadsAdvance` | cross-family review pending |
 | **`CallerEpochWindowsRead`: proved from PQ on a narrowed form** (`StepCtx.callerWindows`, [entry](#callerepochwindowsread-is-proved-for-windows-that-the-heads-chain-reaches)) | From PQ the caller reads the complete epoch at the start of the next epoch and covers every active validator listed by its head state, for windows that start at or after the anchor block's slot. At a PQ anchor after epoch zero, if the caller's head, head state and current-slot reads succeed at its initial boundary, the preceding epoch's window cannot read (a checked Lean control). Below the anchor's slot the ancestor walk throws, and the anchor is the only head that the anchor store returns. So the read of any window that ends below the anchor fails. A reversed window would force an empty active set ([`CallerEpochWindowsRead.active_eq_nil_of_reversed`](https://github.com/ethlabs-org/EthLib/blob/a41ecc84b53a62038cdb3feca946dbe39f8b30a8/EthLib/Consensus/Proofs/ForkChoice/FastConfirmation/HistoricalCoverage.lean#L600-L620)). An ordered prefix also need not cover the epoch. With 32 attesters and one committee in each of 32 slots, the first slot holds one attester. | Vacuous before PQ. From PQ, `Execution.callerEpochWindowsRead_of_run` proves the read and the coverage when the head descends from a block of the window's epoch; without that block the read can fail ([entry](#callerepochwindowsread-is-proved-for-windows-that-the-heads-chain-reaches)). | cross-family review ACCEPT-WITH-CHANGE (GPT), changes applied |
 | **PQ run rewards fit: proved for the mainnet chain** (`PqRunInputs.fit`, `PqEpochOpen.fit`) | The generic PQ reader takes `RewardsFitRoot` with zero slack. At the 8192 ETH cap and `2^57` Gwei budget, the target flag bounds all three numerators by `5,174,854,504,415,232 < 2^64`. | `rewardsFitRoot_pqChainMainnet` proves the fit at the chain's starting score of zero; the horizon bounds later scores. Other epoch-end assumptions remain. | record not public; upheld by item 22 of the cross-family verdicts on pq-orbit-swarm task 367 |
 | **PQ run supply bound: both halves proved on chains from open inputs** (`pqSupply`/`pqRewards`, and `PqEpochSupplyOpen` on chains) | from PQ an epoch raises the supply and the potential by at most `epochIssuanceBeforeAltair budget + epochOrbit`; `processEpoch_supply_le_pq` and `sharedPotential_le_of_head_pq` prove them from `PqEpochSupplyInputs` ([entry](#the-pq-run-supply-bound-is-open)) | the inputs open | cross-family review ACCEPT-WITH-CHANGE (record not public; upheld by item 23 of the cross-family verdicts on pq-orbit-swarm task 367); the supply half on chains is reviewed at `c64d57ac7`; one finding (pq-orbit-swarm task 127), fixed in its entry |

@@ -1690,9 +1690,8 @@ structure StepCtx {g : ForkedBeaconState preset}
   --
   -- an open premise on the run (PQ-FORK), vacuous before PQ.
   callerWindows : CallerEpochWindowsRead (e := e) limit
-  -- The counts are asked only for a parent at or after the slot of the anchor block.
-  counts : .pq ≤ fork → ∀ parentRoot parent n callerHead, anchorBlock.slot ≤ parent.slot →
-    NearWindowCounts (e := e) parentRoot parent u n callerHead limit
+  -- From PQ the caller's head advances through the near receivers' windows, an open assumption.
+  counts : .pq ≤ fork → CallerWindowCounts (e := e) u limit
   half : 2 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat ≤ 100
   maxAligned : MaxEffectiveBalancesAligned preset
   -- The alignment of the Izar maximum and the increment bound, empty before Izar.
@@ -2534,7 +2533,9 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
   rcases (Execution.honestHeadsCover_of_viableAt
       (room := ctx.room) (ringWindow := ctx.ringWindow)
       (windowsRead := fun gloas => (ctx.windowsRead gloas _ _ _ parentAbove).mono hT)
-      (counts := fun pq => (ctx.counts pq _ _ _ _ parentAbove).mono hT)
+      (counts := fun pq =>
+        (ctx.counts pq _ _ n head nBound upToDate headOk parentHeld
+          (by rw [Store.isAncestor_getHead_root headOk]; exact callerDescends)).mono hT)
       ctx.minLookahead maxLookahead ctx.ring ctx.half
       (fun v hv s c d a b early le => ctx.votes v hv s c d a b early (le.trans hT))
       ⟨ctx.sync, ctx.slots, fun v hv w hw n k le => ctx.admitted v hv w hw n k (le.trans hT),

@@ -129,7 +129,7 @@ def ChainWitness (config : Config) (start : RunStart) (step : BlockStep)
 
 /-- What an advance of a held honest state reads of the setting: preset, configuration and anchor.
 
-Each field follows from the other premises of the headlines that take `HeldHeadAdvanceInputs`. -/
+On mainnet and minimal each field follows from the premises of the fast confirmation headlines. -/
 structure HeldHeadAdvanceSetting : Prop where
   /-- The state type has a lawful SSZ projection at every fork, as on mainnet and minimal. -/
   projection : ∀ fork, Serialization.Ssz.LawfulSszProjection (BeaconState preset fork)
@@ -160,7 +160,7 @@ structure HeldHeadAdvanceSetting : Prop where
 
 /-- **From PQ, what an advance of a held honest state through the epochs up to the horizon reads.**
 
-`HeldHeadAdvanceSetting` holds what the other premises of a headline give.
+`HeldHeadAdvanceSetting` holds the facts of the preset, the configuration and the anchor.
 
 Each field is an input of `ChainHolds.processSlotsAcross_exists_ok` or of `DrawsEnd.of_candidates`.
 
@@ -487,43 +487,5 @@ theorem HeldHeadAdvanceInputs.advance {start : RunStart} {step : BlockStep}
         simp [getCurrentEpoch, computeEpochAtSlot, UInt64.toNat_div, shuffledSlot, startEpochEq]
       omega
     exact afterHolds.bounded.size_le.trans (afterHolds.run conditions counted).load.1
-
-/-- **From PQ, each shuffling source of an honest store's window advances to its epoch.**
-
-The store is held at a time up to the limit, and the window ends in an epoch up to the horizon.
-
-This is the receiver read's `ShufflingSourcesAdvance`, and the caller's for `NearWindowCounts`. -/
-theorem HeldHeadAdvanceInputs.shufflingSourcesAdvance {start : RunStart} {step : BlockStep}
-    {limits : BlockLimits} {budget epochs lastEpoch : Nat} {horizon : Epoch} {limit : Nat}
-    -- The inputs of an advance through the epochs up to the horizon hold.
-    (inputs : HeldHeadAdvanceInputs (e := e) start step limits budget epochs lastEpoch horizon
-      limit)
-    -- The preset, the configuration and the anchor meet what the advance reads of them.
-    (setting : HeldHeadAdvanceSetting (e := e))
-    -- The horizon is before the first epoch of the next consensus fork, if there is one.
-    (forkWindow : ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat)
-    -- The fork is PQ or later, and the validator `w` is honest.
-    (pq : .pq ≤ fork) {w : ValidatorIndex} (member : w ∈ J) {k : Nat}
-    -- Event `k` happens by the time `limit`.
-    (time : (e.world k).time ≤ limit) {head : Root} {first last : Slot}
-    -- The epoch of the last slot is at most the horizon.
-    (inHorizon : computeEpochAtSlot preset last ≤ horizon) :
-    -- In the store of `w`, the states behind the slots of the window advance to their epochs.
-    ((e.world k).state w).ShufflingSourcesAdvance config head first last := by
-  intro slot _ high ancestor source startSlot _ sourceOk behind startOk
-  have found : ((e.world k).state w).blockStates[ancestor.root]? = some source := by
-    unfold Store.blockState at sourceOk
-    split at sourceOk
-    · rename_i read
-      simp only [pure, Except.pure, Except.ok.injEq] at sourceOk
-      rw [read, sourceOk]
-    · cases sourceOk
-  refine inputs.advance setting forkWindow pq ⟨w, member, k, time, ancestor.root, found⟩ behind
-    ?_ startOk
-  -- The slot's epoch is at most the epoch of the window's end.
-  refine UInt64.le_trans ?_ inHorizon
-  rw [UInt64.le_iff_toNat_le]
-  simp only [computeEpochAtSlot, UInt64.toNat_div]
-  exact Nat.div_le_div_right (UInt64.le_iff_toNat_le.mp high)
 
 end EthLib.Consensus.Models.Network

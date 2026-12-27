@@ -5,9 +5,9 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinBalanceDrif
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJustifiedPq
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinCarriesDrain
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ExitReserveBound
-public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ReceiverWindowsRead
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HonestUnslashed
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HonestHeadsAdvance
 import EthLib.Consensus.Proofs.ForkChoice.AnchorRegistryRoomRun
-import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CallerSourcesAdvance
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CallerWindows
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreExitEnvelope
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinBranchDrift
@@ -166,8 +166,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads [DecidablePred (· ∈ J)]
     (roots : HeldBlockStateRootsNonzero (e := e) limit)
     -- By the limit, no honest store holds the parent of the anchor block.
     (absent : AnchorParentAbsent (e := e) limit)
-    -- By the limit, no honest validator is slashed in a counted state.
-    (unslashed : HonestCountedStatesUnslashed (e := e) limit)
+    -- An assumption on the anchor: no honest validator is slashed in its state.
+    (clean : ∀ v ∈ J, (slashedFlagAt anchorState v.toNat).getD false = false)
+    -- An assumption on the run: no held block has a proposer slashing of an honest validator.
+    (proposers : HonestProposersNotNamed (e := e) limit)
     -- Each honest checkpoint state read by the limit has active stake at most 2·10^17 Gwei.
     (ceiling : CheckpointStakeCeiling (e := e) (2 * 10 ^ 17) limit)
     -- The proposer score fits in 64 bits for every active stake up to 2·10^17 Gwei.
@@ -238,6 +240,9 @@ theorem Execution.confirmedWalk_end_on_honest_heads [DecidablePred (· ∈ J)]
       CrossStoreJustifiedEvidence (e := e) pre limit ∨
         -- Or an honest finality conflicts with a held state's justification, with evidence.
         HeldStateFinalityEvidence (e := e) pre limit := by
+  -- No honest validator is slashed in a state that an honest store counts.
+  have unslashed : HonestCountedStatesUnslashed (e := e) limit :=
+    e.honestCountedStatesUnslashed slots anchored initial clean proposers
   -- A receiver after the limit is not asked about, so a late following slot is vacuous.
   by_cases late : limit < following.toNat
   · exact .inl fun _ _ _ _ low high _ _ => absurd (low.trans high) (Nat.not_le_of_lt late)
@@ -256,7 +261,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads [DecidablePred (· ∈ J)]
       (pre.registrationsPossessed_of_uncrossed (.of_lt_izar before)) rfl anchorGenesis sync slots
       minLookahead exitWindow ring roomAt weights supply (fun pq => absurd pq notPq)
       -- The receivers' windows are asked for only from PQ.
-      (fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ pq => absurd pq notPq)
+      (fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ pq => absurd pq notPq)
       (callerEpochWindowsRead_of_lt beforePq) (fun pq => absurd pq notPq) admitted half long
       maxAligned (fun izar => absurd izar notIzar) votes fits prompt windows
       fit anchored anchorSlot anchorBoundary initial rfl increment bounded roots unslashed ceiling
@@ -372,8 +377,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_of_genesisRoom [DecidablePre
     (roots : HeldBlockStateRootsNonzero (e := e) limit)
     -- By the limit, no honest store holds the parent of the anchor block.
     (absent : AnchorParentAbsent (e := e) limit)
-    -- By the limit, no honest validator is slashed in a counted state.
-    (unslashed : HonestCountedStatesUnslashed (e := e) limit)
+    -- An assumption on the anchor: no honest validator is slashed in its state.
+    (clean : ∀ v ∈ J, (slashedFlagAt anchorState v.toNat).getD false = false)
+    -- An assumption on the run: no held block has a proposer slashing of an honest validator.
+    (proposers : HonestProposersNotNamed (e := e) limit)
     -- Each honest checkpoint state read by the limit has active stake at most 2·10^17 Gwei.
     (ceiling : CheckpointStakeCeiling (e := e) (2 * 10 ^ 17) limit)
     -- The proposer score fits in 64 bits for every active stake up to 2·10^17 Gwei.
@@ -452,7 +459,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_of_genesisRoom [DecidablePre
     before pre genesis anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader
     anchorZero sync slots fits admitted votes prompt windows fit minLookahead exitWindow ring
     weights supply long parameters half maxAligned increment band delay withdrawDelay caps
-    activation forkWindow bounded roots absent unslashed ceiling scoreFits enough terminal pinned
+    activation forkWindow bounded roots absent clean proposers ceiling scoreFits enough terminal
+    pinned
     pinOrGuard byzantine included stale reference caller confirmationEpoch anchorEpochBefore
     upToDate atSlots calls obligations slotOk nextOk followingOk
 
@@ -573,7 +581,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
     (room : AnchorRegistryRoom preset anchorState horizon)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
-    (unslashed : HonestCountedStatesUnslashed (e := e) limit)
+    -- An assumption on the anchor: no honest validator is slashed in its state.
+    (clean : ∀ v ∈ J, (slashedFlagAt anchorState v.toNat).getD false = false)
+    -- An assumption on the run: no held block has a proposer slashing of an honest validator.
+    (proposers : HonestProposersNotNamed (e := e) limit)
     -- The attesting sets at the PQ cap hold at most this stake, as on mainnet and minimal.
     --
     -- With the run it bounds the active stake of honest checkpoint states.
@@ -598,11 +609,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
     (reference : ∃ x ∈ J, ∃ m, ∃ ref finish : Slot, limit ≤ T m ∧ Ready m x ∧
       (S m x).getCurrentSlot config = .ok ref ∧ subChecked ref 1 = .ok finish)
     {u : ValidatorIndex} (caller : u ∈ J)
-    -- An assumption on the run: the caller's shuffling sources advance through each near window.
-    --
-    -- It is asked only for a parent at or after the slot of the anchor block.
-    (counts : ∀ parentRoot parent n callerHead, anchorBlock.slot ≤ parent.slot →
-      NearWindowCounts (e := e) parentRoot parent u n callerHead limit)
+    -- An assumption on the run: the caller's head advances through each near receiver's window.
+    (counts : CallerWindowCounts (e := e) u limit)
     {events : List ℕ} {firstSlot : Slot}
     -- An assumption on the run: the first slot's epoch is after the epoch of the anchor state.
     (anchorEpochBefore : getCurrentEpoch anchorState < computeEpochAtSlot preset firstSlot)
@@ -659,6 +667,9 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
     exact fun source ⟨history⟩ => PinMove.runCoreOmittedWithin_coreOmitted history genesis
       caps activation (izarCap (by decide)) ringWindow band delays
       (UInt64.lt_iff_toNat_lt.mp long) (by omega) maxAligned params
+  -- No honest validator is slashed in a state that an honest store counts.
+  have unslashed : HonestCountedStatesUnslashed (e := e) limit :=
+    e.honestCountedStatesUnslashed slots anchored initial clean proposers
   -- A receiver after the limit is not asked about, so a late following slot is vacuous.
   by_cases late : limit < following.toNat
   · exact .inl (.inl fun _ _ _ _ low high _ _ =>
@@ -800,7 +811,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead_of_genesis
       preset.VALIDATOR_REGISTRY_LIMIT.toNat)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
-    (unslashed : HonestCountedStatesUnslashed (e := e) limit)
+    -- An assumption on the anchor: no honest validator is slashed in its state.
+    (clean : ∀ v ∈ J, (slashedFlagAt anchorState v.toNat).getD false = false)
+    -- An assumption on the run: no held block has a proposer slashing of an honest validator.
+    (proposers : HonestProposersNotNamed (e := e) limit)
     -- The attesting sets at the PQ cap hold at most this stake, as on mainnet and minimal.
     --
     -- With the run it bounds the active stake of honest checkpoint states.
@@ -825,11 +839,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead_of_genesis
     (reference : ∃ x ∈ J, ∃ m, ∃ ref finish : Slot, limit ≤ T m ∧ Ready m x ∧
       (S m x).getCurrentSlot config = .ok ref ∧ subChecked ref 1 = .ok finish)
     {u : ValidatorIndex} (caller : u ∈ J)
-    -- An assumption on the run: the caller's shuffling sources advance through each near window.
-    --
-    -- It is asked only for a parent at or after the slot of the anchor block.
-    (counts : ∀ parentRoot parent n callerHead, anchorBlock.slot ≤ parent.slot →
-      NearWindowCounts (e := e) parentRoot parent u n callerHead limit)
+    -- An assumption on the run: the caller's head advances through each near receiver's window.
+    (counts : CallerWindowCounts (e := e) u limit)
     {events : List ℕ} {firstSlot : Slot}
     -- An assumption on the run: the first slot's epoch is after the epoch of the anchor state.
     (anchorEpochBefore : getCurrentEpoch anchorState < computeEpochAtSlot preset firstSlot)
@@ -866,7 +877,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead_of_genesis
     pq delays pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
     initial anchorHeader anchorZero sync fits admitted votes prompt windows fit exitWindow ring
     long parameters half maxAligned params increment band delay withdrawDelay caps activation
-    ringWindow pqFits izarCap vector weights bounded roots absent unslashed stakeFits scoreFits
+    ringWindow pqFits izarCap vector weights bounded roots absent clean proposers stakeFits
+    scoreFits
     enough terminal byzantine included windowsRead reference caller counts anchorEpochBefore
     upToDate atSlots calls obligations slotOk nextOk followingOk
 
@@ -926,12 +938,10 @@ If not, it costs nothing.
 
 Within depth 4 the drift of each branch follows from the run (`pinBalanceDriftWithin_of_pq`).
 
-The held-head advance gives each near receiver's window read and the caller's advance through it.
--/
+The advance of honest heads gives each near receiver's window read and the caller's own. -/
 theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)]
     {Δ limit margin : ℕ} {horizon : Epoch} {anchor : Store preset fork}
     {g : ForkedBeaconState preset}
-    {start : RunStart} {step : BlockStep} {limits : BlockLimits} {budget epochs lastEpoch : ℕ}
     -- PQ and every later fork.
     (pq : .pq ≤ fork)
     -- The withdrawability delays fit the upgrade to PQ, as on mainnet and minimal.
@@ -982,19 +992,16 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- A new slashing's correlation penalty comes after the pin's window, as on both presets.
     (vector : 5 ≤ preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat)
-    -- Every state has a lawful SSZ projection, as on mainnet and minimal.
-    (projection : ∀ fork, LawfulSszProjection (BeaconState preset fork))
-    -- The orbit is at least as large as the slots of an epoch, as on both presets.
-    (orbit : preset.SLOTS_PER_EPOCH.toNat ≤ config.ORBIT_SIZE.toNat)
-    -- The increment is at most the least balance to activate, as on both presets.
-    (activationIncrement : preset.EFFECTIVE_BALANCE_INCREMENT ≤ preset.MIN_ACTIVATION_BALANCE)
     -- The head weights of the configuration fit, as they do on mainnet and minimal.
     (weights : config.HeadWeightsFit preset (2 * 10 ^ 17))
     -- An assumption on the anchor: its registry leaves room up to the horizon.
     (room : AnchorRegistryRoom preset anchorState horizon)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
-    (unslashed : HonestCountedStatesUnslashed (e := e) limit)
+    -- An assumption on the anchor: no honest validator is slashed in its state.
+    (clean : ∀ v ∈ J, (slashedFlagAt anchorState v.toNat).getD false = false)
+    -- An assumption on the run: no held block has a proposer slashing of an honest validator.
+    (proposers : HonestProposersNotNamed (e := e) limit)
     -- The attesting sets at the PQ cap hold at most this stake, as on mainnet and minimal.
     --
     -- With the run it bounds the active stake of honest checkpoint states.
@@ -1010,9 +1017,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     -- From PQ the total is the balance of the core.
     (byzantine : ByzantineCountedStake (e := e) anchor.justifiedCheckpoint.epoch 0 limit)
     (included : TargetIncluded (e := e) limit)
-    -- An assumption on the run: held honest states advance through the epochs up to the horizon.
-    (heldAdvance : HeldHeadAdvanceInputs (e := e) start step limits budget epochs lastEpoch horizon
-      limit)
+    -- An assumption on the run: up-to-date honest heads advance through two epochs without blocks.
+    (headsAdvance : HonestHeadsAdvance (e := e) horizon limit)
     -- An honest store is up to date at or after the limit, and its slot has a checked predecessor.
     (reference : ∃ x ∈ J, ∃ m, ∃ ref finish : Slot, limit ≤ T m ∧ Ready m x ∧
       (S m x).getCurrentSlot config = .ok ref ∧ subChecked ref 1 = .ok finish)
@@ -1049,31 +1055,17 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys := by
   have slots : 0 < config.SLOT_DURATION_MS := UInt64.lt_trans (by decide) weights.slots
-  have forkWindow := Config.lt_nextConsensusFork_of_pq (config := config) pq (horizon := horizon)
-  -- The premises give what an advance reads of the preset, the configuration and the anchor.
-  have setting : HeldHeadAdvanceSetting (e := e) :=
-    { projection := projection
-      orbit := orbit
-      activationIncrement := activationIncrement
-      slashingsNonzero := ⟨by omega⟩
-      delays := delays
-      params := params
-      checksBls := rfl
-      inclusion := delay.delay
-      consensus := Fork.consensus_eq_self_of_pq pq
-      stores := fun w member => initial w member ▸ Store.ForwardReachableWith.anchor anchored
-      fresh := anchorHeader.1.trans anchorSlot }
   exact Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead pq delays pre
     possessed genesis anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader
     anchorZero sync fits admitted votes prompt windows fit exitWindow ring long parameters half
     maxAligned params increment band delay withdrawDelay caps activation ringWindow pqFits izarCap
-    vector weights room bounded roots absent unslashed stakeFits scoreFits enough terminal
+    vector weights room bounded roots absent clean proposers stakeFits scoreFits enough terminal
     byzantine included
-    (heldAdvance.receiverCommitteeWindowsRead setting forkWindow pq ringWindow fit
+    (headsAdvance.receiverCommitteeWindowsRead pq ringWindow fit
       slots pre genesis anchored initial anchorSlot bounded room absent)
     reference caller
-    (fun parentRoot parent n callerHead _ =>
-      heldAdvance.nearWindowCounts setting forkWindow bounded caller parentRoot parent n callerHead)
+    (headsAdvance.callerWindowCounts pq fit.positive anchored initial anchorSlot bounded room absent
+      caller)
     anchorEpochBefore upToDate atSlots calls obligations slotOk nextOk followingOk
 
 /-- This form derives the anchor's registry room from the run from genesis.
@@ -1084,7 +1076,6 @@ The genesis registry plus the run's growth up to the horizon must fit the limit.
 theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_genesisRoom [DecidablePred (· ∈ J)]
     {Δ limit margin : ℕ} {horizon : Epoch} {anchor : Store preset fork}
     {g : ForkedBeaconState preset}
-    {start : RunStart} {step : BlockStep} {limits : BlockLimits} {budget epochs lastEpoch : ℕ}
     -- PQ and every later fork.
     (pq : .pq ≤ fork)
     -- The withdrawability delays fit the upgrade to PQ, as on mainnet and minimal.
@@ -1135,12 +1126,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_genesisRoom [Decidable
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- A new slashing's correlation penalty comes after the pin's window, as on both presets.
     (vector : 5 ≤ preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat)
-    -- Every state has a lawful SSZ projection, as on mainnet and minimal.
-    (projection : ∀ fork, LawfulSszProjection (BeaconState preset fork))
-    -- The orbit is at least as large as the slots of an epoch, as on both presets.
-    (orbit : preset.SLOTS_PER_EPOCH.toNat ≤ config.ORBIT_SIZE.toNat)
-    -- The increment is at most the least balance to activate, as on both presets.
-    (activationIncrement : preset.EFFECTIVE_BALANCE_INCREMENT ≤ preset.MIN_ACTIVATION_BALANCE)
     -- The head weights of the configuration fit, as they do on mainnet and minimal.
     (weights : config.HeadWeightsFit preset (2 * 10 ^ 17))
     -- The genesis registry plus the run's growth up to the horizon fits the limit.
@@ -1152,7 +1137,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_genesisRoom [Decidable
       preset.VALIDATOR_REGISTRY_LIMIT.toNat)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
-    (unslashed : HonestCountedStatesUnslashed (e := e) limit)
+    -- An assumption on the anchor: no honest validator is slashed in its state.
+    (clean : ∀ v ∈ J, (slashedFlagAt anchorState v.toNat).getD false = false)
+    -- An assumption on the run: no held block has a proposer slashing of an honest validator.
+    (proposers : HonestProposersNotNamed (e := e) limit)
     -- The attesting sets at the PQ cap hold at most this stake, as on mainnet and minimal.
     --
     -- With the run it bounds the active stake of honest checkpoint states.
@@ -1168,9 +1156,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_genesisRoom [Decidable
     -- From PQ the total is the balance of the core.
     (byzantine : ByzantineCountedStake (e := e) anchor.justifiedCheckpoint.epoch 0 limit)
     (included : TargetIncluded (e := e) limit)
-    -- An assumption on the run: held honest states advance through the epochs up to the horizon.
-    (heldAdvance : HeldHeadAdvanceInputs (e := e) start step limits budget epochs lastEpoch horizon
-      limit)
+    -- An assumption on the run: up-to-date honest heads advance through two epochs without blocks.
+    (headsAdvance : HonestHeadsAdvance (e := e) horizon limit)
     -- An honest store is up to date at or after the limit, and its slot has a checked predecessor.
     (reference : ∃ x ∈ J, ∃ m, ∃ ref finish : Slot, limit ≤ T m ∧ Ready m x ∧
       (S m x).getCurrentSlot config = .ok ref ∧ subChecked ref 1 = .ok finish)
@@ -1211,8 +1198,9 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_genesisRoom [Decidable
     pq delays pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
     initial anchorHeader anchorZero sync fits admitted votes prompt windows fit exitWindow ring
     long parameters half maxAligned params increment band delay withdrawDelay caps activation
-    ringWindow pqFits izarCap vector projection orbit activationIncrement weights bounded roots
-    absent unslashed stakeFits scoreFits enough terminal byzantine included heldAdvance reference
+    ringWindow pqFits izarCap vector weights bounded roots
+    absent clean proposers stakeFits scoreFits enough terminal byzantine included headsAdvance
+    reference
     caller anchorEpochBefore upToDate atSlots calls obligations slotOk nextOk followingOk
 end
 
@@ -1339,7 +1327,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
     (room : AnchorRegistryRoom Preset.mainnet anchorState horizon)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
-    (unslashed : HonestCountedStatesUnslashed (e := e) limit)
+    -- An assumption on the anchor: no honest validator is slashed in its state.
+    (clean : ∀ v ∈ J, (slashedFlagAt anchorState v.toNat).getD false = false)
+    -- An assumption on the run: no held block has a proposer slashing of an honest validator.
+    (proposers : HonestProposersNotNamed (e := e) limit)
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
@@ -1356,11 +1347,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
     (reference : ∃ x ∈ J, ∃ m, ∃ ref finish : Slot, limit ≤ T m ∧ Ready m x ∧
       (S m x).getCurrentSlot config = .ok ref ∧ subChecked ref 1 = .ok finish)
     {u : ValidatorIndex} (caller : u ∈ J)
-    -- An assumption on the run: the caller's shuffling sources advance through each near window.
-    --
-    -- It is asked only for a parent at or after the slot of the anchor block.
-    (counts : ∀ parentRoot parent n callerHead, anchorBlock.slot ≤ parent.slot →
-      NearWindowCounts (e := e) parentRoot parent u n callerHead limit)
+    -- An assumption on the run: the caller's head advances through each near receiver's window.
+    (counts : CallerWindowCounts (e := e) u limit)
     {events : List ℕ} {firstSlot : Slot}
     -- An assumption on the run: the first slot's epoch is after the epoch of the anchor state.
     (anchorEpochBefore : getCurrentEpoch anchorState < computeEpochAtSlot Preset.mainnet firstSlot)
@@ -1413,7 +1401,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
     ActivationWithinMaxEffective.mainnet RingWindow.mainnet windowVoterStakeFits_mainnet (fun _ =>
     Preset.electraCap_le_izarCap_mainnet) Preset.slashingsVector_ge_five_mainnet
     ⟨Config.headWeightsFit_mainnet.1, Config.headWeightsFit_mainnet.2⟩ room bounded roots absent
-    unslashed checkpointStakeFits_mainnet ⟨Config.proposerScoreFits_mainnet.1,
+    clean proposers checkpointStakeFits_mainnet ⟨Config.proposerScoreFits_mainnet.1,
     Config.proposerScoreFits_mainnet.2⟩ enough terminal byzantine included windowsRead reference
     caller counts anchorEpochBefore upToDate atSlots calls obligations slotOk nextOk followingOk
 
@@ -1463,7 +1451,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead_of
     (anchorWithin : getCurrentEpoch anchorState ≤ horizon) (small : horizon.toNat < 2 ^ 30)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
-    (unslashed : HonestCountedStatesUnslashed (e := e) limit)
+    -- An assumption on the anchor: no honest validator is slashed in its state.
+    (clean : ∀ v ∈ J, (slashedFlagAt anchorState v.toNat).getD false = false)
+    -- An assumption on the run: no held block has a proposer slashing of an honest validator.
+    (proposers : HonestProposersNotNamed (e := e) limit)
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
@@ -1480,11 +1471,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead_of
     (reference : ∃ x ∈ J, ∃ m, ∃ ref finish : Slot, limit ≤ T m ∧ Ready m x ∧
       (S m x).getCurrentSlot config = .ok ref ∧ subChecked ref 1 = .ok finish)
     {u : ValidatorIndex} (caller : u ∈ J)
-    -- An assumption on the run: the caller's shuffling sources advance through each near window.
-    --
-    -- It is asked only for a parent at or after the slot of the anchor block.
-    (counts : ∀ parentRoot parent n callerHead, anchorBlock.slot ≤ parent.slot →
-      NearWindowCounts (e := e) parentRoot parent u n callerHead limit)
+    -- An assumption on the run: the caller's head advances through each near receiver's window.
+    (counts : CallerWindowCounts (e := e) u limit)
     {events : List ℕ} {firstSlot : Slot}
     -- An assumption on the run: the first slot's epoch is after the epoch of the anchor state.
     (anchorEpochBefore : getCurrentEpoch anchorState < computeEpochAtSlot Preset.mainnet firstSlot)
@@ -1521,14 +1509,14 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead_of
     (room := AnchorRegistryRoom.of_genesis_mainnet genesis pre genesisSize anchorWithin small)
     scheduled pq pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
     initial anchorHeader anchorZero sync delaySmall admitted votes prompt windows bounded roots
-    absent unslashed enough terminal byzantine included windowsRead reference caller counts
+    absent clean proposers enough terminal byzantine included windowsRead reference caller counts
     anchorEpochBefore upToDate atSlots calls obligations slotOk nextOk followingOk
 
 /-- On mainnet, from PQ the root stored by an honest call lies on each up-to-date honest head.
 
 The preset and the configuration give every network setting that the form at every preset asks for.
 
-Each near honest receiver reads its committee window, by the held-head advance.
+Each near honest receiver reads its committee window, since honest heads advance.
 
 The theorem also covers runs with slashed core members, if each call leaves `margin` for them.
 
@@ -1552,7 +1540,6 @@ The alternatives are the same. -/
 theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (· ∈ J)]
     {Δ limit margin : ℕ} {horizon : Epoch} {anchor : Store Preset.mainnet fork}
     {g : ForkedBeaconState Preset.mainnet}
-    {start : RunStart} {step : BlockStep} {limits : BlockLimits} {budget epochs lastEpoch : ℕ}
     -- A configuration that is mainnet with a finite, ordered fork schedule.
     (scheduled : config.ScheduledFrom Config.mainnet)
     -- PQ and every later fork.
@@ -1586,7 +1573,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
     (room : AnchorRegistryRoom Preset.mainnet anchorState horizon)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
-    (unslashed : HonestCountedStatesUnslashed (e := e) limit)
+    -- An assumption on the anchor: no honest validator is slashed in its state.
+    (clean : ∀ v ∈ J, (slashedFlagAt anchorState v.toNat).getD false = false)
+    -- An assumption on the run: no held block has a proposer slashing of an honest validator.
+    (proposers : HonestProposersNotNamed (e := e) limit)
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
@@ -1594,9 +1584,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
     -- From PQ the total is the balance of the core.
     (byzantine : ByzantineCountedStake (e := e) anchor.justifiedCheckpoint.epoch 0 limit)
     (included : TargetIncluded (e := e) limit)
-    -- An assumption on the run: held honest states advance through the epochs up to the horizon.
-    (heldAdvance : HeldHeadAdvanceInputs (e := e) start step limits budget epochs lastEpoch horizon
-      limit)
+    -- An assumption on the run: up-to-date honest heads advance through two epochs without blocks.
+    (headsAdvance : HonestHeadsAdvance (e := e) horizon limit)
     -- An honest store is up to date at or after the limit, and its slot has a checked predecessor.
     (reference : ∃ x ∈ J, ∃ m, ∃ ref finish : Slot, limit ≤ T m ∧ Ready m x ∧
       (S m x).getCurrentSlot config = .ok ref ∧ subChecked ref 1 = .ok finish)
@@ -1634,41 +1623,26 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys := by
   have slots : 0 < config.SLOT_DURATION_MS := scheduled.slotDuration_pos_mainnet
-  have forkWindow := Config.lt_nextConsensusFork_of_pq (config := config) pq (horizon := horizon)
-  obtain ⟨delays, fit, orbit⟩ : config.UpgradeDelayFits ∧
-      config.CommitteeWindowsFit Preset.mainnet ∧
-      Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ config.ORBIT_SIZE.toNat := by
+  have fit : config.CommitteeWindowsFit Preset.mainnet := by
     obtain ⟨-, -, _, _, _, _, _, _, _, _, _, rfl⟩ := scheduled
     have fit := Config.committeeWindowsFit_mainnet
-    exact ⟨⟨Config.upgradeDelayFits_mainnet.1, Config.upgradeDelayFits_mainnet.2⟩,
-      ⟨fit.1, fit.2, fit.3, fit.4, fit.5, fit.6⟩, orbitFillsSlots_mainnet⟩
-  -- The premises give what an advance reads of the preset, the configuration and the anchor.
-  have setting : HeldHeadAdvanceSetting (e := e) :=
-    { projection := fun _ => inferInstance
-      orbit := orbit
-      activationIncrement := Preset.increment_le_minActivationBalance_mainnet
-      slashingsNonzero := inferInstance
-      delays := delays
-      params := fun _ => ⟨by decide, by decide⟩
-      checksBls := rfl
-      inclusion := Preset.inclusionDelayPositive_mainnet.delay
-      consensus := Fork.consensus_eq_self_of_pq pq
-      stores := fun w member => initial w member ▸ Store.ForwardReachableWith.anchor anchored
-      fresh := anchorHeader.1.trans anchorSlot }
+    exact ⟨fit.1, fit.2, fit.3, fit.4, fit.5, fit.6⟩
   exact Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead scheduled pq
     pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader
-    anchorZero sync delaySmall admitted votes prompt windows room bounded roots absent unslashed
-    enough terminal byzantine included
-    (heldAdvance.receiverCommitteeWindowsRead setting forkWindow pq RingWindow.mainnet fit
+    anchorZero sync delaySmall admitted votes prompt windows room bounded roots absent clean
+    proposers enough terminal byzantine included
+    (headsAdvance.receiverCommitteeWindowsRead pq RingWindow.mainnet fit
       slots pre genesis anchored initial anchorSlot bounded room absent)
     reference caller
-    (fun parentRoot parent n callerHead _ =>
-      heldAdvance.nearWindowCounts setting forkWindow bounded caller parentRoot parent n callerHead)
+    (headsAdvance.callerWindowCounts pq fit.positive anchored initial anchorSlot bounded room absent
+      caller)
     anchorEpochBefore upToDate atSlots calls obligations slotOk nextOk followingOk
 
 /-- **This form asks a number of each confirmed root in place of `RunDriftReserve`.**
 
 Each walked member's excess has to be at least `driftBound`, which the source and `J` give.
+
+It also derives the anchor's registry room from the run from genesis.
 
 The rest is as in `confirmedWalk_end_on_honest_heads_pq_mainnet`.
 
@@ -1677,7 +1651,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_driftBound
     [DecidablePred (· ∈ J)]
     {Δ limit margin : ℕ} {horizon : Epoch} {anchor : Store Preset.mainnet fork}
     {g : ForkedBeaconState Preset.mainnet}
-    {start : RunStart} {step : BlockStep} {limits : BlockLimits} {budget epochs lastEpoch : ℕ}
     -- A configuration that is mainnet with a finite, ordered fork schedule.
     (scheduled : config.ScheduledFrom Config.mainnet)
     -- PQ and every later fork.
@@ -1712,11 +1685,14 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_driftBound
     (sync : e.Synchronous Δ) (delaySmall : Δ < 9000) (admitted : BlocksAdmitted e 0 Δ limit)
     (votes : ValidatedDutyVotes (e := e) limit) (prompt : Prompt e limit)
     (windows : AssignmentWindowAgreement (e := e) limit)
-    -- An assumption on the anchor: its registry leaves room up to the horizon.
-    (room : AnchorRegistryRoom Preset.mainnet anchorState horizon)
+    -- The genesis registry has at most `2^20` validators, and the horizon is below `2^30` epochs.
+    (genesisSize : g.state.validators.data.size ≤ 2 ^ 20) (small : horizon.toNat < 2 ^ 30)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
-    (unslashed : HonestCountedStatesUnslashed (e := e) limit)
+    -- An assumption on the anchor: no honest validator is slashed in its state.
+    (clean : ∀ v ∈ J, (slashedFlagAt anchorState v.toNat).getD false = false)
+    -- An assumption on the run: no held block has a proposer slashing of an honest validator.
+    (proposers : HonestProposersNotNamed (e := e) limit)
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
@@ -1724,9 +1700,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_driftBound
     -- From PQ the total is the balance of the core.
     (byzantine : ByzantineCountedStake (e := e) anchor.justifiedCheckpoint.epoch 0 limit)
     (included : TargetIncluded (e := e) limit)
-    -- An assumption on the run: held honest states advance through the epochs up to the horizon.
-    (heldAdvance : HeldHeadAdvanceInputs (e := e) start step limits budget epochs lastEpoch horizon
-      limit)
+    -- An assumption on the run: up-to-date honest heads advance through two epochs without blocks.
+    (headsAdvance : HonestHeadsAdvance (e := e) horizon limit)
     -- An honest store is up to date at or after the limit, and its slot has a checked predecessor.
     (reference : ∃ x ∈ J, ∃ m, ∃ ref finish : Slot, limit ≤ T m ∧ Ready m x ∧
       (S m x).getCurrentSlot config = .ok ref ∧ subChecked ref 1 = .ok finish)
@@ -1769,6 +1744,23 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_driftBound
     PinSlashOver (e := e) g limit margin u events i ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys := by
+  -- A receiver after the limit is not asked about, so a late following slot is vacuous.
+  by_cases late : limit < following.toNat
+  · exact .inl (.inl fun _ _ _ _ low high _ _ =>
+      absurd (low.trans high) (Nat.not_le_of_lt late))
+  -- Otherwise the call is by the limit, so its epoch is within the horizon.
+  have bound : T n ≤ limit :=
+    (callTime_le_following atSlots calls.1 slotOk nextOk followingOk).trans (Nat.le_of_not_lt late)
+  obtain ⟨called, -, calledOk, calledAt, -, -⟩ := atSlots i n calls.1
+  -- The anchor is before the first call's epoch, so it is within the horizon too.
+  have anchorWithin : getCurrentEpoch anchorState ≤ horizon := by
+    have within := bounded u caller n (computeEpochAtSlot Preset.mainnet called) bound
+      (by simp [Store.getCurrentStoreEpoch, calledOk, bind, Except.bind, pure, Except.pure])
+    refine UInt64.le_trans (UInt64.le_of_lt anchorEpochBefore) (UInt64.le_trans ?_ within)
+    rw [UInt64.le_iff_toNat_le]
+    exact epoch_le_of_slot_le _ _ (by omega)
+  have room : AnchorRegistryRoom Preset.mainnet anchorState horizon :=
+    .of_genesis_mainnet genesis pre genesisSize anchorWithin small
   have delays : config.UpgradeDelayFits := by
     obtain ⟨-, -, _, _, _, _, _, _, _, _, _, rfl⟩ := scheduled
     exact ⟨Config.upgradeDelayFits_mainnet.1, Config.upgradeDelayFits_mainnet.2⟩
@@ -1782,8 +1774,9 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_driftBound
       maxEffectiveBalancesAligned_mainnet (fun _ => ⟨by decide, by decide⟩)
   exact Execution.confirmedWalk_end_on_honest_heads_pq_mainnet scheduled pq pre possessed genesis
     anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync
-    delaySmall admitted votes prompt windows room bounded roots absent unslashed enough terminal
-    byzantine included heldAdvance reference caller anchorEpochBefore upToDate atSlots calls
+    delaySmall admitted votes prompt windows room bounded roots absent clean proposers enough
+    terminal
+    byzantine included headsAdvance reference caller anchorEpochBefore upToDate atSlots calls
     (fun j m input out at' => (obligations j m input out at').obligations pq anchored initial pre
       drifts caller)
     slotOk nextOk followingOk
@@ -1799,7 +1792,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_genesisRoom
     [DecidablePred (· ∈ J)]
     {Δ limit margin : ℕ} {horizon : Epoch} {anchor : Store Preset.mainnet fork}
     {g : ForkedBeaconState Preset.mainnet}
-    {start : RunStart} {step : BlockStep} {limits : BlockLimits} {budget epochs lastEpoch : ℕ}
     -- A configuration that is mainnet with a finite, ordered fork schedule.
     (scheduled : config.ScheduledFrom Config.mainnet)
     -- PQ and every later fork.
@@ -1835,7 +1827,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_genesisRoom
     (anchorWithin : getCurrentEpoch anchorState ≤ horizon) (small : horizon.toNat < 2 ^ 30)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
-    (unslashed : HonestCountedStatesUnslashed (e := e) limit)
+    -- An assumption on the anchor: no honest validator is slashed in its state.
+    (clean : ∀ v ∈ J, (slashedFlagAt anchorState v.toNat).getD false = false)
+    -- An assumption on the run: no held block has a proposer slashing of an honest validator.
+    (proposers : HonestProposersNotNamed (e := e) limit)
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
@@ -1843,9 +1838,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_genesisRoom
     -- From PQ the total is the balance of the core.
     (byzantine : ByzantineCountedStake (e := e) anchor.justifiedCheckpoint.epoch 0 limit)
     (included : TargetIncluded (e := e) limit)
-    -- An assumption on the run: held honest states advance through the epochs up to the horizon.
-    (heldAdvance : HeldHeadAdvanceInputs (e := e) start step limits budget epochs lastEpoch horizon
-      limit)
+    -- An assumption on the run: up-to-date honest heads advance through two epochs without blocks.
+    (headsAdvance : HonestHeadsAdvance (e := e) horizon limit)
     -- An honest store is up to date at or after the limit, and its slot has a checked predecessor.
     (reference : ∃ x ∈ J, ∃ m, ∃ ref finish : Slot, limit ≤ T m ∧ Ready m x ∧
       (S m x).getCurrentSlot config = .ok ref ∧ subChecked ref 1 = .ok finish)
@@ -1886,7 +1880,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_genesisRoom
     (room := AnchorRegistryRoom.of_genesis_mainnet genesis pre genesisSize anchorWithin small)
     scheduled pq pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
     initial anchorHeader anchorZero sync delaySmall admitted votes prompt windows bounded roots
-    absent unslashed enough terminal byzantine included heldAdvance reference caller
+    absent clean proposers enough terminal byzantine included headsAdvance reference caller
     anchorEpochBefore upToDate atSlots calls obligations slotOk nextOk followingOk
 end
 
@@ -1970,7 +1964,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
     (room : AnchorRegistryRoom Preset.minimal anchorState horizon)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
-    (unslashed : HonestCountedStatesUnslashed (e := e) limit)
+    -- An assumption on the anchor: no honest validator is slashed in its state.
+    (clean : ∀ v ∈ J, (slashedFlagAt anchorState v.toNat).getD false = false)
+    -- An assumption on the run: no held block has a proposer slashing of an honest validator.
+    (proposers : HonestProposersNotNamed (e := e) limit)
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
@@ -1987,11 +1984,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
     (reference : ∃ x ∈ J, ∃ m, ∃ ref finish : Slot, limit ≤ T m ∧ Ready m x ∧
       (S m x).getCurrentSlot config = .ok ref ∧ subChecked ref 1 = .ok finish)
     {u : ValidatorIndex} (caller : u ∈ J)
-    -- An assumption on the run: the caller's shuffling sources advance through each near window.
-    --
-    -- It is asked only for a parent at or after the slot of the anchor block.
-    (counts : ∀ parentRoot parent n callerHead, anchorBlock.slot ≤ parent.slot →
-      NearWindowCounts (e := e) parentRoot parent u n callerHead limit)
+    -- An assumption on the run: the caller's head advances through each near receiver's window.
+    (counts : CallerWindowCounts (e := e) u limit)
     {events : List ℕ} {firstSlot : Slot}
     -- An assumption on the run: the first slot's epoch is after the epoch of the anchor state.
     (anchorEpochBefore : getCurrentEpoch anchorState < computeEpochAtSlot Preset.minimal firstSlot)
@@ -2044,7 +2038,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
     ActivationWithinMaxEffective.minimal RingWindow.minimal windowVoterStakeFits_minimal (fun _ =>
     Preset.electraCap_le_izarCap_minimal) Preset.slashingsVector_ge_five_minimal
     ⟨Config.headWeightsFit_minimal.1, Config.headWeightsFit_minimal.2⟩ room bounded roots absent
-    unslashed checkpointStakeFits_minimal ⟨Config.proposerScoreFits_minimal.1,
+    clean proposers checkpointStakeFits_minimal ⟨Config.proposerScoreFits_minimal.1,
     Config.proposerScoreFits_minimal.2⟩ enough terminal byzantine included windowsRead reference
     caller counts anchorEpochBefore upToDate atSlots calls obligations slotOk nextOk followingOk
 
@@ -2094,7 +2088,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead_of
     (anchorWithin : getCurrentEpoch anchorState ≤ horizon) (small : horizon.toNat < 2 ^ 30)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
-    (unslashed : HonestCountedStatesUnslashed (e := e) limit)
+    -- An assumption on the anchor: no honest validator is slashed in its state.
+    (clean : ∀ v ∈ J, (slashedFlagAt anchorState v.toNat).getD false = false)
+    -- An assumption on the run: no held block has a proposer slashing of an honest validator.
+    (proposers : HonestProposersNotNamed (e := e) limit)
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
@@ -2111,11 +2108,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead_of
     (reference : ∃ x ∈ J, ∃ m, ∃ ref finish : Slot, limit ≤ T m ∧ Ready m x ∧
       (S m x).getCurrentSlot config = .ok ref ∧ subChecked ref 1 = .ok finish)
     {u : ValidatorIndex} (caller : u ∈ J)
-    -- An assumption on the run: the caller's shuffling sources advance through each near window.
-    --
-    -- It is asked only for a parent at or after the slot of the anchor block.
-    (counts : ∀ parentRoot parent n callerHead, anchorBlock.slot ≤ parent.slot →
-      NearWindowCounts (e := e) parentRoot parent u n callerHead limit)
+    -- An assumption on the run: the caller's head advances through each near receiver's window.
+    (counts : CallerWindowCounts (e := e) u limit)
     {events : List ℕ} {firstSlot : Slot}
     -- An assumption on the run: the first slot's epoch is after the epoch of the anchor state.
     (anchorEpochBefore : getCurrentEpoch anchorState < computeEpochAtSlot Preset.minimal firstSlot)
@@ -2152,14 +2146,14 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead_of
     (room := AnchorRegistryRoom.of_genesis_minimal genesis pre genesisSize anchorWithin small)
     scheduled pq pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
     initial anchorHeader anchorZero sync delaySmall admitted votes prompt windows bounded roots
-    absent unslashed enough terminal byzantine included windowsRead reference caller counts
+    absent clean proposers enough terminal byzantine included windowsRead reference caller counts
     anchorEpochBefore upToDate atSlots calls obligations slotOk nextOk followingOk
 
 /-- On minimal, from PQ the root stored by an honest call lies on each up-to-date honest head.
 
 The preset and the configuration give every network setting that the form at every preset asks for.
 
-Each near honest receiver reads its committee window, by the held-head advance.
+Each near honest receiver reads its committee window, since honest heads advance.
 
 The theorem also covers runs with slashed core members, if each call leaves `margin` for them.
 
@@ -2189,7 +2183,6 @@ Its drift reserve can fail there too. -/
 theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (· ∈ J)]
     {Δ limit margin : ℕ} {horizon : Epoch} {anchor : Store Preset.minimal fork}
     {g : ForkedBeaconState Preset.minimal}
-    {start : RunStart} {step : BlockStep} {limits : BlockLimits} {budget epochs lastEpoch : ℕ}
     -- A configuration that is minimal with a finite, ordered fork schedule.
     (scheduled : config.ScheduledFrom Config.minimal)
     -- PQ and every later fork.
@@ -2223,7 +2216,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
     (room : AnchorRegistryRoom Preset.minimal anchorState horizon)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
-    (unslashed : HonestCountedStatesUnslashed (e := e) limit)
+    -- An assumption on the anchor: no honest validator is slashed in its state.
+    (clean : ∀ v ∈ J, (slashedFlagAt anchorState v.toNat).getD false = false)
+    -- An assumption on the run: no held block has a proposer slashing of an honest validator.
+    (proposers : HonestProposersNotNamed (e := e) limit)
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
@@ -2231,9 +2227,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
     -- From PQ the total is the balance of the core.
     (byzantine : ByzantineCountedStake (e := e) anchor.justifiedCheckpoint.epoch 0 limit)
     (included : TargetIncluded (e := e) limit)
-    -- An assumption on the run: held honest states advance through the epochs up to the horizon.
-    (heldAdvance : HeldHeadAdvanceInputs (e := e) start step limits budget epochs lastEpoch horizon
-      limit)
+    -- An assumption on the run: up-to-date honest heads advance through two epochs without blocks.
+    (headsAdvance : HonestHeadsAdvance (e := e) horizon limit)
     -- An honest store is up to date at or after the limit, and its slot has a checked predecessor.
     (reference : ∃ x ∈ J, ∃ m, ∃ ref finish : Slot, limit ≤ T m ∧ Ready m x ∧
       (S m x).getCurrentSlot config = .ok ref ∧ subChecked ref 1 = .ok finish)
@@ -2271,36 +2266,19 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys := by
   have slots : 0 < config.SLOT_DURATION_MS := scheduled.slotDuration_pos_minimal
-  have forkWindow := Config.lt_nextConsensusFork_of_pq (config := config) pq (horizon := horizon)
-  obtain ⟨delays, fit, orbit⟩ : config.UpgradeDelayFits ∧
-      config.CommitteeWindowsFit Preset.minimal ∧
-      Preset.minimal.SLOTS_PER_EPOCH.toNat ≤ config.ORBIT_SIZE.toNat := by
+  have fit : config.CommitteeWindowsFit Preset.minimal := by
     obtain ⟨-, -, _, _, _, _, _, _, _, _, _, rfl⟩ := scheduled
     have fit := Config.committeeWindowsFit_minimal
-    exact ⟨⟨Config.upgradeDelayFits_minimal.1, Config.upgradeDelayFits_minimal.2⟩,
-      ⟨fit.1, fit.2, fit.3, fit.4, fit.5, fit.6⟩, orbitFillsSlots_minimal⟩
-  -- The premises give what an advance reads of the preset, the configuration and the anchor.
-  have setting : HeldHeadAdvanceSetting (e := e) :=
-    { projection := fun _ => inferInstance
-      orbit := orbit
-      activationIncrement := Preset.increment_le_minActivationBalance_minimal
-      slashingsNonzero := inferInstance
-      delays := delays
-      params := fun _ => ⟨by decide, by decide⟩
-      checksBls := rfl
-      inclusion := Preset.inclusionDelayPositive_minimal.delay
-      consensus := Fork.consensus_eq_self_of_pq pq
-      stores := fun w member => initial w member ▸ Store.ForwardReachableWith.anchor anchored
-      fresh := anchorHeader.1.trans anchorSlot }
+    exact ⟨fit.1, fit.2, fit.3, fit.4, fit.5, fit.6⟩
   exact Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead scheduled pq
     pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader
-    anchorZero sync delaySmall admitted votes prompt windows room bounded roots absent unslashed
-    enough terminal byzantine included
-    (heldAdvance.receiverCommitteeWindowsRead setting forkWindow pq RingWindow.minimal fit
+    anchorZero sync delaySmall admitted votes prompt windows room bounded roots absent clean
+    proposers enough terminal byzantine included
+    (headsAdvance.receiverCommitteeWindowsRead pq RingWindow.minimal fit
       slots pre genesis anchored initial anchorSlot bounded room absent)
     reference caller
-    (fun parentRoot parent n callerHead _ =>
-      heldAdvance.nearWindowCounts setting forkWindow bounded caller parentRoot parent n callerHead)
+    (headsAdvance.callerWindowCounts pq fit.positive anchored initial anchorSlot bounded room absent
+      caller)
     anchorEpochBefore upToDate atSlots calls obligations slotOk nextOk followingOk
 
 /-- This form derives the anchor's registry room from the run from genesis.
@@ -2314,7 +2292,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_genesisRoom
     [DecidablePred (· ∈ J)]
     {Δ limit margin : ℕ} {horizon : Epoch} {anchor : Store Preset.minimal fork}
     {g : ForkedBeaconState Preset.minimal}
-    {start : RunStart} {step : BlockStep} {limits : BlockLimits} {budget epochs lastEpoch : ℕ}
     -- A configuration that is minimal with a finite, ordered fork schedule.
     (scheduled : config.ScheduledFrom Config.minimal)
     -- PQ and every later fork.
@@ -2350,7 +2327,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_genesisRoom
     (anchorWithin : getCurrentEpoch anchorState ≤ horizon) (small : horizon.toNat < 2 ^ 30)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
-    (unslashed : HonestCountedStatesUnslashed (e := e) limit)
+    -- An assumption on the anchor: no honest validator is slashed in its state.
+    (clean : ∀ v ∈ J, (slashedFlagAt anchorState v.toNat).getD false = false)
+    -- An assumption on the run: no held block has a proposer slashing of an honest validator.
+    (proposers : HonestProposersNotNamed (e := e) limit)
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
@@ -2358,9 +2338,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_genesisRoom
     -- From PQ the total is the balance of the core.
     (byzantine : ByzantineCountedStake (e := e) anchor.justifiedCheckpoint.epoch 0 limit)
     (included : TargetIncluded (e := e) limit)
-    -- An assumption on the run: held honest states advance through the epochs up to the horizon.
-    (heldAdvance : HeldHeadAdvanceInputs (e := e) start step limits budget epochs lastEpoch horizon
-      limit)
+    -- An assumption on the run: up-to-date honest heads advance through two epochs without blocks.
+    (headsAdvance : HonestHeadsAdvance (e := e) horizon limit)
     -- An honest store is up to date at or after the limit, and its slot has a checked predecessor.
     (reference : ∃ x ∈ J, ∃ m, ∃ ref finish : Slot, limit ≤ T m ∧ Ready m x ∧
       (S m x).getCurrentSlot config = .ok ref ∧ subChecked ref 1 = .ok finish)
@@ -2401,7 +2380,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_genesisRoom
     (room := AnchorRegistryRoom.of_genesis_minimal genesis pre genesisSize anchorWithin small)
     scheduled pq pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
     initial anchorHeader anchorZero sync delaySmall admitted votes prompt windows bounded roots
-    absent unslashed enough terminal byzantine included heldAdvance reference caller
+    absent clean proposers enough terminal byzantine included headsAdvance reference caller
     anchorEpochBefore upToDate atSlots calls obligations slotOk nextOk followingOk
 end
 
