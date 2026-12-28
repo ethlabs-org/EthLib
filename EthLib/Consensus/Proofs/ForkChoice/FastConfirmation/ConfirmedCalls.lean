@@ -2632,7 +2632,7 @@ private theorem checkedRoot_of_lag
 The call is at the epoch's first slot.
 
 The duty is at or after the call and before the receiver's event. -/
-private theorem signer_of_first_slot
+theorem signer_of_first_slot
     {Δ : ℕ} {anchor : Store preset fork} {limit : ℕ} {horizon anchorEpoch : Epoch}
     {g : ForkedBeaconState preset} {pre : Run config checks g ⟨fork, anchorState⟩}
     {u : ValidatorIndex} {events : List ℕ} {firstSlot : Slot}

@@ -8154,7 +8154,7 @@ The first form fits a justified epoch after the call's epoch, when the justified
 `ConfirmedCalls.justified_eq_observed` in `Consensus/Proofs/ForkChoice/FastConfirmation/ConfirmedCalls.lean` gives the second form for a justified epoch equal to the source's: the receiver's justified checkpoint is then the source checkpoint itself.
 It assumes that honest stores agree on their selected checkpoints of one epoch up to a horizon, the first alternative of `Execution.selectedCheckpointsAgree_or_evidence`.
 `ConfirmedCalls.justifiedRead_of_call` in the same file gives the read for a justified epoch from the source's to the call's target epoch, up to a collision of two honest stores.
-It assumes `SelectedCheckpointsAgree` and `HonestStoreEpochsBounded` up to the limit.
+It assumes `SelectedCheckpointsAgree` and `HonestStoreEpochsBounded` up to the limit, and the two reads `EarlyJustifiedReadsSource` and `CallEpochJustifiedReadsSource` described below.
 At the source's epoch it reads the source checkpoint through `ConfirmedCalls.justified_eq_observed`.
 A receiver justified at the call's current target reads the source through the caller's head chain.
 `Execution.getCheckpointBlock_of_currentTarget` in `Consensus/Proofs/ForkChoice/FastConfirmation/QuorumDrift.lean` proves that read.
@@ -8182,9 +8182,11 @@ The proof uses the pins of the caller's calls up to this one, which `Execution.c
 
 A segment that no walk accepted need not have the first read, even without any slashing.
 Take a justified block that is a strict ancestor of the source's block, so earlier than the source's slot.
-Two thirds of the stake can justify it at a later epoch on a branch with no block after it up to that epoch's start, so without the source's block.
+Two thirds of the stake can justify it at a later epoch, before the call's target epoch, on a branch with no block after it up to that epoch's start, so without the source's block.
 The receiver's head can still descend from the parent, because the source's block descends from the justified block.
 With less than a third of the stake Byzantine, honest validators must then vote for heads off the parent's chain in that later epoch.
+Those votes are before the call, so the call's tests and the coverage from the call on say nothing about them.
+In a walk, the check of the earlier call rules out such a checkpoint, unless one of the evidence alternatives holds.
 `NearJustifiedReadsSource` in `Consensus/Proofs/ForkChoice/FastConfirmation/HistoricalStatements.lean` gives a near receiver both facts that the drift bound asks for: the epoch order and the read.
 It does so for each receiver justified at most at a bound epoch, up to a collision of two honest stores.
 The coverage headlines take it as a premise next to the drift bound.
@@ -8726,7 +8728,19 @@ The fork choice specification defines both in [`get_shuffling_dependent_root`](h
 `MIN_SEED_LOOKAHEAD` is one epoch in the [mainnet](https://github.com/ethereum/consensus-specs/blob/2c9db45badf116acf6b96fb256cdeb47c04a9b1a/presets/mainnet/phase0.yaml#L36) and [minimal](https://github.com/ethereum/consensus-specs/blob/2c9db45badf116acf6b96fb256cdeb47c04a9b1a/presets/minimal/phase0.yaml#L36) presets.
 With that lookahead, the Beacon API gives the same root with the PTC duties of each epoch after `GLOAS_FORK_EPOCH`, as [`ptc.yaml`](https://github.com/ethereum/beacon-APIs/blob/0145e001d497de23313ea9263469f43077067afd/apis/validator/duties/ptc.yaml#L10-L27) defines it.
 A validator client compares it to tell whether those duties still hold after another block.
-This match is by inspection: the answer of the API (`dutiesResponse_ptc_root`, `Consensus/Proofs/BeaconApi/Duties.lean`) reads a state, and no theorem equates it with the root that a store finds.
+For the epoch of a head event, the client compares the answer's root with `current_epoch_dependent_root`, and for the next epoch with `next_epoch_dependent_root` ([`ptc.yaml`](https://github.com/ethereum/beacon-APIs/blob/0145e001d497de23313ea9263469f43077067afd/apis/validator/duties/ptc.yaml#L12-L17)).
+When they match, `chainEvents_ptc_duties_of_matching_root` (`Consensus/Proofs/BeaconApi/ChainEvents.lean`) shows that the store finds the answer's root from both the block of the duties and the head block, or holds a block with a zero state root.
+A held block has a zero state root only if the post-state of a block hashes to zero.
+In the first case, for each slot of the requested epoch, if the duty state gives a committee, the head state gives the same one.
+The theorem takes one beacon node's store, built by the handlers with a forward clock and one setting of the signature checks.
+It does not cover a store from which an invalid payload removed a block.
+The store must still hold the state of the block from which the node computed the duties, possibly after empty slots.
+The anchor block must be no later than its state, and that state no later than the last slot before the epoch that precedes the requested one.
+So the theorem applies only to duties from the second epoch after that of the anchor state, after genesis as after a checkpoint start.
+With an anchor state from `GLOAS_FORK_EPOCH` on, the epoch after the fork epoch is not covered.
+At the fork epoch itself the API reads the root one epoch later than the store's walk, so the theorem does not cover it.
+For a head in that epoch and duties answered from its state, `chainEvents_ptc_root_at_fork` shows that the answer carries the next-epoch root of the event.
+
 Take two held blocks with one such root for the epoch of a slot, perhaps on two branches, and their states, perhaps after empty slots.
 `Store.ForwardReachableWith.getPtc_of_dependentRoot` (`Consensus/Proofs/ForkChoice/DependentRoot.lean`) shows, from Gloas, that the second state gives the slot the committee that the first gives it.
 The slot must be in the lookahead of the second state, and not before its previous epoch.
@@ -15967,6 +15981,53 @@ It adds the honest votes for the block at slot 100 and their stake lead through 
 The other premises are the same, on the votes of slot 101, the payload committee and the weight of the empty node.
 From Izar, slot 100 must not be before the upgrade, here and in `honestHeadsCover_of_votes`.
 
+`ProposalAt.payload_included_of_committees` (`Consensus/Proofs/ForkChoice/HonestShare.lean`) has the same conclusion.
+In place of the stake lead and the premise on the weight of the empty node, it bounds the stake of the committee members that could oppose the block.
+It still assumes heads through the base.
+
+Only a vote of a slot after the base can support a node below the base that conflicts with the block.
+Its validator is a member of the committees of those slots, as the head of the store gives them.
+By hand, the seed and activation lookaheads make these committees depend only on the chain below the base; from Izar the attesting sets, which are fixed before the epoch ahead of theirs starts, do so too.
+No theorem shows that every head through the base gives the same ones.
+`HonestVotersLead` asks that the stake of named honest voters exceeds the sum of these parts:
+
+- the proposer boost;
+- the stake of every dishonest member of those committees, whatever it votes;
+- the stake of the honest members in a set `astray` that the caller names.
+
+Each member that counts for fork choice in the justified state counts once.
+Before Izar that is an active and unslashed validator, and from Izar an unslashed member of the core.
+A known equivocator has no vote in the fork choice, and any other validator has at most one latest vote.
+The set `astray` must contain each counted honest validator whose latest vote by the slot of the block conflicts with it below the base (`HonestVotersCarry`).
+The set can hold more validators, and each honest member in it counts as an opponent.
+An honest member that does not vote adds nothing to the honest side.
+It need not be in `astray` unless its latest vote conflicts as above.
+
+The theorem asks this in three places.
+In slot 101 it asks it at each up-to-date honest store, for the votes of slot 100 against the committees through slot 100.
+At the proposal of slot 102 it asks it only at the proposer's store, for the votes of slots 100 and 101 against the committees through slot 101.
+There it asks it once more, for the votes of slot 101 against the committee of slot 101 alone, to carry the full node against the empty node.
+In that last use, a set `adverse` takes the place of `astray`.
+It must contain each counted honest validator outside the selected voters whose latest vote is for the empty node or a node below it.
+
+Slot 101 must be in the epoch of the base or in the next epoch.
+Both seed lookaheads must be at least one epoch, and the buffer of RANDAO mixes must hold more than `MIN_SEED_LOOKAHEAD + 3` epochs.
+From Izar the minimum seed lookahead must be exactly one epoch, the maximum must be longer, and the state must hold three attesting sets (`RingWindow`).
+Mainnet and minimal meet this: both have seed lookaheads of one and four epochs, and the buffer holds 65,536 epochs on mainnet and 64 on minimal (`MIN_SEED_LOOKAHEAD`, `MAX_SEED_LOOKAHEAD` and `EPOCHS_PER_HISTORICAL_VECTOR` in the phase0 presets of the consensus specs, [mainnet](https://github.com/ethereum/consensus-specs/blob/dbc6c68e3607c217009fcec8ef56db3461978ff7/presets/mainnet/phase0.yaml) and [minimal](https://github.com/ethereum/consensus-specs/blob/dbc6c68e3607c217009fcec8ef56db3461978ff7/presets/minimal/phase0.yaml)).
+Each position of the registry in the justified state must fit a 64-bit index.
+The payload committee votes stay a premise.
+At each selected slot-101 voter's store, more than half the seats must vote yes on timeliness, and more than half on data availability.
+From Izar, for each question, the yes votes must also exceed the no votes plus `floor(seats * PROPOSER_SCORE_BOOST / 100)`.
+Slot 100 must then be at or after the upgrade.
+
+The figures below are sufficient conditions worked out by hand for the forks before Izar, not a theorem.
+They assume equal and disjoint committees with the same dishonest share, the boost of 40% of a committee from the example above, and no honest stake lost beyond the case named.
+With the base at slot 99, the condition holds for a dishonest share below 30%.
+If a further 5% of each committee is honest and does not vote, it holds below 27.5%, and if that 5% votes against the block, below 25%.
+With an empty slot between the base and the block it is 20%.
+Without a boost the first figure is 50%, which applies only while no block has the boost.
+The bound must hold for the committees and balances that each of these stores reads.
+
 No theorem states these remaining cases of reveal safety:
 
 - A dishonest or missing proposal in the next slot without assumed heads through the block or through an ancestor of it.
@@ -15975,6 +16036,7 @@ No theorem states these remaining cases of reveal safety:
 - Several skipped slots after the block when a selected voter has a duty in a later epoch before the proposal.
 - Several skipped slots after the block when the proposer is not up to date with the block in the slot after the first skipped slot.
 - The child staying in the chain at later slots from an honest stake fraction alone, without a stake lead assumed in each later store.
+  `ProposalAt.payload_included_of_committees` covers only the proposal two slots after the block, and assumes heads through the block or an ancestor of it.
 
 `processParentExecutionPayload_ok` (`Consensus/Proofs/Transition/ParentPayload.lean`) is the step of the state that includes the payload: when the bid of a block builds on the block hash of the latest bid, the block applies the payload of its parent.
 `processBlock_paymentRelease_of_full` (`Consensus/Proofs/Transition/PaymentReleaseBlock.lean`) gives its effect on the payment of the parent.
