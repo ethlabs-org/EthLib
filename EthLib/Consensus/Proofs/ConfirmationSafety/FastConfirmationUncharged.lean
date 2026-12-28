@@ -92,8 +92,7 @@ def CallObligationsUncharged [DecidablePred (· ∈ J)] (limit : ℕ) (u : Valid
     AcceptedRealizedRecent ((e.world n).state u) (chain ++ [after.confirmedRoot]) ∧
     AcceptedRealizedHead ((e.world n).state u) config head.root (chain ++ [after.confirmedRoot]) ∧
     ∀ member ∈ chain ++ [after.confirmedRoot],
-      MemberObligations (e := e) u n head.root after.currentEpochObservedJustifiedCheckpoint source
-        slot member limit
+      MemberObligations (e := e) u n head.root source slot member limit
 
 /-- **The finalized state that a call reads is on the run from genesis to its pulled-up head.** -/
 theorem Execution.finalized_runs_of_call {limit : ℕ} {horizon : Epoch} {anchor : Store preset fork}

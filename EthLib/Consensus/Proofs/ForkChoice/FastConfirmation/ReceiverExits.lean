@@ -6,6 +6,8 @@ public import EthLib.Consensus.Proofs.Transition.Committees
 public import EthLib.Consensus.Proofs.Transition.Totality.Bound
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.SourceWindowMargin
 -- The proofs read `VoterTotalRead`, which holds at once before PQ.
+--
+-- They also read `Execution.mem_window_of_active_before_target`.
 import all EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalTransport
 import EthLib.Consensus.Proofs.ForkChoice.CommitteeAgreement
 import EthLib.Consensus.Proofs.ForkChoice.StoreRuns
@@ -1259,5 +1261,155 @@ theorem Execution.sourceWindowReadsAbove_of_sourceOnParentChain_of_pq
   have valueFits : value < 2 ^ 64 := max_lt preset.EFFECTIVE_BALANCE_INCREMENT.toNat_lt bounded
   exact ⟨voters, value.toUInt64, votersOk, getTotalBalance_ok_iff_stake.mpr
     ⟨fun v member => inside v (inWindow v member), bounded, UInt64.toNat_ofNat_of_lt' valueFits⟩⟩
+
+/-! ## Current justification puts the counted voters in the window
+
+A far receiver is two epochs after the parent.
+
+Its justified state counts the core of the justified epoch.
+
+When that is the epoch before the receiver's, the head's state still holds that core. -/
+
+/-- A voter of fork choice in a state is active there at the state's current epoch. -/
+private theorem mem_getActiveValidatorIndices_of_mem_forkVoters {state : BeaconState preset fork}
+    {v : ValidatorIndex} (voter : v.toNat ∈ Store.forkVoters state) :
+    v ∈ getActiveValidatorIndices state (getCurrentEpoch state) := by
+  by_cases pq : Fork.pq ≤ fork
+  · simp only [Store.forkVoters, pq, ↓reduceDIte] at voter
+    split at voter
+    · rename_i indices indicesOk
+      obtain ⟨inside, counts⟩ := Finset.mem_filter.mp voter
+      have inside := Finset.mem_range.mp inside
+      cases atIndex : state.validators.data[v.toNat]? with
+      | none => simp [Store.countsBy, atIndex] at counts
+      | some validator =>
+        simp only [Store.countsBy, atIndex, Option.map_some, Array.getD_eq_getD_getElem?,
+          getElem?_markIndices, inside, ↓reduceIte, Option.getD_some, Bool.and_eq_true,
+          List.any_eq_true, beq_iff_eq] at counts
+        obtain ⟨⟨w, member, same⟩, -⟩ := counts
+        obtain rfl : w = v := UInt64.toNat_inj.mp same
+        obtain ⟨set, setOk, rfl⟩ := getForkChoiceIndices_cases pq indicesOk
+        exact (mem_getActiveValidatorIndices_of_held pq setOk).mpr (.inl member)
+    · simp at voter
+  · simp only [Store.forkVoters, pq, ↓reduceDIte] at voter
+    have counts := (Finset.mem_filter.mp voter).2
+    cases atIndex : state.validators.data[v.toNat]? with
+    | none => simp [Store.countsBy, atIndex] at counts
+    | some validator =>
+      simp only [Store.countsBy, atIndex, Option.map_none, Bool.and_eq_true] at counts
+      refine mem_getActiveValidatorIndices_of_attesting atIndex ?_
+      rw [isAttestingAtFork_of_lt (Nat.lt_of_not_le pq)]
+      exact counts.1
+
+/-- **With current justification, every newly active voter that counts is in the head's window.**
+
+The justified epoch of each far receiver is the one before its current epoch.
+
+Its justified block is of that epoch or of the epoch before it. -/
+theorem Execution.newlyActiveVotersInHeadWindow_of_currentJustification
+    -- The checks are the real signature checks.
+    (bls : checks = .bls)
+    {anchor : Store preset fork}
+    -- The store `anchor` is built from the anchor state and block.
+    (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
+    -- The honest stores start from the anchor store.
+    (start : ∀ w ∈ J, e.start w = anchor)
+    -- The anchor block is at the slot of the anchor state.
+    (anchorSlot : anchorBlock.slot = anchorState.slot)
+    -- An epoch has at least one slot.
+    (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
+    -- The maximum seed lookahead is at least one epoch.
+    (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- From PQ the ring of mixes is longer than the minimum lookahead plus two epochs.
+    (ring : .pq ≤ fork →
+      preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    -- From PQ the preset has the ring window.
+    (ringWindow : .pq ≤ fork → RingWindow preset)
+    {parentRoot : Root} {first last : ℕ}
+    -- Take an honest store whose head descends from the parent, two epochs after the parent.
+    (current : ∀ w ∈ J, ∀ k (head : ForkChoiceNode) (parent justified : BeaconBlock preset fork)
+      (epoch : Epoch), first ≤ (e.world k).time → (e.world k).time ≤ last →
+      ((e.world k).state w).getHead config = .ok head →
+      ((e.world k).state w).blocks[parentRoot]? = some parent →
+      ((e.world k).state w).isAncestor { root := head.root } { root := parentRoot } = .ok true →
+      ((e.world k).state w).getCurrentStoreEpoch config = .ok epoch →
+      (computeEpochAtSlot preset parent.slot).toNat + 2 = epoch.toNat →
+      ((e.world k).state w).blocks[((e.world k).state w).justifiedCheckpoint.root]? =
+        some justified →
+      -- Its justified epoch is the one before its current epoch.
+      ((e.world k).state w).justifiedCheckpoint.epoch.toNat + 1 = epoch.toNat ∧
+        -- Its justified block is of the justified epoch or of the epoch before it.
+        (computeEpochAtSlot preset justified.slot).toNat ≤
+          ((e.world k).state w).justifiedCheckpoint.epoch.toNat ∧
+        ((e.world k).state w).justifiedCheckpoint.epoch.toNat ≤
+          (computeEpochAtSlot preset justified.slot).toNat + 1) :
+    -- Then every newly active voter that the justified state counts is in the window.
+    NewlyActiveVotersInHeadWindow (e := e) parentRoot first last := by
+  intro w honest k after time parent members v attestation targetState state stateRead counted
+    inWindow far _ _
+  obtain ⟨head, now, -, -, epoch, headRead, parentFound, descends, slotRead, epochRead, horizon,
+    -, -, -, origin, -, -, -⟩ := id inWindow
+  have reached := e.forwardReachableWith
+    (fun a ha => (start a ha) ▸ Store.ForwardReachableWith.anchor anchored) k w honest
+  have reachable := reached.reachable
+  have anchorLe := UInt64.le_of_eq anchorSlot
+  obtain ⟨headState, headOk⟩ := headState_of_descends reached parentFound descends
+  have headFound := Store.blockState_ok_iff.mp headOk
+  -- The target is the current epoch, since the vote is in the past.
+  have epochEq := Store.getCurrentStoreEpoch_eq slotRead epochRead
+  obtain ⟨slot, slotOk, past⟩ := origin.past
+  rw [slotRead, Except.ok.injEq] at slotOk
+  subst slot
+  have targetLe : attestation.data.target.epoch.toNat ≤ epoch.toNat := by
+    rw [origin.targetEpoch, epochEq]
+    exact epoch_le_of_slot_le _ _ (UInt64.le_iff_toNat_le.mp (UInt64.le_of_lt past))
+  -- The head descends from the justified block, which the store holds.
+  have up := Store.isAncestor_getHead headRead
+  obtain ⟨justified, justifiedFound⟩ := Store.held_of_isAncestor up
+  obtain ⟨recent, notLater, notOlder⟩ := current w honest k head parent justified epoch after time
+    headRead parentFound descends epochRead (by omega) justifiedFound
+  obtain ⟨base, boundary, baseFound, boundaryOk, fromBlock⟩ :=
+    reached.checkpointStatesFromBlocks (Store.checkpointState_ok_iff.mp stateRead)
+  have baseEpoch : getCurrentEpoch base = computeEpochAtSlot preset justified.slot := by
+    rw [getCurrentEpoch, reachable.blockState_slot_eq anchorSlot justifiedFound baseFound]
+  -- The justified block's state runs to the justified state, which is at the justified epoch.
+  obtain ⟨toState, stateEpoch⟩ : RunKept base state ∧
+      getCurrentEpoch state = ((e.world k).state w).justifiedCheckpoint.epoch := by
+    have boundaryEpoch := computeEpochAtSlot_computeStartSlotAtEpoch
+      (UInt64.lt_iff_toNat_lt.mpr positive) boundaryOk
+    rcases fromBlock with ⟨le, same⟩ | ⟨-, _, -, slotsOk⟩
+    · have low := epoch_le_of_slot_le (preset := preset) _ _ (UInt64.le_iff_toNat_le.mp le)
+      have slotEpoch : computeEpochAtSlot preset base.slot =
+          computeEpochAtSlot preset justified.slot := baseEpoch
+      rw [boundaryEpoch, slotEpoch] at low
+      rw [same]
+      exact ⟨RunKept.refl _, UInt64.toNat_inj.mp (by rw [baseEpoch]; omega)⟩
+    · exact ⟨runKept_processSlots slotsOk, by
+        rw [getCurrentEpoch, (processSlots_slot slotsOk).2, boundaryEpoch]⟩
+  -- It also runs to the head's state, which is at most one epoch after the justified epoch.
+  obtain ⟨node, walk, rooted⟩ := Store.getAncestor_of_isAncestor justifiedFound up
+  have toHead := reachable.runKept_of_getAncestor anchorLe walk headFound
+    (by rw [rooted]; exact baseFound)
+  have headHigh : (getCurrentEpoch headState).toNat ≤ epoch.toNat := by
+    rw [epochEq, getCurrentEpoch_toNat]
+    exact epoch_le_of_slot_le _ _ (UInt64.le_iff_toNat_le.mp
+      (reached.forwardReachable.slot_le_of_blockState_of_getCurrentSlot headFound slotRead))
+  -- Neither run writes the set of the justified epoch.
+  have fixed := le_activityFixedEpoch (state := base)
+    (epoch := ((e.world k).state w).justifiedCheckpoint.epoch) maxLookahead
+    (by rw [baseEpoch]; exact notOlder)
+  have apart (reachedState : BeaconState preset fork)
+      (ends : (getCurrentEpoch reachedState).toNat ≤
+        ((e.world k).state w).justifiedCheckpoint.epoch.toNat + 1) (pq : .pq ≤ fork) :
+      RingApart base reachedState ((e.world k).state w).justifiedCheckpoint.epoch :=
+    RingApart.of_window (ringWindow pq).1 (ringWindow pq).2 (by rw [baseEpoch]; exact notOlder) ends
+  -- So the voter is active in the head's state at the justified epoch.
+  have active := mem_getActiveValidatorIndices_of_mem_forkVoters counted
+  rw [stateEpoch, (toState.activeIndices fixed (apart state (by rw [stateEpoch]; omega))).1,
+    ← (toHead.activeIndices fixed (apart headState (by omega))).1] at active
+  exact Execution.mem_window_of_active_before_target positive
+    (Execution.activeVotersInHeadWindow_of_bls bls anchored start anchorLe (fun _ => positive)
+      (fun _ => maxLookahead) ring ringWindow)
+    honest after time inWindow headRead headOk far (by omega) active
 
 end EthLib.Consensus.Models.Network

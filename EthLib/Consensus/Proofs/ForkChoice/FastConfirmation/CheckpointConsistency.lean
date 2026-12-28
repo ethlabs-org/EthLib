@@ -116,13 +116,15 @@ def ReservedTargetVotes (margin : ℕ) (u : ValidatorIndex) (n : ℕ) (head : Ro
     (anc.finalizedCheckpoint.epoch ≤ getCurrentEpoch anchorState → fin = anchorState) →
     HonestTargetVotes e (margin + pinReserve config pulled anc fin) u n head
 
-/-- An earlier call checked the target of a block's epoch.
+/-- A call of the caller checked the target of a block's epoch, at or before event `n`.
+
+`events` lists the caller's calls.
 
 The checked-call headlines take the coverage of honest heads from the caller.
 
 A run of calls derives it. -/
-def TargetChecked (margin : ℕ) (anchorRoot : Root) (u : ValidatorIndex) (n : ℕ)
-    (epoch : Epoch) (root : Root) (coveredUntil : ℕ) : Prop :=
+def TargetChecked (events : List ℕ) (margin : ℕ) (anchorRoot : Root) (u : ValidatorIndex)
+    (n : ℕ) (epoch : Epoch) (root : Root) (coveredUntil : ℕ) : Prop :=
   ∃ k ≤ n, ∃ origin,
     ((e.world n).state u).getBlockEpoch root = .ok epoch ∧
     ((e.world n).state u).getBlockEpoch origin = .ok epoch ∧
@@ -130,6 +132,8 @@ def TargetChecked (margin : ℕ) (anchorRoot : Root) (u : ValidatorIndex) (n : �
     ((e.world n).state u).isAncestor { root } { root := origin } = .ok true ∧
     -- The origin is the anchor root, or an earlier call's head descends from it.
     (origin = anchorRoot ∨ ∃ head,
+      -- That call is one of the caller's own.
+      k ∈ events ∧
       -- That call was up to date at a slot start of the epoch, with the reserved count.
       UpToDate config checks sources (e.world k).time ((e.world k).view u) ((e.world k).state u) ∧
       ((e.world k).state u).getCurrentStoreEpoch config = .ok epoch ∧
@@ -162,7 +166,8 @@ def CallCheckpointInputs (margin : ℕ) (anchorRoot : Root) (u : ValidatorIndex)
   -- The start's epoch, if it is the call's, was checked by an earlier call.
   (∀ epoch, ((e.world n).state u).getCurrentStoreEpoch config = .ok epoch →
     ((e.world n).state u).getBlockEpoch start = .ok epoch →
-    TargetChecked (e := e) margin anchorRoot u n epoch start ((e.world n).time + 1)) ∧
+    ∃ events, TargetChecked (e := e) events margin anchorRoot u n epoch start
+      ((e.world n).time + 1)) ∧
   -- At the epoch's first slot, the root is of an earlier epoch.
   (∀ slot epoch rootEpoch, ((e.world n).state u).getCurrentSlot config = .ok slot →
     isStartSlotAtEpoch preset slot = .ok true →
@@ -1149,6 +1154,131 @@ theorem Execution.justified_comparable_of_checked {anchor : Store preset fork} {
         targetEpoch members quorum receiver (Nat.zero_le _) (atTime ▸ high) ready currentOk
         cpEpoch).resolve_right (e.not_honestCollision_of_agree agree)))
 
+/-- After the no-conflict test, a checkpoint of the target's epoch is the target or voted later.
+
+The checkpoint is an up-to-date honest receiver's justified checkpoint.
+
+A later vote is an honest duty at or after the call and before the receiver's event. -/
+theorem Execution.target_or_later_duty_of_noConflictingCheckpoint
+    {Δ time : ℕ} {anchor : Store preset fork} {horizon : Epoch} {margin : ℕ}
+    -- The store `anchor` is built from the anchor state and block.
+    (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
+    -- Each honest store starts from that store.
+    (start : ∀ a ∈ J, e.start a = anchor)
+    -- The anchor block is at the slot of the anchor state.
+    (anchorSlot : anchorBlock.slot = anchorState.slot)
+    -- The anchor state keeps the invariant of the state transition.
+    (sound : Invariant anchorState)
+    -- A vote sent at its deadline and delayed by `Δ` arrives before the next slot starts.
+    (fits : DelayFits fork config genesisTimeMs Δ)
+    -- Up to `time`, honest duties agree with the committee windows read from each eligible head.
+    (windows : AssignmentWindowAgreement (e := e) time)
+    -- The preset meets the conditions of the direct safety proof.
+    (params : DirectSafety.Parameters preset)
+    -- Up to `time`, honest stores hold only blocks with nonzero state roots.
+    (roots : HeldBlockStateRootsNonzero (e := e) time)
+    -- Up to `time`, honest stores read current epochs at most `horizon`.
+    (storeBound : HonestStoreEpochsBounded (e := e) horizon time)
+    -- Up to `time`, honest stores agree on the block at each common root.
+    (agree : ∀ a ∈ J, ∀ b ∈ J, ∀ i j, (e.world i).time ≤ time → (e.world j).time ≤ time →
+      ∀ (r : Root) (left right : BeaconBlock preset fork),
+      ((e.world i).state a).blocks[r]? = some left →
+      ((e.world j).state b).blocks[r]? = some right → left = right)
+    -- Up to `time`, honest justified and unrealized justified checkpoints agree by `horizon`.
+    (selected : SelectedCheckpointsAgree (e := e) horizon time)
+    {u w : ValidatorIndex}
+    -- The caller `u`, at event `n`, is honest.
+    (caller : u ∈ J)
+    -- The receiver `w`, at event `k`, is honest.
+    (receiver : w ∈ J) {n k : ℕ}
+    -- An honest set of the call's voters pins the justified checkpoints of its epoch.
+    (pins : JustifiedPinnedAt (e := e) anchor.justifiedCheckpoint.epoch margin 0 time u n)
+    {head : ForkChoiceNode} {target : Checkpoint}
+    -- The caller reads the head `head`.
+    (headOk : ((e.world n).state u).getHead config = .ok head)
+    -- That head passes the no-conflict test.
+    (check : ((e.world n).state u).willNoConflictingCheckpointBeJustified config head.root =
+      .ok true)
+    -- The caller reads its current target.
+    (targetOk : ((e.world n).state u).getCurrentTarget config head.root = .ok target)
+    -- The call's count holds with its pin reserve.
+    (reserved : ReservedTargetVotes (e := e) margin u n head.root)
+    -- The target is after the anchor's justified epoch.
+    (afterAnchor : anchor.justifiedCheckpoint.epoch < target.epoch)
+    {callSlot : Slot} {callBegin : UInt64}
+    -- The caller's current slot is `callSlot`.
+    (callOk : ((e.world n).state u).getCurrentSlot config = .ok callSlot)
+    -- That slot starts at `callBegin`.
+    (callBeginOk : computeTimeAtSlotMs config genesisTimeMs callSlot = .ok callBegin)
+    -- The call is at that time.
+    (atCall : (e.world n).time = callBegin.toNat)
+    -- The caller's event is by the limit.
+    (callBound : (e.world n).time ≤ time)
+    -- The receiver's event is by the limit too, before or after the caller's.
+    (byTime : (e.world k).time ≤ time)
+    -- The receiver is up to date.
+    (ready : UpToDate config checks sources (e.world k).time ((e.world k).view w)
+      ((e.world k).state w))
+    -- Its justified checkpoint is of the target epoch.
+    (sameEpoch : ((e.world k).state w).justifiedCheckpoint.epoch = target.epoch) :
+    -- The receiver's justified checkpoint is the target.
+    ((e.world k).state w).justifiedCheckpoint = target ∨
+      -- Or an honest `v` has a duty at event `j` whose vote has that checkpoint as its target.
+      ∃ v ∈ J, ∃ j data,
+        MaySign config checks sources anchorState anchorBlock assignment genesisTimeMs v
+          (e.world j).time ((e.world j).view v) ((e.world j).state v) data ∧
+        data.target = ((e.world k).state w).justifiedCheckpoint ∧
+        -- The duty is at or after the call and before the receiver's event.
+        (e.world n).time ≤ (e.world j).time ∧ (e.world j).time < (e.world k).time := by
+  -- The call reads a slot, so the slot duration is positive.
+  have slots := Store.slotDuration_pos callOk
+  have forward := e.forwardReachable
+    (fun a ha => (start a ha) ▸ Store.ForwardReachable.anchor anchored)
+  have sr := (forward n u caller).reachable
+  have nonzero := roots u caller n callBound
+  -- The target carries the caller's store epoch, which is within the horizon.
+  have epochOk : ((e.world n).state u).getCurrentStoreEpoch config = .ok target.epoch := by
+    obtain ⟨epoch, root, epochOk, -, eq⟩ := Store.getCurrentTarget_eq_ok_iff.mp targetOk
+    rw [eq]
+    exact epochOk
+  have inHorizon := storeBound u caller n target.epoch callBound epochOk
+  obtain ⟨M, count, countMargin⟩ := pinned_count sr sound anchorSlot params nonzero reserved
+  rcases quorum_of_no_conflicting_checkpoint count check with unrealized |
+    ⟨state, total, target', slot, epochStart, participants, voters, stateOk, totalOk,
+      targetOk', slotOk, -, epochStartOk, participantsOk, -, members, quorum⟩
+  -- The target is the caller's unrealized justified checkpoint, of the receiver's epoch.
+  · have same := Except.ok.inj (targetOk.symm.trans unrealized)
+    have agreed := selected w receiver u caller k n byTime callBound _ _ (.inl rfl) (.inr rfl)
+      (by rw [← same, sameEpoch]) (sameEpoch ▸ inHorizon)
+    exact .inl (agreed.trans same.symm)
+  have targetEq := Except.ok.inj (targetOk'.symm.trans targetOk)
+  subst target'
+  have slotEq := Except.ok.inj (slotOk.symm.trans callOk)
+  subst slot
+  have slotEpoch : target.epoch = computeEpochAtSlot preset callSlot := by
+    have callEpochOk : ((e.world n).state u).getCurrentStoreEpoch config =
+        .ok (computeEpochAtSlot preset callSlot) := by
+      simp [Store.getCurrentStoreEpoch, callOk, bind, Except.bind, pure, Except.pure]
+    exact Except.ok.inj (epochOk.symm.trans callEpochOk)
+  obtain ⟨current, currentOk, -, -⟩ :=
+    (forward k w receiver).slots_le_current slots (UInt64.le_of_eq anchorSlot)
+  -- The pin at the caller's count gives the target, or an honest duty after the call.
+  rcases eq_target_or_later_duty_of_pin anchored start anchorSlot sound params nonzero windows
+      caller callBound headOk callOk epochStartOk participantsOk (sameEpoch.trans slotEpoch)
+      targetOk (fun v hv => (members v hv).1) quorum
+      (fun _ _ ancOk finRead finAnchor => countMargin stateOk targetOk ancOk finRead finAnchor)
+      (fun _ _ ancOk finRead finAnchor quorum =>
+        (Execution.target_eq_or_unseen_signer slots pins callBound ⟨head, headOk, rfl⟩
+          stateOk totalOk epochOk targetOk ancOk finRead finAnchor afterAnchor rfl members quorum
+          receiver (Nat.zero_le _) byTime ready currentOk sameEpoch).resolve_right
+          (e.not_honestCollision_of_agree agree)) with
+    eq | ⟨v, honest, j, data, duty, dataTarget, after, before⟩
+  · exact .inl eq
+  -- The duty falls between the call and the receiver's event.
+  obtain ⟨low, high⟩ := duty_window_of_slot_le start fits callBeginOk receiver ready currentOk
+    honest duty after before
+  exact .inr ⟨v, honest, j, data, duty, dataTarget, atCall.le.trans low, high⟩
+
 section
 
 variable {Δ time : ℕ} {anchor : Store preset fork} {horizon : Epoch} {margin : ℕ}
@@ -1245,48 +1375,16 @@ theorem Execution.justified_eq_currentTarget_of_noConflictingCheckpoint
     (fun a ha => (start a ha) ▸ Store.ForwardReachable.anchor anchored)
   have sr := (forward n u caller).reachable
   have rr := (forward k w receiver).reachable
-  have nonzero := roots u caller n callBound
-  -- The target carries the caller's store epoch, which is within the horizon.
-  have epochOk : ((e.world n).state u).getCurrentStoreEpoch config = .ok target.epoch := by
-    obtain ⟨epoch, root, epochOk, -, eq⟩ := Store.getCurrentTarget_eq_ok_iff.mp targetOk
-    rw [eq]
-    exact epochOk
-  have inHorizon := storeBound u caller n target.epoch callBound epochOk
-  obtain ⟨M, count, countMargin⟩ := pinned_count sr sound anchorSlot params nonzero reserved
-  rcases quorum_of_no_conflicting_checkpoint count check with unrealized |
-    ⟨state, total, target', slot, epochStart, participants, voters, stateOk, totalOk,
-      targetOk', slotOk, -, epochStartOk, participantsOk, read, members, quorum⟩
-  -- The target is the caller's unrealized justified checkpoint, of the receiver's epoch.
-  · have same := Except.ok.inj (targetOk.symm.trans unrealized)
-    have agreed := selected w receiver u caller k n byTime callBound _ _ (.inl rfl) (.inr rfl)
-      (by rw [← same, sameEpoch]) (sameEpoch ▸ inHorizon)
-    exact agreed.trans same.symm
-  have targetEq := Except.ok.inj (targetOk'.symm.trans targetOk)
-  subst target'
-  have slotEq := Except.ok.inj (slotOk.symm.trans callOk)
-  subst slot
-  have slotEpoch : target.epoch = computeEpochAtSlot preset callSlot := by
-    have callEpochOk : ((e.world n).state u).getCurrentStoreEpoch config =
-        .ok (computeEpochAtSlot preset callSlot) := by
-      simp [Store.getCurrentStoreEpoch, callOk, bind, Except.bind, pure, Except.pure]
-    exact Except.ok.inj (epochOk.symm.trans callEpochOk)
-  obtain ⟨current, currentOk, -, -⟩ :=
-    (forward k w receiver).slots_le_current slots (UInt64.le_of_eq anchorSlot)
-  -- The pin at the caller's count gives the target, or an honest duty after the call.
-  rcases eq_target_or_later_duty_of_pin anchored start anchorSlot sound params nonzero windows
-      caller callBound headOk callOk epochStartOk participantsOk (sameEpoch.trans slotEpoch)
-      targetOk (fun v hv => (members v hv).1) quorum
-      (fun _ _ ancOk finRead finAnchor => countMargin stateOk targetOk ancOk finRead finAnchor)
-      (fun _ _ ancOk finRead finAnchor quorum =>
-        (Execution.target_eq_or_unseen_signer slots pins callBound ⟨head, headOk, rfl⟩
-          stateOk totalOk epochOk targetOk ancOk finRead finAnchor afterAnchor rfl members quorum
-          receiver (Nat.zero_le _) byTime ready currentOk sameEpoch).resolve_right
-          (e.not_honestCollision_of_agree agree)) with
-    eq | ⟨v, honest, j, data, duty, dataTarget, after, before⟩
+  -- The checkpoint is the target, or an honest duty after the call votes for it.
+  rcases Execution.target_or_later_duty_of_noConflictingCheckpoint anchored start anchorSlot
+      sound fits windows params roots storeBound agree selected caller receiver pins headOk check
+      targetOk reserved afterAnchor callOk callBeginOk atCall callBound byTime ready sameEpoch with
+    eq | ⟨v, honest, j, data, duty, dataTarget, low, high⟩
   · exact eq
-  -- The duty falls between the call and the receiver's event, so by the limit.
-  obtain ⟨low, high⟩ := duty_window_of_slot_le start fits callBeginOk receiver ready currentOk
-    honest duty after before
+  have read : ((e.world n).state u).getCheckpointBlock head.root target.epoch =
+      .ok target.root := by
+    obtain ⟨_, _, -, read, rfl⟩ := Store.getCurrentTarget_eq_ok_iff.mp targetOk
+    exact read
   have jBound : (e.world j).time ≤ time := by omega
   have dataEpoch : data.target.epoch = target.epoch := by rw [dataTarget, sameEpoch]
   -- The duty's slot is of the target epoch, so before the next epoch's first slot.

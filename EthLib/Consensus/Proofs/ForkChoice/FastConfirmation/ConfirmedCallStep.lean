@@ -322,7 +322,7 @@ private theorem anchor_facts {Δ : ℕ} {anchor : Store preset fork} {limit : �
     -- Take any call event `n` by the limit.
     ∀ n ∈ events, (e.world n).time ≤ limit →
       -- The anchor's finalized root satisfies the call invariant at `n`.
-      CallInvariant (e := e) margin limit anchor.finalizedCheckpoint.root u n
+      CallInvariant (e := e) events margin limit anchor.finalizedCheckpoint.root u n
         anchor.finalizedCheckpoint.root ∧
       -- Every up-to-date honest head descends from it, from the call through the limit.
       HonestHeadsCover (e := e) anchor.finalizedCheckpoint.root (e.world n).time (limit + 1) := by
@@ -363,10 +363,11 @@ private theorem carried_facts {Δ : ℕ} {anchor : Store preset fork} {limit : �
     -- The root that each earlier call stores satisfies the call invariant at that call.
     (earlier : ∀ i' < i, ∀ n' fcr' after',
       CallAt (e := e) u optimistic events (getFastConfirmationStore anchor) i' n' fcr' after' →
-      CallInvariant (e := e) margin limit anchor.finalizedCheckpoint.root u n'
+      CallInvariant (e := e) events margin limit anchor.finalizedCheckpoint.root u n'
         after'.confirmedRoot) :
     -- The root that the call reads satisfies the call invariant at the call.
-    CallInvariant (e := e) margin limit anchor.finalizedCheckpoint.root u n fcr.confirmedRoot ∧
+    CallInvariant (e := e) events margin limit anchor.finalizedCheckpoint.root u n
+        fcr.confirmedRoot ∧
       -- Every up-to-date honest head descends from it, from the call through the limit.
       HonestHeadsCover (e := e) fcr.confirmedRoot (e.world n).time (limit + 1) := by
   cases i with
@@ -511,7 +512,7 @@ private theorem finalized_invariant {Δ : ℕ} {anchor : Store preset fork}
     (good : Good (e := e) horizon limit)
     -- At each call by the limit, the anchor's finalized root has the invariant and covers heads.
     (anchorFacts : ∀ n ∈ events, (e.world n).time ≤ limit →
-      CallInvariant (e := e) margin limit anchor.finalizedCheckpoint.root u n
+      CallInvariant (e := e) events margin limit anchor.finalizedCheckpoint.root u n
         anchor.finalizedCheckpoint.root ∧
       HonestHeadsCover (e := e) anchor.finalizedCheckpoint.root (e.world n).time (limit + 1))
     -- The event `n` is one of the caller's call events.
@@ -519,7 +520,7 @@ private theorem finalized_invariant {Δ : ℕ} {anchor : Store preset fork}
     -- That event is by the limit.
     (nBound : (e.world n).time ≤ limit) :
     -- The caller's finalized root at `n` satisfies the call invariant at `n`.
-    CallInvariant (e := e) margin limit anchor.finalizedCheckpoint.root u n
+    CallInvariant (e := e) events margin limit anchor.finalizedCheckpoint.root u n
       ((e.world n).state u).finalizedCheckpoint.root := by
   -- The anchor's finalized root satisfies it by the anchor's facts.
   by_cases same : ((e.world n).state u).finalizedCheckpoint = anchor.finalizedCheckpoint
@@ -886,7 +887,7 @@ private theorem observed_facts [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : S
     (good : Good (e := e) horizon limit)
     -- The first call observes the anchor's finalized checkpoint, whose invariant is given.
     (anchorInvariant : ∀ n ∈ events, (e.world n).time ≤ limit →
-      CallInvariant (e := e) margin limit anchor.finalizedCheckpoint.root u n
+      CallInvariant (e := e) events margin limit anchor.finalizedCheckpoint.root u n
         anchor.finalizedCheckpoint.root)
     {i n : ℕ} {fcr after : FastConfirmationStore}
     -- The call of index `i` at event `n` takes the rule's store from `fcr` to `after`.
@@ -900,7 +901,7 @@ private theorem observed_facts [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : S
     -- At that slot, the call with the variables `after` replaces its base.
     (replaces : ((e.world n).state u).ReplacesBase config after head base slot) :
     -- Either the observed root satisfies the call invariant at the call.
-    (CallInvariant (e := e) margin limit anchor.finalizedCheckpoint.root u n
+    (CallInvariant (e := e) events margin limit anchor.finalizedCheckpoint.root u n
         after.currentEpochObservedJustifiedCheckpoint.root ∧
       -- Its block is on every up-to-date honest head from the call through the limit.
       HonestHeadsCover (e := e) after.currentEpochObservedJustifiedCheckpoint.root
@@ -980,8 +981,8 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
     -- The horizon is before the first epoch of the next consensus fork, if there is one.
     (forkWindow : ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat)
     {i n : ℕ} {fcr after : FastConfirmationStore}
-    -- An honest set of the voters of the call at event `n` pins its justified checkpoints.
-    (pinned : JustifiedPinnedAt (e := e) anchorEpoch margin 0 limit u n)
+    -- Each call of the caller up to this one pins the justified checkpoints of its epoch.
+    (pins : WalkPinned (e := e) anchorEpoch margin 0 limit u events i)
     -- The call of index `i` at event `n` takes the rule's store from `fcr` to `after`.
     (calls : CallAt (e := e) u optimistic events (getFastConfirmationStore anchor) i n fcr after)
     -- That event is by the limit.
@@ -991,10 +992,11 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
     -- The root that each earlier call stores satisfies the call invariant at that call.
     (earlier : ∀ i' < i, ∀ n' fcr' after',
       CallAt (e := e) u optimistic events (getFastConfirmationStore anchor) i' n' fcr' after' →
-      CallInvariant (e := e) margin limit anchor.finalizedCheckpoint.root u n'
+      CallInvariant (e := e) events margin limit anchor.finalizedCheckpoint.root u n'
         after'.confirmedRoot) :
     -- Either the root that the call stores satisfies the call invariant at the call.
-    CallInvariant (e := e) margin limit anchor.finalizedCheckpoint.root u n after.confirmedRoot ∨
+    CallInvariant (e := e) events margin limit anchor.finalizedCheckpoint.root u n
+        after.confirmedRoot ∨
       -- Or an honest-store collision or one of four kinds of accountable-safety evidence holds.
       Bad (e := e) pre limit := by
   have anchorFacts := anchor_facts (margin := margin) ctx
@@ -1006,12 +1008,12 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
   -- Each start keeps the invariant, and the walk from the head to the start then keeps it too.
   --
   -- The selected start keeps the invariant and, for a walk, covers from the call on.
-  have startFacts : (CallInvariant (e := e) margin limit anchor.finalizedCheckpoint.root u n
+  have startFacts : (CallInvariant (e := e) events margin limit anchor.finalizedCheckpoint.root u n
         start0 ∧
       HonestHeadsCover (e := e) start0 (e.world n).time (limit + 1)) ∨
       Bad (e := e) pre limit ∨
       (start0 = ((e.world n).state u).finalizedCheckpoint.root ∧
-        CallInvariant (e := e) margin limit anchor.finalizedCheckpoint.root u n start0 ∧
+        CallInvariant (e := e) events margin limit anchor.finalizedCheckpoint.root u n start0 ∧
         (((e.world n).state u).finalizedCheckpoint = anchor.finalizedCheckpoint →
           HonestHeadsCover (e := e) start0 (e.world n).time (limit + 1))) := by
     obtain ⟨base, baseCase, startCase⟩ := selects
@@ -1036,7 +1038,7 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
     · exact .inr bad
     · exact .inl inv
   -- A walk: the start's facts, then the walk's inputs, holding, coverage and invariant.
-  have startBoth : (CallInvariant (e := e) margin limit anchor.finalizedCheckpoint.root u n
+  have startBoth : (CallInvariant (e := e) events margin limit anchor.finalizedCheckpoint.root u n
         start0 ∧
       HonestHeadsCover (e := e) start0 (e.world n).time (limit + 1)) ∨
       Bad (e := e) pre limit := by
@@ -1062,8 +1064,8 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
     ctx.slots ctx.positive ctx.long ctx.window ctx.roots ctx.absent
     ctx.caller ctx.anchorEpochBefore ctx.atSlots calls nBound headOk slotOk selects checked walked
   -- Each walked member is covered from the call to the horizon, from the coverage of its parent.
-  rcases (walkMembers_cover ctx good coreOmits forkWindow calls nBound pinned headOk slotOk selects
-      checked sourceOk
+  rcases (walkMembers_cover ctx good coreOmits forkWindow calls nBound pins earlier headOk slotOk
+      selects checked sourceOk
       walked confirmedAll obligations startInv startCovers inputs holds onChainAll
       ).resolve_right keys with covers | bad
   swap
@@ -1535,7 +1537,8 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     -- That event is by the limit.
     (bound : (e.world n).time ≤ limit) :
     -- Either the root that the call stores satisfies the call invariant at the call.
-    (CallInvariant (e := e) margin limit anchor.finalizedCheckpoint.root u n after.confirmedRoot ∨
+    (CallInvariant (e := e) events margin limit anchor.finalizedCheckpoint.root u n
+        after.confirmedRoot ∨
       -- Or an honest-store collision or one of four kinds of accountable-safety evidence holds.
       Bad (e := e) pre limit) ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
@@ -1579,7 +1582,7 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
   induction i using Nat.strong_induction_on generalizing n fcr after with
   | _ i earlier =>
     rcases e.callInvariant_step ctx good coreOmits keys forkWindow
-        (pinnedRun i within n calls.1) calls
+        (fun j le => pinnedRun j (le.trans within)) calls
       bound (obligations i n fcr after calls)
       -- The run's calls are ordered in time, so an earlier call is also by the limit.
       (fun i' lt n' fcr' after' prev => earlier i' lt prev
@@ -1773,14 +1776,27 @@ theorem Execution.segmentMembers_cover_of_run [DecidablePred (· ∈ J)] {Δ : �
         (((e.world n).state u).tallyVotes source) member = .ok true)
     -- An assumption on the run: the obligations of each member, as for a walked member.
     (obligations : ∀ member ∈ members,
-      MemberObligations (e := e) u n head.root after.currentEpochObservedJustifiedCheckpoint source
-        slot member limit)
+      MemberObligations (e := e) u n head.root source slot member limit)
     -- The observed checkpoint is on each member's parent chain, at most two epochs before it.
     (onChainAll : ∀ member ∈ members, ∀ (block parent : BeaconBlock preset fork),
       ((e.world n).state u).block member = .ok block →
       ((e.world n).state u).block block.parentRoot = .ok parent →
       SourceOnParentChain ((e.world n).state u) after.currentEpochObservedJustifiedCheckpoint
         block.parentRoot parent)
+    -- An assumption on the segment: each member's parent has the early read.
+    --
+    -- Near receivers justified after the source's epoch and before the target's read the source.
+    --
+    -- Or two honest stores collide by the limit.
+    (earlyReads : EarlyEpochReads (e := e) u n head.root members
+      after.currentEpochObservedJustifiedCheckpoint limit)
+    -- An assumption on the segment: each member's parent has the call-epoch read.
+    --
+    -- Near receivers justified at the target's epoch but not at the target read the source.
+    --
+    -- Or two honest stores collide by the limit.
+    (callEpochReads : CallEpochReads (e := e) u n head.root members
+      after.currentEpochObservedJustifiedCheckpoint limit)
     -- Take a historical block, two epochs, and the first slot and time of the call's epoch.
     {historical : Root} {epoch historicalEpoch : Epoch} {epochStart : Slot}
     {epochStartTime : UInt64}
@@ -1825,8 +1841,8 @@ theorem Execution.segmentMembers_cover_of_run [DecidablePred (· ∈ J)] {Δ : �
       caller confirmationEpoch anchorEpochBefore upToDate atSlots with
     ⟨ctx, good⟩ | bad
   · exact segmentMembers_cover ctx good coreOmits forkWindow calls bound headOk slotOk sourceOk
-      walked confirmedAll obligations onChainAll historicalBelow epochOk historicalEpochOk near
-      epochStartOk epochStartTimeOk historyCovers baseCovers viable
+      walked confirmedAll obligations onChainAll earlyReads callEpochReads historicalBelow epochOk
+      historicalEpochOk near epochStartOk epochStartTimeOk historyCovers baseCovers viable
   · exact .inl (.inr bad)
 
 /-- An honest caller's last confirmed root covers honest heads, or collision or evidence holds. -/

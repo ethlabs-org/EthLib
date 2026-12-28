@@ -159,10 +159,17 @@ def VoteInHeadWindow (config : Config) (store : Store preset fork) (parentRoot :
       .ok true ∧
     first ≤ attestation.data.slot ∧ attestation.data.slot ≤ finish
 
-/-- From the first time to the last, each voter below the parent is in each honest head's window. -/
+/-- From the first time to the last, each counted voter below the parent is in the head's window.
+
+This holds for each honest store.
+
+A voter counts when it is a voter of fork choice in the store's justified state. -/
 def VotersInHeadWindow (parentRoot : Root) (first last : Nat) : Prop :=
   ∀ w ∈ J, ∀ k, first ≤ (e.world k).time → (e.world k).time ≤ last →
-    ∀ parent members v attestation,
+    ∀ parent members v attestation (state : BeaconState preset fork),
+    -- The store's justified state counts the voter.
+    ((e.world k).state w).checkpointState ((e.world k).state w).justifiedCheckpoint = .ok state →
+    v.toNat ∈ Store.forkVoters state →
     VoteInHeadWindow config ((e.world k).state w) parentRoot parent members v attestation →
     v ∈ members
 
@@ -172,10 +179,17 @@ From PQ, so are the voters that joined the attesting set at the target:
 
 active at the target in the target state, and not active there at the epoch before it.
 
-Every other voter below the parent lies in the window by a proof. -/
+It asks only about voters that fork choice counts in the store's justified state.
+
+Any other voter has no weight in the store.
+
+Every other counted voter below the parent lies in the window by a proof. -/
 def NewlyActiveVotersInHeadWindow (parentRoot : Root) (first last : Nat) : Prop :=
   ∀ w ∈ J, ∀ k, first ≤ (e.world k).time → (e.world k).time ≤ last →
-    ∀ parent members v attestation (targetState : BeaconState preset fork),
+    ∀ parent members v attestation (targetState state : BeaconState preset fork),
+    -- The store's justified state counts the voter.
+    ((e.world k).state w).checkpointState ((e.world k).state w).justifiedCheckpoint = .ok state →
+    v.toNat ∈ Store.forkVoters state →
     VoteInHeadWindow config ((e.world k).state w) parentRoot parent members v attestation →
     (computeEpochAtSlot preset parent.slot).toNat + 2 = attestation.data.target.epoch.toNat →
     ((e.world k).state w).checkpointStates[attestation.data.target]? = some targetState →
@@ -188,6 +202,28 @@ def NewlyActiveVotersInHeadWindow (parentRoot : Root) (first last : Nat) : Prop 
           v ∈ getActiveValidatorIndices targetState attestation.data.target.epoch ∧
           v ∉ getActiveValidatorIndices targetState previous) →
     v ∈ members
+
+/-- The premise about every newly active voter gives the premise about the counted ones.
+
+It reads no fact about the run. -/
+theorem NewlyActiveVotersInHeadWindow.of_every_voter {parentRoot : Root} {first last : Nat}
+    -- Every newly active voter is in the window, whether or not the justified state counts it.
+    (every : ∀ w ∈ J, ∀ k, first ≤ (e.world k).time → (e.world k).time ≤ last →
+      ∀ parent members v attestation (targetState : BeaconState preset fork),
+      VoteInHeadWindow config ((e.world k).state w) parentRoot parent members v attestation →
+      (computeEpochAtSlot preset parent.slot).toNat + 2 = attestation.data.target.epoch.toNat →
+      ((e.world k).state w).checkpointStates[attestation.data.target]? = some targetState →
+      ((∃ voter : Validator, targetState.validators.data[v.toNat]? = some voter ∧
+          voter.activationEpoch = attestation.data.target.epoch) ∨
+        ∃ (_ : .pq ≤ fork) (previous : Epoch),
+          previous.toNat + 1 = attestation.data.target.epoch.toNat ∧
+            v ∈ getActiveValidatorIndices targetState attestation.data.target.epoch ∧
+            v ∉ getActiveValidatorIndices targetState previous) →
+      v ∈ members) :
+    -- So the counted ones are.
+    NewlyActiveVotersInHeadWindow (e := e) parentRoot first last :=
+  fun w honest k after time parent members v attestation targetState _ _ _ =>
+    every w honest k after time parent members v attestation targetState
 
 /-- Honest stores do not hold the parent of the anchor before the deadline. -/
 def AnchorParentAbsent (last : Nat) : Prop :=
@@ -252,9 +288,11 @@ theorem WindowMarginDriftNear.of_le {parentRoot : Root} {parent : BeaconBlock pr
     high => drift w hw k head state score sourceScore current epoch first finish maximum
     sourceMaximum low (high.trans le)
 
-/-- An assumption on the run: a near receiver justified after a call's source reads the source.
+/-- A near receiver justified after a call's source reads the source.
 
-The justified epoch is at most the call's target epoch, and the checkpoint is not the target.
+The justified epoch is before the call's target epoch.
+
+A walk of the rule proves it; another segment of a call's head chain assumes it.
 
 It asks it only of the receivers that the drift bound reads.
 
@@ -271,12 +309,37 @@ def EarlyJustifiedReadsSource (parentRoot : Root) (parent : BeaconBlock preset f
     ((e.world k).state w).isAncestor head { root := parentRoot } = .ok true →
     ((e.world k).state w).getCurrentStoreEpoch config = .ok epoch →
     epoch.toNat ≤ (computeEpochAtSlot preset parent.slot).toNat + 2 →
-    -- The justified epoch is after the source's and at most the target's.
+    -- The justified epoch is after the source's and before the target's.
     checkpoint.epoch < ((e.world k).state w).justifiedCheckpoint.epoch →
-    ((e.world k).state w).justifiedCheckpoint.epoch ≤ target.epoch →
-    ((e.world k).state w).justifiedCheckpoint ≠ target →
+    ((e.world k).state w).justifiedCheckpoint.epoch < target.epoch →
     ((e.world k).state w).getCheckpointBlock ((e.world k).state w).justifiedCheckpoint.root
       checkpoint.epoch = .ok checkpoint.root ∨ HonestCollision (e := e) last
+
+/-- A near receiver justified after a call's source, at its target's epoch, reads the source.
+
+The checkpoint is not the target itself.
+
+It asks it only of the receivers by `last` that the drift bound reads.
+
+The read is the source's block at the source's epoch, on the justified block's own chain.
+
+Two honest stores may collide by `limit` instead. -/
+def CallEpochJustifiedReadsSource (parentRoot : Root) (parent : BeaconBlock preset fork)
+    (call last limit : Nat) (checkpoint target : Checkpoint) : Prop :=
+  ∀ w ∈ J, ∀ k (head : ForkChoiceNode) epoch,
+    (e.world call).time ≤ (e.world k).time → (e.world k).time ≤ last →
+    UpToDate config checks sources (e.world k).time ((e.world k).view w) ((e.world k).state w) →
+    ((e.world k).state w).getHead config = .ok head →
+    ((e.world k).state w).blocks[parentRoot]? = some parent →
+    ((e.world k).state w).isAncestor head { root := parentRoot } = .ok true →
+    ((e.world k).state w).getCurrentStoreEpoch config = .ok epoch →
+    epoch.toNat ≤ (computeEpochAtSlot preset parent.slot).toNat + 2 →
+    -- The justified epoch is after the source's and is the target's, but it is not the target.
+    checkpoint.epoch < ((e.world k).state w).justifiedCheckpoint.epoch →
+    ((e.world k).state w).justifiedCheckpoint.epoch = target.epoch →
+    ((e.world k).state w).justifiedCheckpoint ≠ target →
+    ((e.world k).state w).getCheckpointBlock ((e.world k).state w).justifiedCheckpoint.root
+      checkpoint.epoch = .ok checkpoint.root ∨ HonestCollision (e := e) limit
 
 /-- A near receiver justified at most at the bound reads the source checkpoint.
 
