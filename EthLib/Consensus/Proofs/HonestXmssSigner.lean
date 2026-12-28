@@ -287,6 +287,36 @@ theorem isValidProposerPreferencesSignature_of_xmssSign {config : Config}
     SignatureChecks.bls, leanXmssVerify_xmssSign registered signs, Except.mapError, bind,
     Except.bind, pure, Except.pure]
 
+/-- From Izar, the signed preferences carry the head's dependent root and the proposed values.
+
+The signer, store and check are at one fork, as in `getSignedProposerPreferencesXmss`.
+Izar validator guide, `get_signed_proposer_preferences`. -/
+theorem getSignedProposerPreferencesXmss_ok {config : Config}
+    {store : Store preset fork} {signer state : BeaconState preset fork} {headRoot : Root}
+    {proposalSlot : Slot} {validatorIndex : ValidatorIndex} {feeRecipient : ExecutionAddress}
+    {targetGasLimit : UInt64} {leaves : KeyLeaves} {privkey : Bytes32} {leafIndex : UInt64}
+    {signed : SignedProposerPreferences fork} (izar : .izar ≤ fork)
+    (made : getSignedProposerPreferencesXmss config store signer izar headRoot proposalSlot
+      validatorIndex feeRecipient targetGasLimit leaves privkey leafIndex = .ok signed)
+    {validator : Validator} (registered : getValidator state validatorIndex = .ok validator)
+    (keyed : bytesOfVector validator.xmssPubkey = encodePublicKey (publicKey privkey leaves))
+    (sameChain : signer.genesisValidatorsRoot = state.genesisValidatorsRoot) :
+    store.getShufflingDependentRoot headRoot (computeEpochAtSlot preset proposalSlot) =
+        .ok signed.message.dependentRoot ∧
+      signed.message.proposalSlot = proposalSlot ∧
+      signed.message.validatorIndex = validatorIndex ∧
+      signed.message.feeRecipient = feeRecipient ∧
+      signed.message.targetGasLimit = targetGasLimit ∧
+      isValidProposerPreferencesSignature config .bls state signed = .ok true := by
+  -- The duty reads the root before it builds and signs the preferences.
+  obtain ⟨dependentRoot, rooted, made⟩ := bind_ok_iff.mp made
+  rw [mapError_ok_iff] at rooted
+  obtain ⟨signature, signedBy, made⟩ := bind_ok_iff.mp made
+  simp only [pure, Except.pure, Except.ok.injEq] at made
+  subst made
+  exact ⟨rooted, rfl, rfl, rfl, rfl,
+    isValidProposerPreferencesSignature_of_xmssSign izar sameChain registered keyed signedBy⟩
+
 /-- From Izar, a bid signed with the key of its builder passes the check of its signature.
 
 Every signature that the signer returns verifies, at any leaf that it accepts. -/
