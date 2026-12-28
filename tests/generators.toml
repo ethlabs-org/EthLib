@@ -87,6 +87,12 @@ version = "ethereum/consensus-specs df787fc2e, package eth-consensus-specs 1.7.4
 source = "tests/consensus/pq/README.md, and tests/consensus/pq/generator/scenarios"
 imports = ["eth_consensus_specs", "eth_utils"]
 
+[generators."pyspec, EthLib attester slashing case"]
+computes = "the Gloas and Heze Python specifications of ethereum/consensus-specs, unchanged, run by pytest with --reftests on one test function that EthLib wrote"
+version = "ethereum/consensus-specs df787fc2e, package eth-consensus-specs 1.7.4, with the libraries of its uv.lock"
+source = "tests/consensus/pq/README.md, and tests/consensus/pq/generator/fork_choice/on_attester_slashing.py"
+imports = ["eth_consensus_specs"]
+
 [generators."izar pyspec VRF trees"]
 computes = "the Izar Python specification of ethereum/consensus-specs, called by a script that EthLib wrote, which puts a label of the height and index in place of each tree node from height 8 up"
 version = "ethereum/consensus-specs df787fc2e, package eth-consensus-specs 1.7.4, with the libraries of its uv.lock"
@@ -404,6 +410,10 @@ generator = "pq pyspec Izar transitions"
 [[directories."tests/consensus/pq"]]
 cases = ["pyspec/*/*/*/*/pyspec_tests/**", "pyspec/*/*/ssz_static/**", "data_columns/**"]
 generator = "izar pyspec reference tests"
+
+[[directories."tests/consensus/pq"]]
+cases = ["pyspec/*/*/fork_choice/on_attester_slashing/ethlib_tests/**"]
+generator = "pyspec, EthLib attester slashing case"
 
 [[directories."tests/consensus/pq"]]
 cases = ["pyspec/*/*/*/*/unittests/**", "unittests/**"]
