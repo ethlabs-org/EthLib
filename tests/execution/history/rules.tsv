@@ -42,7 +42,6 @@ Execution.Blocks.Header.fieldCount ·	bpo4	21
 Execution.Blocks.Header.fieldCount ·	bpo5	21
 Execution.Blocks.Header.fieldCount ·	glamsterdam	23
 Execution.Blocks.Header.fieldCount ·	hegota	23
-Execution.Blocks.Header.fieldCount ·	izar	23
 Execution.Blocks.Header.fieldCount ·	pq	23
 Execution.Blocks.INITIAL_BASE_FEE	-	1000000000
 Execution.Blocks.MAX_BLOCK_SIZE	-	10485760
@@ -82,7 +81,6 @@ Execution.Blocks.blockReward ·	bpo4	0
 Execution.Blocks.blockReward ·	bpo5	0
 Execution.Blocks.blockReward ·	glamsterdam	0
 Execution.Blocks.blockReward ·	hegota	0
-Execution.Blocks.blockReward ·	izar	0
 Execution.Blocks.blockReward ·	pq	0
 Execution.Blocks.bombDelay ·	frontier	0
 Execution.Blocks.bombDelay ·	homestead	0
@@ -113,7 +111,6 @@ Execution.Blocks.bombDelay ·	bpo4	11400000
 Execution.Blocks.bombDelay ·	bpo5	11400000
 Execution.Blocks.bombDelay ·	glamsterdam	11400000
 Execution.Blocks.bombDelay ·	hegota	11400000
-Execution.Blocks.bombDelay ·	izar	11400000
 Execution.Blocks.bombDelay ·	pq	11400000
 Execution.Blocks.systemReservoir ·	frontier	0
 Execution.Blocks.systemReservoir ·	homestead	0
@@ -144,7 +141,6 @@ Execution.Blocks.systemReservoir ·	bpo4	0
 Execution.Blocks.systemReservoir ·	bpo5	0
 Execution.Blocks.systemReservoir ·	glamsterdam	1566720
 Execution.Blocks.systemReservoir ·	hegota	1566720
-Execution.Blocks.systemReservoir ·	izar	1566720
 Execution.Blocks.systemReservoir ·	pq	1566720
 Execution.Evm.DELEGATION_SIZE	-	23
 Execution.Evm.GasCosts.ACCOUNT_WRITE	-	9000
@@ -292,7 +288,6 @@ Execution.Evm.Precompiles.AltBn128.ecaddGas ·	bpo4	150
 Execution.Evm.Precompiles.AltBn128.ecaddGas ·	bpo5	150
 Execution.Evm.Precompiles.AltBn128.ecaddGas ·	glamsterdam	150
 Execution.Evm.Precompiles.AltBn128.ecaddGas ·	hegota	150
-Execution.Evm.Precompiles.AltBn128.ecaddGas ·	izar	150
 Execution.Evm.Precompiles.AltBn128.ecaddGas ·	pq	150
 Execution.Evm.Precompiles.AltBn128.ecmulGas ·	frontier	40000
 Execution.Evm.Precompiles.AltBn128.ecmulGas ·	homestead	40000
@@ -323,7 +318,6 @@ Execution.Evm.Precompiles.AltBn128.ecmulGas ·	bpo4	6000
 Execution.Evm.Precompiles.AltBn128.ecmulGas ·	bpo5	6000
 Execution.Evm.Precompiles.AltBn128.ecmulGas ·	glamsterdam	6000
 Execution.Evm.Precompiles.AltBn128.ecmulGas ·	hegota	6000
-Execution.Evm.Precompiles.AltBn128.ecmulGas ·	izar	6000
 Execution.Evm.Precompiles.AltBn128.ecmulGas ·	pq	6000
 Execution.Evm.Precompiles.Blake2f.GAS_PER_ROUND	-	1
 Execution.Evm.Precompiles.Blake2f.INPUT_BYTES	-	213
@@ -401,7 +395,6 @@ Execution.Evm.accessListAddressCost ·	bpo4	2400
 Execution.Evm.accessListAddressCost ·	bpo5	2400
 Execution.Evm.accessListAddressCost ·	glamsterdam	2900
 Execution.Evm.accessListAddressCost ·	hegota	2900
-Execution.Evm.accessListAddressCost ·	izar	2900
 Execution.Evm.accessListAddressCost ·	pq	2900
 Execution.Evm.accessListStorageKeyCost ·	frontier	1900
 Execution.Evm.accessListStorageKeyCost ·	homestead	1900
@@ -432,7 +425,6 @@ Execution.Evm.accessListStorageKeyCost ·	bpo4	1900
 Execution.Evm.accessListStorageKeyCost ·	bpo5	1900
 Execution.Evm.accessListStorageKeyCost ·	glamsterdam	2000
 Execution.Evm.accessListStorageKeyCost ·	hegota	2000
-Execution.Evm.accessListStorageKeyCost ·	izar	2000
 Execution.Evm.accessListStorageKeyCost ·	pq	2000
 Execution.Evm.accountAccessCost · cold	frontier	2600
 Execution.Evm.accountAccessCost · cold	homestead	2600
@@ -463,7 +455,6 @@ Execution.Evm.accountAccessCost · cold	bpo4	2600
 Execution.Evm.accountAccessCost · cold	bpo5	2600
 Execution.Evm.accountAccessCost · cold	glamsterdam	3000
 Execution.Evm.accountAccessCost · cold	hegota	3000
-Execution.Evm.accountAccessCost · cold	izar	3000
 Execution.Evm.accountAccessCost · cold	pq	3000
 Execution.Evm.accountAccessCost · warm	frontier	100
 Execution.Evm.accountAccessCost · warm	homestead	100
@@ -494,7 +485,6 @@ Execution.Evm.accountAccessCost · warm	bpo4	100
 Execution.Evm.accountAccessCost · warm	bpo5	100
 Execution.Evm.accountAccessCost · warm	glamsterdam	100
 Execution.Evm.accountAccessCost · warm	hegota	100
-Execution.Evm.accountAccessCost · warm	izar	100
 Execution.Evm.accountAccessCost · warm	pq	100
 Execution.Evm.balanceCost · cold	frontier	20
 Execution.Evm.balanceCost · cold	homestead	20
@@ -525,7 +515,6 @@ Execution.Evm.balanceCost · cold	bpo4	2600
 Execution.Evm.balanceCost · cold	bpo5	2600
 Execution.Evm.balanceCost · cold	glamsterdam	3000
 Execution.Evm.balanceCost · cold	hegota	3000
-Execution.Evm.balanceCost · cold	izar	3000
 Execution.Evm.balanceCost · cold	pq	3000
 Execution.Evm.balanceCost · warm	frontier	20
 Execution.Evm.balanceCost · warm	homestead	20
@@ -556,7 +545,6 @@ Execution.Evm.balanceCost · warm	bpo4	100
 Execution.Evm.balanceCost · warm	bpo5	100
 Execution.Evm.balanceCost · warm	glamsterdam	100
 Execution.Evm.balanceCost · warm	hegota	100
-Execution.Evm.balanceCost · warm	izar	100
 Execution.Evm.balanceCost · warm	pq	100
 Execution.Evm.callBaseCost · cold	frontier	40
 Execution.Evm.callBaseCost · cold	homestead	40
@@ -587,7 +575,6 @@ Execution.Evm.callBaseCost · cold	bpo4	2600
 Execution.Evm.callBaseCost · cold	bpo5	2600
 Execution.Evm.callBaseCost · cold	glamsterdam	3000
 Execution.Evm.callBaseCost · cold	hegota	3000
-Execution.Evm.callBaseCost · cold	izar	3000
 Execution.Evm.callBaseCost · cold	pq	3000
 Execution.Evm.callBaseCost · warm	frontier	40
 Execution.Evm.callBaseCost · warm	homestead	40
@@ -618,7 +605,6 @@ Execution.Evm.callBaseCost · warm	bpo4	100
 Execution.Evm.callBaseCost · warm	bpo5	100
 Execution.Evm.callBaseCost · warm	glamsterdam	100
 Execution.Evm.callBaseCost · warm	hegota	100
-Execution.Evm.callBaseCost · warm	izar	100
 Execution.Evm.callBaseCost · warm	pq	100
 Execution.Evm.createBaseCost ·	frontier	32000
 Execution.Evm.createBaseCost ·	homestead	32000
@@ -649,7 +635,6 @@ Execution.Evm.createBaseCost ·	bpo4	32000
 Execution.Evm.createBaseCost ·	bpo5	32000
 Execution.Evm.createBaseCost ·	glamsterdam	12000
 Execution.Evm.createBaseCost ·	hegota	12000
-Execution.Evm.createBaseCost ·	izar	12000
 Execution.Evm.createBaseCost ·	pq	12000
 Execution.Evm.expPerByteCost ·	frontier	10
 Execution.Evm.expPerByteCost ·	homestead	10
@@ -680,7 +665,6 @@ Execution.Evm.expPerByteCost ·	bpo4	50
 Execution.Evm.expPerByteCost ·	bpo5	50
 Execution.Evm.expPerByteCost ·	glamsterdam	50
 Execution.Evm.expPerByteCost ·	hegota	50
-Execution.Evm.expPerByteCost ·	izar	50
 Execution.Evm.expPerByteCost ·	pq	50
 Execution.Evm.extcodehashCost · cold	frontier	400
 Execution.Evm.extcodehashCost · cold	homestead	400
@@ -711,7 +695,6 @@ Execution.Evm.extcodehashCost · cold	bpo4	2600
 Execution.Evm.extcodehashCost · cold	bpo5	2600
 Execution.Evm.extcodehashCost · cold	glamsterdam	3000
 Execution.Evm.extcodehashCost · cold	hegota	3000
-Execution.Evm.extcodehashCost · cold	izar	3000
 Execution.Evm.extcodehashCost · cold	pq	3000
 Execution.Evm.extcodehashCost · warm	frontier	400
 Execution.Evm.extcodehashCost · warm	homestead	400
@@ -742,7 +725,6 @@ Execution.Evm.extcodehashCost · warm	bpo4	100
 Execution.Evm.extcodehashCost · warm	bpo5	100
 Execution.Evm.extcodehashCost · warm	glamsterdam	100
 Execution.Evm.extcodehashCost · warm	hegota	100
-Execution.Evm.extcodehashCost · warm	izar	100
 Execution.Evm.extcodehashCost · warm	pq	100
 Execution.Evm.externalBaseCost · cold	frontier	20
 Execution.Evm.externalBaseCost · cold	homestead	20
@@ -773,7 +755,6 @@ Execution.Evm.externalBaseCost · cold	bpo4	2600
 Execution.Evm.externalBaseCost · cold	bpo5	2600
 Execution.Evm.externalBaseCost · cold	glamsterdam	3100
 Execution.Evm.externalBaseCost · cold	hegota	3100
-Execution.Evm.externalBaseCost · cold	izar	3100
 Execution.Evm.externalBaseCost · cold	pq	3100
 Execution.Evm.externalBaseCost · warm	frontier	20
 Execution.Evm.externalBaseCost · warm	homestead	20
@@ -804,7 +785,6 @@ Execution.Evm.externalBaseCost · warm	bpo4	100
 Execution.Evm.externalBaseCost · warm	bpo5	100
 Execution.Evm.externalBaseCost · warm	glamsterdam	200
 Execution.Evm.externalBaseCost · warm	hegota	200
-Execution.Evm.externalBaseCost · warm	izar	200
 Execution.Evm.externalBaseCost · warm	pq	200
 Execution.Evm.maxCodeSize ·	frontier	none
 Execution.Evm.maxCodeSize ·	homestead	none
@@ -835,7 +815,6 @@ Execution.Evm.maxCodeSize ·	bpo4	some 24576
 Execution.Evm.maxCodeSize ·	bpo5	some 24576
 Execution.Evm.maxCodeSize ·	glamsterdam	some 65536
 Execution.Evm.maxCodeSize ·	hegota	some 65536
-Execution.Evm.maxCodeSize ·	izar	some 65536
 Execution.Evm.maxCodeSize ·	pq	some 65536
 Execution.Evm.maxInitCodeSize ·	frontier	none
 Execution.Evm.maxInitCodeSize ·	homestead	none
@@ -866,7 +845,6 @@ Execution.Evm.maxInitCodeSize ·	bpo4	some 49152
 Execution.Evm.maxInitCodeSize ·	bpo5	some 49152
 Execution.Evm.maxInitCodeSize ·	glamsterdam	some 131072
 Execution.Evm.maxInitCodeSize ·	hegota	some 131072
-Execution.Evm.maxInitCodeSize ·	izar	some 131072
 Execution.Evm.maxInitCodeSize ·	pq	some 131072
 Execution.Evm.selfdestructBaseCost ·	frontier	0
 Execution.Evm.selfdestructBaseCost ·	homestead	0
@@ -897,7 +875,6 @@ Execution.Evm.selfdestructBaseCost ·	bpo4	5000
 Execution.Evm.selfdestructBaseCost ·	bpo5	5000
 Execution.Evm.selfdestructBaseCost ·	glamsterdam	5000
 Execution.Evm.selfdestructBaseCost ·	hegota	5000
-Execution.Evm.selfdestructBaseCost ·	izar	5000
 Execution.Evm.selfdestructBaseCost ·	pq	5000
 Execution.Evm.selfdestructNewAccountCost ·	frontier	0
 Execution.Evm.selfdestructNewAccountCost ·	homestead	0
@@ -928,7 +905,6 @@ Execution.Evm.selfdestructNewAccountCost ·	bpo4	25000
 Execution.Evm.selfdestructNewAccountCost ·	bpo5	25000
 Execution.Evm.selfdestructNewAccountCost ·	glamsterdam	9000
 Execution.Evm.selfdestructNewAccountCost ·	hegota	9000
-Execution.Evm.selfdestructNewAccountCost ·	izar	9000
 Execution.Evm.selfdestructNewAccountCost ·	pq	9000
 Execution.Evm.selfdestructRefund ·	frontier	24000
 Execution.Evm.selfdestructRefund ·	homestead	24000
@@ -959,7 +935,6 @@ Execution.Evm.selfdestructRefund ·	bpo4	0
 Execution.Evm.selfdestructRefund ·	bpo5	0
 Execution.Evm.selfdestructRefund ·	glamsterdam	0
 Execution.Evm.selfdestructRefund ·	hegota	0
-Execution.Evm.selfdestructRefund ·	izar	0
 Execution.Evm.selfdestructRefund ·	pq	0
 Execution.Evm.selfdestructStateGas · false	frontier	0
 Execution.Evm.selfdestructStateGas · false	homestead	0
@@ -990,7 +965,6 @@ Execution.Evm.selfdestructStateGas · false	bpo4	0
 Execution.Evm.selfdestructStateGas · false	bpo5	0
 Execution.Evm.selfdestructStateGas · false	glamsterdam	0
 Execution.Evm.selfdestructStateGas · false	hegota	0
-Execution.Evm.selfdestructStateGas · false	izar	0
 Execution.Evm.selfdestructStateGas · false	pq	0
 Execution.Evm.selfdestructStateGas · true	frontier	0
 Execution.Evm.selfdestructStateGas · true	homestead	0
@@ -1021,7 +995,6 @@ Execution.Evm.selfdestructStateGas · true	bpo4	0
 Execution.Evm.selfdestructStateGas · true	bpo5	0
 Execution.Evm.selfdestructStateGas · true	glamsterdam	183600
 Execution.Evm.selfdestructStateGas · true	hegota	183600
-Execution.Evm.selfdestructStateGas · true	izar	183600
 Execution.Evm.selfdestructStateGas · true	pq	183600
 Execution.Evm.sloadCost · cold	frontier	50
 Execution.Evm.sloadCost · cold	homestead	50
@@ -1052,7 +1025,6 @@ Execution.Evm.sloadCost · cold	bpo4	2100
 Execution.Evm.sloadCost · cold	bpo5	2100
 Execution.Evm.sloadCost · cold	glamsterdam	2100
 Execution.Evm.sloadCost · cold	hegota	2100
-Execution.Evm.sloadCost · cold	izar	2100
 Execution.Evm.sloadCost · cold	pq	2100
 Execution.Evm.sloadCost · warm	frontier	50
 Execution.Evm.sloadCost · warm	homestead	50
@@ -1083,7 +1055,6 @@ Execution.Evm.sloadCost · warm	bpo4	100
 Execution.Evm.sloadCost · warm	bpo5	100
 Execution.Evm.sloadCost · warm	glamsterdam	100
 Execution.Evm.sloadCost · warm	hegota	100
-Execution.Evm.sloadCost · warm	izar	100
 Execution.Evm.sloadCost · warm	pq	100
 Execution.Evm.sstoreReadCost ·	frontier	50
 Execution.Evm.sstoreReadCost ·	homestead	50
@@ -1114,7 +1085,6 @@ Execution.Evm.sstoreReadCost ·	bpo4	100
 Execution.Evm.sstoreReadCost ·	bpo5	100
 Execution.Evm.sstoreReadCost ·	glamsterdam	100
 Execution.Evm.sstoreReadCost ·	hegota	100
-Execution.Evm.sstoreReadCost ·	izar	100
 Execution.Evm.sstoreReadCost ·	pq	100
 Execution.Evm.sstoreResetCost ·	frontier	5000
 Execution.Evm.sstoreResetCost ·	homestead	5000
@@ -1145,7 +1115,6 @@ Execution.Evm.sstoreResetCost ·	bpo4	2900
 Execution.Evm.sstoreResetCost ·	bpo5	2900
 Execution.Evm.sstoreResetCost ·	glamsterdam	2900
 Execution.Evm.sstoreResetCost ·	hegota	2900
-Execution.Evm.sstoreResetCost ·	izar	2900
 Execution.Evm.sstoreResetCost ·	pq	2900
 Execution.Evm.storageClearRefund ·	frontier	15000
 Execution.Evm.storageClearRefund ·	homestead	15000
@@ -1176,7 +1145,6 @@ Execution.Evm.storageClearRefund ·	bpo4	4800
 Execution.Evm.storageClearRefund ·	bpo5	4800
 Execution.Evm.storageClearRefund ·	glamsterdam	11616
 Execution.Evm.storageClearRefund ·	hegota	11616
-Execution.Evm.storageClearRefund ·	izar	11616
 Execution.Evm.storageClearRefund ·	pq	11616
 Execution.Evm.txCreateCost ·	frontier	0
 Execution.Evm.txCreateCost ·	homestead	32000
@@ -1207,7 +1175,6 @@ Execution.Evm.txCreateCost ·	bpo4	32000
 Execution.Evm.txCreateCost ·	bpo5	32000
 Execution.Evm.txCreateCost ·	glamsterdam	32000
 Execution.Evm.txCreateCost ·	hegota	32000
-Execution.Evm.txCreateCost ·	izar	32000
 Execution.Evm.txCreateCost ·	pq	32000
 Execution.Evm.txDataNonZeroCost ·	frontier	68
 Execution.Evm.txDataNonZeroCost ·	homestead	68
@@ -1238,7 +1205,6 @@ Execution.Evm.txDataNonZeroCost ·	bpo4	16
 Execution.Evm.txDataNonZeroCost ·	bpo5	16
 Execution.Evm.txDataNonZeroCost ·	glamsterdam	16
 Execution.Evm.txDataNonZeroCost ·	hegota	16
-Execution.Evm.txDataNonZeroCost ·	izar	16
 Execution.Evm.txDataNonZeroCost ·	pq	16
 Execution.Evm.txDataTokenFloor ·	frontier	10
 Execution.Evm.txDataTokenFloor ·	homestead	10
@@ -1269,7 +1235,6 @@ Execution.Evm.txDataTokenFloor ·	bpo4	10
 Execution.Evm.txDataTokenFloor ·	bpo5	10
 Execution.Evm.txDataTokenFloor ·	glamsterdam	16
 Execution.Evm.txDataTokenFloor ·	hegota	16
-Execution.Evm.txDataTokenFloor ·	izar	16
 Execution.Evm.txDataTokenFloor ·	pq	16
 Execution.Fees.BaseFee.BASE_FEE_MAX_CHANGE_DENOMINATOR	-	8
 Execution.Fees.BaseFee.ELASTICITY_MULTIPLIER	-	2
@@ -1304,7 +1269,6 @@ Execution.Fees.BlobBaseFee.MIN_BASE_FEE_PER_BLOB_GAS	-	1
 (Execution.Fees.BlobBaseFee.blobSchedule · _).baseFeeUpdateFraction	bpo5	some 11684671
 (Execution.Fees.BlobBaseFee.blobSchedule · _).baseFeeUpdateFraction	glamsterdam	some 11684671
 (Execution.Fees.BlobBaseFee.blobSchedule · _).baseFeeUpdateFraction	hegota	some 11684671
-(Execution.Fees.BlobBaseFee.blobSchedule · _).baseFeeUpdateFraction	izar	some 11684671
 (Execution.Fees.BlobBaseFee.blobSchedule · _).baseFeeUpdateFraction	pq	some 11684671
 (Execution.Fees.BlobBaseFee.blobSchedule · _).max	frontier	none
 (Execution.Fees.BlobBaseFee.blobSchedule · _).max	homestead	none
@@ -1335,7 +1299,6 @@ Execution.Fees.BlobBaseFee.MIN_BASE_FEE_PER_BLOB_GAS	-	1
 (Execution.Fees.BlobBaseFee.blobSchedule · _).max	bpo5	some 21
 (Execution.Fees.BlobBaseFee.blobSchedule · _).max	glamsterdam	some 21
 (Execution.Fees.BlobBaseFee.blobSchedule · _).max	hegota	some 21
-(Execution.Fees.BlobBaseFee.blobSchedule · _).max	izar	some 21
 (Execution.Fees.BlobBaseFee.blobSchedule · _).max	pq	some 21
 (Execution.Fees.BlobBaseFee.blobSchedule · _).target	frontier	none
 (Execution.Fees.BlobBaseFee.blobSchedule · _).target	homestead	none
@@ -1366,7 +1329,6 @@ Execution.Fees.BlobBaseFee.MIN_BASE_FEE_PER_BLOB_GAS	-	1
 (Execution.Fees.BlobBaseFee.blobSchedule · _).target	bpo5	some 14
 (Execution.Fees.BlobBaseFee.blobSchedule · _).target	glamsterdam	some 14
 (Execution.Fees.BlobBaseFee.blobSchedule · _).target	hegota	some 14
-(Execution.Fees.BlobBaseFee.blobSchedule · _).target	izar	some 14
 (Execution.Fees.BlobBaseFee.blobSchedule · _).target	pq	some 14
 Execution.Fees.GasLimit.LIMIT_ADJUSTMENT_FACTOR	-	1024
 Execution.Fees.GasLimit.LIMIT_MINIMUM	-	5000
@@ -1441,7 +1403,6 @@ Execution.Transactions.authorizationCost ·	bpo4	25000
 Execution.Transactions.authorizationCost ·	bpo5	25000
 Execution.Transactions.authorizationCost ·	glamsterdam	7816
 Execution.Transactions.authorizationCost ·	hegota	7816
-Execution.Transactions.authorizationCost ·	izar	7816
 Execution.Transactions.authorizationCost ·	pq	7816
 Execution.Transactions.maxRefundQuotient ·	frontier	2
 Execution.Transactions.maxRefundQuotient ·	homestead	2
@@ -1472,5 +1433,4 @@ Execution.Transactions.maxRefundQuotient ·	bpo4	5
 Execution.Transactions.maxRefundQuotient ·	bpo5	5
 Execution.Transactions.maxRefundQuotient ·	glamsterdam	5
 Execution.Transactions.maxRefundQuotient ·	hegota	5
-Execution.Transactions.maxRefundQuotient ·	izar	5
 Execution.Transactions.maxRefundQuotient ·	pq	5

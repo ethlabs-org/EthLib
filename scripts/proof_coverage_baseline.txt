@@ -11431,9 +11431,6 @@ touched glamsterdam EthLib.Consensus.computeBalanceWeightedSelection
 touched hegota EthLib.Consensus.computeBalanceWeightedSelection
 touched pq EthLib.Consensus.computeBalanceWeightedSelection
 touched pq EthLib.Consensus.computeBlockAttestations
-touched hegota EthLib.Consensus.computeBuilderPendingPayments
-touched hegota EthLib.Consensus.computeBuilderPendingWithdrawals
-touched hegota EthLib.Consensus.computeBuilders
 touched phase0 EthLib.Consensus.computeCommittee
 touched altair EthLib.Consensus.computeCommittee
 touched bellatrix EthLib.Consensus.computeCommittee
@@ -16016,7 +16013,6 @@ touched fusaka EthLib.Consensus.rebuildLcExecutionRoot
 touched glamsterdam EthLib.Consensus.rebuildLcExecutionRoot
 touched hegota EthLib.Consensus.rebuildLcExecutionRoot
 touched pq EthLib.Consensus.rebuildLcExecutionRoot
-touched glamsterdam EthLib.Consensus.recastBid
 touched hegota EthLib.Consensus.recastBid
 touched pq EthLib.Consensus.recastBid
 characterized phase0 EthLib.Consensus.recordBestUpdate
@@ -17042,13 +17038,8 @@ touched fusaka EthLib.Consensus.upgradeToGloas
 touched glamsterdam EthLib.Consensus.upgradeToGloas
 touched glamsterdam EthLib.Consensus.upgradeToHeze
 touched hegota EthLib.Consensus.upgradeToHeze
-touched hegota EthLib.Consensus.upgradeToIzar
 touched hegota EthLib.Consensus.upgradeToIzar1880
 touched pq EthLib.Consensus.upgradeToIzar1880
-touched hegota EthLib.Consensus.upgradeToIzarMerged
-touched hegota EthLib.Consensus.upgradeToIzarMergedLookahead
-touched pq EthLib.Consensus.upgradeToPq
-touched pq EthLib.Consensus.upgradeToPqLookahead
 touched hegota EthLib.Consensus.upgradeValidatorsToIzar
 touched phase0 EthLib.Consensus.validateAggregateAndProof
 touched altair EthLib.Consensus.validateAggregateAndProof
@@ -17219,7 +17210,6 @@ touched fusaka EthLib.Consensus.validateSingleAttestation
 touched glamsterdam EthLib.Consensus.validateSingleAttestation
 touched hegota EthLib.Consensus.validateSingleAttestation
 touched pq EthLib.Consensus.validateSingleAttestation
-touched pq EthLib.Consensus.validateSingleAttestationIzar
 touched pq EthLib.Consensus.validateSingleAttestationPq
 touched altair EthLib.Consensus.validateSyncCommitteeMessage
 touched bellatrix EthLib.Consensus.validateSyncCommitteeMessage
