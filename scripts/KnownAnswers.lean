@@ -24,7 +24,9 @@ import EthLib.Consensus.WeakSubjectivity
 import EthLib.Consensus.Exports.Transition
 import EthLib.Networking.Snappy.Block
 import KnownAnswers.Common
+import KnownAnswers.FuluNetworking
 import KnownAnswers.Reftests
+import KnownAnswers.UnitTests
 
 /-!
 # Known answers through the compiled specification
@@ -48,6 +50,10 @@ The PQ, Heze and Izar families read `tests/consensus/pq`.
 The Heze and Izar specifications wrote its cases.
 
 `KnownAnswers.Reftests` runs the files of the specification's own reference tests.
+
+`KnownAnswers.FuluNetworking` runs its data column tests that write no file.
+
+`KnownAnswers.UnitTests` runs its other unit tests that write no file.
 -/
 
 open EthLib
@@ -504,8 +510,9 @@ The singles are a list of fixed-size containers, so their encodings follow each 
 The call agrees when it gives the bytes of the expected attestations.
 
 With no expected attestations, it agrees when the collector fails with an underflow. -/
-def blockAttestationsAgree (preset : Consensus.Preset) (checks : Consensus.SignatureChecks)
-    (pre singles slashings : ByteArray) (expected : Option ByteArray) : Bool := Id.run do
+def blockAttestationsAgree (preset : Consensus.Preset) (config : Consensus.Config)
+    (checks : Consensus.SignatureChecks) (pre singles slashings : ByteArray)
+    (expected : Option ByteArray) : Bool := Id.run do
   let .ok (state : Consensus.BeaconState preset .pq) :=
     Serialization.Ssz.SszType.deserialize _ pre | return false
   let .ok (singles : Serialization.Ssz.ProgressiveList Consensus.SingleAttestationPq) :=
@@ -513,7 +520,7 @@ def blockAttestationsAgree (preset : Consensus.Preset) (checks : Consensus.Signa
   let .ok (slashings :
       Serialization.Ssz.ProgressiveList (Consensus.AttesterSlashing preset .pq)) :=
     Serialization.Ssz.SszType.deserialize _ slashings | return false
-  match Consensus.computeBlockAttestations izarTestConfig checks state singles.data.toList
+  match Consensus.computeBlockAttestations config checks state singles.data.toList
       slashings.data.toList with
   -- The specification raises only where its subtraction of the slashings' signatures underflows.
   | .error (.arith (.underflow ..)) => return expected.isNone
@@ -525,6 +532,28 @@ def blockAttestationsAgree (preset : Consensus.Preset) (checks : Consensus.Signa
     | .ok bytes => return expected == some bytes
     | .error _ => return false
 
+/-- Whether a signed block applies to the state of its slot, and gives the state root it names.
+
+The block holds the attestations that the collector must return, so its root checks that they apply.
+
+The specification computed that root and the signature. -/
+def recordedBlockApplies (preset : Consensus.Preset) (config : Consensus.Config)
+    (checks : Consensus.SignatureChecks) (pre block : ByteArray) (attestations : ByteArray) :
+    Bool :=
+  let applies : Except String Bool := do
+    let state ← (Serialization.Ssz.SszType.deserialize (Consensus.BeaconState preset .pq)
+      pre).mapError reprStr
+    let signed ← (Serialization.Ssz.SszType.deserialize (Consensus.SignedBeaconBlock preset .pq)
+      block).mapError reprStr
+    let carried ← (Serialization.Ssz.SszType.serialize
+      signed.message.body.attestations).mapError reprStr
+    let signature ← (Consensus.verifyBlockSignature config checks state signed).mapError reprStr
+    let post ← (Consensus.processBlock config checks (.constant true) state
+      signed.message).mapError reprStr
+    let root ← (Serialization.Ssz.SszType.hashTreeRoot post).mapError reprStr
+    return carried == attestations && signature && root == signed.message.stateRoot
+  applies.toOption == some true
+
 /-- The honest block attestation collector, `compute_block_attestations`.
 
 Each case holds the state, the single attestations and the attester slashings of the block.
@@ -535,10 +564,13 @@ A case where the specification raises holds no attestations, and says so in `dat
 
 `data.yaml` gives the three limits of the call, and whether the case lowered them.
 
-A case with lowered limits runs at the minimal preset with those values.
+A case with lowered limits runs at the preset with those values.
 
-A case with placeholder signatures runs with checks that accept every signature. -/
-def izarBlockAttestations (dir : System.FilePath) : IO Tally := do
+A case with placeholder signatures runs with checks that accept every signature.
+
+A case can hold the block that the test then applied, which must apply here too. -/
+def izarBlockAttestations (preset : Consensus.Preset) (config : Consensus.Config)
+    (dir : System.FilePath) : IO Tally := do
   let mut tally : Tally := {}
   for case in ← caseDirs dir do
     let yaml ← IO.FS.readFile (case / "data.yaml")
@@ -546,6 +578,7 @@ def izarBlockAttestations (dir : System.FilePath) : IO Tally := do
     let singles ← snappyFile (case / "single_attestations.ssz_snappy")
     let slashings ← snappyFile (case / "attester_slashings.ssz_snappy")
     let expected ← snappyFile (case / "attestations.ssz_snappy")
+    let block ← snappyFile (case / "block.ssz_snappy")
     let ok := Id.run do
       let some pre := pre | return false
       let some singles := singles | return false
@@ -560,16 +593,21 @@ def izarBlockAttestations (dir : System.FilePath) : IO Tally := do
       let some xmss := field yaml "xmss_active" | return false
       let some orbit :=
         (field yaml "max_orbit_attestation_signatures_per_block").bind (·.toNat?) | return false
-      -- The limits of the minimal preset, unless the case lowered them for this call.
+      -- The limits of the preset, unless the case lowered them for this call.
       let preset : Consensus.Preset := if lowered == "true" then
-        { Consensus.Preset.minimal with
+        { preset with
           MAX_ATTESTATION_SIGNATURES_PER_BLOCK := signatures.toUInt64
           MAX_ATTESTATIONS_PQ := attestations.toUInt64
           MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK := orbit.toUInt64 }
-        else Consensus.Preset.minimal
+        else preset
       let checks := if xmss == "true" then Consensus.SignatureChecks.bls
         else Consensus.SignatureChecks.acceptAll
-      return blockAttestationsAgree preset checks pre singles slashings expected
+      -- A case holds a block exactly when the test applied one.
+      if (field yaml "block_applied" == some "true") != block.isSome then return false
+      if let some block := block then
+        let some attestations := expected | return false
+        unless recordedBlockApplies preset config checks pre block attestations do return false
+      return blockAttestationsAgree preset config checks pre singles slashings expected
     tally := tally.add case.toString ok
   return tally
 
@@ -1262,12 +1300,19 @@ public def main (args : List String) : IO UInt32 := do
       ("izar-proposer-preferences-signature", KnownAnswers.izarProposerPreferencesSignature root),
       ("izar-signing", KnownAnswers.izarSigning root),
       ("izar-block-attestations", KnownAnswers.izarBlockAttestations
+        .minimal KnownAnswers.izarTestConfig
         (root / "tests/consensus/pq/minimal/izar/validator/block_attestations")),
       -- The calls that the specification's own unit tests make.
       ("izar-unittest-block-attestations", KnownAnswers.izarBlockAttestations
+        .minimal (KnownAnswers.UnitTests.izarFromGenesis .minimal)
         (root / "tests/consensus/pq/unittests/minimal/izar/validator/block_attestations")),
+      ("izar-unittest-block-attestations-mainnet", KnownAnswers.izarBlockAttestations
+        .mainnet (KnownAnswers.UnitTests.izarFromGenesis .mainnet)
+        (root / "tests/consensus/pq/unittests/mainnet/izar/validator/block_attestations")),
       ("izar-ssz-static", KnownAnswers.izarSszStatic root),
-      ("izar-ws-period", KnownAnswers.izarWsPeriod root)] do
+      ("izar-ws-period", KnownAnswers.izarWsPeriod root),
+      ("izar-fulu-networking", KnownAnswers.FuluNetworking.family root),
+      ("izar-unit-tests", KnownAnswers.UnitTests.family root)] do
     -- Every family runs, also after one that disagrees.
     let agrees ← KnownAnswers.report name family
     ok := ok && agrees

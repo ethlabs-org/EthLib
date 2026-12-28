@@ -1,0 +1,6 @@
+topic: proposer_preferences
+blocks:
+- {block: block_0xb4a4cb04285056373cbec27e6a778fd05fbbeb200dc396cd857d66f160cdff93}
+- {block: block_0x37d6b4839d0b4458d9280b6afd63a9ce4070e5c9284efed3080b106b3c8a246e}
+messages:
+- {current_time_ms: 12000, message: proposer_preferences_0x486937e437653842bbabd0ad1ea600f2fc549bed627fbd8feac416bcde69a205, expected: ignore, reason: "proposal epoch is the upgrade epoch"}
