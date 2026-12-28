@@ -165,7 +165,7 @@ theorem XmssRelease.eq_of_carriedLeaf_eq {leaves : KeyLeaves} {privkey : Bytes32
     {earlier releases : List XmssRelease}
     {record : XMSSLeafCounter} {drawn : List UInt64} {last : XmssSigner}
     -- The client starts from the persisted counter `record`, and draws these leaves in order.
-    (run : XmssSignerRun ⟨record, none⟩ drawn last)
+    (run : XmssSignerRun { record := record, memory := none } drawn last)
     -- Each signature of the run is at its own draw, listed in the order of the draws.
     (spent : (releases.map leafIndex).Sublist drawn)
     -- No two different messages before the run were signed at one leaf.
@@ -226,7 +226,7 @@ theorem XmssRelease.eq_of_carriedLeaf_eq_of_firstLeaf {leaves : KeyLeaves} {priv
     {occasional duties : List XmssRelease}
     {record : XMSSLeafCounter} {drawn : List UInt64} {last : XmssSigner}
     -- The duty signer takes its leaves from one counter.
-    (run : XmssSignerRun ⟨record, none⟩ drawn last)
+    (run : XmssSignerRun { record := record, memory := none } drawn last)
     -- That counter starts at `2^20` or later.
     (start : XMSS_DUTY_FIRST_LEAF ≤ record.nextLeafIndex)
     -- Each signature for a duty is at its own draw, listed in the order of the draws.
@@ -261,8 +261,8 @@ theorem xmssSeparateCounters_iff {key otherKey : XMSSPubkey} {record otherRecord
     -- Each counter can still take a leaf of the key.
     (inKey : record.nextLeafIndex < XMSS_KEY_LEAVES)
     (otherInKey : otherRecord.nextLeafIndex < XMSS_KEY_LEAVES) :
-    (∀ taken last more finish, XmssSignerRun ⟨record, none⟩ taken last →
-      XmssSignerRun ⟨otherRecord, none⟩ more finish →
+    (∀ taken last more finish, XmssSignerRun { record := record, memory := none } taken last →
+      XmssSignerRun { record := otherRecord, memory := none } more finish →
       ∀ leaf ∈ taken, ∀ other ∈ more, (key, leaf) ≠ (otherKey, other)) ↔ key ≠ otherKey := by
   constructor
   · rintro apart rfl

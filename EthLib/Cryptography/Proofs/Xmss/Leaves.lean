@@ -330,7 +330,7 @@ It also holds if its first counter is not past the leaf of a proof of possession
 theorem exists_mem_of_le {record : XMSSLeafCounter} {leaf : UInt64}
     -- The persisted counter is not above the leaf, which is a leaf of the key.
     (low : record.nextLeafIndex ≤ leaf) (inKey : leaf < XMSS_KEY_LEAVES) :
-    ∃ taken last, XmssSignerRun ⟨record, none⟩ taken last ∧ leaf ∈ taken := by
+    ∃ taken last, XmssSignerRun { record := record, memory := none } taken last ∧ leaf ∈ taken := by
   have keyLeaves : XMSS_KEY_LEAVES.toNat = 2 ^ 32 := rfl
   rw [UInt64.le_iff_toNat_le] at low
   rw [UInt64.lt_iff_toNat_lt] at inKey
@@ -347,7 +347,7 @@ theorem exists_mem_of_le {record : XMSSLeafCounter} {leaf : UInt64}
 
 /-- A run takes no leaf below the persisted counter that it starts from. -/
 theorem not_mem_of_lt {record : XMSSLeafCounter} {taken : List UInt64} {last : XmssSigner}
-    {leaf : UInt64} (run : XmssSignerRun ⟨record, none⟩ taken last)
+    {leaf : UInt64} (run : XmssSignerRun { record := record, memory := none } taken last)
     (low : leaf < record.nextLeafIndex) : leaf ∉ taken := fun hit =>
   -- The run would otherwise repeat the leaf.
   List.nodup_append.mp (run.nodup_append (used := [leaf]) (List.nodup_singleton _) (by
@@ -363,7 +363,7 @@ They also include leaves whose signatures never reached the chain. -/
 theorem avoids_iff {record : XMSSLeafCounter} {used : List UInt64}
     -- The leaves used before are leaves of the key.
     (inKey : ∀ leaf ∈ used, leaf < XMSS_KEY_LEAVES) :
-    (∀ taken last, XmssSignerRun ⟨record, none⟩ taken last →
+    (∀ taken last, XmssSignerRun { record := record, memory := none } taken last →
       ∀ leaf ∈ used, leaf ∉ taken) ↔ ∀ leaf ∈ used, leaf < record.nextLeafIndex := by
   constructor
   · intro avoids leaf hit
@@ -381,7 +381,7 @@ Draft ERC-8570 takes `2^20` as the bound between occasional tools and duty signe
 theorem avoids_below_iff {record : XMSSLeafCounter} {bound : UInt64}
     -- The bound is at most the number of leaves of the key.
     (inKey : bound ≤ XMSS_KEY_LEAVES) :
-    (∀ taken last, XmssSignerRun ⟨record, none⟩ taken last →
+    (∀ taken last, XmssSignerRun { record := record, memory := none } taken last →
       ∀ leaf < bound, leaf ∉ taken) ↔ bound ≤ record.nextLeafIndex := by
   constructor
   · intro avoids
@@ -403,8 +403,9 @@ theorem exists_shared_leaf {first second : XMSSLeafCounter}
     -- Each counter leaves its signer at least one leaf of the key.
     (firstIn : first.nextLeafIndex < XMSS_KEY_LEAVES)
     (secondIn : second.nextLeafIndex < XMSS_KEY_LEAVES) :
-    ∃ leaf taken last more finish, XmssSignerRun ⟨first, none⟩ taken last ∧
-      XmssSignerRun ⟨second, none⟩ more finish ∧ leaf ∈ taken ∧ leaf ∈ more := by
+    ∃ leaf taken last more finish, XmssSignerRun { record := first, memory := none } taken last ∧
+      XmssSignerRun { record := second, memory := none } more finish ∧
+      leaf ∈ taken ∧ leaf ∈ more := by
   -- Both signers reach the later of the two counters.
   rcases UInt64.le_total first.nextLeafIndex second.nextLeafIndex with le | le
   · obtain ⟨taken, last, run, hit⟩ := exists_mem_of_le le secondIn
@@ -423,7 +424,8 @@ This covers a move of the key once the first signer has stopped.
 It also covers two signers at once, if something keeps the first below the start of the second. -/
 theorem nodup_append_of_lt {signer last : XmssSigner} {record : XMSSLeafCounter}
     {finish : XmssSigner} {first second : List UInt64}
-    (run : XmssSignerRun signer first last) (more : XmssSignerRun ⟨record, none⟩ second finish)
+    (run : XmssSignerRun signer first last)
+    (more : XmssSignerRun { record := record, memory := none } second finish)
     (above : ∀ leaf ∈ first, leaf < record.nextLeafIndex) : (first ++ second).Nodup :=
   (more.nodup_append run.nodup fun leaf hit => ⟨above leaf hit, by simp⟩).1
 
@@ -433,7 +435,7 @@ theorem nodup_append_of_lt {signer last : XmssSigner} {record : XMSSLeafCounter}
 
 The limit is the number of leaves of the key, such as `2^26` or `2^32`. -/
 theorem add_length_le {record : XMSSLeafCounter} {taken : List UInt64} {last : XmssSigner}
-    {limit : Nat} (run : XmssSignerRun ⟨record, none⟩ taken last)
+    {limit : Nat} (run : XmssSignerRun { record := record, memory := none } taken last)
     (inKey : ∀ leaf ∈ taken, leaf.toNat < limit)
     (start : record.nextLeafIndex.toNat ≤ limit) :
     record.nextLeafIndex.toNat + taken.length ≤ limit := by
