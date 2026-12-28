@@ -195,6 +195,27 @@ theorem isValidForkSignatureAtSlot_getPayloadAttestationMessageXmssSignature {co
   simp only [isValidForkSignatureAtSlot, isValidForkSignatureAtEpoch, rootOf, izar, ↓reduceDIte,
     SignatureChecks.bls, verifies, bind, Except.bind, pure, Except.pure]
 
+/-- From Izar, a signed payload vote for the current slot passes the wire checks.
+
+Izar fork choice, `on_payload_attestation_message`, checks the signer directly. -/
+theorem validatePtcMessage_getPayloadAttestationMessageXmssSignature
+    {config : Config} {store : Store preset fork} {state : BeaconState preset fork}
+    {message : PayloadAttestationMessage fork} {leaves : KeyLeaves} {privkey : Bytes32}
+    {leafIndex : UInt64} (izar : .izar ≤ fork)
+    (signed : getPayloadAttestationMessageXmssSignature config state izar message leaves
+      privkey leafIndex = .ok (message.xmssSignature izar))
+    {validator : Validator} (found : getValidator state message.validatorIndex = .ok validator)
+    (registered : bytesOfVector validator.xmssPubkey = encodePublicKey (publicKey privkey leaves))
+    (current : store.getCurrentSlot config = .ok message.data.slot) :
+    store.validatePtcMessage config .bls state message = .ok () := by
+  -- The check reads the same domain and signing root as the signer.
+  obtain ⟨root, rootOf, verifies⟩ := xmssSignAtEpoch_verifies rfl rfl registered signed
+  obtain ⟨domain, domained, rooted⟩ := bind_ok_iff.mp rootOf
+  rw [mapError_ok_iff] at domained rooted
+  simp [Store.validatePtcMessage, current, izar, isValidPtcMessageXmssSignature, domained,
+    rooted, found, SignatureChecks.bls, verifies, Except.mapError, bind, Except.bind,
+    pure, Except.pure]
+
 /-- From Izar, preferences signed by their proposer pass the check of their signature.
 
 The signer signs from its state `signer`, and the check reads the state `state`.
