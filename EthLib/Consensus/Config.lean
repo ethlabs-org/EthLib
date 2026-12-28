@@ -462,7 +462,11 @@ structure Config extends Networking.Gossip.SubnetParameters where
   [eip-8261]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8261.md#gas-limit-schedule
   -/
   GAS_LIMIT_SCHEDULE : List GasLimitScheduleEntry
-  /-- The largest share of Byzantine validators, in percent, that fast confirmation assumes.
+  /-- The largest share of stake, in percent, that fast confirmation assumes to be Byzantine.
+
+  The share is by effective balance, among the committee members whose votes fork choice counts.
+
+  From Izar these are core members only.
 
   The Phase 0 fast confirmation specification sets `25` on mainnet.
 
