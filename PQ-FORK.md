@@ -712,6 +712,20 @@ At the tag `.pq` they take one more premise, `upgraded`: the block is not from b
 From `.pq` the fork choice refuses a vote whose target epoch is before `IZAR_FORK_EPOCH` (`validateOnAttestation`), since no later block can include it.
 `ProposalAt.payload_included_of_votes` also asks that both payload votes clear the proposer boost share, as the rule for the full node does from Izar.
 
+### A timely payload stays when the committees hold little dishonest stake
+
+`ProposalAt.payload_included_of_committees` (`Proofs/ForkChoice/HonestShare.lean`) holds at every fork from Gloas.
+The rule moves at Izar, and the property holds.
+From `.pq` a member counts when it is an unslashed member of the core (`Store.votingMembers`), and the store reads its justified state through `Store.getCheckpointState`.
+The committees after the base are then drawn from the attesting sets, so the theorem takes `RingWindow`, which mainnet and minimal meet.
+
+From `.pq` it also takes the premises of `ProposalAt.payload_included_of_votes`: the block is not from before the upgrade, and both payload votes clear the proposer boost share of the seats.
+No new assumption on the run is needed.
+Every vote it counts has a target at most one epoch after the base, so the open premise `ActiveVotersInHeadWindow` does not apply.
+
+EthLib master names the set of counted members `Store.countedMembers`.
+Izar already has that name for the members that the window of fast confirmation counts, slashed ones included, so here it is `Store.votingMembers`.
+
 ### The aggregation subnets of attester duties
 
 `aggregationSubnets_of_attesterDuties` (`Proofs/BeaconApi/Preparation.lean`) covers Izar, where all attestations go to one subnet.

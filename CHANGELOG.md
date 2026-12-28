@@ -3409,6 +3409,24 @@ This ports `ethlabs-org/consensus-specs` 9b46ad6ce (https://github.com/ethlabs-o
 
 ### Proof additions
 
+- In Lean, from Gloas and within one fork, when a head event matches the root of PTC duties for its own epoch or the next, after the Gloas fork epoch, the head state keeps each committee that the duty state gives ([#7478](https://github.com/ethereum/EthLib/pull/7478)).
+  `chainEvents_ptc_duties_of_matching_root` (new, `Consensus/Proofs/BeaconApi/ChainEvents.lean`) proves that the store then finds the answer's root from both the duty block and the head block.
+  For each slot of that epoch, the head state gives the payload timeliness committee that the duty state gives.
+  The other case is a held block with a zero state root, whose post-state would hash to zero.
+  The preset's `MIN_SEED_LOOKAHEAD` must be one epoch, and the anchor block must be no later than its state.
+  That state must be in an epoch before the one that precedes the duty epoch, so the duty epoch is at least the second after it.
+  No existing statement changes.
+
+- In Lean, from Gloas, a timely payload survives a dishonest or missing next proposal when the committees after a base hold little dishonest stake in the stores that count it ([#7476](https://github.com/ethereum/EthLib/pull/7476), part of [#6515](https://github.com/ethereum/EthLib/issues/6515)).
+  `ProposalAt.payload_included_of_committees` (new, `Consensus/Proofs/ForkChoice/HonestShare.lean`) has the conclusion of `ProposalAt.payload_included_of_votes`.
+  Its premises count the stake of the committee members after the base, not the votes that conflict with the block: each dishonest member counts as an opponent, whatever it votes.
+  In each such store, named honest voters must outweigh those members, the honest members in a named set, and the proposer boost (`HonestVotersLead` and `HonestVotersCarry`, new, same file).
+  In the proposer's store, the voters of the slot between must also outweigh its committee, to carry the block with its payload against the block without it.
+  Honest heads through the base, the block or an ancestor of it, are still assumed.
+  `isAncestor_honest_head_of_votes` (new, `Consensus/Proofs/ForkChoice/BuilderReveal.lean`) is the step of `isAncestor_on_honest_heads_of_votes` for one store at one event, and also accepts supporters whose latest vote the store already counts for the block.
+  `latestNode_of_later_slot` (same file) and `mem_window_of_mem_nodeSupporters` (`Consensus/Proofs/ForkChoice/FastConfirmation/HistoricalTransport.lean`) are now public.
+  No existing statement changes.
+
 - In Lean, from Gloas, honest votes for a block keep it on later honest heads that already keep the block or an ancestor of it ([#7471](https://github.com/ethereum/EthLib/pull/7471), part of [#6515](https://github.com/ethereum/EthLib/issues/6515)).
   `honestHeadsCover_of_votes` (new, `Consensus/Proofs/ForkChoice/HeadsFromVotes.lean`) assumes honest heads through a base, the block or an ancestor of it.
   Honest votes for the block must outweigh the conflicts below that base, plus the proposer boost, in each up-to-date honest store through a time limit.
@@ -11606,6 +11624,8 @@ This ports `ethlabs-org/consensus-specs` 9b46ad6ce (https://github.com/ethlabs-o
 
 ### Additions
 
+- Building the Python package from source now works with Lake's artifact cache on (`LAKE_ARTIFACT_CACHE=true`), so builders no longer need to turn the cache off ([#7479](https://github.com/ethereum/EthLib/pull/7479)).
+
 - In Lean, `trieNodesReply` (new, `Execution/Network/Snap.lean`) builds a snap/1 TrieNodes reply from the nodes a peer can read ([#7424](https://github.com/ethereum/EthLib/pull/7424)).
   A missing account path empties the reply, as the source requires, even past the byte limit.
   EthLib also reads a missing storage node anywhere in the request as missing state.
@@ -11970,6 +11990,16 @@ This ports `ethlabs-org/consensus-specs` 9b46ad6ce (https://github.com/ethlabs-o
 
 ### Changes that break callers
 
+- In Lean, the call invariant of fast confirmation no longer assumes that early justified checkpoints read the call's source checkpoint ([#7477](https://github.com/ethereum/EthLib/pull/7477), part of [#2058](https://github.com/ethereum/EthLib/issues/2058)).
+  `MemberObligations` (`Consensus/Proofs/ForkChoice/FastConfirmation/ConfirmedCalls.lean`) drops `EarlyJustifiedReadsSource`, so each theorem that takes `CallObligations` assumes less.
+  `MemberObligations` no longer takes the argument `checkpoint` between `head` and `source`, and a proof of it drops that conjunct.
+  The proof of `ConfirmedCalls.walkMembers_cover` now derives the read from the earlier calls of the caller.
+  So that theorem takes `earlier` after `nBound`: the call invariant at each earlier call.
+  `ConfirmedCalls.segmentMembers_cover` (same file) and `Execution.segmentMembers_cover_of_run` (`ConfirmedCallStep.lean`, same folder) take `earlyReads` after `onChainAll`, since a segment need not come from a walk.
+  `EarlyEpochReads` (new, `ConfirmedCalls.lean`) states it: each member's parent has `EarlyJustifiedReadsSource` against the call's current target.
+  `TargetChecked.of_le` (new, `CheckpointConsistency.lean`, same folder) keeps a target that a call checked at each later event of the caller.
+  To keep an old use, derive `earlyReads` from the old obligations: `confirmedAll` gives the amounts that each member's obligations range over.
+
 - In Lean and in the Python bindings, `eth_simulateV1` runs a precompile again in a later block even when an earlier block set a delegation as its code ([#7464](https://github.com/ethereum/EthLib/pull/7464), [#7291](https://github.com/ethereum/EthLib/issues/7291)).
   Block execution is unchanged: it still follows a delegation at the called address, as execution-specs does.
   `setsPrecompileCode` (new, `Execution/Rpc/Simulate/Blocks.lean`) says whether the overrides of a block set code at a precompile address, and `SimulateStep.precompileCode` (new field, same file) whether a block so far did.
@@ -12086,6 +12116,20 @@ This ports `ethlabs-org/consensus-specs` 9b46ad6ce (https://github.com/ethlabs-o
   So the slot and its withdrawal stand at the same place of the two lists.
   For a proof `paired` of the new form, `(List.of_mem_zip paired).2` proves the earlier one.
   `PaymentRun.length_eq` (new, `Consensus/Proofs/Transition/PaymentReleaseRun.lean`) states that a run queues one withdrawal for each payment that it releases.
+
+- In Lean, the call invariant of fast confirmation assumes less about justified checkpoints of the call's epoch ([#7408](https://github.com/ethereum/EthLib/pull/7408), part of [#2058](https://github.com/ethereum/EthLib/issues/2058)).
+  `EarlyJustifiedReadsSource` (`Consensus/Proofs/ForkChoice/FastConfirmation/HistoricalStatements.lean`) now covers only justified epochs before the target's, and drops the clause that the checkpoint is not the target.
+  `MemberObligations` includes it, so each theorem that takes `CallObligations` assumes less; the segment forms below gain a premise.
+  To supply it from the old form, pass the epoch bound as `UInt64.le_of_lt` and derive the dropped clause from the strict bound.
+  `CallEpochJustifiedReadsSource` (new, same file) states the read at the target's epoch for receivers by a time `last`, up to a collision of two honest stores by the limit.
+  The proof of `ConfirmedCalls.walkMembers_cover` now derives it for the call's walk.
+  `ConfirmedCalls.segmentMembers_cover` (`ConfirmedCalls.lean`, same folder) and `Execution.segmentMembers_cover_of_run` (`ConfirmedCallStep.lean`, same folder) take `callEpochReads` after `onChainAll`: `CallEpochReads` (new, `ConfirmedCalls.lean`) asks that read of each member's parent at each time by the limit.
+  The premise may assume that every member covers honest heads from the call until that time.
+  To keep an old use, derive `callEpochReads` from the old obligations: `confirmedAll` gives the amounts that each member's obligations range over, and the old read then gives the call-epoch read at each time by the limit.
+  `ConfirmedCalls.justifiedRead_of_call` takes a time `last`, `lastLe` and `callEpochReads` after `early`, and `receiveLast` in place of `receiveBound`.
+  To keep the old use of `justifiedRead_of_call`, pass `(last := limit)` and `le_rfl`, and give `callEpochReads` from the old read at `UInt64.le_of_eq`.
+  `Execution.target_or_later_duty_of_noConflictingCheckpoint` (`CheckpointConsistency.lean`, same folder) is the private `target_or_later_duty_of_noConflictingCheckpoint`, now public.
+  `ConfirmedCalls.signer_of_first_slot` (new, `ConfirmedCalls.lean`) gives an honest voter, at or after the call, for a receiver's justified checkpoint of the epoch of a call at its first slot.
 
 - In Lean, an Engine node stores the builder's blobs, commitments and proofs with the first build under a payload ID ([#7382](https://github.com/ethereum/EthLib/pull/7382)).
   `BuildChoices` (`Engine/BuildPayload.lean`) gains a `bundle` field that defaults to an empty bundle.

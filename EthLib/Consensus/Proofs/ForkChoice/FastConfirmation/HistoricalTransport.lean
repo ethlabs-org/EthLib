@@ -800,7 +800,7 @@ private theorem weight_add_weight_add_stake_le_of_isChild_any {β : Type} {T : B
   · exact inside hN
 
 /-- The voters of fork choice are positions of the registry. -/
-private theorem lt_size_of_mem_forkVoters
+public theorem lt_size_of_mem_forkVoters
     {state : BeaconState preset fork} {i : ℕ} (voter : i ∈ Store.forkVoters state) :
     i < state.validators.data.size := by
   unfold Store.forkVoters at voter
@@ -854,7 +854,7 @@ variable {checks : SignatureChecks} {sources : BlockSources preset fork}
     genesisTimeMs) J}
 
 /-- A near vote below an ancestor of the head lies in the head's window after that ancestor. -/
-private theorem mem_window_of_near_vote {store : Store preset fork} {v : ValidatorIndex}
+public theorem mem_window_of_near_vote {store : Store preset fork} {v : ValidatorIndex}
     -- The handlers build the store from the anchor with one setting of the signature checks.
     (reached : Store.ForwardReachableWith config checks anchorState anchorBlock store)
     -- The anchor block is at or before the slot of the anchor state.
@@ -1594,16 +1594,8 @@ private theorem mem_window_of_mem_supporters {since last n : Nat} {u : Validator
 
 open Models.ForkChoice in
 /-- From Gloas, a supporter of a strict descendant of the parent's pending node is in the window. -/
-private theorem mem_window_of_mem_nodeSupporters {since last n : Nat} {u : ValidatorIndex}
+public theorem mem_window_of_mem_nodeSupporters {n : Nat} {u : ValidatorIndex}
     {parentRoot : Root}
-    -- From `since` to `last`, each counted voter below the parent is in each honest head's window.
-    (membership : VotersInHeadWindow (e := e) parentRoot since last)
-    -- The validator `u` is honest.
-    (honest : u ∈ J)
-    -- The time of event `n` is at or after `since`.
-    (after : since ≤ (e.world n).time)
-    -- The time of event `n` is at or before `last`.
-    (time : (e.world n).time ≤ last)
     -- The store of `u` at event `n` comes from the anchor with one setting of the signature checks.
     (reached : Store.ForwardReachableWith config checks anchorState anchorBlock
       ((e.world n).state u))
@@ -1614,7 +1606,10 @@ private theorem mem_window_of_mem_nodeSupporters {since last n : Nat} {u : Valid
     {head : ForkChoiceNode} {parent : BeaconBlock preset fork}
     {current first finish : Slot} {epoch : Epoch} {members : Std.TreeSet ValidatorIndex}
     {nodes : List ForkChoiceNode}
-    {c : Option Root × Status} {i : Nat}
+    {c : Option Root × Status} {i : Nat} {voters : Finset ℕ}
+    -- Each vote of the validator at position `i` below the parent is in the head's window.
+    (membership : ∀ attestation, VoteInHeadWindow config ((e.world n).state u) parentRoot parent
+      members i.toUInt64 attestation → i.toUInt64 ∈ members)
     -- The head of the store is `head`.
     (headRead : ((e.world n).state u).getHead config = .ok head)
     -- The store holds the block `parent` at `parentRoot`.
@@ -1639,19 +1634,11 @@ private theorem mem_window_of_mem_nodeSupporters {since last n : Nat} {u : Valid
     (below : (Store.nodeTree lower).Ancestor (some parentRoot, none) c)
     -- The node `c` is not the parent's pending node.
     (strict : c ≠ (some parentRoot, none))
-    {state : BeaconState preset fork}
-    -- The justified state of the store is `state`.
-    (stateRead : ((e.world n).state u).checkpointState
-      ((e.world n).state u).justifiedCheckpoint = .ok state)
-    -- Each position of the registry of `state` fits a 64-bit validator index.
-    (indexable : state.RegistryIndexable)
-    -- The position `i` is a voter of `state`, and its latest vote is in the subtree of `c`.
-    (supporter : i ∈ supporters (Store.forkVoters state) (Store.nodeView lower nodes) c) :
+    -- The latest vote of position `i` is in the subtree of `c`.
+    (supporter : i ∈ supporters voters (Store.nodeView lower nodes) c) :
     -- The validator at position `i` is among the `members`.
     i.toUInt64 ∈ members := by
   classical
-  have counted : i.toUInt64.toNat ∈ Store.forkVoters state :=
-    toNat_mem_forkVoters indexable (Finset.mem_of_mem_filter _ supporter)
   simp only [supporters, Finset.mem_filter] at supporter
   obtain ⟨-, m, latest, above⟩ := supporter
   change ((e.world n).state u).latestNode i.toUInt64 = some m at latest
@@ -1715,7 +1702,7 @@ private theorem mem_window_of_mem_nodeSupporters {since last n : Nat} {u : Valid
     have := UInt64.lt_iff_toNat_lt.mp later
     rw [UInt64.le_iff_toNat_le]
     omega
-  exact membership u honest n after time parent members _ attestation state stateRead counted
+  exact membership attestation
     ⟨head, current, first, finish, epoch, headRead, parentFound, descends, slotRead, epochRead,
       horizon, firstOk, lastOk, window, origin, voteDescends, low, high⟩
 
@@ -2557,9 +2544,11 @@ public theorem ancestor_head_of_window_margin [DecidablePred (· ∈ J)]
       exact descends
     obtain ⟨positiveS, bound⟩ := sibling_bound_of_window_margin (J := J) lower gloas indexable
       (nodes := nodes) found parentFound
-      (fun c low ne i member => mem_window_of_mem_nodeSupporters membership honest later time
-        reached lower gloas headRead parentFound headDescends slotRead epochRead horizon firstOk
-        lastOk window low ne stateRead indexable member)
+      (fun c low ne i member => mem_window_of_mem_nodeSupporters reached lower gloas
+        (fun attestation => membership _ honest n later time _ _ _ attestation _ stateRead
+          (toNat_mem_forkVoters indexable (Finset.mem_of_mem_filter _ member)))
+        headRead parentFound headDescends slotRead epochRead horizon firstOk lastOk window low ne
+        member)
       (fun v member => Store.mem_getCommitteesBetweenSlots_of_le shortWindow window shortBefore
         member)
       ((Store.boostScoreOfGloas_le_boostScore gloas).trans boostBound) margin
