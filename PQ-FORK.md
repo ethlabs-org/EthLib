@@ -512,6 +512,7 @@ So these theorems end at Heze on purpose:
 - `processVoluntaryExit_ok_iff_of_signVoluntaryExit` (`Proofs/KeymanagerApi/VoluntaryExitLater.lean`) asks that the block is before Izar.
   From Heze a block carries no deposits either, so the premise on the deposits of the block covers the forks before Heze.
 - `Store.ForwardReachableWith.onPayloadAttestationMessage_of_getPtcAssignment_of_dependentRoot` (`Proofs/HonestPtcSeat.lean`) covers Gloas to Heze, where a BLS key signs the message.
+  From Izar, `Store.ForwardReachableWith.onPayloadAttestationMessage_of_getPtcAssignment_of_dependentRoot_xmss` states the same for a leanXMSS key.
   `Store.ForwardReachableWith.getPtc_of_dependentRoot` (`Proofs/ForkChoice/DependentRoot.lean`), which gives the committee, also holds at Izar.
 
 ### A validator keeps its key only on one side of the upgrade
@@ -596,6 +597,36 @@ The theorem on one slot and the one on the builder payment take that as a premis
 | `SingleVoteCoverage.next_source` | that blocks include the votes, `included` | the anchored epochs, and unslashed core members with two thirds of the core's stake |
 | `SingleVoteCoverage.finalized` | `included` and `nextIncluded` | the same, for each of the two epochs |
 | `Execution.slotPaymentReleased_of_packed_singles` | `included` | the anchored epoch, the voters' flags and balances, that their votes in the run were sent, the funded payment and the quorum; it asks for the voters' head at the deadline directly, in place of the synchronous proposal that gave it |
+
+### Signed payload votes and proposer preferences
+
+The BLS payload vote and proposer preference theorems stop before Izar because these duties sign with leanXMSS from Izar.
+`HonestXmssSigner` gives the wire check, the reduction to recording and `getSignedProposerPreferencesXmss_ok`.
+The three `_xmss` theorems in `HonestPtcSeat` cover signing under the block state, signing under the duty state and successful recording across branches with a common dependent root.
+The chain argument starts at or after Izar because the upgrade draws new committees.
+`getSignedProposerPreferencesXmss_ok` takes a successful call; it does not show that the call succeeds.
+
+### When an attester slashing slashes no one
+
+`DirectSafety.processAttesterSlashing_eq_noneSlashed_iff_of_signerKeys` covers two conflicting votes checked in separate states and a slashing state at the same fork.
+At the complete Izar tag `.pq`, each signer must have the same leanXMSS public key in the checking and slashing states.
+The BLS public key need not match.
+The intermediate tag `.izar` checks only that each signer index is in the registry.
+The cross-fork form `_atFork` still moves only BLS votes between forks before Izar.
+
+### Finality resumes on one chain
+
+`Run.finalized_of_covers` and `Run.finalized_of_covers_late` (`Proofs/Transition/DelayedFinality.lean`) hold at every fork from Altair, and assume nothing about earlier justification.
+If the votes for each of two epochs are in its own blocks, two epoch ends finalize the first checkpoint.
+If the votes come by the end of the next epoch, for three epochs in a row, one of the three checkpoints is final when the fourth epoch ends.
+
+**A two-thirds share of honest stake is not enough for these theorems.**
+They take as premises that the votes are for the checkpoints of one chain, and that its blocks include them.
+
+From Izar a late vote is weighed against the core of the next epoch.
+So the votes must also cover the net growth of the core, which `two_mul_stake_le_iff_margin` counts.
+An upgrade may come between two of the epochs.
+The last epoch before Izar needs its votes by its own end, because the upgrade gives that epoch an empty core.
 
 ### No two builders share a key
 
@@ -14873,7 +14904,7 @@ The review column gives the verdict for each row; no public record holds these v
 | `processRandao_ne_invalidRandaoReveal` | removed: the RANDAO reveal is a VRF proof (beacon-chain.md:520) | `bca743201` | cross-family review ACCEPT-WITH-CHANGE |
 | `validatePtcMessage_getPayloadAttestationMessageSignature` | removed: PTC votes stay but carry leanXMSS signatures (beacon-chain.md:133–134, 222–225) | `909674fcb` | cross-family review ACCEPT |
 | `isValidProposerPreferencesSignature_of_sign` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `8d49521ae` | cross-family review ACCEPT |
-| `getSignedProposerPreferences_ok` | not a forced row: the BLS duty, which throws `.noXmssSigner` at PQ. The PQ duty is the executable `getSignedProposerPreferencesXmss` (`HonestValidator.lean`, pq-orbit-swarm task 336); no PQ success theorem states it | `8d49521ae` | cross-family review REJECT as forced; the PQ translation awaits review |
+| `getSignedProposerPreferences_ok` | not a forced row: the BLS duty, which throws `.noXmssSigner` at PQ. The PQ duty is the executable `getSignedProposerPreferencesXmss` (`HonestValidator.lean`, pq-orbit-swarm task 336); `getSignedProposerPreferencesXmss_ok` (`Proofs/HonestXmssSigner.lean`) verifies the result of a successful call | `8d49521ae` | cross-family review REJECT as forced; the PQ translation awaits review |
 | `stateForkAtSlot_gindices` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | cross-family review ACCEPT |
 | `lightClientGindices_eq_of_glamsterdam_le` | removed: no sync committees (beacon-chain.md:220) | `fcd9b4289` | Claude only; GPT owed |
 | `getLcExecutionRoot_rebuild` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | cross-family review ACCEPT |

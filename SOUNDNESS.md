@@ -8736,6 +8736,15 @@ The message is for the current slot, and the state of its block is at that slot.
 That state holds the public key of the signer as the key of the validator.
 The call of the handler then succeeds and records the votes.
 This is from Gloas to Heze, where a BLS key signs the message.
+From Izar, `validatePtcMessage_getPayloadAttestationMessageXmssSignature` checks a current vote directly against the member's registered leanXMSS key.
+`onPayloadAttestationMessage_getPayloadAttestationMessageXmssSignature` reduces the handler to recording for a known block at the vote's slot and a seat in its committee.
+`onPayloadAttestationMessage_of_getPtcAssignment_xmss` and `onPayloadAttestationMessage_of_getPtcAssignment_of_dutySigned_xmss` use a common state from Izar with the duty epoch in its lookahead and the same bounds on the window as the BLS forms.
+So neither chain crosses the upgrade to Izar, which draws a new window.
+Signing under the duty state uses one fork for all three states.
+`Store.ForwardReachableWith.onPayloadAttestationMessage_of_getPtcAssignment_of_dependentRoot_xmss` also proves that recording succeeds in a forward reachable store at one fork.
+The anchor block is no later than its state, and the two branches give the same dependent root.
+The message is for the current slot, and the state of the block it names is at that slot.
+That state registers the signer's public key for the validator.
 From Gloas a store that the handlers build holds votes for each of its blocks (`Store.Reachable.payloadTimelinessVote_isSome`, `Consensus/Proofs/ForkChoice/StoreEntries.lean`).
 By inspection, a store finds no such root when the dependent slot is before the slot of the anchor block.
 `Execution.getPtc_of_dependentRoot` (`Consensus/Proofs/ForkChoice/DependentRoot.lean`) takes the two blocks from the stores of two honest nodes with one anchor.
@@ -8754,6 +8763,11 @@ Gossip validation of the message reads the validator, the committee and the sign
 The Gloas networking specification reads that state there, while the handler reads the state of the block.
 The two can differ when the head and the block sit on branches that split before the committee of the slot was drawn.
 Gossip can then reject a message that the handler would count, or accept one that it would not.
+
+From Izar, `getSignedProposerPreferencesXmss_ok` takes a successful duty at the same fork as the store and the checking state.
+The preferences name the head's dependent root for the proposal epoch and preserve the slot, validator index, fee recipient and gas limit.
+Their signature verifies when the checking state registers the signer's public key at that index and has the signer's genesis validators root.
+The theorem takes the success of the call as a premise.
 When the state after the head is two epochs or more before the slot, the committee lookup fails.
 Gossip then returns an error rather than an outcome.
 `exists_mem_ptc_of_validatePayloadAttestationMessage_eq_accept` (`Consensus/Proofs/Gossip/Payload.lean`) reads the seat of an accepted message in the state after the head.
@@ -10901,17 +10915,21 @@ Under the same conditions, when some validator in both is slashable, the slashin
 `processBlock_ne_ok_of_processAttesterSlashing` (`Consensus/Proofs/Transition/Invariants.lean`) shows that a block fails when the steps before one of its attester slashings succeed and that slashing fails at the state they reach.
 That is `processBlock`, which reads neither the proposer's signature nor the state root.
 The theorem constrains nothing after that slashing.
-For the aggregates that the runs accepted, the slashing state must also make them valid.
-`isValidIndexedAttestation` reads three things from the state: the key at each signer's position, the fork version at the target epoch of the data, and the genesis validators root.
-`isValidIndexedAttestation_of_signerKeys` (`Consensus/Proofs/Transition/ValidatorKeys.lean`) shows that an indexed attestation valid in one state is valid in another under two conditions.
-Each of its signers names in the other state the key that it named in the first.
-The other state reads the fork version of the first at the target epoch of the data, and has its genesis validators root.
-`processAttesterSlashing_eq_noneSlashed_iff_of_signerKeys` (`DirectSafety/Includable.lean`) applies it to the two attestations of a slashing, each valid in its own state, as the state of an accepted check of a run is (`AttestationCheck.valid`).
-The slashing then fails at its last check exactly when no validator in both is slashable at the slashing state.
+The slashing state checks both indexed attestations again.
+`isValidIndexedAttestation_of_signerKeys` (`Consensus/Proofs/Transition/ValidatorKeys.lean`) transfers validity between states at one fork.
+Each signer index must exist in the second state and give the same public key that the check reads in the first.
+That key is BLS before Izar and leanXMSS at the complete Izar tag `.pq`.
+The states must agree on the fork version at the target epoch and the genesis validators root.
+The intermediate tag `.izar` reads neither keys nor domains, so only the index bounds matter there.
+`processAttesterSlashing_eq_noneSlashed_iff_of_signerKeys` (`DirectSafety/Includable.lean`) applies this to conflicting votes, each valid in its own state, as the state of an accepted check of a run is (`AttestationCheck.valid`).
+The slashing returns `noneSlashed` with the count of common indices exactly when no validator in both attestations is slashable in the slashing state, at its current epoch.
+This does not rule out other errors.
 `processAttesterSlashing_slashed_of_slashable` (`Consensus/Proofs/Transition/AttesterSlashingAccepted.lean`) shows that an accepted slashing slashes every validator in both that was slashable before it.
 The condition on the keys is the caller's.
 It fails when the slashing state holds another key at a signer's position, as a branch that registered another validator there does, or when the position is past its registry.
-On one chain the registry keeps its keys as a prefix, so the condition holds for each signer inside the registry of the later state (`isValidIndexedAttestation_of_keys`).
+At `.izar` only the position must exist, and at `.pq` the condition is on the leanXMSS key, which `isValidIndexedAttestation_of_keys` takes as its premise `registered`.
+Before Izar, the registry keeps its BLS keys as a prefix on one chain.
+So the condition holds there for each signer inside the registry of the later state (`isValidIndexedAttestation_of_keys`).
 From Electra until Gloas, it also holds between two branches of a chain, for each signer inside the registry of the slashing state (`validatorKeys_prefix_or_prefix_of_branches`, `Consensus/Proofs/Transition/BranchKeys.lean`).
 The branches split from a common state at Electra or later, and may cross the upgrade to Fulu.
 That state has the invariant that every chain from genesis keeps (`Run.invariant`).
@@ -10932,6 +10950,8 @@ The indices must fit the bound of the other fork; for a later fork, `maxAttester
 The carried attestation is valid in a state of the other fork under the same conditions on the keys of the signers, the fork version at the target epoch and the genesis validators root.
 `isValidIndexedAttestation_of_signerKeys` is its form at one fork.
 `processAttesterSlashing_eq_noneSlashed_iff_of_signerKeys_atFork` (`DirectSafety/Includable.lean`) applies it to a slashing whose two attestations were checked in states of other forks, and `processAttesterSlashing_eq_noneSlashed_iff_of_signerKeys` is its form at one fork.
+The `_atFork` forms move BLS attestations between forks before Izar.
+The same-fork forms also cover leanXMSS at the complete Izar tag `.pq`.
 The condition on the fork version stays the caller's.
 Before its fork epoch, the slashing state reads its previous version, so a check at the consensus fork just before can meet the condition.
 The condition cannot hold when, at the target epoch, the state that checked the attestation read a version other than those of the fork of the slashing state and of the consensus fork before it (`versionAt_ne_of_genesis_chainSteps`, for a slashing state of a chain from the genesis state of deposits).

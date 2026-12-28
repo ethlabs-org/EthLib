@@ -7,6 +7,17 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Added: Izar payload votes, proposer preferences and late finality
+
+- Added: `validatePtcMessage_getPayloadAttestationMessageXmssSignature`, `onPayloadAttestationMessage_getPayloadAttestationMessageXmssSignature` and `getSignedProposerPreferencesXmss_ok` (`Consensus/Proofs/HonestXmssSigner.lean`), and `onPayloadAttestationMessage_of_getPtcAssignment_xmss`, `onPayloadAttestationMessage_of_getPtcAssignment_of_dutySigned_xmss` and `Store.ForwardReachableWith.onPayloadAttestationMessage_of_getPtcAssignment_of_dependentRoot_xmss` (`Consensus/Proofs/HonestPtcSeat.lean`).
+  They are the forms from Izar of the theorems on signed payload votes and proposer preferences.
+  The signer's leanXMSS public key must be registered in the state that checks the signature.
+- Changed: `DirectSafety.processAttesterSlashing_eq_noneSlashed_iff_of_signerKeys` (`Consensus/Proofs/DirectSafety/Includable.lean`) drops its pre-PQ bound.
+  For each signer give a validator at the same index, with the same BLS key before Izar, no key condition at `.izar`, and the same leanXMSS key at `.pq`.
+  `isValidIndexedAttestation_of_signerKeys` (`Consensus/Proofs/Transition/ValidatorKeys.lean`) takes this same condition in place of separate BLS and leanXMSS premises.
+  Both theorems ask for the fork version and genesis validators root equalities only when `fork ≠ .izar`.
+- Added: `Run.finalized_of_covers`, `Run.finalized_of_covers_late` and `two_mul_stake_le_iff_margin`, in `Consensus/Proofs/Transition/DelayedFinality.lean`. They say how fast finality resumes on one chain once its blocks hold votes from two thirds of the stake that is weighed.
+
 ### Added: the payload vote of a payload committee member, from the arrival time
 
 - Added: `isPayloadPresent` and `getPayloadAttestationData`, in `Consensus/HonestValidator.lean`. A payload is present when its envelope was seen before the payload deadline of the slot, and one seen exactly at the deadline is late.
