@@ -157,41 +157,36 @@ theorem isValidIndexedAttestation_atFork_of_signerKeys
   rw [mapM_congr read, domain]
   exact valid
 
-/-- An indexed attestation valid in one state stays valid where each signer keeps its keys. -/
+/-- An indexed attestation stays valid where each signer keeps the key the check reads.
+
+Izar `is_valid_indexed_attestation` checks leanXMSS at the complete fork tag `.pq`.
+The intermediate tag `.izar` checks only that each index is in the registry. -/
 theorem isValidIndexedAttestation_of_signerKeys
     -- Two states and an indexed attestation.
     {one other : BeaconState preset fork}
     {indexed : IndexedAttestation preset fork}
     -- The attestation is valid in the first state.
     (valid : isValidIndexedAttestation config checks one indexed = .ok true)
-    -- Each signer names in the other state the key that it names in the first.
+    -- Each signer has in the other state a record with the key that the check reads in the first.
     (keys : ∀ index ∈ indexed.attestingIndices.data.toList, ∀ validator,
       getValidator one index = .ok validator →
-        ∃ current, getValidator other index = .ok current ∧ current.pubkey = validator.pubkey)
-    -- The other state reads the fork version of the first at the target epoch of the data.
-    (version : other.forkVersions.versionAt indexed.data.target.epoch =
+        ∃ current, getValidator other index = .ok current ∧
+          if .pq ≤ fork then current.xmssPubkey = validator.xmssPubkey
+          else if fork < .izar then current.pubkey = validator.pubkey else True)
+    -- Only a signature check needs the two inputs to the domain.
+    (version : fork ≠ .izar → other.forkVersions.versionAt indexed.data.target.epoch =
       one.forkVersions.versionAt indexed.data.target.epoch)
-    -- The other state has the genesis validators root of the first.
-    (genesisValidatorsRoot : other.genesisValidatorsRoot = one.genesisValidatorsRoot)
-    -- From PQ the verifier reads the registered XMSS key of each signer instead.
-    (registered : ∀ (pq : .pq ≤ fork), ∀ index ∈ indexed.attestingIndices.data.toList,
-      getValidatorXmssPubkey other (Nat.le_trans (by decide) pq) index =
-        getValidatorXmssPubkey one (Nat.le_trans (by decide) pq) index) :
+    (genesisValidatorsRoot : fork ≠ .izar →
+      other.genesisValidatorsRoot = one.genesisValidatorsRoot) :
     -- The attestation is valid in the other state.
     isValidIndexedAttestation config checks other indexed = .ok true := by
-  have read := signerPubkeys_eq valid keys
-  -- Each signer is in the first registry, so it is in the other one too.
-  have inside : ∀ index ∈ indexed.attestingIndices.data.toList,
-      index.toNat < other.validators.data.size := by
-    intro index member
-    obtain ⟨current, found, -⟩ := keys index member _ (getValidator_eq_ok_iff.mpr
-      (Array.getElem?_eq_getElem (isValidIndexedAttestation_lt_size valid index member)))
-    exact (Array.getElem?_eq_some_iff.mp (getValidator_eq_ok_iff.mp found)).1
-  have domain : getDomain config other DOMAIN_BEACON_ATTESTER (some indexed.data.target.epoch) =
+  have domain (signed : fork ≠ .izar) :
+      getDomain config other DOMAIN_BEACON_ATTESTER (some indexed.data.target.epoch) =
       getDomain config one DOMAIN_BEACON_ATTESTER (some indexed.data.target.epoch) := by
-    simp only [getDomain, Option.getD_some, version, genesisValidatorsRoot]
+    simp only [getDomain, Option.getD_some, version signed, genesisValidatorsRoot signed]
   by_cases pq : .pq ≤ fork
-  · simp only [isValidIndexedAttestation, pq, ↓reduceDIte, domain] at valid ⊢
+  · have signed : fork ≠ .izar := by rintro rfl; exact (by decide : ¬Fork.pq ≤ .izar) pq
+    simp only [isValidIndexedAttestation, pq, ↓reduceDIte, domain signed] at valid ⊢
     split at valid
     · simp [pure, Except.pure] at valid
     rw [ite_eq_right ‹_›]
@@ -203,32 +198,34 @@ theorem isValidIndexedAttestation_of_signerKeys
       refine ⟨domain, domained, root, rooted, allM_ok_true_mono _ (fun i _ checked => ?_) passed⟩
       -- The signer is in both registries, with one registered key.
       have member := List.getElem_mem i.isLt
-      have same := registered pq _ member
-      have inOther := inside _ member
       simp only [Fin.getElem_fin] at checked ⊢
-      generalize indexed.attestingIndices.data.toList[i.val] = index at checked same inOther ⊢
-      have foundOther := Array.getElem?_eq_getElem inOther
-      cases foundOne : one.validators.data[index.toNat]? with
-      | none => simp [getValidator, foundOne, liftAccessor, Except.mapError, bind,
-          Except.bind] at checked
-      | some validator =>
-        simp only [getValidatorXmssPubkey, foundOne, foundOther] at same
-        simpa [getValidator, foundOne, foundOther, same, liftAccessor, Except.mapError, bind,
-          Except.bind, pure, Except.pure] using checked
+      obtain ⟨validator, found, checked⟩ := bind_ok_iff.mp checked
+      rw [liftAccessor, mapError_ok_iff] at found
+      obtain ⟨current, read, same⟩ := keys _ member validator found
+      rw [ite_eq_left pq] at same
+      simpa only [liftAccessor, read, Except.mapError, bind, Except.bind, same] using checked
     · simp [pure, Except.pure] at valid
-  -- At Izar the check reads only the size of the registry, which holds the signers.
+  -- At the intermediate tag the check reads only the size of the registry.
   by_cases izar : .izar ≤ fork
-  · unfold isValidIndexedAttestation at valid ⊢
+  · have inside := isValidIndexedAttestation_lt_size valid
+    unfold isValidIndexedAttestation at valid ⊢
     simp only [pq, izar, ↓reduceDIte] at valid ⊢
     split at valid
     · cases valid
     · rw [ite_eq_right ‹_›]
       simp only [pure, Except.pure, Except.ok.injEq, List.all_eq_true, decide_eq_true_eq]
-      exact inside
+      intro index member
+      obtain ⟨_, found, -⟩ := keys index member _ (getValidator_eq_ok_iff.mpr
+        (Array.getElem?_eq_getElem (inside index member)))
+      exact (Array.getElem?_eq_some_iff.mp (getValidator_eq_ok_iff.mp found)).1
+  have before : fork < .izar := Nat.lt_of_not_le izar
+  have signed : fork ≠ .izar := by rintro rfl; exact izar (Nat.le_refl _)
+  simp only [pq, before, ↓reduceIte] at keys
+  have read := signerPubkeys_eq valid keys
   unfold isValidIndexedAttestation at valid ⊢
   simp only [pq, izar, ↓reduceDIte, bind_pure_comp, Array.mapM_eq_mapM_toList] at valid ⊢
   -- The two reads of the keys agree on every signer, so the two maps agree.
-  rw [mapM_congr read, domain]
+  rw [mapM_congr read, domain signed]
   exact valid
 
 /-- An indexed attestation valid in one state is valid in another state. -/
@@ -258,9 +255,10 @@ theorem isValidIndexedAttestation_of_keys
     isValidIndexedAttestation config checks other indexed = .ok true := by
   -- The check reads only the keys of the signers, the fork versions and the genesis root.
   --
-  -- So it is enough that both registries are prefixes of the keys of a common state.
+  -- The prefixes give BLS key agreement.
+  -- At PQ the `registered` premise gives leanXMSS key agreement.
   refine isValidIndexedAttestation_of_signerKeys valid (fun index member validator read => ?_)
-    (by rw [forkVersions]) genesisValidatorsRoot registered
+    (fun _ => by rw [forkVersions]) (fun _ => genesisValidatorsRoot)
   -- Each signer has the key of the common state at its position, in either state.
   have found := getValidator_eq_ok_iff.mp read
   obtain ⟨w, foundOther⟩ : ∃ w, other.validators.data[index.toNat]? = some w :=
@@ -269,7 +267,13 @@ theorem isValidIndexedAttestation_of_keys
   obtain ⟨c', foundC', keyC'⟩ := validators_getElem?_of_validatorKeys_prefix otherKeys foundOther
   rw [foundC, Option.some.injEq] at foundC'
   subst foundC'
-  exact ⟨w, getValidator_eq_ok_iff.mpr foundOther, keyC'.symm.trans keyC⟩
+  refine ⟨w, getValidator_eq_ok_iff.mpr foundOther, ?_⟩
+  split
+  · rename_i pq
+    simpa only [getValidatorXmssPubkey, found, foundOther] using registered pq index member
+  · split
+    · exact keyC'.symm.trans keyC
+    · trivial
 
 /-- An indexed attestation valid in one state is valid in another state. -/
 theorem isValidIndexedAttestation_of_common_keys
@@ -297,7 +301,7 @@ theorem isValidIndexedAttestation_of_common_keys
     -- The attestation is valid in the other state.
     isValidIndexedAttestation config checks other indexed = .ok true := by
   refine isValidIndexedAttestation_of_signerKeys valid (fun index member validator read => ?_)
-    (by rw [forkVersions]) genesisValidatorsRoot registered
+    (fun _ => by rw [forkVersions]) (fun _ => genesisValidatorsRoot)
   -- Each signer has the key of the common state at its position, in either state.
   obtain ⟨c, foundC⟩ : ∃ c, common.validators.data[index.toNat]? = some c :=
     ⟨_, Array.getElem?_eq_getElem (inside index member)⟩
@@ -306,7 +310,14 @@ theorem isValidIndexedAttestation_of_common_keys
     validators_getElem?_of_validatorKeys_prefix otherKeys foundC
   rw [getValidator_eq_ok_iff.mp read, Option.some.injEq] at foundOne
   subst foundOne
-  exact ⟨atOther, getValidator_eq_ok_iff.mpr foundOther, keyOther.trans keyOne.symm⟩
+  refine ⟨atOther, getValidator_eq_ok_iff.mpr foundOther, ?_⟩
+  split
+  · rename_i pq
+    simpa only [getValidatorXmssPubkey, getValidator_eq_ok_iff.mp read, foundOther] using
+      registered pq index member
+  · split
+    · exact keyOther.trans keyOne.symm
+    · trivial
 
 /-- One slot keeps the public keys as a prefix, and keeps distinct keys distinct. -/
 theorem keys_advanceSlot {state after : BeaconState preset fork}
