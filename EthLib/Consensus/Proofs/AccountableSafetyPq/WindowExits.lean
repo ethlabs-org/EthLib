@@ -361,7 +361,7 @@ theorem updatePopped_le {fork : Fork} (pq : .pq ≤ fork) (update : BeaconState 
     simp [leftCandidates, found, active, slashed]
   · refine Finset.mem_union_right _ (Finset.mem_filter.mpr ⟨inRead, ?_, ?_⟩)
     · simp [leftCandidates, found, slashed]
-    · simp [slashedIn, found, slashed]
+    · simp [Consensus.slashedIn, found, slashed]
 
 /-- **A ledger's popped stake fits its displaced stake and the slashed stake that left its cores.**
 -/
@@ -400,7 +400,7 @@ So the update displaced it. -/
 theorem updatePopped_unslashed_le {fork : Fork} (pq : .pq ≤ fork)
     (update : BeaconState preset fork) :
     Models.stake (effectiveBalanceNat update)
-        ((updatePopped config pq update).filter fun v => slashedIn update v = false) ≤
+        ((updatePopped config pq update).filter fun v => Consensus.slashedIn update v = false) ≤
       coreDisplacedAt config pq update := by
   classical
   unfold coreDisplacedAt
@@ -409,7 +409,7 @@ theorem updatePopped_unslashed_le {fork : Fork} (pq : .pq ≤ fork)
   unfold updatePopped at popped
   obtain ⟨dropped, validator, found, active⟩ := Finset.mem_filter.mp popped
   obtain ⟨inRead, notWritten⟩ := Finset.mem_sdiff.mp dropped
-  have slashed : validator.slashed = false := by simpa [slashedIn, found] using unslashed
+  have slashed : validator.slashed = false := by simpa [Consensus.slashedIn, found] using unslashed
   refine Finset.mem_filter.mpr ⟨inRead, notWritten, ?_⟩
   simp [leftCandidates, found, active, slashed]
 
@@ -419,16 +419,20 @@ Each unslashed popped member was displaced (`updatePopped_unslashed_le`).
 
 So `Run.CoreLedger.spent` prices it at its displacement, with no slashed term. -/
 theorem Run.CoreLedger.unslashedPopped_le {fork : Fork} {pq : .pq ≤ fork}
+    -- A run from `source`.
     {source state : BeaconState preset fork} {last : ForkedBeaconState preset}
     {run : Run config checks ⟨fork, source⟩ last} {churn : ℕ}
     {updates : List (BeaconState preset fork)}
+    -- The ledger of the core updates of that run.
     (ledger : Run.CoreLedger pq run state churn updates) :
+    -- The admissions, plus twice the unslashed stake that the updates popped,
     coreAdmittedSum config pq updates +
       2 * (updates.map fun u => Models.stake (effectiveBalanceNat u)
-        ((updatePopped config pq u).filter fun v => slashedIn u v = false)).sum ≤
+        ((updatePopped config pq u).filter fun v => Consensus.slashedIn u v = false)).sum ≤
+    -- fit the entry bank at `source` plus the entry limits of the updates.
     (source.coreEntryBalance pq).toNat + coreEntryLimitSum config updates := by
   have popped : (updates.map fun u => Models.stake (effectiveBalanceNat u)
-      ((updatePopped config pq u).filter fun v => slashedIn u v = false)).sum ≤
+      ((updatePopped config pq u).filter fun v => Consensus.slashedIn u v = false)).sum ≤
       coreDisplacedSum config pq updates :=
     List.sum_le_sum fun u _ => updatePopped_unslashed_le pq u
   have spent := ledger.spent
@@ -1540,7 +1544,7 @@ private theorem Run.windowExitsPartials_le_open_carry {g : ForkedBeaconState pre
         (XE + XC)
     simp only [emptyPost, Models.stake, Finset.sum_empty, Nat.zero_add]
     omega
-  obtain ⟨v0, inPost0⟩ := Finset.nonempty_iff_ne_empty.mpr emptyPost
+  obtain ⟨v0, inPost0⟩ := Finset.ne_empty_iff_nonempty.mp emptyPost
   obtain ⟨y0, -⟩ := pick v0 inPost0
   have : Nonempty (IndexedDepartureCall preset config) := ⟨y0⟩
   choose! call callIn callIndex callAfter callWithin callAmount callCharge using pick
@@ -2464,10 +2468,10 @@ theorem slashedIn_eq_false_of_update (window : RingWindow preset) {fork : Fork} 
     {x y : BeaconState preset fork} {tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩}
     {mid u : BeaconState preset fork} (input : Run.UpdateAt tail mid u) {v : ValidatorIndex}
     {w : Validator} (found : u.validators.data[v.toNat]? = some w)
-    (unslashed : ¬ SlashedAt y w.pubkey) : slashedIn u v = false := by
+    (unslashed : ¬ SlashedAt y w.pubkey) : Consensus.slashedIn u v = false := by
   obtain ⟨n, validatorsEq, -, -, -, post, -⟩ := Run.UpdateAt.post window pq input
   cases flag : w.slashed
-  · simp [slashedIn, found, flag]
+  · simp [Consensus.slashedIn, found, flag]
   · exfalso
     have atN : n.validators.data[v.toNat]? = some w := by rw [validatorsEq]; exact found
     exact unslashed (slashedAt_forward post (.of_izar_le (Nat.le_trans (by decide) pq))
@@ -2481,20 +2485,29 @@ The keys are unslashed at the tail's end, so each costs at most what its update 
 
 Distinct keys name distinct members of their update, and the updates are at distinct epochs. -/
 theorem popped_sum_le_unslashed (window : RingWindow preset)
+    -- The state `g` is a genesis state.
     {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
     (pq : .pq ≤ fork) {x z y : BeaconState preset fork}
+    -- A run from genesis to `x`, and a tail from `x` to `y`.
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    -- The registrations of the run to `x` are held by the owners of their keys.
     (possessed : shared.RegistrationsPossessed)
+    -- The whole run derives no colliding legacy keys.
     (clear : NoLegacyKeyCollision (shared.append tail))
+    -- The tail passes the state `z`.
     (pre : Run config checks ⟨fork, x⟩ ⟨fork, z⟩) (rest : Run config checks ⟨fork, z⟩ ⟨fork, y⟩)
+    -- The ledger covers the part of the tail up to `z`.
     (split : pre.append rest = tail) {churn : ℕ} {updates : List (BeaconState preset fork)}
     (ledger : Run.CoreLedger pq pre z churn updates) (popped : Finset BLSPubkey)
+    -- Each key names a member that one of its updates popped.
     (each : ∀ k ∈ popped, ∃ u ∈ updates, ∃ v ∈ updatePopped config pq u,
       ∃ w, u.validators.data[v.toNat]? = some w ∧ w.pubkey = k)
+    -- No key is slashed at the end.
     (unslashed : ∀ k ∈ popped, ¬ SlashedAt y k) :
+    -- The least weights of the keys on the tail cost at most the unslashed popped stake.
     ∑ k ∈ popped, (minWeight tail k).getD 0 ≤
       (updates.map fun u => Models.stake (effectiveBalanceNat u)
-        ((updatePopped config pq u).filter fun v => slashedIn u v = false)).sum := by
+        ((updatePopped config pq u).filter fun v => Consensus.slashedIn u v = false)).sum := by
   classical
   rcases popped.eq_empty_or_nonempty with rfl | ⟨k0, inP0⟩
   · simp
@@ -2553,7 +2566,7 @@ theorem popped_sum_le_unslashed (window : RingWindow preset)
     _ = ∑ v ∈ (popped.filter (fun k => upd k = u)).image member, effectiveBalanceNat u v :=
         (Finset.sum_image injective).symm
     _ ≤ Models.stake (effectiveBalanceNat u)
-          ((updatePopped config pq u).filter fun v => slashedIn u v = false) := by
+          ((updatePopped config pq u).filter fun v => Consensus.slashedIn u v = false) := by
         refine Finset.sum_le_sum_of_subset fun v inImage => ?_
         obtain ⟨k, inK, rfl⟩ := Finset.mem_image.mp inImage
         obtain ⟨inP, uk⟩ := Finset.mem_filter.mp inK
@@ -4976,23 +4989,33 @@ Both popped parts read the tail's own ledger, and they split by `x`'s next keys.
 
 Leaving keys are unslashed at the end, so `popped_sum_le_unslashed` prices both parts at once. -/
 theorem leavingPopped_le (window : RingWindow preset)
+    -- The state `g` is a genesis state.
     {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
     (pq : .pq ≤ fork) {x y : BeaconState preset fork}
+    -- A run from genesis to `x`, and a tail from `x` to `y`.
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    -- The registrations of the run to `x` are held by the owners of their keys.
     (possessed : shared.RegistrationsPossessed)
+    -- The whole run derives no colliding legacy keys.
     (clear : NoLegacyKeyCollision (shared.append tail)) {churn : ℕ}
     {long : List (BeaconState preset fork)} (ledgerTail : Run.CoreLedger pq tail y churn long)
+    -- The leaving keys are in one of two groups.
+    --
+    -- They are unslashed reference keys of `x` and not recent at `y`, or recent at `y` only.
     (leaving : Finset BLSPubkey)
     (hl : leaving = ((refKeys x).filter (¬ SlashedAt y ·)).filter (· ∉ recentRefKeys y) ∪
       (recentRefKeys y \ refKeys y)) :
+    -- The popped leaving keys that are in the next core of `x`,
     ∑ k ∈ (leaving.filter (· ∈ nextRefKeys x)).filter (fun k => ∃ u ∈ long,
         ∃ v ∈ updatePopped config pq u, ∃ w, u.validators.data[v.toNat]? = some w ∧ w.pubkey = k),
       (minWeight tail k).getD 0 +
+    -- and those that are not,
     ∑ k ∈ leaving.filter (fun k => k ∉ nextRefKeys x ∧ ∃ u ∈ long,
         ∃ v ∈ updatePopped config pq u, ∃ w, u.validators.data[v.toNat]? = some w ∧ w.pubkey = k),
       (minWeight tail k).getD 0 ≤
+      -- cost at most the unslashed popped stake.
       (long.map fun u => Models.stake (effectiveBalanceNat u)
-        ((updatePopped config pq u).filter fun v => slashedIn u v = false)).sum := by
+        ((updatePopped config pq u).filter fun v => Consensus.slashedIn u v = false)).sum := by
   rw [← Finset.sum_union (Finset.disjoint_left.mpr fun k inN inP =>
     (Finset.mem_filter.mp inP).2.1 (Finset.mem_filter.mp (Finset.mem_filter.mp inN).1).2)]
   refine popped_sum_le_unslashed window genesis pq shared tail
@@ -5413,18 +5436,27 @@ That is the entry bank at `x` and one exit churn at `pinCoreTotal` per epoch of 
 
 The ledger has one update per epoch crossed. -/
 theorem Run.CoreLedger.entries_le_budget {g : ForkedBeaconState preset}
+    -- The state `g` is a genesis state.
     (genesis : Genesis config checks g) {fork : Fork} (caps : CapOrder preset)
+    -- From Izar the largest effective balance is at least the one of Electra.
     (raised : .izar ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    -- The churn constants of the configuration are ordered.
     (order : ExitChurnOrder config)
+    -- A full core and a full orbit at the largest effective balance fit the bound of the ring.
     (fits : RingStakeFits config preset) {pq : .pq ≤ fork}
+    -- A run from genesis to `x`, and a tail from `x` to `y`.
     {x y : BeaconState preset fork} (shared : Run config checks g ⟨fork, x⟩)
     {tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩} {churn : ℕ}
+    -- The ledger of the core updates of the tail.
     {long : List (BeaconState preset fork)} (ledger : Run.CoreLedger pq tail y churn long)
+    -- The tail ends by the epoch after `high`.
     (high : Nat) (within : (getCurrentEpoch y).toNat ≤ high + 1) :
+    -- The admissions, plus twice the unslashed popped stake,
     coreAdmittedSum config pq long +
       2 * (long.map fun u => Models.stake (effectiveBalanceNat u)
-        ((updatePopped config pq u).filter fun v => slashedIn u v = false)).sum ≤
+        ((updatePopped config pq u).filter fun v => Consensus.slashedIn u v = false)).sum ≤
+    -- fit the entry bank at `x` plus one exit churn per epoch of the window.
     coreEntryBankAt ⟨fork, x⟩ + windowEpochs ⟨fork, x⟩ high * pinExitChurn config preset := by
   have spent := Run.CoreLedger.unslashedPopped_le (config := config) ledger
   have limits := Run.CoreLedger.limitSum_le genesis caps raised order fits shared ledger
@@ -5588,15 +5620,22 @@ theorem coreMembershipLawPq :
 /-- **A tail's admissions and twice its unslashed pops fit the entry term at a ceiling `A`.**
 
 `A` bounds the total at each update input of the tail. -/
-theorem Run.CoreLedger.entries_le_budgetAt (order : ExitChurnOrder config) {fork : Fork}
+theorem Run.CoreLedger.entries_le_budgetAt
+    -- The churn constants of the configuration are ordered.
+    (order : ExitChurnOrder config) {fork : Fork}
     {pq : .pq ≤ fork} {x y : BeaconState preset fork}
     {tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩} {churn : ℕ}
+    -- The ledger of the core updates of the tail.
     {long : List (BeaconState preset fork)} (ledger : Run.CoreLedger pq tail y churn long)
+    -- The tail ends by the epoch after `high`.
     (high : Nat) (within : (getCurrentEpoch y).toNat ≤ high + 1) {A : Gwei}
+    -- The total at each update input of the tail is at most `A`.
     (ceiling : TailCeiling tail A) :
+    -- The admissions, plus twice the unslashed popped stake,
     coreAdmittedSum config pq long +
       2 * (long.map fun u => Models.stake (effectiveBalanceNat u)
-        ((updatePopped config pq u).filter fun v => slashedIn u v = false)).sum ≤
+        ((updatePopped config pq u).filter fun v => Consensus.slashedIn u v = false)).sum ≤
+    -- fit the entry bank at `x` plus one exit churn at `A` per epoch of the window.
     coreEntryBankAt ⟨fork, x⟩ + windowEpochs ⟨fork, x⟩ high * exitCapAt config preset A := by
   have spent := Run.CoreLedger.unslashedPopped_le (config := config) ledger
   have limits := Run.CoreLedger.limitSum_le_of_ceiling order ledger ceiling.2
@@ -6013,23 +6052,31 @@ open Classical in
 
 It is `leavingPopped_le` over the voting leaving keys. -/
 theorem votingLeavingPopped_le (window : RingWindow preset)
+    -- The state `g` is a genesis state.
     {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
     (pq : .pq ≤ fork) {x y : BeaconState preset fork}
+    -- A run from genesis to `x`, and a tail from `x` to `y`.
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    -- The registrations of the run to `x` are held by the owners of their keys.
     (possessed : shared.RegistrationsPossessed)
+    -- The whole run derives no colliding legacy keys.
     (clear : NoLegacyKeyCollision (shared.append tail)) {churn : ℕ}
     {long : List (BeaconState preset fork)} (ledgerTail : Run.CoreLedger pq tail y churn long)
+    -- The two key sets by which `votingLeaving` picks its keys.
     (acc V : Finset BLSPubkey) :
+    -- The popped ones that are in the next core of `x`,
     ∑ k ∈ ((votingLeaving acc V ⟨fork, x⟩ ⟨fork, y⟩).filter (· ∈ nextRefKeys x)).filter
         (fun k => ∃ u ∈ long, ∃ v ∈ updatePopped config pq u,
           ∃ w, u.validators.data[v.toNat]? = some w ∧ w.pubkey = k),
       (minWeight tail k).getD 0 +
+    -- and those that are not,
     ∑ k ∈ (votingLeaving acc V ⟨fork, x⟩ ⟨fork, y⟩).filter (fun k => k ∉ nextRefKeys x ∧
         ∃ u ∈ long, ∃ v ∈ updatePopped config pq u,
           ∃ w, u.validators.data[v.toNat]? = some w ∧ w.pubkey = k),
       (minWeight tail k).getD 0 ≤
+      -- cost at most the unslashed popped stake.
       (long.map fun u => Models.stake (effectiveBalanceNat u)
-        ((updatePopped config pq u).filter fun v => slashedIn u v = false)).sum := by
+        ((updatePopped config pq u).filter fun v => Consensus.slashedIn u v = false)).sum := by
   rw [← Finset.sum_union (Finset.disjoint_left.mpr fun k inN inP =>
     (Finset.mem_filter.mp inP).2.1 (Finset.mem_filter.mp (Finset.mem_filter.mp inN).1).2)]
   refine popped_sum_le_unslashed window genesis pq shared tail

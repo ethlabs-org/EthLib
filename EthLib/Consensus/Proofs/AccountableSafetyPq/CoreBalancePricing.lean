@@ -2098,7 +2098,7 @@ An epoch's reward events pay the attesters, not a proposer, so a slot counts non
 noncomputable def Step.blockRewardCredits {checks : SignatureChecks} (S : Finset Nat)
     {z y : ForkedBeaconState preset} (step : Step config checks z y) : Nat :=
   match step with
-  | .block engine signed due ok =>
+  | .block (fork := _fork) engine signed due ok =>
     ((((Step.block engine signed due ok).balanceEvents.toOption.getD []).filter
       fun e => decide (e.source = .rewards)).map fun e => ∑ i ∈ S, StakeFall.creditAt i e).sum
   | .slot _ => 0

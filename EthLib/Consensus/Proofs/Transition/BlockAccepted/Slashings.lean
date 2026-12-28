@@ -170,7 +170,7 @@ theorem pubkeys_of_frame (frame : Frame state after) {indices : List ValidatorIn
     (inside : ∀ index ∈ indices, index.toNat < state.validators.data.size) :
     indices.filterMap (fun index => (after.validators.data[index.toNat]?).map (·.pubkey)) =
       indices.filterMap fun index => (state.validators.data[index.toNat]?).map (·.pubkey) :=
-  List.filterMap_congr fun index member => by
+  List.filterMap_congr rfl fun index member => by
     have read := Array.getElem?_eq_getElem (inside index member)
     obtain ⟨current, again, same, -⟩ :=
       getValidator_of_frame frame (getValidator_eq_ok_iff.mpr read)

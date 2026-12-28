@@ -652,4 +652,201 @@ def servesStorageRanges
       -- So it is never the empty reply of a node without the state.
       (accounts.isEmpty || !slots.isEmpty)
 
+/-! ## The bytecodes that a node sends
+
+[GetByteCodes (0x04)][get] requires a node to skip unavailable codes and keep the request order.
+
+It must send at least one code if it has any, and [ByteCodes (0x05)][codes] may end early.
+
+[get]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/snap.md#getbytecodes-0x04
+[codes]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/snap.md#bytecodes-0x05
+-/
+
+/-- Whether the codes of a ByteCodes answer follow GetByteCodes, given the code at each hash. -/
+def servesCodes (stored : Hash32 → Option ByteArray) (hashes : List Hash32)
+    (codes : List ByteArray) : Bool :=
+  -- The rule judges one answer, so it cannot ask that the node always answers.
+  --
+  -- Each unavailable hash drops out, with no placeholder.
+  --
+  -- `stored` decides whether the code of the empty code hash is available.
+  --
+  -- No source forbids a request that names one hash twice, and each position wants its code.
+  let available := hashes.filterMap stored
+  -- The section explains gaps as unavailable codes and a missing suffix as a limit of the node.
+  --
+  -- EthLib's reading: a shorter answer drops a suffix of the available codes.
+  --
+  -- The byte limit is soft, so the rule leaves it out.
+  codes.isPrefixOf available &&
+    -- The node must return at least one code, unless none of the requested codes is available.
+    (available.isEmpty || !codes.isEmpty)
+
+/-! ## The trie nodes that a snap/1 node sends
+
+[GetTrieNodes (0x06)][get] requires the nodes in the order of the request.
+
+Without the state of the root or of a requested account path, the answer must be empty.
+
+[TrieNodes (0x07)][nodes] allows fewer nodes than requested.
+
+[get]: https://github.com/ethereum/devp2p/blob/a1d196b39a9ed2d16e623e1d7a2ba9f3d77ae08f/caps/snap.md#gettrienodes-0x06
+[nodes]: https://github.com/ethereum/devp2p/blob/a1d196b39a9ed2d16e623e1d7a2ba9f3d77ae08f/caps/snap.md#trienodes-0x07
+-/
+
+/--
+The trie nodes that a peer can read at the requested state root.
+
+Nothing ties the two lookups to each other or to a trie under the root.
+-/
+structure TrieNodeSource where
+  /-- The node at a path in the account trie, when the peer can read it. -/
+  account : TriePath → Option ByteArray
+  /-- The storage nodes of an account by path, when the peer has the account. -/
+  storage : TriePath → Option (TriePath → Option ByteArray)
+
+/-- The nodes that the groups ask for, in the order of the request, or none if one is missing. -/
+def trieNodesWanted (source : TrieNodeSource) : List PathGroup → Option (List ByteArray)
+  | [] => some []
+  | .account path :: rest => do
+    let node ← source.account path
+    return node :: (← trieNodesWanted source rest)
+  | .storage account slots _ :: rest => do
+    -- The account path selects the trie, and only the storage paths ask for nodes.
+    let read ← source.storage account
+    let nodes ← slots.mapM read
+    return nodes ++ (← trieNodesWanted source rest)
+
+/-- Whether a TrieNodes answer follows GetTrieNodes, given the nodes at the root, if held. -/
+def servesTrieNodes (held : Option TrieNodeSource) (groups : List PathGroup)
+    (nodes : List ByteArray) : Bool :=
+  -- The rule judges one answer, so it cannot ask that the node always answers.
+  --
+  -- The source reads the first path of each group as a path in the account trie.
+  --
+  -- EthLib's reading: an account node path and the account of a storage group are account paths.
+  --
+  -- The source expects the caller to ask only for existing nodes, and says no more of the others.
+  match held.bind (trieNodesWanted · groups) with
+  -- Without the state or a requested account path, the node must send the empty reply.
+  --
+  -- EthLib's reading: one missing account path is enough, even one past the soft limit.
+  --
+  -- EthLib's reading: a storage node that the peer cannot read counts as missing state too.
+  --
+  -- That goes beyond the source, which leaves such a request open.
+  | none => nodes.isEmpty
+  | some wanted =>
+    -- The nodes carry no paths, so a shorter answer is the wanted nodes up to some point.
+    --
+    -- The byte limit is soft, so the rule leaves it out.
+    nodes.isPrefixOf wanted &&
+      -- The node must return at least one node; only an empty request wants none.
+      (wanted.isEmpty || !nodes.isEmpty)
+
+/-- Keep the nodes through the first one that reaches the soft byte limit.
+
+EthLib chooses to keep the node that reaches the limit. -/
+def nodesUpToBytes (limit : Nat) : List ByteArray → List ByteArray
+  | [] => []
+  | node :: rest =>
+    -- GetTrieNodes: the node must return at least one trie node, even at a limit of zero.
+    --
+    -- EthLib chooses to count the node bytes alone.
+    node :: if limit ≤ node.size then [] else nodesUpToBytes (limit - node.size) rest
+
+/-- The TrieNodes reply to a snap/1 GetTrieNodes request, given the source at the root, if held. -/
+def trieNodesReply (held : Option TrieNodeSource) (groups : List PathGroup) (limit : Nat) :
+    List ByteArray :=
+  -- GetTrieNodes: a missing account path empties the reply, even one past the cut.
+  --
+  -- EthLib's reading: so does a storage node that the peer cannot read.
+  match held.bind (trieNodesWanted · groups) with
+  | none => []
+  | some wanted => nodesUpToBytes limit wanted
+
+/-! ## The block access lists that a node sends -/
+
+/-- The entry of one block in a BlockAccessLists reply, even if the list is unavailable. -/
+def accessListEntry (stored : Hash32 → Option Encoded) (hash : Hash32) : Encoded :=
+  match stored hash with
+  | some list => list
+  -- The RLP empty string, `0x80`, stands at the position of an unavailable list.
+  --
+  -- Both versions count a list before EIP-7928 or beyond its retention period as unavailable.
+  --
+  -- The entry is not collapsed, while ByteCodes skips the position of an unavailable code.
+  | none => { item := .bytes .empty, bytes := ⟨#[0x80]⟩ }
+
+/--
+The entries that a GetBlockAccessLists request asks for, one for each block hash, in order.
+
+`stored` gives the encoded access list of a block by its hash, or none when it is unavailable.
+-/
+def accessListsWanted (stored : Hash32 → Option Encoded) (hashes : List Hash32) : List Encoded :=
+  -- Each entry corresponds to the hash at its position, on eth/71 and on snap/2.
+  --
+  -- No source forbids a request that names one block twice, and each position gets its own entry.
+  hashes.map (accessListEntry stored)
+
+/-- A reply to GetBlockAccessLists on snap/2, up to a soft limit on the encoded entries.
+
+See [GetBlockAccessLists (0x08)][get], [BlockAccessLists (0x09)][lists] and [EIP-8189][eip].
+
+[get]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/snap.md#getblockaccesslists-0x08
+[lists]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/snap.md#blockaccesslists-0x09
+[eip]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8189.md#getblockaccesslists-0x08
+-/
+def accessListsUpToBytes (stored : Hash32 → Option Encoded) (limit : Nat) :
+    List Hash32 → List Encoded
+  | [] => []
+  | hash :: rest =>
+    -- Unlike GetAccountRange, no rule asks for at least one entry, so a cut can leave none.
+    --
+    -- EthLib chooses to read no block with a zero budget.
+    if limit = 0 then [] else
+      let entry := accessListEntry stored hash
+      -- EIP-8189 bounds the cumulative size of the access list data.
+      --
+      -- EthLib's reading: that is the sum of the encoded entries, one byte for each missing list.
+      --
+      -- EthLib chooses to keep the entry that reaches or passes the limit, then to stop.
+      entry :: accessListsUpToBytes stored (limit - entry.bytes.size) rest
+
+/--
+Whether the entries of a BlockAccessLists answer follow the rule for its request.
+
+`stored` gives the encoded access list of a block by its hash, or none when it is unavailable.
+
+snap/2 states the rule in [GetBlockAccessLists (0x08)][get] and [BlockAccessLists (0x09)][lists].
+
+eth/71 states it in [BlockAccessLists (0x13)][eth] and [EIP-8159][eip], with a [soft limit][limit].
+
+[get]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/snap.md#getblockaccesslists-0x08
+[lists]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/snap.md#blockaccesslists-0x09
+[eth]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/eth.md#blockaccesslists-0x13
+[eip]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8159.md#blockaccesslists-0x13
+[limit]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8159.md#response-size-limit
+-/
+def servesAccessLists (stored : Hash32 → Option Encoded) (hashes : List Hash32)
+    (lists : List Encoded) : Bool :=
+  -- The rule judges one answer, so it cannot ask that the node always answers.
+  --
+  -- On snap/2 a node may send less than requested, and it then truncates the answer from the tail.
+  --
+  -- On eth/71 a soft limit says when a node stops appending entries.
+  --
+  -- EthLib's reading: that is a cut at the tail too, at any entry, as the rule leaves sizes out.
+  --
+  -- So the wanted entries pass, and so does each answer that cuts them at the tail.
+  --
+  -- snap/2 allows any cut at the tail, so an answer without an entry passes.
+  --
+  -- EthLib's reading: on eth/71 too, though its soft limit only stops additional items.
+  --
+  -- Both EIPs ask a server to respect a limit on the size.
+  --
+  -- That limit is soft, so the rule leaves it out.
+  lists.isPrefixOf (accessListsWanted stored hashes)
+
 end EthLib.Execution.Network

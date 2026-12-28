@@ -569,7 +569,7 @@ theorem Run.bookingsPartials_le_jointAt {g : ForkedBeaconState preset} {fork : F
     · exact ⟨y, yIn, by rw [yIndex, index], by omega, by omega, by omega,
         charge, inTail, index, yAmount.symm⟩
     · omega
-  obtain ⟨v0, inPost0⟩ := Finset.nonempty_iff_ne_empty.mpr emptyPost
+  obtain ⟨v0, inPost0⟩ := Finset.ne_empty_iff_nonempty.mp emptyPost
   obtain ⟨y0, -⟩ := pick v0 inPost0
   have : Nonempty (IndexedDepartureCall preset config) := ⟨y0⟩
   choose! call callIn callIndex callAfter callWithin callAmount callCharge using pick

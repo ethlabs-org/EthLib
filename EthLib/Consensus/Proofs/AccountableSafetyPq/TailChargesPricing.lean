@@ -1755,7 +1755,7 @@ noncomputable def Step.leakEpoch {checks : SignatureChecks} {z y : ForkedBeaconS
     (step : Step config checks z y) : Nat := by
   classical
   exact match step with
-  | .block .. => 0
+  | .block (fork := _fork) .. => 0
   | .slot _ => if ∃ (cached just : BeaconState preset z.fork), processSlot z.state = .ok cached ∧
       processJustificationAndFinalization cached = .ok just ∧
       isInInactivityLeak just = .ok true ∧ epochAt y = epochAt z + 1 then 1 else 0
@@ -2004,7 +2004,7 @@ def inactivityQuotient (preset : Preset) (config : Config) : Nat :=
 def Step.epochCross {checks : SignatureChecks} {z y : ForkedBeaconState preset}
     (step : Step config checks z y) : Nat :=
   match step with
-  | .block .. => 0
+  | .block (fork := _fork) .. => 0
   | .slot _ => if epochAt y = epochAt z + 1 then 1 else 0
 
 /-- **The penalty price of a run at its leak epochs.**

@@ -1,6 +1,8 @@
 module
 
 public import EthLib.Execution.Rpc.Simulate
+import EthLib.Base.Proofs.ExtTreeMap
+import EthLib.Base.Proofs.Toolchain.JsonBasic
 import EthLib.Execution.Proofs.State.Tracker
 import EthLib.Serialization.Proofs.JsonRpc
 
@@ -47,6 +49,60 @@ theorem accountOverride_unknown_key {kvs : Std.TreeMap.Raw String Json compare} 
   obtain ⟨e, he⟩ := onlyKeys_rejects "account override" hmem hk
   intro hb
   simp [accountOverride, he, bind, Except.bind] at hb
+
+/-- Keys outside `genericCallTransactionKeys` change nothing in the call that is read. -/
+theorem genericCallTransaction_unknown_key {kvs kvs' : Std.TreeMap.Raw String Json compare}
+    -- The two objects hold the same keys of the list, with the same values, in the same order.
+    (h : kvs.toList.filter (genericCallTransactionKeys.contains ·.1) =
+      kvs'.toList.filter (genericCallTransactionKeys.contains ·.1)) :
+    -- They read as the same call, or the same error.
+    genericCallTransaction (.obj kvs) = genericCallTransaction (.obj kvs') := by
+  have hf : ∀ l : List (String × Json),
+      (l.filter fun (_, v) => !v.isNull).filter (genericCallTransactionKeys.contains ·.1) =
+        (l.filter (genericCallTransactionKeys.contains ·.1)).filter fun (_, v) => !v.isNull := by
+    intro l
+    simp only [List.filter_filter, Bool.and_comm]
+  simp only [genericCallTransaction, fields, pure, Except.pure, bind, Except.bind, hf, h]
+
+/-- The value of a key in a list, kept by a filter that keeps that key and its value. -/
+private theorem lookup_filter {l : List (String × Json)} {k : String} {x : Json}
+    {p : String × Json → Bool} (hl : l.lookup k = some x) (hp : p (k, x) = true) :
+    (l.filter p).lookup k = some x := by
+  induction l with
+  | nil => simp at hl
+  | cons a t ih =>
+    obtain ⟨a, b⟩ := a
+    by_cases hk : k = a
+    · subst hk
+      simp only [List.lookup_cons_self, Option.some.injEq] at hl
+      subst hl
+      simp [hp]
+    · have hne : (k == a) = false := by simpa using hk
+      simp only [List.lookup, hne] at hl
+      by_cases hpa : p (a, b) = true
+      · simp [hpa, List.lookup, hne, ih hl]
+      · simp [hpa, ih hl]
+
+/-- A call with a nonce of `2^64` or more fails, as the schema types the nonce `uint64`. -/
+theorem genericCallTransaction_nonce_ge {kvs : Std.TreeMap.Raw String Json compare} {n : Nat}
+    -- The object gives the nonce `n`.
+    (hNonce : kvs.toList.lookup "nonce" = some (quantityJson n))
+    -- The nonce is `2^64` or more.
+    (hn : 2 ^ 64 ≤ n) :
+    -- Reading the call fails.
+    ∃ e, genericCallTransaction (.obj kvs) = .error e := by
+  have hLookup : (kvs.toList.filter fun a =>
+      decide (a.1 ∈ genericCallTransactionKeys) && !a.2.isNull).lookup "nonce" =
+        some (quantityJson n) :=
+    lookup_filter hNonce (by simp [genericCallTransactionKeys, quantityJson])
+  obtain ⟨e, hq⟩ : ∃ e, quantity "nonce" 64 (quantityJson n) = .error e := by
+    rw [quantity_eq, uint_quantityJson]
+    simp only [bind, Except.bind, Nat.not_lt.mpr hn, ite_false, reject_eq]
+    exact ⟨_, rfl⟩
+  simp only [genericCallTransaction, fields, pure, Except.pure, bind, Except.bind]
+  cases genericTransaction _ with
+  | error e => exact ⟨e, rfl⟩
+  | ok tx => exact ⟨e, by simp [hLookup, hq, Functor.map, Except.map]⟩
 
 /-- An account override that gives both `state` and `stateDiff` is rejected, even as `null`. -/
 theorem accountOverride_state_and_stateDiff {kvs : Std.TreeMap.Raw String Json compare}
@@ -419,46 +475,6 @@ theorem checkOrder_error_of_two_pow_le {blockTime number time : Nat} {bs : List 
 
 /-! ## The overrides of the state -/
 
-/-- Distinct slots as a map: each slot reads the word that the list gives it. -/
-private theorem getElem?_ofList_slots {slots : List (Bytes32 × U256)}
-    (hslots : (slots.map (·.1)).Nodup) (k : Bytes32) :
-    (Std.ExtTreeMap.ofList slots compare)[k]? = slots.lookup k := by
-  cases h : slots.lookup k with
-  | none =>
-    apply Std.ExtTreeMap.getElem?_ofList_of_contains_eq_false
-    simp only [List.lookup_eq_none_iff] at h
-    simpa using fun x hx => h (k, x) hx
-  | some v =>
-    have hmem : (k, v) ∈ slots := by
-      obtain ⟨l₁, l₂, rfl, -⟩ := List.lookup_eq_some_iff.mp h
-      simp
-    refine Std.ExtTreeMap.getElem?_ofList_of_mem (k := k) (by simp) ?_ hmem
-    have := List.pairwise_map.mp hslots
-    exact this.imp fun hne heq => hne (by simpa using heq)
-
-/-- Each word of a map built from a list is a word of the list. -/
-private theorem mem_of_getElem?_ofList {slots : List (Bytes32 × U256)} {k : Bytes32} {v : U256}
-    (h : (Std.ExtTreeMap.ofList slots compare)[k]? = some v) : (k, v) ∈ slots := by
-  rw [Std.ExtTreeMap.ofList_eq_foldl] at h
-  suffices ∀ (m : Std.ExtTreeMap Bytes32 U256),
-      (slots.foldl (fun acc p => acc.insert p.1 p.2) m)[k]? = some v →
-        (k, v) ∈ slots ∨ m[k]? = some v
-    from (this ∅ h).resolve_right (by simp)
-  clear h
-  induction slots with
-  | nil => exact fun m hm => .inr hm
-  | cons p rest ih =>
-    intro m hm
-    rw [List.foldl_cons] at hm
-    rcases ih _ hm with hr | hr
-    · exact .inl (List.mem_cons_of_mem _ hr)
-    · rw [Std.ExtTreeMap.getElem?_insert] at hr
-      split at hr
-      next he =>
-        obtain rfl := Option.some.inj hr
-        exact .inl (by simp [← (by simpa using he : p.1 = k)])
-      next => exact .inr hr
-
 /-- `state` stores no zero word: a slot set to zero has no entry in the storage. -/
 theorem StorageOverride.apply_full_ne_zero (slots : List (Bytes32 × U256))
     (storage : Std.ExtTreeMap Bytes32 U256) (k : Bytes32) :
@@ -483,7 +499,7 @@ theorem StorageOverride.getElem?_apply_full {slots : List (Bytes32 × U256)}
       | some v => if v = 0 then none else some v
       | none => none := by
   simp only [StorageOverride.apply, State.BlockState.getElem?_applySlots,
-    getElem?_ofList_slots hslots]
+    getElem?_ofList_eq_lookup hslots]
   cases slots.lookup k <;> simp
 
 /-- `stateDiff` sets each slot that it names, with no entry for a zero slot, and keeps the rest.
@@ -496,7 +512,7 @@ theorem StorageOverride.getElem?_apply_diff {slots : List (Bytes32 × U256)}
       | some v => if v = 0 then none else some v
       | none => storage[k]? := by
   simp only [StorageOverride.apply, State.BlockState.getElem?_applySlots,
-    getElem?_ofList_slots hslots]
+    getElem?_ofList_eq_lookup hslots]
   cases slots.lookup k <;> rfl
 
 /-- `state` with only zero slots leaves an empty storage, whatever the storage before. -/

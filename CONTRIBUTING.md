@@ -220,7 +220,7 @@ What an entry point does with a wrong input is part of the protocol, so its sour
   `lake exe check-decls` fails on any use.
 - Do not use `vcgen` or `mvcgen` in library proofs while `vcgen` is marked experimental.
   The reason is stability across toolchains, not soundness: the kernel checks a proof that `vcgen` builds like any other proof.
-  In Lean v4.36.0, `mvcgen` is deprecated in favour of `vcgen`, and `vcgen` warns that it is experimental unless the option `experimental.vcgen` is set.
+  In Lean v4.37.0, `mvcgen` is deprecated in favour of `vcgen`, and `vcgen` warns that it is experimental unless the option `experimental.vcgen` is set.
   Check this rule again at each update of the toolchain.
 - After a proof change, check its axioms with `lake exe check-decls`.
   The goal is `propext`, `Classical.choice` and `Quot.sound`, nothing else.
@@ -753,7 +753,7 @@ If the link names another revision, the check gives the file, line and replaceme
 
 Only website links to EIPs that are not Final count towards `scripts/check_eip_links_baseline.txt`.
 The check counts links to `eips.ethereum.org/EIPS/eip-<number>` per file and EIP.
-If the count exceeds the baseline, the check fails and gives the replacement for the first link.
+If the count exceeds the baseline, the check fails and gives the replacement for the first link, with the same query and fragment.
 
 The table records the status of each linked EIP at the pinned commit of `ethereum/EIPs`.
 The check fails when the commit in the table differs from the pin.

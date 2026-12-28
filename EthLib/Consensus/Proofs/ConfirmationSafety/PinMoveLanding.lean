@@ -150,7 +150,7 @@ theorem slot_landings_le {g m n : ForkedBeaconState preset} (genesis : Genesis c
 def stepLanded (i : ℕ) {x y : ForkedBeaconState preset} (step : Step config checks x y) : ℕ :=
   match step with
   | .slot ok => consolidationCreditsAt i (stepEvents (Step.slot (checks := checks) ok))
-  | .block .. => 0
+  | .block (fork := _fork) .. => 0
 
 variable {g : ForkedBeaconState preset} {fin state : BeaconState preset .pq}
   {history : Run config checks g ⟨.pq, fin⟩}

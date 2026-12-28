@@ -36,7 +36,7 @@ The step crosses into a new epoch, after genesis, and the position is eligible t
 def Step.recovers {checks : SignatureChecks} {z y : ForkedBeaconState preset} (j : Nat)
     (step : Step config checks z y) : Prop :=
   match step with
-  | .block .. => False
+  | .block (fork := _fork) .. => False
   | .slot _ => ∃ (cached just : BeaconState preset z.fork) (eligible : List ValidatorIndex),
       processSlot z.state = .ok cached ∧
       processJustificationAndFinalization cached = .ok just ∧
@@ -307,7 +307,7 @@ def inactivityEntryAt {f : Fork} (config : Config) (cached : BeaconState preset 
 def Step.inactivityPenalty {checks : SignatureChecks} {z y : ForkedBeaconState preset} (j : Nat)
     (step : Step config checks z y) : Nat :=
   match step with
-  | .block .. => 0
+  | .block (fork := _fork) .. => 0
   | .slot _ =>
     if epochAt y = epochAt z + 1 then
       match processSlot z.state with
@@ -636,7 +636,7 @@ theorem Run.passScore_le_scoreBound {checks : SignatureChecks} {x m z : ForkedBe
 def Step.hits {checks : SignatureChecks} {z y : ForkedBeaconState preset} (j : Nat)
     (step : Step config checks z y) : Prop :=
   match step with
-  | .block .. => False
+  | .block (fork := _fork) .. => False
   | .slot _ => ∃ (altair : .altair ≤ z.fork) (cached just pass : BeaconState preset z.fork)
       (matching : List ValidatorIndex),
       processSlot z.state = .ok cached ∧ processJustificationAndFinalization cached = .ok just ∧

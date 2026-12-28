@@ -371,7 +371,7 @@ def stepEndPart (config : Config) (anc : BeaconState preset fork) (windowEnd : E
           windowEnd)
       else 0
     else 0
-  | _, _, .block .. => 0
+  | _, _, .block (fork := _fork) .. => 0
 
 /-- One part of the pin-only end reserve, summed over the epoch ends that a run crosses. -/
 def runEndPart (config : Config) (anc : BeaconState preset fork) (windowEnd : Epoch)

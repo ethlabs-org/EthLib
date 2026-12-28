@@ -460,6 +460,7 @@ PyObject* py_consensus_status_verdict            (PyObject* self, PyObject* args
 PyObject* py_consensus_api_chain_heads           (PyObject* self, PyObject* args);
 PyObject* py_consensus_api_syncing               (PyObject* self, PyObject* args);
 PyObject* py_consensus_api_chain_events          (PyObject* self, PyObject* args);
+PyObject* py_consensus_api_chain_event_batches   (PyObject* self, PyObject* args);
 PyObject* py_consensus_api_fast_confirmation_event(PyObject* self, PyObject* args);
 PyObject* py_consensus_api_aggregate_attestation (PyObject* self, PyObject* args);
 PyObject* py_consensus_api_sync_committee_contribution(PyObject* self, PyObject* args);
@@ -755,10 +756,13 @@ PyObject* py_eth_receipts_match                           (PyObject* self, PyObj
 PyObject* py_eth_check_body                               (PyObject* self, PyObject* args);
 PyObject* py_eth_access_lists_answer                      (PyObject* self, PyObject* args);
 PyObject* py_eth_check_partial_receipts                   (PyObject* self, PyObject* args);
+PyObject* py_eth_check_cells                              (PyObject* self, PyObject* args);
 PyObject* py_eth_verify_cells                             (PyObject* self, PyObject* args);
 PyObject* py_snap_message_decode                          (PyObject* self, PyObject* args);
 PyObject* py_snap_codes_answer                            (PyObject* self, PyObject* args);
 PyObject* py_snap_access_lists_answer                     (PyObject* self, PyObject* args);
+PyObject* py_snap_catch_up                                (PyObject* self, PyObject* args);
+PyObject* py_snap_entries_to_fetch                        (PyObject* self, PyObject* args);
 PyObject* py_snap_trie_nodes_answer                       (PyObject* self, PyObject* args);
 PyObject* py_snap_full_account                            (PyObject* self, PyObject* args);
 PyObject* py_snap_verify_account_range                    (PyObject* self, PyObject* args);
@@ -780,6 +784,7 @@ PyObject* py_history_check_epoch_root                     (PyObject* self, PyObj
 PyObject* py_ere_encode                                   (PyObject* self, PyObject* args);
 PyObject* py_ere_accumulator_root                         (PyObject* self, PyObject* args);
 PyObject* py_era_decode                                   (PyObject* self, PyObject* args);
+PyObject* py_era_check_boundary                           (PyObject* self, PyObject* args);
 PyObject* py_receipt_reencode                             (PyObject* self, PyObject* args);
 PyObject* py_receipt_logs_bloom                           (PyObject* self, PyObject* args);
 PyObject* py_block_make_receipts                          (PyObject* self, PyObject* args);
@@ -808,6 +813,7 @@ PyObject* py_block_validate_header                        (PyObject* self, PyObj
 PyObject* py_block_check_header                           (PyObject* self, PyObject* args);
 PyObject* py_block_dao_extra_data_valid                   (PyObject* self, PyObject* args);
 PyObject* py_state_transition                             (PyObject* self, PyObject* args);
+PyObject* py_apply_block_access_list                      (PyObject* self, PyObject* args);
 PyObject* py_genesis_block                                (PyObject* self, PyObject* args);
 PyObject* py_genesis_block_of_file                        (PyObject* self, PyObject* args);
 

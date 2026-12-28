@@ -8,6 +8,7 @@ import EthLib.Consensus.Proofs.Transition.EpochUpdates
 import EthLib.Consensus.Proofs.Transition.IzarEffectiveBalance
 import EthLib.Consensus.Proofs.Transition.IzarThresholds
 import EthLib.Consensus.Proofs.Transition.LegacyValidatorExits
+import EthLib.Consensus.Proofs.Transition.ParticipationFrames
 import EthLib.Consensus.Proofs.Transition.UpgradePq
 
 /-!
@@ -608,6 +609,66 @@ theorem upgradeToIzar1880_participation {pre : BeaconState preset .hegota}
         (pre.currentEpochParticipation (by decide)).data :=
   have flags := (direct_upgrade_fields computed).2.2.2.2
   ⟨flags false, flags true⟩
+
+/-- Every upgrade of a state at Altair or later keeps the data of both participation lists. -/
+theorem recentParticipation_upgradeNext {pre : ForkedBeaconState preset}
+    -- The new state belongs to a later fork.
+    {post : {s : ForkedBeaconState preset // pre.fork < s.fork}}
+    -- The upgrade succeeds.
+    (computed : upgradeNext config checks pre = .ok post)
+    -- The state already has participation flags.
+    (altair : .altair ≤ pre.fork)
+    -- The flag picks the list of the current or the previous epoch.
+    (current : Bool) :
+    -- The list keeps exactly the same bytes.
+    (recentParticipation post.val.state (Nat.le_trans altair (Nat.le_of_lt post.property))
+      current).data = (recentParticipation pre.state altair current).data := by
+  obtain ⟨fork, state⟩ := pre
+  cases fork <;>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
+      throwThe, MonadExceptOf.throw, reduceCtorEq] at computed
+  case phase0 => exact absurd altair (show ¬Fork.altair ≤ .phase0 by decide)
+  case altair | bellatrix | shapella =>
+    subst computed
+    cases current <;> rfl
+  case dencun =>
+    obtain ⟨_, upgraded, rfl⟩ := computed
+    simp only [upgradeToElectra, bind_ok_iff] at upgraded
+    obtain ⟨_, -, _, -, _, -, _, -, _, queued, compounded⟩ := upgraded
+    -- Neither queue in the Electra upgrade writes participation flags.
+    have first := ParticipationKept.foldlM (fun _ _ _ ok => by
+      obtain ⟨_, _, _, rfl⟩ := queuePreActivation_writes ok
+      exact ⟨rfl, rfl⟩) queued
+    have second := ParticipationKept.foldlM (fun _ _ _ ok => by
+      rcases queueCompoundingExcess_cases ok with rfl | ⟨_, -, -, excess⟩
+      · exact ParticipationKept.refl _
+      obtain ⟨_, rfl⟩ := queueExcessActiveBalance_writes excess
+      exact ⟨rfl, rfl⟩) compounded
+    have kept := first.trans second
+    cases current
+    · simp only [recentParticipation, Bool.false_eq_true, ↓reduceIte, kept.1]
+      rfl
+    · simp only [recentParticipation, ↓reduceIte, kept.2]
+      rfl
+  case pectra =>
+    obtain ⟨_, upgraded, rfl⟩ := computed
+    simp only [upgradeToFulu, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at upgraded
+    obtain ⟨_, -, rfl⟩ := upgraded
+    cases current <;> rfl
+  case fusaka =>
+    obtain ⟨_, upgraded, rfl⟩ := computed
+    obtain ⟨_, _, _, _, rfl, -⟩ := upgradeToGloas_steps upgraded
+    cases current <;> rfl
+  case glamsterdam =>
+    obtain ⟨_, upgraded, rfl⟩ := computed
+    obtain rfl := upgradeToHeze_ok_iff.mp upgraded
+    cases current <;> rfl
+  case hegota =>
+    obtain ⟨_, upgraded, rfl⟩ := computed
+    obtain ⟨previousFlags, currentFlags⟩ := upgradeToIzar1880_participation upgraded
+    cases current
+    · exact previousFlags
+    · exact currentFlags
 
 /-- The update of an effective balance gives at most the old value or the balance. -/
 private theorem updated_le_max {inc down up cap old bal : Nat} :

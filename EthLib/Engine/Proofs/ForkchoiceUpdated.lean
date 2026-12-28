@@ -95,6 +95,49 @@ theorem ancestors_eq_of_length_lt {fuel fuel' : Nat} {start : Hash32}
       simp only [hlookup, List.length_cons] at ended enoughFuel ⊢
       rw [ih (fuel' := fuel'') (start := payload.parentHash) (by omega) (by omega)]
 
+variable (tree) in
+/-- A walk with less fuel takes the first hashes of a walk with more fuel. -/
+theorem ancestors_eq_take_of_le (start : Hash32) {fuel fuel' : Nat} (moreFuel : fuel ≤ fuel') :
+    ancestors tree fuel start = (ancestors tree fuel' start).take fuel := by
+  induction fuel generalizing start fuel' with
+  | zero => simp [ancestors]
+  | succ fuel ih =>
+    obtain ⟨fuel'', rfl⟩ : ∃ k, fuel' = k + 1 := ⟨fuel' - 1, by omega⟩
+    unfold ancestors
+    cases tree[start]? with
+    | none => simp
+    | some payload => simp [ih payload.parentHash (fuel' := fuel'') (by omega)]
+
+/-- A walk through a block continues, after it, as the walk from the parent of that block. -/
+theorem ancestors_parentHash_eq_take {start hash : Hash32} {p : KnownPayload}
+    {left rest : List Hash32}
+    -- The tree holds the block `p` at `hash`.
+    (lookup : tree[hash]? = some p)
+    -- With any fuel, the walk from `start` reads the first hashes of `left`, `hash`, then `rest`.
+    (walk : ∀ n, ancestors tree n start = (left ++ hash :: rest).take n) (n : Nat) :
+    -- The walk from the parent of `p` reads the first hashes of `rest`.
+    ancestors tree n p.parentHash = rest.take n := by
+  induction left generalizing start with
+  | nil =>
+    have h := walk (n + 1)
+    cases hs : tree[start]? with
+    | none => simp [ancestors, hs] at h
+    | some q =>
+      simp only [ancestors, hs, List.nil_append, List.take_succ_cons, List.cons.injEq] at h
+      obtain ⟨rfl, h⟩ := h
+      rw [hs] at lookup
+      cases lookup
+      exact h
+  | cons a left ih =>
+    cases hs : tree[start]? with
+    | none => simpa [ancestors, hs] using walk 1
+    | some q =>
+      apply ih (start := q.parentHash)
+      intro k
+      have h := walk (k + 1)
+      simp only [ancestors, hs, List.cons_append, List.take_succ_cons, List.cons.injEq] at h
+      exact h.2
+
 /-- A block that the tree holds is the first block of its chain. -/
 theorem chainOf_head {h : Hash32} {p : KnownPayload} (hp : tree[h]? = some p) :
     (chainOf tree h).head? = some h := by
@@ -243,6 +286,86 @@ theorem getElem?_succ_ancestors {fuel : Nat} {start b : Hash32} {i : Nat}
 theorem getElem?_succ_chainOf {h b : Hash32} {i : Nat} (hb : (chainOf tree h)[i + 1]? = some b) :
     ∃ a p, (chainOf tree h)[i]? = some a ∧ tree[a]? = some p ∧ b = p.parentHash :=
   getElem?_succ_ancestors hb
+
+/-- A walk that meets a hash meets it within the size of the tree. -/
+theorem mem_chainOf_of_mem_ancestors {fuel : Nat} {start hash : Hash32}
+    (met : hash ∈ ancestors tree fuel start) : hash ∈ chainOf tree start := by
+  -- Take the first place of the hash in the walk.
+  have found : (ancestors tree fuel start).idxOf hash < (ancestors tree fuel start).length :=
+    List.idxOf_lt_length_iff.mpr met
+  have atPlace :
+      (ancestors tree fuel start)[(ancestors tree fuel start).idxOf hash]? = some hash := by
+    rw [List.getElem?_eq_getElem found, List.getElem_idxOf found]
+  have earlier {j : Nat} (before : j < (ancestors tree fuel start).idxOf hash) :
+      (ancestors tree fuel start)[j]? ≠ some hash := by
+    intro atJ
+    have differs := List.not_of_lt_findIdx before
+    obtain ⟨_, rfl⟩ := List.getElem?_eq_some_iff.mp atJ
+    simp at differs
+  generalize (ancestors tree fuel start).idxOf hash = place at atPlace earlier
+  -- Two equal entries before the hash would repeat it before its first place.
+  have shift : ∀ t a b, a < b → b + t ≤ place →
+      (ancestors tree fuel start)[a]? = (ancestors tree fuel start)[b]? →
+      (ancestors tree fuel start)[a + t]? = (ancestors tree fuel start)[b + t]? := by
+    intro t
+    induction t with
+    | zero => exact fun _ _ _ _ same => same
+    | succ t ih =>
+      intro a b lt le same
+      have prev := ih a b lt (by omega) same
+      have inside : place < (ancestors tree fuel start).length :=
+        (List.getElem?_eq_some_iff.mp atPlace).1
+      obtain ⟨x, xAt⟩ : ∃ x, (ancestors tree fuel start)[a + t + 1]? = some x :=
+        ⟨_, List.getElem?_eq_getElem (by omega)⟩
+      obtain ⟨y, yAt⟩ : ∃ y, (ancestors tree fuel start)[b + t + 1]? = some y :=
+        ⟨_, List.getElem?_eq_getElem (by omega)⟩
+      obtain ⟨u, p, uAt, pFound, rfl⟩ := getElem?_succ_ancestors xAt
+      obtain ⟨v, q, vAt, qFound, rfl⟩ := getElem?_succ_ancestors yAt
+      rw [uAt, vAt, Option.some.injEq] at prev
+      subst prev
+      rw [pFound, Option.some.injEq] at qFound
+      subst qFound
+      exact xAt.trans yAt.symm
+  have distinct : ((ancestors tree fuel start).take (place + 1)).Nodup := by
+    refine (List.pairwise_iff_getElem.mpr fun a b aInside inside lt equal => ?_ :
+      List.Pairwise (· ≠ ·) _)
+    have same : ((ancestors tree fuel start).take (place + 1))[a]? =
+        ((ancestors tree fuel start).take (place + 1))[b]? := by
+      rw [List.getElem?_eq_getElem aInside, List.getElem?_eq_getElem inside, equal]
+    rw [List.length_take] at inside
+    rw [List.getElem?_take_of_lt (by omega), List.getElem?_take_of_lt (by omega)] at same
+    have moved := shift (place - b) a b lt (by omega) same
+    rw [show b + (place - b) = place by omega, atPlace] at moved
+    exact earlier (by omega) moved
+  -- So the walk to the hash has at most as many blocks as the tree.
+  have short : place + 1 ≤ tree.size := by
+    have inside := (List.getElem?_eq_some_iff.mp atPlace).1
+    have := ByHash.length_le_size (m := tree) distinct fun h mem => by
+      obtain ⟨p, found⟩ := lookup_of_mem_ancestors (List.mem_of_mem_take mem)
+      exact Std.TreeMap.mem_iff_isSome_getElem?.mpr (by simp [found])
+    rw [List.length_take] at this
+    omega
+  have atMost := length_ancestors_le tree fuel start
+  have inside := (List.getElem?_eq_some_iff.mp atPlace).1
+  rw [ancestors_eq_take_of_le tree start (Nat.le_max_left fuel tree.size),
+    List.getElem?_take_of_lt (by omega)] at atPlace
+  rw [chainOf, ancestors_eq_take_of_le tree start (Nat.le_max_right fuel tree.size)]
+  refine List.mem_of_getElem? (i := place) ?_
+  rw [List.getElem?_take_of_lt (by omega)]
+  exact atPlace
+
+/-- The chain of the parent of a held block is on the chain of that block. -/
+theorem mem_chainOf_of_parent {top hash : Hash32} {p : KnownPayload}
+    (held : tree[top]? = some p) (onParent : hash ∈ chainOf tree p.parentHash) :
+    hash ∈ chainOf tree top := by
+  refine mem_chainOf_of_mem_ancestors (fuel := tree.size + 1) ?_
+  rw [ancestors, held]
+  exact List.mem_cons_of_mem _ onParent
+
+/-- A block that the tree holds is on its own chain. -/
+theorem mem_chainOf_self {hash : Hash32} {known : KnownPayload}
+    (held : tree[hash]? = some known) : hash ∈ chainOf tree hash :=
+  List.mem_of_mem_head? (chainOf_head held)
 
 /-- The latest valid hash of a block is zero, or a valid payload of its chain.
 
@@ -662,11 +785,11 @@ theorem forkchoiceStateOfJson_eq_ok_iff {j : Lean.Json} {s : ForkchoiceState} :
           -- The field of the finalized hash holds a value `finalized`.
           fs.lookup "finalizedBlockHash" = some finalized ∧
           -- The value `head` decodes as 32 bytes, the head hash of `s`.
-          fixedBytes "headBlockHash" 32 head = .ok s.headBlockHash ∧
+          fixedBytes "headBlockHash" 32 head true = .ok s.headBlockHash ∧
           -- The value `safe` decodes as 32 bytes, the safe hash of `s`.
-          fixedBytes "safeBlockHash" 32 safe = .ok s.safeBlockHash ∧
+          fixedBytes "safeBlockHash" 32 safe true = .ok s.safeBlockHash ∧
           -- The value `finalized` decodes as 32 bytes, the finalized hash of `s`.
-          fixedBytes "finalizedBlockHash" 32 finalized = .ok s.finalizedBlockHash := by
+          fixedBytes "finalizedBlockHash" 32 finalized true = .ok s.finalizedBlockHash := by
   unfold forkchoiceStateOfJson
   simp only [bind_ok_iff, Json.liftM_eq_ok_iff]
   constructor
@@ -932,10 +1055,11 @@ theorem forkchoiceUpdatedCall_four_of_null {stateJson custody : Lean.Json}
   rw [forkchoiceUpdatedCall_custody decoded, forkchoiceUpdatedCall_of_null]
 
 /-- Attributes without exactly the fields of a version of their structure do not decode at it. -/
-theorem payloadAttributesOfJson_wrong_fields {v : Nat} {j : Lean.Json}
+theorem payloadAttributesOfJson_wrong_fields {v : Nat} {j : Lean.Json} {upper : Bool}
     {fs : List (String × Lean.Json)} (hf : fields "payloadAttributes" j = .ok fs)
     (hx : hasExactly fs (attributesFields v) = false) :
-    payloadAttributesOfJson v j = .error (.invalidParams "payloadAttributes: wrong fields") := by
+    payloadAttributesOfJson v j upper =
+      .error (.invalidParams "payloadAttributes: wrong fields") := by
   simp [payloadAttributesOfJson, hf, hx, bind, Except.bind, Json.invalid, throw, throwThe,
     MonadExceptOf.throw]
 
@@ -946,7 +1070,7 @@ theorem payloadAttributesOfVersion_eq_error_iff {version : Nat} {j : Lean.Json}
     {e : EngineError} :
     payloadAttributesOfVersion version j = .error e ↔
       e = .invalidPayloadAttributes ∧
-        ∀ v ∈ attributesVersions version, ∃ e', payloadAttributesOfJson v j = .error e' := by
+        ∀ v ∈ attributesVersions version, ∃ e', payloadAttributesOfJson v j true = .error e' := by
   unfold payloadAttributesOfVersion
   constructor
   · intro h
@@ -956,7 +1080,7 @@ theorem payloadAttributesOfVersion_eq_error_iff {version : Nat} {j : Lean.Json}
       cases h
       refine ⟨rfl, fun v hv => ?_⟩
       have := List.findSome?_eq_none_iff.mp hn v hv
-      cases hj : payloadAttributesOfJson v j <;> simp_all [Except.toOption]
+      cases hj : payloadAttributesOfJson v j true <;> simp_all [Except.toOption]
   · rintro ⟨rfl, h⟩
     split
     · next a ha =>
@@ -1373,10 +1497,11 @@ private theorem isSome_sinceValue {f fork : Fork} {α : Type} (x : Since f fork 
 
 /-- The decoder of a version reads back the JSON of attributes at a fork of that version. -/
 private theorem payloadAttributesOfJson_json {fork : Fork} (a : PayloadAttributes fork) {v : Nat}
+    {upper : Bool}
     -- Version `v` of the structure is that of the attributes at `fork`.
     (hv : attributesForkOfVersion v = attributesForkAt fork) :
     -- The decoder of version `v` reads the JSON of `a` back as attributes `c`.
-    ∃ c, payloadAttributesOfJson v (payloadAttributesJson a) = .ok c ∧
+    ∃ c, payloadAttributesOfJson v (payloadAttributesJson a) upper = .ok c ∧
       -- The timestamp of `c` is that of `a`.
       c.timestamp = a.timestamp ∧
       -- The RANDAO mix of `c` is that of `a`.
@@ -1404,7 +1529,7 @@ private theorem payloadAttributesOfJson_json {fork : Fork} (a : PayloadAttribute
   have r3 : field "payloadAttributes" fs "suggestedFeeRecipient" =
       .ok (dataJson a.suggestedFeeRecipient.toList) :=
     field_of_perm hp hd (by simp [attributePairs])
-  have o1 : optionalField fs "withdrawals" (array "withdrawals" withdrawal) =
+  have o1 : optionalField fs "withdrawals" (array "withdrawals" (withdrawal (upper := upper))) =
       Except.ok (sinceValue a.withdrawals) := by
     unfold optionalField
     rw [lk, attributePairs_lookup_withdrawals]
@@ -1414,7 +1539,8 @@ private theorem payloadAttributesOfJson_json {fork : Fork} (a : PayloadAttribute
       simp only [Option.map_some]
       rw [Execution.Rpc.array_withdrawal_listJson]
       rfl
-  have o2 : optionalField fs "parentBeaconBlockRoot" (fixedBytes "parentBeaconBlockRoot" 32) =
+  have o2 : optionalField fs "parentBeaconBlockRoot"
+      (fixedBytes "parentBeaconBlockRoot" 32 (upper := upper)) =
       Except.ok (sinceValue a.parentBeaconBlockRoot) := by
     unfold optionalField
     rw [lk, attributePairs_lookup_beacon]
@@ -1424,7 +1550,7 @@ private theorem payloadAttributesOfJson_json {fork : Fork} (a : PayloadAttribute
       simp only [Option.map_some]
       rw [fixedBytes_dataJson]
       rfl
-  have o3 : optionalField fs "slotNumber" (uint64 "slotNumber") =
+  have o3 : optionalField fs "slotNumber" (uint64 "slotNumber" (upper := upper)) =
       Except.ok (sinceValue a.slotNumber) := by
     unfold optionalField
     rw [lk, attributePairs_lookup_slot]
@@ -1434,7 +1560,7 @@ private theorem payloadAttributesOfJson_json {fork : Fork} (a : PayloadAttribute
       simp only [Option.map_some]
       rw [uint64_toDigits]
       rfl
-  have o4 : optionalField fs "targetGasLimit" (uint64 "targetGasLimit") =
+  have o4 : optionalField fs "targetGasLimit" (uint64 "targetGasLimit" (upper := upper)) =
       Except.ok (sinceValue a.targetGasLimit) := by
     unfold optionalField
     rw [lk, attributePairs_lookup_target]
@@ -1517,7 +1643,7 @@ theorem payloadAttributesOfVersion_json {fork : Fork} (a : PayloadAttributes for
     ∃ b, payloadAttributesOfVersion version (payloadAttributesJson a) = .ok b ∧
       PayloadAttributes.atFork b fork = some a := by
   obtain ⟨v, hmem, hv⟩ := takes
-  obtain ⟨c, hc, e1, e2, e3, e4, e5, e6, e7⟩ := payloadAttributesOfJson_json a hv
+  obtain ⟨c, hc, e1, e2, e3, e4, e5, e6, e7⟩ := payloadAttributesOfJson_json (upper := true) a hv
   refine ⟨⟨attributesForkOfVersion v, c⟩, ?_,
     atFork_eq_some a ⟨attributesForkOfVersion v, c⟩ hv e1 e2 e3 e4 e5 e6 e7⟩
   unfold payloadAttributesOfVersion
@@ -1538,7 +1664,7 @@ theorem payloadAttributesOfVersion_json {fork : Fork} (a : PayloadAttributes for
         · simp only [hasExactly, Bool.and_eq_true, beq_iff_eq] at hex h
           simp [attributesFields, attributesFieldsV1, attributesFieldsV2] at hex h
           omega
-      have hfail := payloadAttributesOfJson_wrong_fields (v := 1)
+      have hfail := payloadAttributesOfJson_wrong_fields (v := 1) (upper := true)
         (j := payloadAttributesJson a) (by rw [payloadAttributesJson_eq]; exact hfs) hne
       simp [attributesVersions, List.findSome?, hfail, hc, Except.toOption]
   · have hl : attributesVersions version = [version] := by
@@ -1760,8 +1886,9 @@ theorem forkchoiceUpdatedResponseOfJson_eq_ok_iff {j : Lean.Json} {s : PayloadSt
           Json.payloadStatusOfJson status = .ok (s, e)) ∧
         -- The status is valid, invalid or syncing.
         (s.status = .valid ∨ s.status = .invalid ∨ s.status = .syncing) ∧
-        -- The payload ID is `0x` and the 16 lowercase hex digits of `id`, or absent for none.
-        fs.lookup "payloadId" = id.map fun i => .str (hexString i.toList) := by
+        -- The payload ID is absent for none, else `0x` and 16 digits that lowercase to `id` in hex.
+        Option.Rel (fun j i => Serialization.JsonRpc.CaseFoldsTo j (.str (hexString i.toList)))
+          (fs.lookup "payloadId") id := by
   unfold forkchoiceUpdatedResponseOfJson
   simp only [bind_ok_iff, Json.liftM_eq_ok_iff]
   refine exists_congr fun fs => and_congr_right fun _ => ?_
@@ -1778,8 +1905,8 @@ theorem forkchoiceUpdatedResponseOfJson_eq_ok_iff {j : Lean.Json} {s : PayloadSt
     · rintro ⟨status, hs, ⟨s', e'⟩, hp, h⟩
       by_cases hr : s'.status.restricted = true
       · simp only [hr, ite_true, bind_ok_iff,
-          Json.lift_mapM_eq_ok_iff fun _ _ =>
-            Serialization.JsonRpc.fixedBytes_false_eq_ok_iff] at h
+          Json.lift_mapM_eq_ok_iff_rel fun _ _ =>
+            Serialization.JsonRpc.fixedBytes_true_eq_ok_iff] at h
         obtain ⟨i, hi, h⟩ := h
         cases h
         exact ⟨⟨status, hs, hp⟩, restrictedIff.mp hr, hi⟩
@@ -1791,8 +1918,8 @@ theorem forkchoiceUpdatedResponseOfJson_eq_ok_iff {j : Lean.Json} {s : PayloadSt
     · rintro ⟨⟨status, hs, hp⟩, hr, hi⟩
       refine ⟨status, hs, (s, e), hp, ?_⟩
       simp only [restrictedIff.mpr hr, ite_true, bind_ok_iff,
-        Json.lift_mapM_eq_ok_iff fun _ _ =>
-          Serialization.JsonRpc.fixedBytes_false_eq_ok_iff]
+        Json.lift_mapM_eq_ok_iff_rel fun _ _ =>
+          Serialization.JsonRpc.fixedBytes_true_eq_ok_iff]
       exact ⟨id, hi, rfl⟩
   -- A member of another name fails with an invalid parameter, never with a response.
   · constructor

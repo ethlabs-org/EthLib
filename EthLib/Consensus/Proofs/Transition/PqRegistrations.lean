@@ -44,11 +44,11 @@ theorem processDepositRequest_success_iff (electra : .pectra ≤ fork) (request 
     split <;> first | rfl | split <;> rfl
   by_cases pq : .izar ≤ fork
   · cases legacy : isLegacyPubkey request.pubkey.bytes
-    · simp [processDepositRequest, pq, legacy, liftAccessor, mapError_ok_iff,
-        addPendingDeposit, bind_ok_iff, pure, Except.pure, slot]
+    · simp [processDepositRequest, pq, legacy, liftAccessor, addPendingDeposit, bind_ok_iff, pure,
+        Except.pure, slot]
     · simp [processDepositRequest, pq, legacy, pure, Except.pure]
-  · simp [processDepositRequest, pq, liftAccessor, mapError_ok_iff, addPendingDeposit,
-      bind_ok_iff, pure, Except.pure, slot]
+  · simp [processDepositRequest, pq, liftAccessor, addPendingDeposit, bind_ok_iff, pure,
+      Except.pure, slot]
 
 /-- **From Izar a deposit request that names a legacy key changes nothing.**
 

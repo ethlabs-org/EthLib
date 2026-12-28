@@ -41,7 +41,8 @@ theorem systemCall_unfold {fork : Fork}
         else processMessageCall (Meter := Nat) env.chainId.toNat message state substate
       -- The output keeps the state, the returned data and the error of the message.
       return ⟨out.state, out.output, out.error⟩) := by
-  rw [systemCall, systemCallWith, withForkMeter]
+  rw [systemCall, systemCallWith]
+  unfold withForkMeter
   split <;> rfl
 
 /-- A checked system call with no observer unfolds to its checks around the system call. -/
@@ -249,7 +250,10 @@ theorem runBody_unfold {fork : Fork}
       -- The hashes of the recent blocks are read from the chain.
       let hashes ← recentHashes chain.recent
       -- The block environment comes from the configuration, those hashes and the header.
-      let env := blockEnvironment chain.config hashes block.header blobGasPrice
+      --
+      -- A simulation can give the hash of the parent.
+      let env := blockEnvironment chain.config (overrides.blockHashes hashes) block.header
+        blobGasPrice
       -- The body runs on the state of the chain, with no write on top.
       let output ← applyBody chain.config env block ⟨chain.state, ∅, ∅, ∅, ∅⟩ overrides
       -- The state root is that of the whole state after the block.
@@ -259,6 +263,16 @@ theorem runBody_unfold {fork : Fork}
   rw [runBody, runBodyWith]
   simp only [wholeStateRoot, liftExcept_except]
   rfl
+
+/-- Overrides that give no hash of the parent keep the hashes of the chain. -/
+theorem BodyOverrides.blockHashes_of_parentHash_eq_none {overrides : BodyOverrides}
+    (h : overrides.parentHash = none) (hashes : List Hash32) :
+    overrides.blockHashes hashes = hashes := by
+  simp [BodyOverrides.blockHashes, h]
+
+/-- The default overrides keep the hashes of the chain. -/
+@[simp] theorem BodyOverrides.blockHashes_default (hashes : List Hash32) :
+    ({} : BodyOverrides).blockHashes hashes = hashes := rfl
 
 /-- The transition with no observer gives the post-state after the checks in order. -/
 theorem stateTransition_unfold {fork : Fork}

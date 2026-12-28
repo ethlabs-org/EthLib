@@ -839,6 +839,10 @@ def consensus_api_chain_events(name: str, fork: str, anchor_state: bytes, anchor
     """The events of the fork choice between two stores of a case."""
     ...
 
+def consensus_api_chain_event_batches(name: str, fork: str, anchor_state: bytes, anchor_block: bytes, steps: list[ForkChoiceStep] | tuple[ForkChoiceStep, ...], verify: bool, counts: list[int] | tuple[int, ...], genesis_root: bytes, optimistic_roots: list[bytes] | tuple[bytes, ...], config: dict[str, Any] | None, /) -> list[list[tuple[str, str]]]:
+    """One list of Beacon API events per interval, including an empty list for a quiet interval."""
+    ...
+
 def consensus_api_fast_confirmation_event(name: str, fork: str, anchor_state: bytes, anchor_block: bytes, steps: list[ForkChoiceStep] | tuple[ForkChoiceStep, ...], verify: bool, config: dict[str, Any] | None, /) -> tuple[str, str]:
     """The event of the last run of the fast confirmation rule in a case that passed."""
     ...
@@ -1819,6 +1823,10 @@ def eth_check_partial_receipts(gas_limits: bytes, block_gas_limit: int, receipts
     """The checks that EIP-7975 asks of the receipts of a block that arrive in parts."""
     ...
 
+def eth_check_cells(version: int, request: bytes, response: bytes, blob_counts: list[int] | tuple[int, ...], /) -> bool:
+    """Whether the Cells data `response` answers the GetCells data `request`, without the proofs."""
+    ...
+
 def eth_verify_cells(mask: bytes, groups: list[list[bytes]] | tuple[list[bytes] | tuple[bytes, ...], ...], transactions: list[tuple[list[bytes], list[bytes]]] | tuple[tuple[list[bytes] | tuple[bytes, ...], list[bytes] | tuple[bytes, ...]], ...], /) -> bool:
     """Whether the groups of cells of a Cells response open the commitments of their transactions."""
     ...
@@ -1833,6 +1841,14 @@ def snap_codes_answer(version: int, request: bytes, response: bytes, /) -> bool:
 
 def snap_access_lists_answer(request: bytes, response: bytes, expected: Sequence[bytes], /) -> bool:
     """Whether `response` answers a GetBlockAccessLists `request`, given each block's access list hash."""
+    ...
+
+def snap_catch_up(state: bytes, response: bytes, expected: list[bytes] | tuple[bytes, ...], /) -> tuple[bytes, bytes, int]:
+    """Apply the block access lists of a snap/2 answer to a state, up to the first absent one."""
+    ...
+
+def snap_entries_to_fetch(old: list[bytes] | tuple[bytes, ...], new: list[bytes] | tuple[bytes, ...], /) -> tuple[list[bytes], list[tuple[bytes, bytes]]]:
+    """Give the accounts and the slots that a node on snap/2 fetches after a reorganization."""
     ...
 
 def snap_trie_nodes_answer(request: bytes, response: bytes, /) -> bool:
@@ -1917,6 +1933,10 @@ def ere_accumulator_root(blocks: list[tuple[bytes, int | None]] | tuple[tuple[by
 
 def era_decode(name: str, config: dict[str, Any] | None, data: bytes, /) -> tuple[str | None, list[tuple[int, list[tuple[int, str, bytes, bytes]], str, bytes, list[tuple[int, bytes]]]]]:
     """The name of the file and its groups, as plain values."""
+    ...
+
+def era_check_boundary(name: str, config: dict[str, Any] | None, previous: bytes, current: bytes, previous_index: int, current_index: int, /) -> bool:
+    """Whether a group of each file, by position, passes the check at the first slot of the later era."""
     ...
 
 def snappy_decompress(block: bytes, /) -> bytes:
@@ -2329,6 +2349,10 @@ def block_dao_extra_data_valid(dao_block: int, fork: str, header: bytes, /) -> b
 
 def state_transition(config: dict[str, Any], state: bytes, recent: list[tuple[str, bytes, list[bytes]]] | tuple[tuple[str, bytes, list[bytes] | tuple[bytes, ...]], ...], fork: str, block: bytes, check_seal: bool, /) -> tuple[bytes, bytes]:
     """Run the state transition of a block on a chain, and give the state after it."""
+    ...
+
+def apply_block_access_list(state: bytes, block_access_list: bytes, /) -> tuple[bytes, bytes]:
+    """Apply the block access list of a block from Glamsterdam to the state before the block."""
     ...
 
 def genesis_block(fork: str, params: tuple[bytes, int, int, int, bytes, bytes, bytes, int, int, int], state: bytes, /) -> bytes:

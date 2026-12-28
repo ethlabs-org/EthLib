@@ -7,6 +7,7 @@ public import EthLib.Engine.Proofs.Capabilities
 public import EthLib.Engine.Proofs.ConsensusRoute
 public import EthLib.Engine.Proofs.DepositContract
 public import EthLib.Engine.Proofs.ExecutionEngine
+public import EthLib.Engine.Proofs.ForkchoiceConsistent
 public import EthLib.Engine.Proofs.ForkchoiceUpdated
 public import EthLib.Engine.Proofs.GetBlobs
 public import EthLib.Engine.Proofs.GetPayload
@@ -25,6 +26,7 @@ public import EthLib.Engine.Proofs.Node.Proposal
 public import EthLib.Engine.Proofs.Node.ProposalReplay
 public import EthLib.Engine.Proofs.Node.Replay
 public import EthLib.Engine.Proofs.Node.ReplayRuns
+public import EthLib.Engine.Proofs.Node.ValidView
 public import EthLib.Engine.Proofs.Node.View
 public import EthLib.Engine.Proofs.PayloadBodies
 public import EthLib.Engine.Proofs.PreparePayload

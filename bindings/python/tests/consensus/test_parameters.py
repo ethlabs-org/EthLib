@@ -38,15 +38,12 @@ FORKS = (
 PRESET_FORKS = tuple(fork for fork in FORKS if fork != "izar")
 
 
-# From configs/{name}.yaml of pq-fast/gloas-min-ring at bc90a2e25.
+# From configs/{name}.yaml of consensus-specs at f01f20046.
+# That commit is later than the release v1.7.3, whose minimal file still has the mainnet sizes.
 def pq_config(name: str) -> dict[str, JsonValue]:
     return {
-        # From configs/{name}.yaml of consensus-specs at f01f20046.
         "CORE_SIZE": {"mainnet": "7168", "minimal": "224"}[name],
         "ORBIT_SIZE": {"mainnet": "1024", "minimal": "32"}[name],
-        # From configs/{name}.yaml of consensus-specs at df787fc2e.
-        "ATTESTATION_SUBNET_COUNT_IZAR": "1",
-        "SUBNETS_PER_NODE_IZAR": "1",
     }
 
 
@@ -124,17 +121,6 @@ NOT_IN_CONFIG = {
     "MIN_SLOTS_FOR_INCLUSION_LISTS_REQUESTS",
     "MAX_TRANSACTIONS_BYTES_PER_INCLUSION_LIST",
 }
-
-# Configuration values that EthLib holds and the pinned files lack, with their values.
-# The release v1.7.3 of consensus-specs adds the epoch of EIP-8560 to both files.
-AFTER_RELEASE = {
-    "ATTESTER_SLASHINGS_DISABLED_EPOCH": {"mainnet": "501248", "minimal": "18446744073709551615"},
-}
-
-
-def _after_release(name: str) -> dict[str, JsonValue]:
-    """The values of a configuration that the pinned file lacks, as the file would write them."""
-    return {key: values[name] for key, values in AFTER_RELEASE.items()}
 
 
 def _load(relative: str) -> dict[str, JsonValue]:
@@ -215,8 +201,6 @@ def test_config(name: str) -> None:
     source = _load(f"configs/{name}.yaml")
     assert NOT_IN_CONFIG <= set(source)
     expected = {key: value for key, value in source.items() if key not in NOT_IN_CONFIG}
-    assert not set(AFTER_RELEASE) & set(source)
-    expected.update(_after_release(name))
     expected.update(pq_config(name))
     assert consensus.config(name) == _canonical(expected)
 

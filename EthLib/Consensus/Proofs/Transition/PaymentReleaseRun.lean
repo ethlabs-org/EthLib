@@ -170,6 +170,14 @@ theorem PaymentRun.append {gloas : .glamsterdam ≤ fork}
   | refl => simpa using one
   | step _ step ih => simpa [← List.append_assoc] using .step ih step
 
+/-- A run queues one withdrawal for each payment that it releases. -/
+theorem PaymentRun.length_eq {gloas : .glamsterdam ≤ fork} {released : List Slot}
+    {queued : List BuilderPendingWithdrawal} (run : PaymentRun state gloas after released queued) :
+    released.length = queued.length := by
+  induction run with
+  | refl => rfl
+  | step _ _ ih => simp [ih]
+
 /-- Dropping a prefix, appending, then dropping again is one drop from the appended list. -/
 private theorem drop_append_drop {α : Type*} (items extra : List α) (first second : Nat) :
     (items.drop first ++ extra).drop second =
@@ -424,7 +432,7 @@ theorem PaymentChain.nodup {first last : ForkedBeaconState preset} {released : L
   chain.nodup_closed.1
 
 /-- A run of slots and blocks never moves the fork back. -/
-private theorem PaymentChain.fork_le {first last : ForkedBeaconState preset}
+theorem PaymentChain.fork_le {first last : ForkedBeaconState preset}
     {released : List Slot} {queued : List BuilderPendingWithdrawal}
     (chain : PaymentChain config checks first last released queued) :
     first.fork ≤ last.fork := by

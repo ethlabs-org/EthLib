@@ -1279,6 +1279,139 @@ theorem Execution.target_or_later_duty_of_noConflictingCheckpoint
     honest duty after before
   exact .inr ⟨v, honest, j, data, duty, dataTarget, atCall.le.trans low, high⟩
 
+/-- A justified checkpoint of the target epoch descends from a covered root up to its first slot.
+
+The honest call is at a slot start and passes the no-conflict test for that target.
+
+The receiver is honest and up to date, and both events are by the limit, in either order.
+
+Otherwise two honest stores collide on a block, or give cross-store justified evidence.
+
+Or two keys of the run to the anchor derive one legacy key at the upgrade to PQ. -/
+theorem Execution.justified_descends_of_noConflictingCheckpoint
+    {Δ time : ℕ} {anchor : Store preset fork} {horizon : Epoch} {margin : ℕ}
+    {g : ForkedBeaconState preset}
+    -- The store `anchor` is built from the anchor state and block.
+    (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
+    -- Each honest store starts from that store.
+    (start : ∀ a ∈ J, e.start a = anchor)
+    -- The anchor block is at the slot of the anchor state.
+    (anchorSlot : anchorBlock.slot = anchorState.slot)
+    -- That slot starts an epoch.
+    (anchorBoundary : isStartSlotAtEpoch preset anchorBlock.slot = .ok true)
+    -- A vote sent at its deadline and delayed by `Δ` arrives before the next slot starts.
+    (fits : DelayFits fork config genesisTimeMs Δ)
+    -- Through the limit, honest duties agree with the committee windows read from eligible heads.
+    (windows : AssignmentWindowAgreement (e := e) time)
+    -- The preset meets the conditions of the direct safety proof.
+    (params : DirectSafety.Parameters preset)
+    -- Through the limit, honest stores hold only blocks with nonzero state roots.
+    (roots : HeldBlockStateRootsNonzero (e := e) time)
+    -- Through the limit, no honest store holds the anchor's parent.
+    (absent : AnchorParentAbsent (e := e) time)
+    -- The state `g` is a genesis state built from deposits.
+    (genesis : Genesis config checks g)
+    -- A run leads from it to the anchor state.
+    (pre : Run config checks g ⟨fork, anchorState⟩)
+    -- The registrations at the upgrade to Izar are held by the owners of their keys.
+    (possessed : pre.RegistrationsPossessed)
+    -- Through the limit, honest stores read current epochs at most `horizon`.
+    (storeBound : HonestStoreEpochsBounded (e := e) horizon time)
+    -- Every run to a held state meets the stake floor of direct safety at the horizon.
+    (enough : HeldRunStakeFloor (e := e) pre horizon time)
+    -- Eligible held terminal states have stake above three halves of an increment.
+    (terminal : HeldTerminalStakeFloor (e := e) horizon time)
+    -- Through the limit, held block states are before the next scheduled fork.
+    (early : HeldStatesBeforeUpgrade (e := e) time)
+    {u w : ValidatorIndex} {n k : ℕ}
+    -- Through the limit, honest voters of the call pin the justified checkpoints of its epoch.
+    (pins : JustifiedPinnedAt (e := e) anchor.justifiedCheckpoint.epoch margin 0 time u n)
+    -- The caller `u`, at event `n`, is honest.
+    (caller : u ∈ J)
+    -- The receiver `w`, at event `k`, is honest.
+    (receiver : w ∈ J)
+    {head : ForkChoiceNode} {target : Checkpoint}
+    -- The caller reads the head `head`.
+    (headOk : ((e.world n).state u).getHead config = .ok head)
+    -- That head passes the no-conflict test.
+    (check : ((e.world n).state u).willNoConflictingCheckpointBeJustified config head.root =
+      .ok true)
+    -- The caller reads its current target.
+    (targetOk : ((e.world n).state u).getCurrentTarget config head.root = .ok target)
+    -- The call's count holds with its pin reserve.
+    (reserved : ReservedTargetVotes (e := e) margin u n head.root)
+    -- The target is after the anchor's justified epoch.
+    (afterAnchor : anchor.justifiedCheckpoint.epoch < target.epoch)
+    {callSlot : Slot} {callBegin : UInt64}
+    -- The caller's current slot is `callSlot`.
+    (callOk : ((e.world n).state u).getCurrentSlot config = .ok callSlot)
+    -- That slot starts at `callBegin`.
+    (callBeginOk : computeTimeAtSlotMs config genesisTimeMs callSlot = .ok callBegin)
+    -- The call is at that time.
+    (atCall : (e.world n).time = callBegin.toNat)
+    {root : Root} {rootBlock : BeaconBlock preset fork}
+    -- The caller holds the root's block.
+    (rootHeld : ((e.world n).state u).blocks[root]? = some rootBlock)
+    -- The caller's head descends from the root.
+    (descends : ((e.world n).state u).isAncestor { root := head.root } { root } = .ok true)
+    -- The root's block is at or before the first slot of the target epoch.
+    (rootLe : rootBlock.slot.toNat ≤ target.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat)
+    -- Up-to-date honest heads descend from the root from the call until the receiver's event.
+    (covers : HonestHeadsCover (e := e) root (e.world n).time (e.world k).time)
+    -- The caller's event is by the limit.
+    (callBound : (e.world n).time ≤ time)
+    -- The receiver's event is by the limit too, before or after the caller's.
+    (byTime : (e.world k).time ≤ time)
+    -- The receiver is up to date.
+    (ready : UpToDate config checks sources (e.world k).time ((e.world k).view w)
+      ((e.world k).state w))
+    -- Its justified checkpoint is of the target epoch.
+    (sameEpoch : ((e.world k).state w).justifiedCheckpoint.epoch = target.epoch) :
+    -- In the receiver's store, its justified block descends from the root.
+    (((e.world k).state w).isAncestor
+        { root := ((e.world k).state w).justifiedCheckpoint.root } { root } = .ok true ∨
+      -- Or two honest stores collide on one root by the limit.
+      HonestCollision (e := e) time ∨
+      -- Or two honest stores hold different (unrealized) justified checkpoints of one epoch.
+      CrossStoreJustifiedEvidence (e := e) pre time) ∨
+    -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
+    LegacyKeyCollision pre.legacyKeys := by
+  by_cases collision : LegacyKeyCollision pre.legacyKeys
+  · exact .inr collision
+  have keys : NoLegacyKeyCollision pre := collision
+  refine .inl ?_
+  rcases e.blocksAgree_or_collision time with agree | collision
+  swap
+  · exact .inr (.inl collision)
+  rcases (e.selectedCheckpointsAgree_or_evidence anchored start anchorSlot roots absent params
+      genesis pre possessed early enough terminal).resolve_right keys with selected | evidence
+  swap
+  · exact .inr (.inr evidence)
+  obtain ⟨sound, -, -⟩ := DirectSafety.run_justified_separated pre genesis
+  have reached := fun i a (ha : a ∈ J) =>
+    e.reachable (fun b hb => (start b hb) ▸ Store.Reachable.anchor anchored) i a ha
+  -- The receiver holds its justified block.
+  obtain ⟨justifiedBlock, justifiedKnown⟩ := (reached k w receiver).checkpoint_held sound
+    (UInt64.le_of_eq anchorSlot) params.slots (by have := params.roots; omega)
+    (Execution.anchor_stateRoot_nonzero anchored start roots receiver byTime)
+    (checkpoint := ((e.world k).state w).justifiedCheckpoint) (by simp)
+  rcases Execution.target_or_later_duty_of_noConflictingCheckpoint anchored start anchorSlot
+      sound fits windows params roots storeBound agree selected caller receiver pins headOk check
+      targetOk reserved afterAnchor callOk callBeginOk atCall callBound byTime ready sameEpoch with
+    eq | ⟨v, honest, j, data, duty, dataTarget, low, high⟩
+  · -- The target is the head's checkpoint block, at or above the root, and the receiver holds it.
+    obtain ⟨epoch, targetRoot, -, read, rfl⟩ := Store.getCurrentTarget_eq_ok_iff.mp targetOk
+    have above := Store.isAncestor_of_getCheckpointBlock_above rootHeld descends read rootLe
+    rw [eq] at justifiedKnown ⊢
+    exact .inl (copy_ancestor anchorSlot (reached n u caller) (reached k w receiver)
+      (agree u caller w receiver n k callBound byTime) justifiedKnown above)
+  · -- A later signer's head is above the root, so its target is too.
+    rcases justified_descends_of_duty anchored start anchorSlot anchorBoundary roots caller rootHeld
+        callBound covers byTime receiver rfl ⟨justifiedBlock, justifiedKnown⟩
+        (by rw [sameEpoch]; exact rootLe) honest duty dataTarget low high with above | collision
+    · exact .inl above
+    · exact .inr (.inl collision)
+
 section
 
 variable {Δ time : ℕ} {anchor : Store preset fork} {horizon : Epoch} {margin : ℕ}
@@ -1371,10 +1504,9 @@ theorem Execution.justified_eq_currentTarget_of_noConflictingCheckpoint
   · exact .inr (.inr evidence)
   left
   obtain ⟨sound, -, -⟩ := DirectSafety.run_justified_separated pre genesis
-  have forward := e.forwardReachable
-    (fun a ha => (start a ha) ▸ Store.ForwardReachable.anchor anchored)
-  have sr := (forward n u caller).reachable
-  have rr := (forward k w receiver).reachable
+  have reached := fun i a (ha : a ∈ J) =>
+    e.reachable (fun b hb => (start b hb) ▸ Store.Reachable.anchor anchored) i a ha
+  have sr := reached n u caller
   -- The checkpoint is the target, or an honest duty after the call votes for it.
   rcases Execution.target_or_later_duty_of_noConflictingCheckpoint anchored start anchorSlot
       sound fits windows params roots storeBound agree selected caller receiver pins headOk check
@@ -1403,19 +1535,11 @@ theorem Execution.justified_eq_currentTarget_of_noConflictingCheckpoint
   -- The duty's deadline plus the delay is by the start of that slot, so the duty is covered.
   have covered : (e.world j).time + Δ ≤ begin.toNat :=
     fits.deadline_add_le deadline (computeSlotAtTimeMs_computeTimeAtSlotMs slots beginOk) slotLt
-  -- The receiver holds its justified block: the anchor's zero state root is excluded.
-  obtain ⟨justifiedBlock, justifiedKnown⟩ :
-      ∃ b, ((e.world k).state w).blocks[((e.world k).state w).justifiedCheckpoint.root]? =
-        some b := by
-    rcases rr.checkpoints_known sound (UInt64.le_of_eq anchorSlot) params.slots
-        (by have := params.roots; omega) (checkpoint := ((e.world k).state w).justifiedCheckpoint)
-        (by simp) with ⟨-, -, known⟩ | ⟨-, known⟩ | zero
-    · rw [Std.TreeMap.contains_eq_isSome_getElem?] at known
-      exact Option.isSome_iff_exists.mp known
-    · rw [Std.TreeMap.contains_eq_isSome_getElem?] at known
-      exact Option.isSome_iff_exists.mp known
-    · rw [rr.anchorState_root, Except.ok.injEq] at zero
-      exact absurd zero (Execution.anchor_stateRoot_nonzero anchored start roots receiver byTime)
+  -- The receiver holds its justified block.
+  obtain ⟨justifiedBlock, justifiedKnown⟩ := (reached k w receiver).checkpoint_held sound
+    (UInt64.le_of_eq anchorSlot) params.slots (by have := params.roots; omega)
+    (Execution.anchor_stateRoot_nonzero anchored start roots receiver byTime)
+    (checkpoint := ((e.world k).state w).justifiedCheckpoint) (by simp)
   have checkpointKnown : ((e.world k).state w).blocks[data.target.root]? = some justifiedBlock := by
     rw [dataTarget]
     exact justifiedKnown
@@ -1423,7 +1547,7 @@ theorem Execution.justified_eq_currentTarget_of_noConflictingCheckpoint
   obtain ⟨signerHead, supports, signerRead⟩ := signerHead_of_duty anchored start anchorSlot
     anchorBoundary roots covers honest receiver duty (by omega) (by omega) jBound checkpointKnown
   -- The caller's target read carries to that head at the target epoch.
-  have sv := (forward j v honest).reachable
+  have sv := reached j v honest
   obtain ⟨originBlock, originHeld⟩ := Store.held_of_isAncestor descends
   have originEpoch : computeEpochAtSlot preset originBlock.slot = target.epoch := by
     simpa [Store.getBlockEpoch, Store.block_ok_iff.mpr originHeld, bind, Except.bind, pure,

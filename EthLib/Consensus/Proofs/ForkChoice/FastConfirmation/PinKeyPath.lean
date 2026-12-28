@@ -37,7 +37,7 @@ def _root_.EthLib.Consensus.Step.keyEndRise (i : ℕ) :
     if getCurrentEpoch before.state < getCurrentEpoch after.state then
       effectiveAt after i - effectiveAt before i
     else 0
-  | _, _, .block .. => 0
+  | _, _, .block (fork := _fork) .. => 0
 
 /-- A key's fall at a slot step that ends an epoch; any other step adds `0`. -/
 def _root_.EthLib.Consensus.Step.keyEndFall (i : ℕ) :
@@ -46,7 +46,7 @@ def _root_.EthLib.Consensus.Step.keyEndFall (i : ℕ) :
     if getCurrentEpoch before.state < getCurrentEpoch after.state then
       effectiveAt before i - effectiveAt after i
     else 0
-  | _, _, .block .. => 0
+  | _, _, .block (fork := _fork) .. => 0
 
 /-- A key's rises at each epoch end that a run crosses, summed. -/
 def _root_.EthLib.Consensus.Run.keyEndRise (i : ℕ) :

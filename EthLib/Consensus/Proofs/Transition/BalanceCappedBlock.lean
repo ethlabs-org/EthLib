@@ -711,7 +711,7 @@ private theorem moved_processParentExecutionPayload {gloas : .glamsterdam ≤ fo
     (unwithdrawable : getCurrentEpoch state < validator.withdrawableEpoch) :
     Moved index validator (getCurrentEpoch state) state after := by
   have start := Moved.start found unwithdrawable
-  rcases processParentExecutionPayload_cases computed with rfl | applied
+  rcases processParentExecutionPayload_eq_or_applied computed with rfl | applied
   · exact start
   obtain ⟨settledState, requested, _, settledOk, ran, _, rfl⟩ :=
     applyParentExecutionPayload_writes applied

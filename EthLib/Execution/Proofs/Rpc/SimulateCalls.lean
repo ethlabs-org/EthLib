@@ -2,6 +2,7 @@ module
 
 public import EthLib.Execution.Proofs.Blocks.SimulatedLogs
 public import EthLib.Execution.Proofs.Rpc.SimulateBlocks
+import EthLib.Base.Proofs.Forall2
 
 /-!
 # Proofs: the transfer logs of `eth_simulateV1`
@@ -98,9 +99,10 @@ theorem callsJson_trace {b : SimulatedBlock}
 
 /-- A simulated block from Glamsterdam is the same with transfers traced or not. -/
 theorem simulateBlock_json_trace {chain chain' : BlockChain} {base : RecentBlock} {fork : Fork}
-    {number time : Nat} {request : BlockStateCall} {validation : Bool} {budget budget' : Nat}
+    {number time : Nat} {request : BlockStateCall} {validation precompileCode : Bool}
+    {budget budget' : Nat}
     {b : SimulatedBlock} (hfork : fork ≥ .glamsterdam)
-    (h : simulateBlock chain base fork number time request validation budget =
+    (h : simulateBlock chain base fork number time request validation precompileCode budget =
       .ok (chain', budget', b)) (full validated : Bool) :
     b.json full validated true = b.json full validated false := by
   simp only [simulateBlock] at h
@@ -119,10 +121,11 @@ theorem simulateBlock_json_trace {chain chain' : BlockChain} {base : RecentBlock
 
 Tracing inserts only transfer logs from `0xee…ee`, and only before Glamsterdam. -/
 theorem simulateBlock_callLogs {chain chain' : BlockChain} {base : RecentBlock} {fork : Fork}
-    {number time : Nat} {request : BlockStateCall} {validation : Bool} {budget budget' : Nat}
+    {number time : Nat} {request : BlockStateCall} {validation precompileCode : Bool}
+    {budget budget' : Nat}
     {b : SimulatedBlock}
     -- The block simulates to `b`.
-    (h : simulateBlock chain base fork number time request validation budget =
+    (h : simulateBlock chain base fork number time request validation precompileCode budget =
       .ok (chain', budget', b)) :
     -- Each result's logs with traced transfers extend those without, at the same position.
     List.Forall₂ (fun (result : TransactionResult) (receipt : _ × Receipt b.record.fork) =>
@@ -172,7 +175,7 @@ theorem simulate_traceTransfers_of_glamsterdam_le_or_nil {v : ChainView}
       cases t
       · rfl
       · rcases hfork blocks h b hb with hFork | hNil
-        · obtain ⟨_, _, _, _, _, _, _, _, hBlk⟩ := simulateBlocks_mem_exists h b hb
+        · obtain ⟨_, _, _, _, _, _, _, _, _, hBlk⟩ := simulateBlocks_mem_exists h b hb
           exact simulateBlock_json_trace hFork hBlk _ _
         · exact json_trace_of_nil hNil _ _
     have agree := EthLib.Base.mapM_congr (xs := blocks)
@@ -285,5 +288,127 @@ theorem simulate_traceTransfers_of_first_calls {v : ChainView} {payload : Simula
       v.simulate payload p choices :=
   simulate_traceTransfers_of_plan (fun plan h =>
     (planSimulate_glamsterdam_le_or_nil_iff_first h).mpr (firstCalls plan h)) trace
+
+/-! ## Traced and untraced answers of a block, less the logs from `0xee…ee`
+
+Suppose that no receipt log comes from `0xee…ee`.
+
+Then a block's traced answer less those logs, with the rest numbered again, is its untraced one.
+
+A whole simulation needs this only for its blocks before Glamsterdam. -/
+
+/-- The block with the logs from `0xee…ee` dropped from the simulated logs of each result. -/
+def SimulatedBlock.dropTransferLogs (b : SimulatedBlock) : SimulatedBlock :=
+  { b with results := b.results.map fun result =>
+      { result with simulatedLogs := result.simulatedLogs.filter fun log =>
+          log.address != Evm.SIMULATED_TRANSFER_ADDRESS } }
+
+/-- Without traced transfers, dropping the logs from `0xee…ee` changes no call result. -/
+theorem callsJson_false_dropTransferLogs (b : SimulatedBlock) :
+    b.dropTransferLogs.callsJson false = b.callsJson false := by
+  have first : ∀ index, b.dropTransferLogs.firstLog false index = b.firstLog false index := by
+    intro index
+    simp [SimulatedBlock.firstLog, SimulatedBlock.dropTransferLogs, callLogs, List.zip_map_right,
+      Function.comp_def]
+  unfold SimulatedBlock.callsJson
+  simp only [SimulatedBlock.callLogInfos, first]
+  simp [SimulatedBlock.dropTransferLogs, List.zip_map_right, List.zipIdx_map, Function.comp_def,
+    callLogs, callResultJson]
+
+/-- Filtering out `0xee…ee` yields the receipt logs of each call exactly when none is from it. -/
+theorem simulateBlock_filter_logs_iff {chain chain' : BlockChain} {base : RecentBlock}
+    {fork : Fork} {number time : Nat} {request : BlockStateCall} {validation precompileCode : Bool}
+    {budget budget' : Nat} {b : SimulatedBlock}
+    -- The block simulates to `b`.
+    (h : simulateBlock chain base fork number time request validation precompileCode budget =
+      .ok (chain', budget', b)) :
+    -- Filtering the traced logs of each call gives its receipt logs, in the order of the calls.
+    b.results.map (fun result => result.simulatedLogs.filter fun log =>
+        log.address != Evm.SIMULATED_TRANSFER_ADDRESS) = b.record.receipts.map (·.2.logs) ↔
+      -- No receipt contains a log from the address that tracing uses.
+      ∀ receipt ∈ b.record.receipts, ∀ log ∈ receipt.2.logs,
+        log.address ≠ Evm.SIMULATED_TRANSFER_ADDRESS := by
+  constructor
+  · intro same receipt member log logged
+    -- Every list on the filtered side excludes the address, even for repeated receipts.
+    have seen : receipt.2.logs ∈ b.record.receipts.map (·.2.logs) :=
+      List.mem_map.mpr ⟨receipt, member, rfl⟩
+    rw [← same] at seen
+    obtain ⟨result, _, eq⟩ := List.mem_map.mp seen
+    rw [← eq] at logged
+    simpa using (List.mem_filter.mp logged).2
+  · intro clean
+    rw [← List.forall₂_eq_eq_eq, List.forall₂_map_left_iff, List.forall₂_map_right_iff]
+    exact (Base.forall₂_imp_of_mem (simulateBlock_callLogs h).flip fun receipt _ member extended =>
+      (extended.eq_filter (clean receipt member)).symm).flip
+
+/-- Without traced transfers, a simulated block answers as with them, less the transfer logs.
+
+The logs from `0xee…ee` are dropped from each call, and the logs left are numbered again.
+
+It assumes that no receipt log of the block comes from `0xee…ee`.
+
+Code at that address, from the chain or from a state override, can emit such a log. -/
+theorem simulateBlock_json_dropTransferLogs {chain chain' : BlockChain} {base : RecentBlock}
+    {fork : Fork} {number time : Nat} {request : BlockStateCall} {validation precompileCode : Bool}
+    {budget budget' : Nat} {b : SimulatedBlock}
+    -- The block simulates to `b`.
+    (h : simulateBlock chain base fork number time request validation precompileCode budget =
+      .ok (chain', budget', b))
+    -- No log of a receipt of `b` comes from `0xee…ee`.
+    (noSimulatedAddress : ∀ receipt ∈ b.record.receipts, ∀ log ∈ receipt.2.logs,
+      log.address ≠ Evm.SIMULATED_TRANSFER_ADDRESS)
+    -- Whether the transactions are given in full, and whether the simulation validates.
+    (full validated : Bool) :
+    -- The untraced answer is the traced answer of `b` without the transfer logs.
+    b.json full validated false = b.dropTransferLogs.json full validated true := by
+  -- Each receipt holds the simulated logs of its result, less those from `0xee…ee`.
+  have logs : b.results.map (fun result => result.simulatedLogs.filter fun log =>
+      log.address != Evm.SIMULATED_TRANSFER_ADDRESS) = b.record.receipts.map (·.2.logs) := by
+    exact (simulateBlock_filter_logs_iff h).mpr noSimulatedAddress
+  have traced := callsJson_trace (b := b.dropTransferLogs)
+    (by simpa [SimulatedBlock.dropTransferLogs, Function.comp_def] using logs)
+  unfold SimulatedBlock.json
+  rw [traced, callsJson_false_dropTransferLogs]
+  rfl
+
+/-- A simulation without tracing agrees with a traced one filtered only before Glamsterdam.
+
+It assumes that no receipt log of a block before Glamsterdam comes from `0xee…ee`. -/
+theorem simulate_dropTransferLogs {v : ChainView} {payload : SimulatePayload} {p : BlockParam}
+    {choices : SimulateChoices}
+    -- For each block returned by the simulation, including any gap block.
+    (clean : ∀ blocks, v.simulateBlocks payload p choices = .ok blocks → ∀ b ∈ blocks,
+      -- Only before Glamsterdam must receipt logs avoid the address that tracing uses.
+      b.record.fork < .glamsterdam → ∀ receipt ∈ b.record.receipts, ∀ log ∈ receipt.2.logs,
+        log.address ≠ Evm.SIMULATED_TRANSFER_ADDRESS) :
+    -- The whole answer without traced transfers, including any error.
+    v.simulate { payload with traceTransfers := false } p choices =
+      -- Simulate with tracing enabled.
+      (do
+        let blocks ← v.simulateBlocks { payload with traceTransfers := true } p choices
+        -- Remove the extra logs before numbering the calls' logs within each block.
+        let items ← blocks.mapM fun b =>
+          let kept := if b.record.fork < .glamsterdam then b.dropTransferLogs else b
+          kept.json payload.returnFullTransactions payload.validation true
+        return .arr items.toArray) := by
+  simp only [ChainView.simulate, simulateBlocks_traceTransfers]
+  cases ran : v.simulateBlocks payload p choices with
+  | error => rfl
+  | ok blocks =>
+    have same := EthLib.Base.mapM_congr (xs := blocks)
+      (φ := (·.json payload.returnFullTransactions payload.validation false))
+      (g := fun b =>
+        (if b.record.fork < .glamsterdam then b.dropTransferLogs else b).json
+          payload.returnFullTransactions payload.validation true) fun b member => by
+      obtain ⟨_, _, _, _, _, _, _, _, _, step⟩ := simulateBlocks_mem_exists ran b member
+      split
+      · rename_i before
+        exact simulateBlock_json_dropTransferLogs step (clean blocks ran b member before) _ _
+      · -- From Glamsterdam tracing leaves all logs alone, whatever their address.
+        rename_i later
+        exact (simulateBlock_json_trace (Nat.le_of_not_lt later) step _ _).symm
+    exact congrArg (fun r : Except Serialization.JsonRpc.RpcError (List Lean.Json) =>
+      r >>= fun items => pure (Lean.Json.arr items.toArray)) same
 
 end EthLib.Execution.Rpc

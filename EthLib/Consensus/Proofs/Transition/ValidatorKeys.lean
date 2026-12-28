@@ -429,6 +429,22 @@ theorem validatorKeys_prefix_and_distinct_of_chainSteps {first last : ForkedBeac
     obtain ⟨keptBefore, distinctBefore⟩ := more before
     exact ⟨keptBefore.trans kept, distinct ∘ distinctBefore⟩
 
+/-- Along a chain, a registered validator keeps its public key at its index. -/
+theorem getValidator_pubkey_of_chainSteps {first last : ForkedBeaconState preset}
+    -- A chain of steps from `first` to `last`.
+    (steps : Relation.ReflTransGen (ChainStep config checks) first last)
+    -- The chain ends before Izar or starts at Izar, so it does not cross the upgrade.
+    (within : IzarUncrossed first.fork last.fork)
+    {index : ValidatorIndex} {validator : Validator}
+    -- The validator is in the registry of `first`.
+    (found : getValidator first.state index = .ok validator) :
+    -- The registry of `last` holds a validator with the same key at the index.
+    (·.pubkey) <$> getValidator last.state index = .ok validator.pubkey := by
+  obtain ⟨kept, keptFound, same⟩ := validators_getElem?_of_validatorKeys_prefix
+    (validatorKeys_prefix_and_distinct_of_chainSteps steps within).1
+    (getValidator_eq_ok_iff.mp found)
+  rw [getValidator_eq_ok_iff.mpr keptFound, map_ok, same]
+
 /-- Along a chain from genesis, the keys of the validators stay a prefix and stay distinct. -/
 theorem validatorKeys_prefix_and_distinct_of_genesis_chainSteps
     -- The hash and the time of the Eth1 block, and the deposits.

@@ -30,13 +30,13 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 def stepDeposit (i : ℕ) {x y : ForkedBeaconState preset} (step : Step config checks x y) : ℕ :=
   match step with
   | .slot ok => depositCredits i (stepEvents (Step.slot (checks := checks) ok))
-  | .block .. => 0
+  | .block (fork := _fork) .. => 0
 
 /-- What the votes in a block pay validator `i` as the proposer. A slot pays none. -/
 def stepReward (i : ℕ) {x y : ForkedBeaconState preset} (step : Step config checks x y) : ℕ :=
   match step with
   | .slot _ => 0
-  | .block engine signed due ok =>
+  | .block (fork := _fork) engine signed due ok =>
     credits i ((stepEvents (Step.block (checks := checks) engine signed due ok)).filter
       fun e => decide (e.source = .rewards))
 
@@ -44,7 +44,7 @@ def stepReward (i : ℕ) {x y : ForkedBeaconState preset} (step : Step config ch
 def stepWhistle (i : ℕ) {x y : ForkedBeaconState preset} (step : Step config checks x y) : ℕ :=
   match step with
   | .slot _ => 0
-  | .block engine signed due ok =>
+  | .block (fork := _fork) engine signed due ok =>
     credits i ((stepEvents (Step.block (checks := checks) engine signed due ok)).filter
       fun e => decide (e.source = .slashings))
 

@@ -37,14 +37,15 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 def Step.proposerNamed {x y : ForkedBeaconState preset} :
     Step config checks x y → List ValidatorIndex
   | .slot _ => []
-  | .block _ signed _ _ =>
+  | .block (fork := fork) _ signed _ _ =>
     signed.message.body.proposerSlashings.data.toList.map (·.signedHeader1.message.proposerIndex)
 
 /-- The indices that both attestations of an attester slashing of the block of a step hold. -/
 def Step.attesterNamed {x y : ForkedBeaconState preset} :
     Step config checks x y → List ValidatorIndex
   | .slot _ => []
-  | .block _ signed _ _ => signed.message.body.attesterSlashings.data.toList.flatMap slashingIndices
+  | .block (fork := fork) _ signed _ _ =>
+    signed.message.body.attesterSlashings.data.toList.flatMap slashingIndices
 
 /-- The proposers that the proposer slashings of the blocks of a run name. -/
 def Run.proposerNamed {x y : ForkedBeaconState preset} (run : Run config checks x y) :
@@ -70,7 +71,7 @@ theorem Run.card_proposerNamed_le {x y : ForkedBeaconState preset}
 /-- The count of validators that the slashings of the block of a step name; a slot has none. -/
 def Step.slashingCount {x y : ForkedBeaconState preset} : Step config checks x y → ℕ
   | .slot _ => 0
-  | .block _ signed _ _ => blockSlashingCount signed.message.body
+  | .block (fork := fork) _ signed _ _ => blockSlashingCount signed.message.body
 
 /-- The count of validators that the slashings of the blocks of a run name, block by block. -/
 def Run.slashingCount {x : ForkedBeaconState preset} :
@@ -115,6 +116,16 @@ theorem Run.card_named_le_slashingCount {x y : ForkedBeaconState preset}
     rw [split, Run.slashingCount]
     exact (Finset.card_union_le _ _).trans (Nat.add_le_add ih
       ((List.toFinset_card_le _).trans step.length_named_le_slashingCount))
+
+/-- The slashings of two runs in sequence name the keys that the slashings of either run name. -/
+theorem Run.proposerNamed_union_attesterNamed_append {a b c : ForkedBeaconState preset}
+    (pre : Run config checks a b) (tail : Run config checks b c) :
+    (pre.append tail).proposerNamed ∪ (pre.append tail).attesterNamed =
+      (pre.proposerNamed ∪ pre.attesterNamed) ∪ (tail.proposerNamed ∪ tail.attesterNamed) := by
+  ext index
+  simp only [Run.proposerNamed, Run.attesterNamed, Run.stepList_append, List.toFinset_append,
+    Finset.mem_union]
+  tauto
 
 /-- **A key slashed at the end of a run was slashed at its start or is named by a slashing.**
 

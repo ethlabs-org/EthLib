@@ -348,7 +348,7 @@ theorem applyParentExecutionPayload_latestExecutionPayloadBid
 theorem payloadInputs_processParentExecutionPayload {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
     PayloadInputs state { after with latestBlockHash := state.latestBlockHash } := by
-  rcases processParentExecutionPayload_cases computed with rfl | applied
+  rcases processParentExecutionPayload_eq_or_applied computed with rfl | applied
   · exact PayloadInputs.refl _
   · exact payloadInputs_applyParentExecutionPayload applied
 

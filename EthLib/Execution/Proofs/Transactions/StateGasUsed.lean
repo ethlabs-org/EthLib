@@ -157,10 +157,8 @@ theorem prepareFirstFrame_slots {Meter : Type} [GasMeter Meter] {chainId : Nat}
       · obtain rfl : target = t := Option.some.inj ht
         exact hheld hsz
     · -- A delegate comes from a delegation indicator, which is not empty.
-      have hsz : run.code.size ≠ 0 := by
-        split at hd
-        · exact size_ne_zero_of_delegatedAddress hd
-        · cases hd
+      have hsz : run.code.size ≠ 0 :=
+        size_ne_zero_of_delegatedAddress (delegateOf_eq_some hd).2
       refine ⟨?_, rfl, nofun, fun t ht _ => ?_⟩
       · show ((run.read.recordAccountRead target).recordAccountRead delegate).freshSlots ⊆ _
         rw [freshSlots_recordAccountRead, freshSlots_recordAccountRead]
@@ -316,7 +314,7 @@ theorem processTransaction_gasLeft_le_of_glamsterdam {env : BlockEnvironment for
       -- The gas left and the reservoir left sum to at most the gas limit less the intrinsic gas.
       output.gasLeft + output.reservoir ≤ tx.gas.toNat - included.intrinsicGas := by
   obtain ⟨target, bought, message, output, hTarget, hBought, hMessage, hOutput, -, -⟩ :=
-    processTransaction_gasUsed_of_glamsterdam hGlam (processTransaction_lt_hegota h) h
+    processTransaction_gasUsed_of_glamsterdam hGlam h
   refine ⟨target, bought, message, output, hTarget, hBought, hMessage, hOutput, ?_⟩
   have hnonneg := stateGasUsed_nonneg_of_buyGas hGlam hTarget hBought hMessage hOutput
   -- The run leaves at most what it is given, the gas limit less the intrinsic gas.

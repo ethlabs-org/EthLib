@@ -103,13 +103,13 @@ theorem eligibleWeight_le {f : Fork} (s : BeaconState preset f) (j : ℕ) :
 def stepEarned (j : ℕ) {x y : ForkedBeaconState preset} (step : Step config checks x y) : ℕ :=
   match step with
   | .slot ok => stepGain j (Step.slot (checks := checks) ok)
-  | .block .. => 0
+  | .block (fork := _fork) .. => 0
 
 /-- What missed votes cost validator `j` in a step, and nothing in a block. -/
 def stepMissed (j : ℕ) {x y : ForkedBeaconState preset} (step : Step config checks x y) : ℕ :=
   match step with
   | .slot ok => stepLoss j (Step.slot (checks := checks) ok)
-  | .block .. => 0
+  | .block (fork := _fork) .. => 0
 
 /-- The votes of validators `S` along a run from `fin`, at one price for each epoch.
 

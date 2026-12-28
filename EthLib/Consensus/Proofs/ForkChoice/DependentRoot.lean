@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.PayloadTimeliness
+public import EthLib.Consensus.Proofs.ForkChoice.BlockAgreement
 public import EthLib.Consensus.Proofs.ForkChoice.BlockRuns
 public import EthLib.Consensus.Proofs.Transition.Committees
 import EthLib.Consensus.Proofs.PayloadTimeliness
@@ -12,13 +13,13 @@ import EthLib.Consensus.Proofs.Transition.SyncCommitteeProvenance
 /-!
 # Proofs: one shuffling dependent root fixes the duties of an epoch
 
-The dependent root of an epoch is the root of the last block at or before its dependent slot.
+The dependent root of an epoch is the root of its last block before its lookahead, or at slot 0.
 
-That slot is the one before the epoch's lookahead starts, or slot 0 when it starts at slot 0.
-
-Two blocks of one store with the same dependent root run on from one state, at or after that start.
+Two blocks with that root run on from one state, at or after that start.
 
 So the states after them give the epoch the same committees of both kinds, while both keep them.
+
+The two blocks can also be in the stores of two honest nodes, unless those stores collide on a hash.
 -/
 
 @[expose] public section
@@ -86,8 +87,10 @@ private theorem le_slot_of_lookaheadState {base state : BeaconState preset fork}
   · exact UInt64.le_of_eq (processSlots_slot slotsOk).2.symm
   · exact le
 
-/-- Two held blocks with one dependent root run on from one state, by any relation of a run. -/
-private theorem Store.ForwardReachableWith.common_of_dependentRoot
+/-- Two held blocks with one dependent root run on from one state, by any relation of a run.
+
+The blocks can be in two stores that hold one state at that root. -/
+private theorem Store.ForwardReachableWith.common_of_dependentRoot {other : Store preset fork}
     -- A relation between two states.
     (R : BeaconState preset fork → BeaconState preset fork → Prop)
     -- The relation is reflexive.
@@ -102,20 +105,26 @@ private theorem Store.ForwardReachableWith.common_of_dependentRoot
       {b : BeaconBlock preset fork}, processBlock config checks engine s b = .ok t → R s t)
     -- The handlers build the store from the anchor, with one check setting and a forward clock.
     (reached : Store.ForwardReachableWith config checks anchorState anchorBlock store)
+    -- The handlers build the store `other` that way too.
+    (otherReached : Store.ForwardReachableWith config checks anchorState anchorBlock other)
     -- The anchor block is at or before the slot of the anchor state.
     (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
-    {one two dependent : Root} {oneHeld twoHeld oneState twoState : BeaconState preset fork}
+    {one two dependent : Root} {base oneHeld twoHeld oneState twoState : BeaconState preset fork}
     {epoch : Epoch} {start oneSlot twoSlot : Slot}
     -- The chain of the block `one` has the dependent root `dependent` for the epoch.
     (oneRoot : store.getShufflingDependentRoot one epoch = .ok dependent)
-    -- The chain of the block `two` has the same dependent root.
-    (twoRoot : store.getShufflingDependentRoot two epoch = .ok dependent)
+    -- In `other`, the chain of the block `two` has the same dependent root.
+    (twoRoot : other.getShufflingDependentRoot two epoch = .ok dependent)
+    -- The store holds the state `base` at that root.
+    (oneBase : store.blockStates[dependent]? = some base)
+    -- The store `other` holds the same state there.
+    (twoBase : other.blockStates[dependent]? = some base)
     -- The lookahead of the epoch starts at the slot `start`.
     (startOk : computeShufflingLookaheadStartSlot preset epoch = .ok start)
     -- The store holds the state `oneHeld` of the block `one`.
     (oneFound : store.blockStates[one]? = some oneHeld)
-    -- The store holds the state `twoHeld` of the block `two`.
-    (twoFound : store.blockStates[two]? = some twoHeld)
+    -- The store `other` holds the state `twoHeld` of the block `two`.
+    (twoFound : other.blockStates[two]? = some twoHeld)
     -- Empty slots take `oneHeld` to `oneState` at `oneSlot`, unless it is there or later already.
     (oneRun : lookaheadState config checks oneHeld oneSlot = .ok oneState)
     -- Empty slots take `twoHeld` to `twoState` at `twoSlot`, unless it is there or later already.
@@ -125,12 +134,11 @@ private theorem Store.ForwardReachableWith.common_of_dependentRoot
     -- Some state at or after that slot is related to both.
     ∃ common : BeaconState preset fork, start ≤ common.slot ∧ R common oneState ∧
       R common twoState := by
-  obtain ⟨base, baseFound⟩ := reached.held_of_dependentRoot oneRoot
   obtain ⟨common, commonOk, toOne⟩ := reached.relation_of_dependentRoot R refl trans slots blocks
-    anchorSlot oneRoot startOk baseFound oneFound oneRun oneLate
-  obtain ⟨other, otherOk, toTwo⟩ := reached.relation_of_dependentRoot R refl trans slots blocks
-    anchorSlot twoRoot startOk baseFound twoFound twoRun twoLate
-  obtain rfl := Except.ok.inj (commonOk.symm.trans otherOk)
+    anchorSlot oneRoot startOk oneBase oneFound oneRun oneLate
+  obtain ⟨boundary, boundaryOk, toTwo⟩ := otherReached.relation_of_dependentRoot R refl trans
+    slots blocks anchorSlot twoRoot startOk twoBase twoFound twoRun twoLate
+  obtain rfl := Except.ok.inj (commonOk.symm.trans boundaryOk)
   exact ⟨common, le_slot_of_lookaheadState commonOk, toOne, toTwo⟩
 
 /-- What a run within one fork from Gloas keeps of the payload timeliness committees. -/
@@ -211,22 +219,29 @@ private theorem ptcKept_advanceSlot {gloas : .glamsterdam ≤ fork}
     exact getPtc_ok_of_window (other := { run.epoched with slot := run.next })
       (by rw [← epoch]) (by rw [same]) (by rw [same]; exact read)
 
-/-- In one store, two blocks with one dependent root run on from one window of committees. -/
+/-- Two blocks with one dependent root, and one state there, run on from one committee window. -/
 private theorem Store.ForwardReachableWith.ptcKept_of_dependentRoot (gloas : .glamsterdam ≤ fork)
+    {other : Store preset fork}
     -- The handlers build the store from the anchor, with one check setting and a forward clock.
     (reached : Store.ForwardReachableWith config checks anchorState anchorBlock store)
+    -- The handlers build the store `other` that way too.
+    (otherReached : Store.ForwardReachableWith config checks anchorState anchorBlock other)
     -- The anchor block is at or before the slot of the anchor state.
     (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
-    {one two dependent : Root} {oneHeld twoHeld oneState twoState : BeaconState preset fork}
+    {one two dependent : Root} {base oneHeld twoHeld oneState twoState : BeaconState preset fork}
     {epoch : Epoch} {oneSlot twoSlot : Slot}
     -- The chain of the block `one` has the dependent root `dependent` for the epoch.
     (oneRoot : store.getShufflingDependentRoot one epoch = .ok dependent)
-    -- The chain of the block `two` has the same dependent root.
-    (twoRoot : store.getShufflingDependentRoot two epoch = .ok dependent)
+    -- In `other`, the chain of the block `two` has the same dependent root.
+    (twoRoot : other.getShufflingDependentRoot two epoch = .ok dependent)
+    -- The store holds the state `base` at that root.
+    (oneBase : store.blockStates[dependent]? = some base)
+    -- The store `other` holds the same state there.
+    (twoBase : other.blockStates[dependent]? = some base)
     -- The store holds the state `oneHeld` of the block `one`.
     (oneFound : store.blockStates[one]? = some oneHeld)
-    -- The store holds the state `twoHeld` of the block `two`.
-    (twoFound : store.blockStates[two]? = some twoHeld)
+    -- The store `other` holds the state `twoHeld` of the block `two`.
+    (twoFound : other.blockStates[two]? = some twoHeld)
     -- Empty slots take `oneHeld` to `oneState` at `oneSlot`, unless it is there or later already.
     (oneRun : lookaheadState config checks oneHeld oneSlot = .ok oneState)
     -- Empty slots take `twoHeld` to `twoState` at `twoSlot`, unless it is there or later already.
@@ -253,30 +268,9 @@ private theorem Store.ForwardReachableWith.ptcKept_of_dependentRoot (gloas : .gl
       exact ⟨by rw [epoch], fun lt => absurd lt (by rw [epoch]; exact Nat.lt_irrefl _),
         fun _ _ _ read =>
           getPtc_ok_of_window epoch (congrFun (processBlock_ptcWindow ok) gloas) read⟩)
-    anchorSlot oneRoot twoRoot startOk oneFound twoFound oneRun twoRun
+    otherReached anchorSlot oneRoot twoRoot oneBase twoBase startOk oneFound twoFound oneRun twoRun
     (late_of_epoch_le startOk oneNear) (late_of_epoch_le startOk twoNear)
   exact ⟨common, epoch_le_of_late startOk commonLate, toOne, toTwo⟩
-
-/-- The position of a slot in the window reads only the current epoch of the state. -/
-private theorem ptcWindowPosition_of_epoch {state other : BeaconState preset fork} {slot : Slot}
-    {position : UInt64} (same : getCurrentEpoch other = getCurrentEpoch state)
-    (computed : ptcWindowPosition config state slot = .ok position) :
-    ptcWindowPosition config other slot = .ok position := by
-  simp only [ptcWindowPosition, same] at computed ⊢
-  by_cases started : config.GLOAS_FORK_EPOCH ≤ computeEpochAtSlot preset slot
-  swap
-  · simp [started, throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at computed
-  by_cases before : computeEpochAtSlot preset slot < getCurrentEpoch state
-  · by_cases next : computeEpochAtSlot preset slot + 1 = getCurrentEpoch state
-    · simpa [started, before, next] using computed
-    · simp [started, before, next, throw, throwThe, MonadExceptOf.throw, bind,
-        Except.bind] at computed
-  · simp only [started, before, ↓reduceIte] at computed ⊢
-    obtain ⟨last, lastOk, computed⟩ := bind_ok_iff.mp computed
-    rw [lastOk]
-    by_cases near : computeEpochAtSlot preset slot ≤ last
-    · simpa [near, bind, Except.bind] using computed
-    · simp [near, throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at computed
 
 /-- A state that gives a slot a payload timeliness committee has the slot in its window. -/
 private theorem near_of_getPtc {gloas : .glamsterdam ≤ fork} {state : BeaconState preset fork}
@@ -286,6 +280,40 @@ private theorem near_of_getPtc {gloas : .glamsterdam ≤ fork} {state : BeaconSt
       (getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat := by
   obtain ⟨_, positionOk, -⟩ := getPtc_ok read
   rcases (ptcWindowPosition_sound positionOk).2 with ⟨before, -⟩ | ⟨-, near, -⟩ <;> omega
+
+/-- Two runs from one state in whose lookahead a slot lies give the slot one committee. -/
+private theorem PtcKept.getPtc_eq {gloas : .glamsterdam ≤ fork}
+    {common oneState twoState : BeaconState preset fork} {slot : Slot}
+    {committee : PayloadTimelinessCommittee preset fork}
+    -- The epoch of the slot is in the lookahead of `common`.
+    (near : (computeEpochAtSlot preset slot).toNat ≤
+      (getCurrentEpoch common).toNat + preset.MIN_SEED_LOOKAHEAD.toNat)
+    -- The runs from `common` to both states keep the committees.
+    (toOne : PtcKept config gloas common oneState) (toTwo : PtcKept config gloas common twoState)
+    -- The state `oneState` gives the slot the committee `committee`.
+    (oneRead : getPtc config oneState gloas slot = .ok committee)
+    -- The epoch of the slot is in the lookahead of `twoState`.
+    (covers : (computeEpochAtSlot preset slot).toNat ≤
+      (getCurrentEpoch twoState).toNat + preset.MIN_SEED_LOOKAHEAD.toNat)
+    -- It is the epoch before that of `twoState`, or a later one.
+    (recent : (getCurrentEpoch twoState).toNat ≤ (computeEpochAtSlot preset slot).toNat + 1) :
+    -- The state `twoState` gives the slot the same committee.
+    getPtc config twoState gloas slot = .ok committee := by
+  have shared := toOne.kept _ _ near oneRead
+  obtain ⟨position, positionOk, inside, -⟩ := getPtc_ok shared
+  -- The state `twoState` gives the slot some committee.
+  obtain ⟨other, read⟩ : ∃ other, getPtc config twoState gloas slot = .ok other := by
+    rcases Nat.lt_or_eq_of_le toTwo.later with crossed | same
+    · -- A step into a new epoch checked the sums that the read needs.
+      obtain ⟨lastFits, windowFits⟩ := toTwo.fits crossed
+      exact getPtc_exists gloas preset.slotsPerEpoch_toNat_pos lastFits windowFits
+        (ptcWindowPosition_sound positionOk).1 recent covers
+    · -- In the epoch of the common state, the slot keeps its position in the window.
+      have positionHere := ptcWindowPosition_ok_of_epoch (UInt64.toNat_inj.mp same) positionOk
+      refine ⟨(twoState.ptcWindow gloas).elements[position.toNat], ?_⟩
+      simp only [getPtc, positionHere, bind, Except.bind, Vector.getElem?_eq_getElem inside]
+      rfl
+  exact read.trans ((toTwo.kept _ _ near read).symm.trans shared)
 
 /-- From Gloas, in one store, one dependent root gives a slot the same payload committee.
 
@@ -322,23 +350,11 @@ theorem Store.ForwardReachableWith.getPtc_of_dependentRoot
     (recent : (getCurrentEpoch twoState).toNat ≤ (computeEpochAtSlot preset slot).toNat + 1) :
     -- The state `twoState` gives the slot the same committee.
     getPtc config twoState gloas slot = .ok committee := by
-  obtain ⟨common, near, toOne, toTwo⟩ := reached.ptcKept_of_dependentRoot gloas anchorSlot
-    oneRoot twoRoot oneFound twoFound oneRun twoRun (near_of_getPtc oneRead) covers
-  have shared := toOne.kept _ _ near oneRead
-  obtain ⟨position, positionOk, inside, -⟩ := getPtc_ok shared
-  -- The state `twoState` gives the slot some committee.
-  obtain ⟨other, read⟩ : ∃ other, getPtc config twoState gloas slot = .ok other := by
-    rcases Nat.lt_or_eq_of_le toTwo.later with crossed | same
-    · -- A step into a new epoch checked the sums that the read needs.
-      obtain ⟨lastFits, windowFits⟩ := toTwo.fits crossed
-      exact getPtc_exists gloas preset.slotsPerEpoch_toNat_pos lastFits windowFits
-        (ptcWindowPosition_sound positionOk).1 recent covers
-    · -- In the epoch of the common state, the slot keeps its position in the window.
-      have positionHere := ptcWindowPosition_of_epoch (UInt64.toNat_inj.mp same).symm positionOk
-      refine ⟨(twoState.ptcWindow gloas).elements[position.toNat], ?_⟩
-      simp only [getPtc, positionHere, bind, Except.bind, Vector.getElem?_eq_getElem inside]
-      rfl
-  exact read.trans ((toTwo.kept _ _ near read).symm.trans shared)
+  obtain ⟨base, baseFound⟩ := reached.held_of_dependentRoot oneRoot
+  obtain ⟨common, near, toOne, toTwo⟩ := reached.ptcKept_of_dependentRoot gloas reached anchorSlot
+    oneRoot twoRoot baseFound baseFound oneFound twoFound oneRun twoRun (near_of_getPtc oneRead)
+    covers
+  exact toOne.getPtc_eq near toTwo oneRead covers recent
 
 /-- A run that ends soon enough after an epoch does not overwrite its attesting set. -/
 private theorem ringApart_of_near {common after : BeaconState preset fork} {epoch : Epoch}
@@ -426,3 +442,83 @@ theorem Store.ForwardReachableWith.committees_agree_of_dependentRoot
   omega
 
 end EthLib.Consensus
+
+namespace EthLib.Consensus.Models.Network
+
+open Base
+
+variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureChecks}
+  {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
+
+/-- From Gloas, one dependent root gives a slot the same payload committee at two honest nodes.
+
+Otherwise the two stores hold different blocks at one root, which is a hash collision. -/
+theorem Execution.getPtc_of_dependentRoot
+    {ν κ : Type*} [DecidableEq ν] {sources : BlockSources preset fork}
+    {signed : Message preset fork → Set (ν × κ)}
+    {sends : ν → ℕ → Set (Message preset fork) → Store preset fork → Message preset fork → Prop}
+    {J : Set ν} (e : Execution (forkChoice config checks sources signed sends) J)
+    {anchor : Store preset fork}
+    -- The anchor state and block give the anchor store.
+    (initial : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
+    -- All honest stores start from it.
+    (start : ∀ w ∈ J, e.start w = anchor)
+    -- The anchor block is at or before the slot of the anchor state.
+    (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
+    -- The fork is Gloas or later.
+    {gloas : .glamsterdam ≤ fork}
+    -- The honest validators `u` after `n` events and `w` after `k` events.
+    {u w : ν} (first : u ∈ J) (second : w ∈ J) {n k : ℕ}
+    {one two dependent : Root} {oneHeld twoHeld oneState twoState : BeaconState preset fork}
+    {oneSlot twoSlot slot : Slot} {committee : PayloadTimelinessCommittee preset fork}
+    -- For the epoch of the slot, the store of `u` gives the block `one` the root `dependent`.
+    (oneRoot : ((e.world n).state u).getShufflingDependentRoot one
+      (computeEpochAtSlot preset slot) = .ok dependent)
+    -- The store of `w` gives the block `two` the same dependent root for that epoch.
+    (twoRoot : ((e.world k).state w).getShufflingDependentRoot two
+      (computeEpochAtSlot preset slot) = .ok dependent)
+    -- The store of `u` holds the state `oneHeld` of the block `one`.
+    (oneFound : ((e.world n).state u).blockStates[one]? = some oneHeld)
+    -- The store of `w` holds the state `twoHeld` of the block `two`.
+    (twoFound : ((e.world k).state w).blockStates[two]? = some twoHeld)
+    -- Empty slots take `oneHeld` to `oneState` at `oneSlot`, unless it is there or later already.
+    (oneRun : lookaheadState config checks oneHeld oneSlot = .ok oneState)
+    -- Empty slots take `twoHeld` to `twoState` at `twoSlot`, unless it is there or later already.
+    (twoRun : lookaheadState config checks twoHeld twoSlot = .ok twoState)
+    -- The state `oneState` gives the slot the committee `committee`.
+    (oneRead : getPtc config oneState gloas slot = .ok committee)
+    -- The epoch of the slot is in the lookahead of `twoState`.
+    (covers : (computeEpochAtSlot preset slot).toNat ≤
+      (getCurrentEpoch twoState).toNat + preset.MIN_SEED_LOOKAHEAD.toNat)
+    -- It is the epoch before that of `twoState`, or a later one.
+    (recent : (getCurrentEpoch twoState).toNat ≤ (computeEpochAtSlot preset slot).toNat + 1) :
+    -- The state `twoState` gives the slot the same committee.
+    getPtc config twoState gloas slot = .ok committee ∨
+      -- Or a search over one root names a collision between the two stores.
+      ∃ root collision, Store.findBlockCollision ((e.world n).state u) ((e.world k).state w)
+        [root] = some collision := by
+  have started : ∀ v ∈ J, Store.ForwardReachableWith config checks anchorState anchorBlock
+      (e.start v) := fun v honest => by
+    rw [start v honest]
+    exact Store.ForwardReachableWith.anchor initial
+  have oneReached := e.forwardReachableWith started n u first
+  have twoReached := e.forwardReachableWith started k w second
+  by_cases agree : ∀ (root : Root) left right, ((e.world n).state u).blocks[root]? = some left →
+      ((e.world k).state w).blocks[root]? = some right → left = right
+  · -- The stores agree on their shared blocks, so they hold one state at the dependent root.
+    left
+    obtain ⟨base, oneBase⟩ := oneReached.held_of_dependentRoot oneRoot
+    obtain ⟨other, twoBase⟩ := twoReached.held_of_dependentRoot twoRoot
+    obtain rfl := e.blockStates_eq initial (start u first) (start w second) agree oneBase twoBase
+    obtain ⟨common, near, toOne, toTwo⟩ := oneReached.ptcKept_of_dependentRoot gloas twoReached
+      anchorSlot oneRoot twoRoot oneBase twoBase oneFound twoFound oneRun twoRun
+      (near_of_getPtc oneRead) covers
+    exact toOne.getPtc_eq near toTwo oneRead covers recent
+  · -- Otherwise a search over a shared root finds two different blocks.
+    right
+    push Not at agree
+    obtain ⟨root, left, right, heldLeft, heldRight, different⟩ := agree
+    exact ⟨root, (root, left, right),
+      by simp [Store.findBlockCollision, heldLeft, heldRight, different]⟩
+
+end EthLib.Consensus.Models.Network

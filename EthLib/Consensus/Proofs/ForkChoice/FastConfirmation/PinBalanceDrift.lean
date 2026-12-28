@@ -52,7 +52,7 @@ def _root_.EthLib.Consensus.Step.pinEndReserve (config : Config)
         if onA then 2 * parts.gain + 4 * parts.loss else 3 * parts.gain + 2 * parts.loss
       else 0
     else 0
-  | _, _, .block .. => 0
+  | _, _, .block (fork := _fork) .. => 0
 
 /-- The weighted pin-only end reserves of each epoch that a branch's run ends. -/
 def _root_.EthLib.Consensus.Run.pinEndReserve (config : Config)

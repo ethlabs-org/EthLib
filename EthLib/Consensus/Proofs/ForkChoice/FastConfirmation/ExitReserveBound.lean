@@ -1316,7 +1316,7 @@ theorem Run.exitReserveWithin_le_tight {g : ForkedBeaconState preset} {fork : Fo
           have size : UInt64.size = 2 ^ 64 := rfl
           omega)]
         omega
-      obtain ⟨v, member⟩ := Finset.nonempty_iff_ne_empty.mpr empty
+      obtain ⟨v, member⟩ := Finset.ne_empty_iff_nonempty.mp empty
       obtain ⟨w, -, same, assigned⟩ := fiber v member
       have finiteE : UInt64.ofNat e ≠ FAR_FUTURE_EPOCH := by
         rw [beq_iff_eq] at same; rw [← same]; exact assigned
@@ -1435,7 +1435,7 @@ theorem Run.exitReserveWithin_le_tight {g : ForkedBeaconState preset} {fork : Fo
     by_cases emptyB : B = ∅
     · rw [emptyB]
       simp
-    obtain ⟨v0, inB0⟩ := Finset.nonempty_iff_ne_empty.mpr emptyB
+    obtain ⟨v0, inB0⟩ := Finset.ne_empty_iff_nonempty.mp emptyB
     obtain ⟨x0, -⟩ := pick v0 inB0
     have : Nonempty (IndexedDepartureCall preset config) := ⟨x0⟩
     choose! call callIn callIndex callAfter callWithin callRise callAmount using pick

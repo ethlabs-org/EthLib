@@ -133,7 +133,8 @@ theorem Execution.slotPaymentReleased_of_packed_singles
   exact e.slotPaymentReleased_of_headAtDeadline positive chain.mixes run
     (show Fork.glamsterdam ≤ .pq by decide) started funded atSlot voters balance honest assigned
     heads unflagged
-    (run.flagged_of_included chain.mixes rfl (by decide) following unflagged target
+    (run.flagged_of_included chain.mixes (show Fork.altair ≤ .pq by decide) following unflagged
+      target
       ((anchored.included_of_packed_singles toFirst run chain (fun _ => early) bound sync unforged
         roots noCollision honest covered).resolve_right distinct))
     balanceLe signedVotes holds computed ends following reaches

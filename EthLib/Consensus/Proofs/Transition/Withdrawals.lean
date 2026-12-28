@@ -1443,13 +1443,16 @@ theorem getBuilderWithdrawals_pays {gloas : .glamsterdam ≤ fork} {start : With
 
 /-- What the sweep of builders pays one builder, after the withdrawals of the payload before it.
 
-The builder is withdrawable, and it withdraws all of its balance left, which is not zero. -/
+The builder is withdrawable, and it withdraws all of its balance left, which is not zero.
+
+The withdrawal pays the address of the builder. -/
 private def BuilderSweepPays (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)
     (epoch : Epoch) (before : Array Withdrawal) (withdrawal : Withdrawal) : Prop :=
   ∃ index builder left, withdrawal.validatorIndex = convertBuilderIndexToValidatorIndex index ∧
     getBuilder state gloas index = .ok builder ∧
     getBuilderBalanceAfterWithdrawals state gloas index before = .ok left ∧
-    builder.withdrawableEpoch ≤ epoch ∧ 0 < left ∧ withdrawal.amount = left
+    builder.withdrawableEpoch ≤ epoch ∧ 0 < left ∧ withdrawal.amount = left ∧
+    withdrawal.address = builder.executionAddress
 
 /-- From Gloas, each withdrawal of the sweep of builders pays by the rule above. -/
 private theorem getBuildersSweepWithdrawals_loop_pays
@@ -1497,10 +1500,24 @@ private theorem getBuildersSweepWithdrawals_loop_pays
       · obtain rfl : k = withdrawals.size := by omega
         rw [Array.getElem_push_eq, Array.extract_push_of_le (Nat.le_refl _),
           Array.extract_eq_self_of_le (Nat.le_refl _)]
-        exact ⟨index, builder, left, rfl, builderOk, leftOk, paid.1, paid.2, rfl⟩
+        exact ⟨index, builder, left, rfl, builderOk, leftOk, paid.1, paid.2, rfl, rfl⟩
     · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, exists_eq_left'] at computed
       obtain ⟨_, _, loopOk⟩ := computed
       exact getBuildersSweepWithdrawals_loop_pays visits _ _ _ _ pays loopOk
+
+/-- From Gloas, the whole sweep of builders pays by the rule above. -/
+private theorem getBuildersSweepWithdrawals_rule {gloas : .glamsterdam ≤ fork}
+    {start : WithdrawalIndex} {prior swept : Array Withdrawal} {next : WithdrawalIndex}
+    {processed : Nat}
+    (computed : getBuildersSweepWithdrawals state gloas start prior =
+      .ok { withdrawals := swept, withdrawalIndex := next, processedCount := processed })
+    (k : Nat) (inside : k < swept.size) :
+    BuilderSweepPays state gloas (getCurrentEpoch state) (prior ++ swept.extract 0 k) swept[k] := by
+  unfold getBuildersSweepWithdrawals at computed
+  simp only [bind_ok_iff, ensure_ok_iff] at computed
+  obtain ⟨_, _, _, _, loopOk⟩ := computed
+  exact getBuildersSweepWithdrawals_loop_pays _ _ _ _ _
+    (fun _ inside => absurd inside (by simp)) loopOk k inside
 
 /-- From Gloas, what each withdrawal of the sweep of builders pays. -/
 theorem getBuildersSweepWithdrawals_pays
@@ -1523,11 +1540,31 @@ theorem getBuildersSweepWithdrawals_pays
       0 < left ∧
       -- It withdraws all of that balance.
       swept[k].amount = left := by
-  unfold getBuildersSweepWithdrawals at computed
-  simp only [bind_ok_iff, ensure_ok_iff] at computed
-  obtain ⟨_, _, _, _, loopOk⟩ := computed
-  exact getBuildersSweepWithdrawals_loop_pays _ _ _ _ _
-    (fun _ inside => absurd inside (by simp)) loopOk
+  intro k inside
+  obtain ⟨index, builder, left, named, found, leftOk, ready, positive, amount, -⟩ :=
+    getBuildersSweepWithdrawals_rule computed k inside
+  exact ⟨index, builder, left, named, found, leftOk, ready, positive, amount⟩
+
+/-- From Gloas, each withdrawal of the sweep of builders pays the address of its builder. -/
+theorem getBuildersSweepWithdrawals_address
+    -- The fork is Gloas or later.
+    {gloas : .glamsterdam ≤ fork} {start : WithdrawalIndex}
+    {prior swept : Array Withdrawal} {next : WithdrawalIndex} {processed : Nat}
+    -- The sweep of builders after `prior` gives `swept`, the next index and its count.
+    (computed : getBuildersSweepWithdrawals state gloas start prior =
+      .ok { withdrawals := swept, withdrawalIndex := next, processedCount := processed }) :
+    -- Each withdrawal of the sweep names a builder index `index`, with the builder flag set.
+    ∀ withdrawal ∈ swept, ∃ index builder,
+      withdrawal.validatorIndex = convertBuilderIndexToValidatorIndex index ∧
+      -- The registry of builders holds `builder` at that index.
+      getBuilder state gloas index = .ok builder ∧
+      -- The withdrawal pays the address of that builder.
+      withdrawal.address = builder.executionAddress := by
+  intro withdrawal member
+  obtain ⟨k, inside, rfl⟩ := Array.getElem_of_mem member
+  obtain ⟨index, builder, _, named, found, -, -, -, -, address⟩ :=
+    getBuildersSweepWithdrawals_rule computed k inside
+  exact ⟨index, builder, named, found, address⟩
 
 end
 
@@ -1546,6 +1583,27 @@ theorem withdrawnFrom_of_allBuilders {withdrawals : Array Withdrawal}
   have := builders withdrawal member
   rw [same, notBuilder] at this
   cases this
+
+/-- From Gloas, the queued withdrawals of builders each name a builder. -/
+theorem allBuilders_of_getBuilderWithdrawals {state : BeaconState preset fork}
+    {gloas : .glamsterdam ≤ fork} {start : WithdrawalIndex} {prior : Array Withdrawal}
+    {part : WithdrawalsPart}
+    (computed : getBuilderWithdrawals state gloas start prior = .ok part) :
+    AllBuilders part.withdrawals := fun withdrawal member => by
+  obtain ⟨_, -, named, -⟩ := getBuilderWithdrawals_pays computed withdrawal member
+  rw [named]
+  exact isBuilderIndex_convertBuilderIndexToValidatorIndex _
+
+/-- From Gloas, the withdrawals of the sweep of builders each name a builder. -/
+theorem allBuilders_of_getBuildersSweepWithdrawals {state : BeaconState preset fork}
+    {gloas : .glamsterdam ≤ fork} {start : WithdrawalIndex} {prior : Array Withdrawal}
+    {part : WithdrawalsPart}
+    (computed : getBuildersSweepWithdrawals state gloas start prior = .ok part) :
+    AllBuilders part.withdrawals := fun withdrawal member => by
+  obtain ⟨k, inside, rfl⟩ := Array.getElem_of_mem (Array.mem_toList_iff.mp member)
+  obtain ⟨_, _, _, named, -⟩ := getBuildersSweepWithdrawals_pays computed k inside
+  rw [named]
+  exact isBuilderIndex_convertBuilderIndexToValidatorIndex _
 
 /-- The total of a validator over two lists of withdrawals is the sum of the two totals. -/
 theorem withdrawnFrom_append (first second : Array Withdrawal) (index : ValidatorIndex) :
@@ -1573,10 +1631,7 @@ theorem getExpectedWithdrawals_withdrawnFrom {state : BeaconState preset fork}
     _, _, _, _, _, _, _, _, rfl⟩ := computed
     -- The queued builder withdrawals take nothing from the validator.
     simp only [gloas, ↓reduceDIte] at buildersOk buildersSweepOk
-    have one : AllBuilders builders := fun withdrawal member => by
-      obtain ⟨_, -, named, -⟩ := getBuilderWithdrawals_pays buildersOk withdrawal member
-      rw [named]
-      exact isBuilderIndex_convertBuilderIndexToValidatorIndex _
+    have one : AllBuilders builders := allBuilders_of_getBuilderWithdrawals buildersOk
     have two : withdrawnFrom (builders ++ partials) index ≤ balance.toNat := by
       split at partialsOk
       · unfold getPendingPartialWithdrawals at partialsOk
@@ -1588,11 +1643,8 @@ theorem getExpectedWithdrawals_withdrawnFrom {state : BeaconState preset fork}
         obtain ⟨rfl, -, -⟩ := partialsOk
         simp [withdrawnFrom_of_allBuilders one notBuilder]
     -- The sweep of builders takes nothing from the validator either.
-    have three : AllBuilders buildersSweep := fun withdrawal member => by
-      obtain ⟨k, inside, rfl⟩ := Array.getElem_of_mem (Array.mem_toList_iff.mp member)
-      obtain ⟨_, _, _, named, -⟩ := getBuildersSweepWithdrawals_pays buildersSweepOk k inside
-      rw [named]
-      exact isBuilderIndex_convertBuilderIndexToValidatorIndex _
+    have three : AllBuilders buildersSweep :=
+      allBuilders_of_getBuildersSweepWithdrawals buildersSweepOk
     unfold getValidatorsSweepWithdrawals at sweepOk
     simp only [bind_ok_iff, ensure_ok_iff] at sweepOk
     obtain ⟨_, _, loopOk⟩ := sweepOk

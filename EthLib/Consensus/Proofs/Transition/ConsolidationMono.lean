@@ -523,7 +523,7 @@ theorem consolidationCharged_processBlock (electra : .pectra ≤ fork)
     have parent : ConsolidationCharged electra
         ((getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) (blockCharge preset)
         s parented := by
-      rcases processParentExecutionPayload_cases paidOk with rfl | applied
+      rcases processParentExecutionPayload_eq_or_applied paidOk with rfl | applied
       · exact (ConsolidationCharged.refl _ _).mono (Nat.le_refl _) (Nat.zero_le _)
       · exact consolidationCharged_applyParentExecutionPayload applied
     have operations : CursorKept electra input last := by
@@ -1338,7 +1338,7 @@ theorem consolidationCharged_processBlock_capped (pq : .pq ≤ fork) (caps : Cap
   have parent : ConsolidationCharged electra
       ((getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) (blockChargeCapped preset)
       s parented := by
-    rcases processParentExecutionPayload_cases paidOk with rfl | applied
+    rcases processParentExecutionPayload_eq_or_applied paidOk with rfl | applied
     · exact (ConsolidationCharged.refl _ _).mono (Nat.le_refl _) (Nat.zero_le _)
     · have izar : .izar ≤ fork := Nat.le_trans (by decide) pq
       have same : requestChargeCapped preset fork = requestChargeCapped preset .pq := by

@@ -425,7 +425,7 @@ theorem depositsKept_processParentExecutionPayload (izar : .izar ≤ fork)
     {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
     DepositsKept state after := by
-  rcases processParentExecutionPayload_cases computed with rfl | applied
+  rcases processParentExecutionPayload_eq_or_applied computed with rfl | applied
   · exact .refl _
   obtain ⟨settled, requested, _, settledOk, requestedOk, -, rfl⟩ :=
     applyParentExecutionPayload_writes applied

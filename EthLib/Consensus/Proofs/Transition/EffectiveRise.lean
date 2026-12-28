@@ -828,7 +828,7 @@ noncomputable def Step.mergeGain {u w : ForkedBeaconState preset}
       | .ok a => effectiveAt w i - effectiveAt ⟨u.fork, a⟩ i
       | .error _ => 0
     else 0
-  | .block _ _ _ _ => 0
+  | .block (fork := _fork) _ _ _ _ => 0
 
 /-- The upgrade gains of position `i` over the steps of a run. -/
 noncomputable def Run.mergeGain {x y : ForkedBeaconState preset} :

@@ -16,7 +16,9 @@ The decoder reads no other ID or item, so it takes no field more or less than th
 
 The codes and the access lists of a checked answer are the requested ones.
 
-A node without the state of a GetStorageRanges request may only send the empty reply.
+A node without the state of GetStorageRanges or GetTrieNodes may only send the empty reply.
+
+With right stored data, answers by the rules of GetBlockAccessLists and GetByteCodes pass the check.
 -/
 
 @[expose] public section
@@ -475,6 +477,315 @@ theorem trieNodesAnswer_take {groups : List PathGroup} {nodes : List ByteArray}
   simp only [trieNodesAnswer, decide_eq_true_eq, List.length_take] at h ⊢
   omega
 
+/-! ## The bytecodes that a node sends -/
+
+/-- An answer follows the rule exactly when it is a prefix of the available codes.
+
+It may be empty only when no requested code is available. -/
+theorem servesCodes_eq_true_iff {stored : Hash32 → Option ByteArray} {hashes : List Hash32}
+    {codes : List ByteArray} :
+    -- The answer follows the rule for the request.
+    servesCodes stored hashes codes = true ↔
+      -- The codes sent are the first available ones, in the order of the request.
+      codes <+: hashes.filterMap stored ∧
+        -- The answer is not empty when some requested code is available.
+        (hashes.filterMap stored ≠ [] → codes ≠ []) := by
+  simp only [servesCodes, Bool.and_eq_true, Bool.or_eq_true, List.isPrefixOf_iff_prefix,
+    List.isEmpty_iff, Bool.not_eq_true', List.isEmpty_eq_false_iff, Decidable.or_iff_not_imp_left]
+
+/-- The node may send all available codes in request order. -/
+theorem servesCodes_filterMap {stored : Hash32 → Option ByteArray} {hashes : List Hash32} :
+    servesCodes stored hashes (hashes.filterMap stored) = true :=
+  servesCodes_eq_true_iff.mpr ⟨List.prefix_refl _, id⟩
+
+/-- The node may send no codes exactly when it has none of the requested codes. -/
+theorem servesCodes_nil_iff {stored : Hash32 → Option ByteArray} {hashes : List Hash32} :
+    servesCodes stored hashes [] = true ↔ ∀ hash ∈ hashes, stored hash = none := by
+  simp [servesCodes, List.filterMap_eq_nil_iff]
+
+/-- The hashes of the available codes occur in request order, with a gap for each missing code. -/
+private theorem map_keccak256_filterMap_sublist {stored : Hash32 → Option ByteArray}
+    {hashes : List Hash32}
+    -- Each available code of a requested hash hashes to that hash.
+    (correct : ∀ hash ∈ hashes, ∀ code, stored hash = some code →
+      Cryptography.Hash.Keccak.keccak256 code = hash) :
+    ((hashes.filterMap stored).map Cryptography.Hash.Keccak.keccak256).Sublist hashes := by
+  induction hashes with
+  | nil => exact .slnil
+  | cons hash hashes ih =>
+    have rest := ih fun other mem => correct other (List.mem_cons_of_mem hash mem)
+    cases found : stored hash with
+    | none => simpa [List.filterMap, found] using! rest.cons hash
+    | some code =>
+      have hashed := correct hash List.mem_cons_self code found
+      simpa [List.filterMap, found, hashed] using! rest.cons_cons hash
+
+/-- If each available code hashes to the hash that requests it, the requester accepts the codes. -/
+theorem codesAnswer_of_servesCodes {stored : Hash32 → Option ByteArray}
+    {hashes : List Hash32} {codes : List ByteArray}
+    -- Each available code of a requested hash hashes to that hash.
+    (correct : ∀ hash ∈ hashes, ∀ code, stored hash = some code →
+      Cryptography.Hash.Keccak.keccak256 code = hash)
+    -- The answer follows the rule for the request.
+    (served : servesCodes stored hashes codes = true) :
+    -- The answer passes the check of the requester.
+    codesAnswer hashes codes = true :=
+  List.isSublist_iff_sublist.mpr
+    (((servesCodes_eq_true_iff.mp served).1.sublist.map _).trans
+      (map_keccak256_filterMap_sublist correct))
+
+/-! ## The trie nodes that a snap/1 node sends -/
+
+/-- The wanted nodes, when the peer has them all, are one per path that the groups ask for. -/
+theorem length_trieNodesWanted {source : TrieNodeSource} {groups : List PathGroup}
+    {wanted : List ByteArray} (h : trieNodesWanted source groups = some wanted) :
+    wanted.length = nodeCount groups := by
+  induction groups generalizing wanted with
+  | nil =>
+    simp [trieNodesWanted] at h
+    subst wanted
+    rfl
+  | cons group rest ih =>
+    cases group with
+    | account path =>
+      cases found : source.account path <;> cases more : trieNodesWanted source rest <;>
+        simp [trieNodesWanted, found, more] at h
+      subst wanted
+      simp [nodeCount, ih more, Nat.add_comm]
+    | storage account slots _ =>
+      cases found : source.storage account with
+      | none => simp [trieNodesWanted, found] at h
+      | some read =>
+        cases read? : slots.mapM read <;> cases more : trieNodesWanted source rest <;>
+          simp [trieNodesWanted, found, read?, more] at h
+        subst wanted
+        simp [nodeCount, ih more, mapM_some_length read?]
+
+/-- A map in `Option` fails exactly when it fails on some input. -/
+private theorem mapM_eq_none_iff {α β : Type} {f : α → Option β} {xs : List α} :
+    xs.mapM f = none ↔ ∃ x ∈ xs, f x = none := by
+  induction xs with
+  | nil => simp
+  | cons x xs ih =>
+    cases hx : f x with
+    | none => simp [List.mapM_cons, hx]
+    | some y => cases hl : xs.mapM f <;> simp_all [List.mapM_cons]
+
+/-- The peer lacks a wanted node exactly when one group misses its node or a storage node. -/
+theorem trieNodesWanted_eq_none_iff {source : TrieNodeSource} {groups : List PathGroup} :
+    -- The peer lacks a wanted node.
+    trieNodesWanted source groups = none ↔
+      -- Some group of the request misses a node.
+      ∃ group ∈ groups, match group with
+        -- An account node that the peer cannot read.
+        | .account path => source.account path = none
+        -- An account without its storage trie, or a storage node that the peer cannot read.
+        | .storage account slots _ =>
+          ∀ read, source.storage account = some read → ∃ slot ∈ slots, read slot = none := by
+  induction groups with
+  | nil => simp [trieNodesWanted]
+  | cons group rest ih =>
+    simp only [List.mem_cons, exists_eq_or_imp]
+    rw [← ih]
+    cases group with
+    | account path =>
+      cases found : source.account path <;> cases more : trieNodesWanted source rest <;>
+        simp [trieNodesWanted, found, more]
+    | storage account slots nonempty =>
+      cases found : source.storage account with
+      | none => simp [trieNodesWanted, found]
+      | some read =>
+        have missing := (mapM_eq_none_iff (f := read) (xs := slots)).symm
+        cases read? : slots.mapM read <;> cases more : trieNodesWanted source rest <;>
+          simp [trieNodesWanted, found, read?, more, missing]
+
+/-- Only an empty request wants no node, since each group asks for at least one. -/
+theorem eq_nil_of_trieNodesWanted {source : TrieNodeSource} {groups : List PathGroup}
+    (h : trieNodesWanted source groups = some []) : groups = [] := by
+  cases groups with
+  | nil => rfl
+  | cons group rest =>
+    have count := length_trieNodesWanted h
+    cases group with
+    | account path => simp [nodeCount] at count; omega
+    | storage account slots nonempty =>
+      simp [nodeCount] at count
+      exact absurd (List.length_eq_zero_iff.mp (by omega)) nonempty
+
+/-- A peer without the requested state can only send an empty answer. -/
+theorem servesTrieNodes_none (groups : List PathGroup) (nodes : List ByteArray) :
+    servesTrieNodes none groups nodes = true ↔ nodes = [] := by
+  simp [servesTrieNodes]
+
+/-- Without every wanted node, only the empty reply follows the rule. -/
+theorem servesTrieNodes_missing {source : TrieNodeSource} {groups : List PathGroup}
+    (missing : trieNodesWanted source groups = none) (nodes : List ByteArray) :
+    servesTrieNodes (some source) groups nodes = true ↔ nodes = [] := by
+  simp [servesTrieNodes, missing]
+
+/-- With every requested node, an answer follows the rule exactly when it starts the wanted nodes.
+
+It must hold a node when one is wanted. -/
+theorem servesTrieNodes_of_some {source : TrieNodeSource} {groups : List PathGroup}
+    {wanted : List ByteArray}
+    -- The peer has every requested node, and the request wants `wanted`.
+    (h : trieNodesWanted source groups = some wanted) (nodes : List ByteArray) :
+    -- The answer follows the rule.
+    servesTrieNodes (some source) groups nodes = true ↔
+      -- Its nodes start the wanted ones, in the order of the request.
+      nodes <+: wanted ∧
+        -- It holds a node when one is wanted.
+        (wanted ≠ [] → nodes ≠ []) := by
+  simp only [servesTrieNodes, Option.bind_some, h, Bool.and_eq_true, List.isPrefixOf_iff_prefix,
+    Bool.or_eq_true, List.isEmpty_iff, Bool.not_eq_true', List.isEmpty_eq_false_iff,
+    Decidable.or_iff_not_imp_left]
+
+/-- With every requested node, the wanted nodes themselves follow the rule. -/
+theorem servesTrieNodes_wanted {source : TrieNodeSource} {groups : List PathGroup}
+    {wanted : List ByteArray} (h : trieNodesWanted source groups = some wanted) :
+    servesTrieNodes (some source) groups wanted = true :=
+  (servesTrieNodes_of_some h wanted).mpr ⟨List.prefix_refl _, id⟩
+
+/-- With every node of a nonempty request, the empty reply breaks the rule. -/
+theorem servesTrieNodes_nil_of_some {source : TrieNodeSource} {groups : List PathGroup}
+    {wanted : List ByteArray}
+    -- The peer has every requested node, and the request wants `wanted`.
+    (h : trieNodesWanted source groups = some wanted)
+    -- The request asks for some node.
+    (asked : groups ≠ []) :
+    -- The empty reply does not follow the rule.
+    servesTrieNodes (some source) groups [] = false := by
+  cases served : servesTrieNodes (some source) groups []
+  · rfl
+  · cases wanted with
+    | nil => exact absurd (eq_nil_of_trieNodesWanted h) asked
+    | cons node more =>
+      exact absurd rfl (((servesTrieNodes_of_some h []).mp served).2 (List.cons_ne_nil _ _))
+
+/-- The requester's count check accepts every answer by the rule. -/
+theorem trieNodesAnswer_of_servesTrieNodes {held : Option TrieNodeSource}
+    {groups : List PathGroup} {nodes : List ByteArray}
+    -- The answer follows the rule for the request.
+    (served : servesTrieNodes held groups nodes = true) :
+    -- At most one node per requested path.
+    trieNodesAnswer groups nodes = true := by
+  simp only [trieNodesAnswer, decide_eq_true_eq]
+  cases wanted? : held.bind (trieNodesWanted · groups) with
+  | none =>
+    have : nodes = [] := by simpa [servesTrieNodes, wanted?] using served
+    simp [this]
+  | some wanted =>
+    obtain ⟨source, rfl, found⟩ := Option.bind_eq_some_iff.mp wanted?
+    rw [← length_trieNodesWanted found]
+    exact ((servesTrieNodes_of_some found nodes).mp served).1.length_le
+
+/-- Even a zero byte limit keeps the first node if there is one. -/
+theorem nodesUpToBytes_zero (nodes : List ByteArray) : nodesUpToBytes 0 nodes = nodes.take 1 := by
+  cases nodes <;> simp [nodesUpToBytes]
+
+/-- The cut keeps a prefix, with at least one node when any are wanted. -/
+private theorem nodesUpToBytes_prefix (limit : Nat) (nodes : List ByteArray) :
+    nodesUpToBytes limit nodes <+: nodes ∧ (nodes ≠ [] → nodesUpToBytes limit nodes ≠ []) := by
+  induction nodes generalizing limit with
+  | nil => exact ⟨List.prefix_refl _, id⟩
+  | cons node rest ih =>
+    rw [nodesUpToBytes]
+    refine ⟨(List.prefix_cons_inj node).mpr ?_, fun _ => List.cons_ne_nil _ _⟩
+    split
+    · exact List.nil_prefix
+    · exact (ih _).1
+
+/-- The reply follows the serving rule, even when a path past the byte limit is missing. -/
+theorem servesTrieNodes_trieNodesReply (held : Option TrieNodeSource) (groups : List PathGroup)
+    (limit : Nat) :
+    servesTrieNodes held groups (trieNodesReply held groups limit) = true := by
+  cases wanted? : held.bind (trieNodesWanted · groups) with
+  | none => simp [trieNodesReply, servesTrieNodes, wanted?]
+  | some wanted =>
+    obtain ⟨source, rfl, found⟩ := Option.bind_eq_some_iff.mp wanted?
+    apply (servesTrieNodes_of_some found _).mpr
+    simpa only [trieNodesReply, Option.bind_some, found] using nodesUpToBytes_prefix limit wanted
+
+/-- Exactly when a peer with every requested node sends them all. -/
+theorem trieNodesReply_eq_wanted_iff {source : TrieNodeSource} {groups : List PathGroup}
+    {wanted : List ByteArray} (limit : Nat)
+    -- The peer holds every requested account and node, and these are the nodes in request order.
+    (found : trieNodesWanted source groups = some wanted) :
+    -- The reply holds every node in request order.
+    trieNodesReply (some source) groups limit = wanted ↔
+      -- A request for at most one node is always served whole.
+      wanted.length ≤ 1 ∨
+      -- With more nodes, all but the last must leave room for the last one.
+      (wanted.dropLast.map ByteArray.size).sum < limit := by
+  simp only [trieNodesReply, Option.bind_some, found]
+  clear found
+  induction wanted generalizing limit with
+  | nil => simp [nodesUpToBytes]
+  | cons node rest ih =>
+    cases rest with
+    | nil =>
+      simp only [nodesUpToBytes]
+      split <;> simp
+    | cons next more =>
+      rw [nodesUpToBytes]
+      simp only [List.length_cons, List.dropLast_cons_cons, List.map_cons, List.sum_cons,
+        List.cons.injEq, true_and]
+      split
+      · simp only [reduceCtorEq, false_iff]
+        omega
+      · rw [ih]
+        cases more with
+        | nil => simp; omega
+        | cons => simp only [List.length_cons]; omega
+
+/-- Only the last node of the reply can bring the total to a positive limit. -/
+theorem trieNodesReply_dropLast_sum_lt (held : Option TrieNodeSource) (groups : List PathGroup)
+    {limit : Nat}
+    -- The limit is not zero, since no sum is below zero.
+    (positive : 0 < limit) :
+    -- The nodes before the last one have fewer bytes than the limit.
+    ((trieNodesReply held groups limit).dropLast.map ByteArray.size).sum < limit := by
+  unfold trieNodesReply
+  split
+  · simpa using positive
+  · rename_i wanted found
+    clear found
+    induction wanted generalizing limit with
+    | nil => simpa [nodesUpToBytes] using positive
+    | cons node rest ih =>
+      rw [nodesUpToBytes]
+      split
+      · simpa using positive
+      · rename_i room
+        have below := ih (limit := limit - node.size) (by omega)
+        cases sent : nodesUpToBytes (limit - node.size) rest with
+        | nil => simpa using positive
+        | cons first more =>
+          rw [sent] at below
+          simp only [List.dropLast_cons_cons, List.map_cons, List.sum_cons] at below ⊢
+          omega
+
+/-- A reply that leaves out a node has reached the limit, so the cut never stops early. -/
+theorem trieNodesReply_eq_wanted_or_le_sum {source : TrieNodeSource} {groups : List PathGroup}
+    {wanted : List ByteArray} (limit : Nat)
+    -- The peer holds every requested account and node, and these are the nodes in request order.
+    (found : trieNodesWanted source groups = some wanted) :
+    -- The reply holds every node in request order.
+    trieNodesReply (some source) groups limit = wanted ∨
+      -- The sizes of the nodes sent sum to the limit or more.
+      limit ≤ ((trieNodesReply (some source) groups limit).map ByteArray.size).sum := by
+  simp only [trieNodesReply, Option.bind_some, found]
+  clear found
+  induction wanted generalizing limit with
+  | nil => exact .inl rfl
+  | cons node rest ih =>
+    rw [nodesUpToBytes]
+    split
+    · exact .inr (by simpa)
+    · rcases ih (limit - node.size) with complete | reached
+      · exact .inl (by rw [complete])
+      · exact .inr (by simp only [List.map_cons, List.sum_cons]; omega)
+
 /-! ## The storage ranges that a node sends -/
 
 /-- Ranges follow wanted ones exactly when they are empty, or a prefix of them.
@@ -525,17 +836,6 @@ theorem rangesPrefix_self {α : Type} [DecidableEq α] :
   | [] => rfl
   | [range] => by simp [rangesPrefix]
   | range :: next :: ranges => by simp [rangesPrefix, rangesPrefix_self (next :: ranges)]
-
-/-- The accounts read through `mapM` fail exactly when one of them is missing. -/
-private theorem mapM_eq_none_iff {slotsOf : Hash32 → Option (List (RangeEntry ByteArray))}
-    {accounts : List Hash32} :
-    accounts.mapM slotsOf = none ↔ ∃ account ∈ accounts, slotsOf account = none := by
-  induction accounts with
-  | nil => simp
-  | cons a l ih =>
-    cases ha : slotsOf a with
-    | none => simp [List.mapM_cons, ha]
-    | some full => cases hl : l.mapM slotsOf <;> simp_all [List.mapM_cons]
 
 /-- The accounts read through `mapM` keep their number. -/
 private theorem length_of_mapM_eq_some {slotsOf : Hash32 → Option (List (RangeEntry ByteArray))}
@@ -780,7 +1080,7 @@ theorem servesAccountRange_wanted {accountsAt : AccountsByRoot} {root start limi
   (servesAccountRange_of_some h).mpr ⟨List.prefix_refl _, id⟩
 
 /-- The wanted accounts, with the state: those up to the limit hash, then the first one after it. -/
-private theorem accountRangeWanted_of_some {accountsAt : AccountsByRoot}
+theorem accountRangeWanted_of_some {accountsAt : AccountsByRoot}
     -- Take the root, the two hashes and the accounts that the node holds under the root.
     {root start limit : Hash32} {stored : List (RangeEntry Item)}
     -- The node holds those accounts under the root.
@@ -901,5 +1201,172 @@ theorem getLast_of_servesAccountRange {accountsAt : AccountsByRoot} {root start 
       exact absurd (hprefix.subset hentry) hnotin
   · rw [← hfrom, List.filter_filter] at hfirst
     simpa [Bool.and_comm] using hfirst
+
+/-! ## The block access lists that a node sends -/
+
+/-- The wanted entries themselves follow the rule. -/
+theorem servesAccessLists_accessListsWanted {stored : Hash32 → Option Encoded}
+    {hashes : List Hash32} :
+    servesAccessLists stored hashes (accessListsWanted stored hashes) = true :=
+  List.isPrefixOf_iff_prefix.mpr (List.prefix_refl _)
+
+/-- An answer of access lists follows the rule exactly when two conditions hold.
+
+It holds no more entries than there are requested hashes.
+
+Each entry is the available list of the block there, or the empty string without one. -/
+theorem servesAccessLists_eq_true_iff {stored : Hash32 → Option Encoded} {hashes : List Hash32}
+    {lists : List Encoded} :
+    -- The answer follows the rule for the request.
+    servesAccessLists stored hashes lists = true ↔
+      -- It holds no more entries than there are requested hashes.
+      lists.length ≤ hashes.length ∧
+        -- Take a position of the answer, and the requested hash there.
+        ∀ (i : Nat) (hi : i < lists.length) (he : i < hashes.length),
+          lists[i] = match stored hashes[i] with
+            -- The entry is the available list of that block.
+            | some list => list
+            -- Without one, the entry is the RLP empty string, `0x80`.
+            | none => { item := .bytes .empty, bytes := ⟨#[0x80]⟩ } := by
+  simp only [servesAccessLists, List.isPrefixOf_iff_prefix, List.prefix_iff_getElem,
+    accessListsWanted, List.length_map, List.getElem_map]
+  exact ⟨fun ⟨short, each⟩ => ⟨short, fun i hi _ => each i hi⟩,
+    fun ⟨short, each⟩ => ⟨short, fun i hi => each i hi (Nat.lt_of_lt_of_le hi short)⟩⟩
+
+/-- An answer by the rule has the empty string exactly where no list is available.
+
+The available list there, if any, must not be the empty string itself. -/
+theorem item_eq_empty_iff_of_servesAccessLists {stored : Hash32 → Option Encoded}
+    {hashes : List Hash32} {lists : List Encoded}
+    -- The answer follows the rule for the request.
+    (served : servesAccessLists stored hashes lists = true)
+    -- The answer has the entry `entry` at the position `i`.
+    {i : Nat} {entry : Encoded} (sent : lists[i]? = some entry)
+    -- The request has the hash `hash` there.
+    {hash : Hash32} (asked : hashes[i]? = some hash)
+    -- The available list of that block, if any, is not the empty string.
+    (present : ∀ list, stored hash = some list → list.item ≠ .bytes .empty) :
+    -- The entry is the empty string exactly when no list of that block is available.
+    entry.item = .bytes .empty ↔ stored hash = none := by
+  obtain ⟨hi, rfl⟩ := List.getElem?_eq_some_iff.mp sent
+  obtain ⟨he, rfl⟩ := List.getElem?_eq_some_iff.mp asked
+  rw [(servesAccessLists_eq_true_iff.mp served).2 i hi he]
+  cases found : stored hashes[i] with
+  | none => simp
+  | some list => simpa using present list found
+
+/-- When the available lists are right, an answer by the rule passes the check of the requester.
+
+The requester must expect a hash for each entry of the answer.
+
+A list is right when it has the hash that the requester expects, from the header of its block.
+
+Only the positions of the answer count. -/
+theorem accessListsAnswer_of_servesAccessLists {stored : Hash32 → Option Encoded}
+    {hashes expected : List Hash32} {lists : List Encoded}
+    -- The answer follows the rule for the request.
+    (served : servesAccessLists stored hashes lists = true)
+    -- The requester expects a hash for each entry of the answer.
+    (long : lists.length ≤ expected.length)
+    -- At each position of the answer, the available list, if any, has the expected hash.
+    (right : ∀ (i : Nat) (hash : Hash32) (list : Encoded), i < lists.length →
+      hashes[i]? = some hash → stored hash = some list →
+        expected[i]? = some (Cryptography.Hash.Keccak.keccak256 list.bytes)) :
+    -- The answer passes the check against the expected hashes.
+    accessListsAnswer expected lists = true := by
+  obtain ⟨short, each⟩ := servesAccessLists_eq_true_iff.mp served
+  refine accessListsAnswer_eq_true_iff.mpr ⟨long, fun i hi he => ?_⟩
+  have asked := Nat.lt_of_lt_of_le hi short
+  rw [each i hi asked]
+  cases found : stored hashes[i] with
+  | none => exact .inl rfl
+  | some list =>
+    have hashed := right i _ list hi (List.getElem?_eq_getElem asked) found
+    exact .inr (List.getElem?_eq_some_iff.mp hashed).2.symm
+
+/-- A zero byte limit gives an empty BlockAccessLists reply. -/
+@[simp] theorem accessListsUpToBytes_zero (stored : Hash32 → Option Encoded)
+    (hashes : List Hash32) :
+    accessListsUpToBytes stored 0 hashes = [] := by
+  cases hashes <;> simp [accessListsUpToBytes]
+
+/-- A BlockAccessLists reply cut at a byte limit follows the serving rule. -/
+theorem servesAccessLists_accessListsUpToBytes (stored : Hash32 → Option Encoded)
+    (limit : Nat) (hashes : List Hash32) :
+    servesAccessLists stored hashes (accessListsUpToBytes stored limit hashes) = true := by
+  rw [servesAccessLists, List.isPrefixOf_iff_prefix]
+  induction hashes generalizing limit with
+  | nil => exact List.nil_prefix
+  | cons hash rest ih =>
+    rw [accessListsUpToBytes]
+    split
+    · exact List.nil_prefix
+    · exact (List.prefix_cons_inj _).mpr (ih _)
+
+/-- Exactly when a BlockAccessLists reply cut at a byte limit holds every requested entry.
+
+Either nothing is requested, or the entries before the last stay below the limit. -/
+theorem accessListsUpToBytes_eq_wanted_iff {stored : Hash32 → Option Encoded}
+    {limit : Nat} {hashes : List Hash32} :
+    accessListsUpToBytes stored limit hashes = accessListsWanted stored hashes ↔
+      -- Nothing is requested.
+      hashes = [] ∨
+      -- The entries before the last requested one sum to less than the limit.
+      ((accessListsWanted stored hashes).dropLast.map (·.bytes.size)).sum < limit := by
+  induction hashes generalizing limit with
+  | nil => simp [accessListsUpToBytes, accessListsWanted]
+  | cons hash rest ih =>
+    by_cases zero : limit = 0
+    · simp [accessListsUpToBytes, accessListsWanted, zero]
+    simp only [accessListsUpToBytes, zero, ↓reduceIte, accessListsWanted, List.map_cons,
+      List.cons.injEq, true_and, reduceCtorEq, false_or]
+    rw [← accessListsWanted, ih]
+    cases rest with
+    | nil => simp [accessListsWanted]; omega
+    | cons next more =>
+      simp only [accessListsWanted, List.map_cons, List.dropLast_cons_cons, List.sum_cons,
+        reduceCtorEq, false_or]
+      omega
+
+/-- A BlockAccessLists reply cut short of the requested entries reaches the byte limit. -/
+theorem accessListsUpToBytes_eq_wanted_or_le_sum (stored : Hash32 → Option Encoded)
+    (limit : Nat) (hashes : List Hash32) :
+    -- The reply holds every requested entry.
+    accessListsUpToBytes stored limit hashes = accessListsWanted stored hashes ∨
+      -- The sizes of the entries sent sum to the limit or more.
+      limit ≤ ((accessListsUpToBytes stored limit hashes).map (·.bytes.size)).sum := by
+  induction hashes generalizing limit with
+  | nil => exact .inl rfl
+  | cons hash rest ih =>
+    by_cases zero : limit = 0
+    · simp [zero]
+    simp only [accessListsUpToBytes, zero, ↓reduceIte, accessListsWanted, List.map_cons,
+      List.cons.injEq, true_and, List.sum_cons]
+    rw [← accessListsWanted]
+    rcases ih (limit := limit - (accessListEntry stored hash).bytes.size) with full | reached
+    · exact .inl full
+    · exact .inr (by omega)
+
+/-- Only the last entry can bring the total to a positive limit. -/
+theorem accessListsUpToBytes_dropLast_sum_lt {stored : Hash32 → Option Encoded}
+    {limit : Nat} {hashes : List Hash32} (positive : 0 < limit) :
+    ((accessListsUpToBytes stored limit hashes).dropLast.map (·.bytes.size)).sum < limit := by
+  induction hashes generalizing limit with
+  | nil => simpa [accessListsUpToBytes] using positive
+  | cons hash rest ih =>
+    let entry := accessListEntry stored hash
+    rw [accessListsUpToBytes, ite_eq_right (Nat.ne_of_gt positive)]
+    change (((entry :: accessListsUpToBytes stored (limit - entry.bytes.size) rest).dropLast).map
+      (·.bytes.size)).sum < limit
+    by_cases full : limit ≤ entry.bytes.size
+    · -- The first entry alone reaches the limit.
+      simpa [Nat.sub_eq_zero_of_le full, accessListsUpToBytes_zero] using positive
+    have small := ih (limit := limit - entry.bytes.size) (by omega)
+    cases sent : accessListsUpToBytes stored (limit - entry.bytes.size) rest with
+    | nil => simpa using positive
+    | cons first more =>
+      rw [sent] at small
+      simp only [List.dropLast_cons_cons, List.map_cons, List.sum_cons] at small ⊢
+      omega
 
 end EthLib.Execution.Network

@@ -60,7 +60,7 @@ def stepEndPartWeightedAt (config : Config) (anc : BeaconState preset fork) (win
               windowEnd)
       else 0
     else 0
-  | _, _, .block .. => 0
+  | _, _, .block (fork := _fork) .. => 0
 
 /-- One part of the pin-only end reserve at each epoch end of a run, weighed by its offset.
 

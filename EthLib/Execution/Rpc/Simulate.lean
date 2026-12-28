@@ -122,7 +122,13 @@ def blockOverrides (j : Json) : Read BlockOverrides := do
     gasLimit := ← opt "gasLimit" fun what => quantity what 64
     feeRecipient := ← opt "feeRecipient" address
     baseFeePerGas := ← opt "baseFeePerGas" uint256
-    withdrawals := ← opt "withdrawals" fun what => array what withdrawal
+    withdrawals := ← opt "withdrawals" fun what j => do
+      let withdrawals ← array what withdrawal j
+      -- The schema `Withdrawals` allows at most 16 withdrawals:
+      --
+      -- https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/schemas/withdrawal.yaml#L26
+      if 16 < withdrawals.length then reject s!"{what}: more than 16 withdrawals"
+      return withdrawals
     blobBaseFee := ← opt "blobBaseFee" fun what => quantity what 64 }
 
 /-- The slots of a storage override: each 32-byte key with its word, and no key twice. -/
@@ -172,13 +178,47 @@ def stateOverrides (j : Json) : Read (List (Address × AccountOverride)) := do
     reject "stateOverrides: an address twice"
   return overrides
 
+/-- The keys of a call that EthLib reads: those of [`GenericCallTransaction`][schema], and one.
+
+The authorization list of EIP-7702 is the one, which the [fixtures][fixture] send in a call.
+
+[schema]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/schemas/execute.yaml#L242-L318
+[fixture]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/tests/eth_simulateV1/ethSimulate-missing-authority-not-created-by-later-call.io
+-/
+def genericCallTransactionKeys : List String :=
+  ["type", "nonce", "to", "from", "gas", "value", "input", "gasPrice", "maxPriorityFeePerGas",
+    "maxFeePerGas", "maxFeePerBlobGas", "accessList", "blobVersionedHashes", "authorizationList"]
+
+/-- A call of a block, by the schema [`GenericCallTransaction`][schema].
+
+It ignores any key outside `genericCallTransactionKeys`.
+
+[schema]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/schemas/execute.yaml#L242-L318
+-/
+def genericCallTransaction (j : Json) : Read GenericTransaction := do
+  -- The schema sets no `additionalProperties: false`, so a key that it does not name is allowed.
+  let fs := (← fields "transaction" j).filter (genericCallTransactionKeys.contains ·.1)
+  -- The keys left are keys of a call request, read as for a plain call.
+  let tx ← genericTransaction (Json.mkObj fs)
+  let opt (name : String) (bits : Nat) : Read (Option Nat) :=
+    (fs.lookup name).mapM (quantity name bits)
+  -- The schema bounds the numbers: `uint64` for the nonce and the gas, `uint256` for the others.
+  return { tx with
+    nonce := ← opt "nonce" 64
+    gas := ← opt "gas" 64
+    value := ← opt "value" 256
+    gasPrice := ← opt "gasPrice" 256
+    maxPriorityFeePerGas := ← opt "maxPriorityFeePerGas" 256
+    maxFeePerGas := ← opt "maxFeePerGas" 256
+    maxFeePerBlobGas := ← opt "maxFeePerBlobGas" 256 }
+
 /-- One block of the request. -/
 def blockStateCall (j : Json) : Read BlockStateCall := do
   let fs ← fields "block state call" j
   return {
     blockOverrides := ← ((fs.lookup "blockOverrides").mapM blockOverrides).map (·.getD {})
     stateOverrides := ← ((fs.lookup "stateOverrides").mapM stateOverrides).map (·.getD [])
-    calls := ← ((fs.lookup "calls").mapM (array "calls" genericTransaction)).map (·.getD []) }
+    calls := ← ((fs.lookup "calls").mapM (array "calls" genericCallTransaction)).map (·.getD []) }
 
 /-- The first parameter of the method, with each flag `false` when absent.
 

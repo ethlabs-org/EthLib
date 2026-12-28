@@ -106,6 +106,48 @@ theorem slotCommitteeMembers_eq_of_eq {fork' : Fork}
   unfold slotCommitteeMembers attesterShuffle getCommitteeCountPerSlotChecked getSeed getRandaoMix
   simp only [getActiveValidatorIndicesChecked_eq_of_eq validators pq records, mixes]
 
+/-- Two states of one fork with one slot, registry and mixes have one first window of committees.
+
+From PQ their fork epochs and attesting sets must agree too. -/
+theorem initializePtcWindow_eq_of_eq {state other : BeaconState preset fork}
+    -- The two states have the same slot.
+    (slot : other.slot = state.slot)
+    -- They have the same validators.
+    (validators : other.validators.data = state.validators.data)
+    -- They have the same RANDAO mixes.
+    (mixes : other.randaoMixes.elements = state.randaoMixes.elements)
+    -- From PQ they have the same fork epoch and the same attesting sets.
+    (records : ∀ late : .pq ≤ fork, other.forkVersions.epoch = state.forkVersions.epoch ∧
+      other.attestingSets late = state.attestingSets late) :
+    -- The two states draw the same first window.
+    initializePtcWindow other = initializePtcWindow state := by
+  have active := getActiveValidatorIndicesChecked_eq_of_eq validators .rfl fun late _ =>
+    records late
+  unfold initializePtcWindow computePtcOf attesterShuffle getCommitteeCountPerSlotChecked getSeed
+    getRandaoMix getCurrentEpoch
+  simp only [slot, active, mixes, computeBalanceWeightedSelection_eq_of_eq validators .rfl .rfl]
+
+/-- States at Fulu and Gloas with one slot, registry and mixes have one first window of committees.
+
+The type of the window has the committee size, which is the same at the two forks. -/
+theorem initializePtcWindow_gloas_eq_fulu
+    {state : BeaconState preset .fusaka} {other : BeaconState preset .glamsterdam}
+    -- The two states have the same slot.
+    (slot : other.slot = state.slot)
+    -- They have the same validators.
+    (validators : other.validators.data = state.validators.data)
+    -- They have the same RANDAO mixes.
+    (mixes : other.randaoMixes.elements = state.randaoMixes.elements) :
+    -- The two states draw the same first window.
+    initializePtcWindow other = initializePtcWindow state := by
+  have active := getActiveValidatorIndicesChecked_eq_of_eq validators (by decide)
+    fun late => absurd late (by decide)
+  unfold initializePtcWindow computePtcOf attesterShuffle getCommitteeCountPerSlotChecked getSeed
+    getRandaoMix getCurrentEpoch
+  simp only [slot, active, mixes,
+    computeBalanceWeightedSelection_eq_of_eq validators (by decide) (by decide)]
+  rfl
+
 /-- The draws of the committees of an epoch still end on a state with the same registry and mixes.
 
 The two forks must be on the same side of Electra, of Izar and of PQ. -/

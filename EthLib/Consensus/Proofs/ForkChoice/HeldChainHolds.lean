@@ -92,7 +92,7 @@ def Step.PqCharged (orbit : Nat) {m l : ForkedBeaconState preset} (step : Step c
     Prop :=
   match step with
   | .slot _ => True
-  | .block .. => .pq ≤ l.fork →
+  | .block (fork := _fork) .. => .pq ≤ l.fork →
     orbitFlagBound preset config m.state ≤ orbit ∧ orbitFlagBound preset config l.state ≤ orbit
 
 /-- From PQ, the orbit's charge before and after each block of the run is within `orbit`. -/

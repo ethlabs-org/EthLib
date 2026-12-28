@@ -610,7 +610,9 @@ theorem processEpoch_of_stages_finalized
     · exact checkpoints.2.2
     · obtain ⟨-, -, final, -⟩ := weighJustificationAndFinalization_checkpoints weighed
       rcases final with same | same | same <;> rw [same]
-      exacts [checkpoints.2.2, checkpoints.1, checkpoints.2.1]
+      · exact checkpoints.2.2
+      · exact checkpoints.1
+      · exact checkpoints.2.1
   have first := stage _ _ _ justified (fun registry => absurd registry (by decide))
   have rest := post.transport
     (fun a b => a.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH →

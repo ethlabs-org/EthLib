@@ -587,6 +587,9 @@
 #define DOC_consensus_api_chain_events \
   "The events of the fork choice between two stores of a case."
 
+#define DOC_consensus_api_chain_event_batches \
+  "One list of Beacon API events per interval, including an empty list for a quiet interval."
+
 #define DOC_consensus_api_fast_confirmation_event \
   "The event of the last run of the fast confirmation rule in a case that passed."
 
@@ -1322,6 +1325,9 @@
 #define DOC_eth_check_partial_receipts \
   "The checks that EIP-7975 asks of the receipts of a block that arrive in parts."
 
+#define DOC_eth_check_cells \
+  "Whether the Cells data `response` answers the GetCells data `request`, without the proofs."
+
 #define DOC_eth_verify_cells \
   "Whether the groups of cells of a Cells response open the commitments of their transactions."
 
@@ -1333,6 +1339,12 @@
 
 #define DOC_snap_access_lists_answer \
   "Whether `response` answers a GetBlockAccessLists `request`, given each block's access list hash."
+
+#define DOC_snap_catch_up \
+  "Apply the block access lists of a snap/2 answer to a state, up to the first absent one."
+
+#define DOC_snap_entries_to_fetch \
+  "Give the accounts and the slots that a node on snap/2 fetches after a reorganization."
 
 #define DOC_snap_trie_nodes_answer \
   "Whether the snap/1 TrieNodes data `response` answers the GetTrieNodes data `request`."
@@ -1396,6 +1408,9 @@
 
 #define DOC_era_decode \
   "The name of the file and its groups, as plain values."
+
+#define DOC_era_check_boundary \
+  "Whether a group of each file, by position, passes the check at the first slot of the later era."
 
 #define DOC_snappy_decompress \
   "The bytes a Snappy block decompresses to, or why it is not a valid block."
@@ -1705,6 +1720,9 @@
 
 #define DOC_state_transition \
   "Run the state transition of a block on a chain, and give the state after it."
+
+#define DOC_apply_block_access_list \
+  "Apply the block access list of a block from Glamsterdam to the state before the block."
 
 #define DOC_genesis_block \
   "The genesis block at a fork, in RLP form."

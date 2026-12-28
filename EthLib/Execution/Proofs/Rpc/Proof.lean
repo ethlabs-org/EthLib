@@ -27,7 +27,7 @@ namespace EthLib.Execution.Rpc
 
 open EthLib.Base
 open EthLib.Serialization.JsonRpc
-open EthLib.Execution.State (AccountProof StorageKey StorageProof State StorageMap EMPTY_ACCOUNT)
+open EthLib.Execution.State (AccountProof StorageKey StorageProof State EMPTY_ACCOUNT getD_storage)
 open EthLib.Cryptography.Hash (IsCollision)
 open EthLib.Cryptography.Hash.Keccak (keccak256)
 
@@ -203,13 +203,6 @@ theorem accountProofOfJson_unknown_key {kvs : Std.TreeMap.Raw String Lean.Json c
   intro hp
   simp [accountProofOfJson, he, bind, Except.bind] at hp
 
-/-- The word of the storage map that the state gives is the word that the proof reads. -/
-private theorem getD_storage (state : State) (a : Address) (key : Bytes32) :
-    (state.storage.getD a ∅).getD key 0 = state.getStorage a key := by
-  unfold State.getStorage StorageMap.slot
-  rw [Std.ExtTreeMap.getD_eq_getD_getElem?, Std.ExtTreeMap.getD_eq_getD_getElem?]
-  cases state.storage[a]? <;> simp
-
 /-- The fields of a built answer: the address, the account fields and the keys in order. -/
 private theorem ofState_spec {hash : ByteArray → Hash32} {state : State} {a : Address}
     -- Take the requested keys and the answer.
@@ -344,13 +337,30 @@ theorem accountProof_tooManyKeys {v : ChainView} {a : Address} {keys : List Stor
       .error (RpcError.invalidParams s!"storage keys: more than {maxProofKeys}") := by
   simp [accountProof, h]
 
-/-- A request with at most 1024 storage keys is served at its block, as the method requires. -/
+/-- A request with at most 1024 storage keys proceeds to block resolution. -/
 theorem accountProof_of_le {v : ChainView} {a : Address} {keys : List StorageKey}
     (p : BlockParam) (h : keys.length ≤ 1024) :
     v.accountProof a keys p = v.ofBlock p fun r =>
       (AccountProof.ofState keccak256 r.postState a keys).mapError fun _ =>
         internalError.toRpcError (some "proof: the state has no proof") := by
   simp [accountProof, maxProofKeys, Nat.not_lt.mpr h]
+
+/-- A resolved block gives an answer for up to 1024 storage keys, including duplicates.
+
+EthLib sets its limit at the minimum that the [method][method] requires.
+
+[method]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/eth/state.yaml#L165-L180 -/
+theorem accountProof_exists_ok {v : ChainView} {p : BlockParam} {r : BlockRecord}
+    (a : Address) {keys : List StorageKey}
+    -- The block parameter resolves to the block `r`.
+    (hres : v.resolve p = .ok (some r))
+    -- The request has at most 1024 storage keys.
+    (hle : keys.length ≤ 1024) :
+    -- The node gives an answer.
+    ∃ answer, v.accountProof a keys p = .ok answer := by
+  obtain ⟨answer, made⟩ := AccountProof.ofState_exists_ok keccak256 r.postState a keys
+  simp only [accountProof_of_le p hle]
+  exact ⟨answer, ofBlock_eq_ok.mpr ⟨r, hres, by rw [made]; rfl⟩⟩
 
 /-- When the proof query answers, it agrees with the account queries of the same block. -/
 theorem accountProof_agree {v : ChainView} {a : Address} {keys : List StorageKey}

@@ -219,10 +219,8 @@ private theorem Run.keeps_recent_root {x y : ForkedBeaconState preset}
 private theorem Run.counted_previous {first last : ForkedBeaconState preset}
     -- The seed lookahead leaves room in the buffer of RANDAO mixes.
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    -- The run stays on one fork.
-    (run : Run config checks first last) (same : last.fork = first.fork)
-    -- That fork has participation flags.
-    (altair : .altair ≤ last.fork)
+    -- The run starts at Altair or later.
+    (run : Run config checks first last) (altair : .altair ≤ first.fork)
     -- The target is one epoch back.
     {epoch : Epoch} (next : (getCurrentEpoch last.state).toNat = epoch.toNat + 1)
     -- The last state reads its root.
@@ -249,14 +247,15 @@ private theorem Run.counted_previous {first last : ForkedBeaconState preset}
     intro eq
     rw [eq] at next
     omega
+  have late : .altair ≤ last.fork := Nat.le_trans altair (fork_le_of_chainSteps run.chainSteps)
   obtain ⟨targets, targetsOk, kept⟩ := bind_ok_iff.mp computed
-  have readFlags : getUnslashedParticipatingIndices last.state altair TIMELY_TARGET_FLAG_INDEX
+  have readFlags : getUnslashedParticipatingIndices last.state late TIMELY_TARGET_FLAG_INDEX
       (getPreviousEpoch last.state) = .ok targets := by
     unfold targetIndices at targetsOk
-    rw [dite_eq_left altair] at targetsOk
+    rw [dite_eq_left late] at targetsOk
     exact liftAccessor_ok.mp targetsOk
   intro voter member
-  have flagged := run.hasTargetFlag_of_included apart same altair next.le read
+  have flagged := run.hasTargetFlag_of_included apart altair next.le read
     (included voter member)
   rw [beq_eq_false_iff_ne.mpr differ] at flagged
   obtain ⟨flags, found, set⟩ := flagged
@@ -277,7 +276,7 @@ private theorem Run.counted_previous {first last : ForkedBeaconState preset}
     exact List.mem_toFinset.mpr (List.mem_filter.mpr ⟨member, by simpa using weighed⟩)
   · simp only [pq, ↓reduceDIte, pure, Except.pure, Except.ok.injEq] at kept
     subst indices
-    exact List.mem_toFinset.mpr (listed (run.targetFlag_of_included apart same altair
+    exact List.mem_toFinset.mpr (listed (run.targetFlag_of_included apart altair
       (Nat.lt_of_not_le pq) next.le read (included voter member)).1)
 
 open scoped Classical in
@@ -376,8 +375,6 @@ theorem Run.finalized_of_delayed_included
     (thirdSame : getCurrentEpoch thirdFirst.state = getCurrentEpoch third.state)
     -- It ends at the last slot of that epoch.
     (thirdSlot : (third.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0)
-    -- The two runs in which the second votes can arrive stay on one fork.
-    (sameFork : third.fork = midFirst.fork)
     {nextVoters : Finset ValidatorIndex}
     -- For each voter, a block in either epoch includes a vote for the second checkpoint.
     (delayed : ∀ v ∈ nextVoters, ((middle.snoc (.slot midStep)).append tail).IncludesTargetVote
@@ -435,8 +432,9 @@ theorem Run.finalized_of_delayed_included
   -- At the third step the second votes are previous votes, with the same target root.
   obtain ⟨writes, justified, indices, total, previous, current, -, weighed, targetOk, totalOk,
     balanceOk, test, -, -, -, finalized⟩ := weighing_step thirdStep thirdSlot thirdLate thirdAltair
-  have counted := ((middle.snoc (.slot midStep)).append tail).counted_previous apart sameFork
-    thirdAltair finalEpoch (toThird.keeps_recent_root window finalEpoch.le nextRootOk)
+  have startAltair := Nat.le_trans altair (ChainStep.slot advanced).fork_le
+  have counted := ((middle.snoc (.slot midStep)).append tail).counted_previous apart
+    startAltair finalEpoch (toThird.keeps_recent_root window finalEpoch.le nextRootOk)
     delayed clean nextCore targetOk
   have passed : 2 * total.toNat ≤ 3 * previous.toNat := by
     have more := stake_mono (w := fun index => balanceAt third.state index.toNat) counted

@@ -1089,7 +1089,7 @@ private theorem fixedZ_processParentExecutionPayload {gloas : .glamsterdam ≤ f
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
     (BalanceDown index state after ∧ BlockFixed state after) ∧ ScoreZero state after := by
   suffices kept : DownZ index state after from ⟨⟨kept.1, kept.2.1⟩, kept.2.2⟩
-  rcases processParentExecutionPayload_cases computed with rfl | applied
+  rcases processParentExecutionPayload_eq_or_applied computed with rfl | applied
   · exact DownZ.refl _ _
   obtain ⟨settled, requested, _, settledOk, ran, _, rfl⟩ :=
     applyParentExecutionPayload_writes applied

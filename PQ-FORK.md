@@ -449,7 +449,7 @@ This covers `Store.not_mem_iff_mem_getCommitteesBetweenSlots_of_active`, its `_o
 From PQ the committees of a slot come from the state of that slot's shuffling source, not from the head state.
 Forms of them hold from PQ for a store built from its anchor.
 They fail for an arbitrary store, which does not tie those states to the head.
-The library does not state those forms yet.
+`TargetCountPq.lean`, in `Proofs/ForkChoice/FastConfirmation`, states them, with the suffix `_of_pq`.
 
 ### The two target-count producers stop before PQ
 
@@ -457,7 +457,7 @@ The library does not state those forms yet.
 From PQ `TargetCountBounds` counts the voters of the core alone, against the core total.
 The orbit's stake can then meet the premise while the core falls short, so both fail even when every validator is honest.
 They hold from PQ once their bounds count the core.
-The library does not state those forms yet.
+`TargetCountBounds.of_remaining_core` and `TargetCountBounds.of_committees_to_come_core`, in `TargetCountPq.lean`, state those forms.
 
 ### The pin from a setting stops before Izar
 
@@ -466,6 +466,58 @@ A changed form holds from PQ, proved outside the library with the standard axiom
 It takes a scheduled configuration, an anchor epoch after `IZAR_FORK_EPOCH` and `RegistrationsPossessed`.
 Its conclusion gains two alternatives, `PinSlashOverAt` and `LegacyKeyCollision`.
 Whether the present statement is false from PQ is not settled.
+
+### The builder registry theorems stop before Izar
+
+This covers the step and chain theorems of `Proofs/Transition/BuilderRegistry.lean`, among them `builder_kept_or_replaced_of_chainSteps`, and what they rest on in `BuilderRequests.lean`.
+It also covers the two theorems of `WithdrawalRun.lean` on the sweep of builders inside a block.
+
+They describe a builder deposit as a top-up, or as a new builder whose deposit signature passes the check.
+From Izar a new builder needs no signature, and one with a BLS key starts to exit at once.
+So the description fails on purpose.
+That a builder keeps its payout address is not refuted for Izar, and the library does not state it yet.
+
+### Two leak theorems on newly slashed stake stop before Izar
+
+`finalized_of_leakRun_included_of_newlySlashedStake` and `finalized_of_leakRun_included_of_slashingNames` (`Proofs/LeakFinality.lean`) count the stake of the active validators.
+From Izar only the core justifies.
+`finalized_of_leakRun_included_pq` is the Izar theorem on finality after a leak, and it does not charge newly slashed stake.
+`newlySlashedStake_le_card_named` (`Proofs/StakeMovement.lean`) stops there too.
+
+### Finality from late covered votes stops before Izar
+
+`VoteCoverage.finalized_of_delayed_votes` and `AnchoredRun.included_append` (`Proofs/VoteInclusion.lean`) rest on honest aggregators, which Izar does not have.
+`Run.finalized_of_delayed_included` covers votes that arrive one epoch late at Izar, from their inclusion.
+
+### Accountable safety on a recorded fork stops before Izar
+
+`accountable_safety_slack_of_forked_runs_recorded` (`Proofs/DirectSafety/RecordedOrder.lean`) asks that both branches end before Izar, like the two theorems that it joins.
+The limit comes from the FFG weight bridge above.
+
+### An included vote shows an active voter only before Izar
+
+`Run.targetFlag_of_included` (`Proofs/Transition/IncludedJustification.lean`) also states that the voter is active in the target epoch at the end.
+The Izar upgrade can end the activity of a validator, so this part stops before PQ.
+`Run.hasTargetFlag_of_included` gives the flag alone at every fork from Altair.
+
+### Theorems on duties that Izar removes stop before Izar
+
+Izar has no sync committee, no aggregators and no voluntary exits in blocks, and a leanXMSS key signs a payload vote.
+So these theorems end at Heze on purpose:
+
+- `Run.computeSubnetsForSyncCommittee_eq` and `Run.syncCommitteeAtSlot_map_pubkeys` (`Proofs/HonestSyncCommittee.lean`) ask that the run ends before Izar.
+  The gossip theorems on sync messages and contributions that read them keep their statements, since their common state holds a sync committee.
+- `Run.nextSyncCommittee_eq_of_same_period` (`Proofs/Transition/SyncCommitteeProvenance.lean`) asks that both states are before Izar.
+- `Store.ForwardReachableWith.processAttestation_onChainAggregate_of_gossip` (`Proofs/OnChainAggregateAcrossStores.lean`) covers Electra to Heze.
+- `processVoluntaryExit_ok_iff_of_signVoluntaryExit` (`Proofs/KeymanagerApi/VoluntaryExitLater.lean`) asks that the block is before Izar.
+  From Heze a block carries no deposits either, so the premise on the deposits of the block covers the forks before Heze.
+- `Store.ForwardReachableWith.onPayloadAttestationMessage_of_getPtcAssignment_of_dependentRoot` (`Proofs/HonestPtcSeat.lean`) covers Gloas to Heze, where a BLS key signs the message.
+  `Store.ForwardReachableWith.getPtc_of_dependentRoot` (`Proofs/ForkChoice/DependentRoot.lean`), which gives the committee, also holds at Izar.
+
+### A validator keeps its key only on one side of the upgrade
+
+`getValidator_pubkey_of_chainSteps` (`Proofs/Transition/ValidatorKeys.lean`) asks that the chain does not cross into Izar (`IzarUncrossed`).
+The upgrade replaces each BLS key by a leanXMSS key.
 
 ## Theorems extended to Izar
 
@@ -599,6 +651,38 @@ For a self-build the signer is the proposer of the latest block, and otherwise i
 For the real signature checks `.bls`, `verifyExecutionPayloadEnvelopeSignature_of_sign` gives the premise before Izar, and `verifyExecutionPayloadEnvelopeSignature_of_xmssSign` gives it from Izar.
 The block may have been processed with other checks, as before.
 So the old statement follows from the new one, with the first of these theorems.
+
+### A withheld payload is not paid by either route
+
+`Execution.paymentNotReleased_of_withheld` (`Proofs/ForkChoice/BuilderWithhold.lean`) holds at every fork from Gloas, on a run within one fork.
+From Izar it takes the premise `ring`: no epoch transition of the run writes over the attesting set of the slot's epoch.
+The committees of the slot are read at the end of the run, and Izar draws them from that set.
+`RingApart.of_window` gives the premise when the seed lookahead is one epoch and the ring holds three attesting sets, as on mainnet and minimal.
+The run starts in the epoch of the slot and ends in the next one, so its bounds on the epochs hold.
+
+### A timely payload stays when the next proposer is dishonest
+
+`ProposalAt.payload_included_of_next_slot_votes` (`Proofs/ForkChoice/BuilderRevealNextSlot.lean`) holds at every fork from Gloas.
+As in `ProposalAt.extendsPayload_of_skipped_slots`, two conditions apply from Izar.
+The premise `votes` also asks, for each voter, that both payload votes in its store clear the proposer boost share of the seats, as the Izar rule asks.
+The premise `upgraded` asks that the slot between the block and the proposal is not before the upgrade.
+The premise `active` asks for voters of fork choice (`Store.forkVoters`), from Izar the unslashed members of the core.
+
+### Honest votes keep a block on later honest heads
+
+`honestHeadsCover_of_votes`, `ProposalAt.payload_included_of_votes` (`Proofs/ForkChoice/HeadsFromVotes.lean`) and `isAncestor_on_honest_heads_of_votes` (`Proofs/ForkChoice/BuilderReveal.lean`) hold at every fork from Gloas.
+The rule moves at Izar, and the property holds.
+From `.pq` the supporters are unslashed members of the core (`Store.forkVoters`), and the receiver reads its justified state through `Store.getCheckpointState`.
+
+At the tag `.pq` they take one more premise, `upgraded`: the block is not from before the upgrade.
+From `.pq` the fork choice refuses a vote whose target epoch is before `IZAR_FORK_EPOCH` (`validateOnAttestation`), since no later block can include it.
+`ProposalAt.payload_included_of_votes` also asks that both payload votes clear the proposer boost share, as the rule for the full node does from Izar.
+
+### The aggregation subnets of attester duties
+
+`aggregationSubnets_of_attesterDuties` (`Proofs/BeaconApi/Preparation.lean`) covers Izar, where all attestations go to one subnet.
+When the duty epoch is before PQ, it takes the premises of `BeaconCommitteeSubscription.subnet_of_attesterDuties` above and asks that the configuration has a subnet.
+From PQ it needs none of them: with one subnet, the committee count of the head state does not change the answer.
 
 ### Finality resumes after a leak
 
@@ -11927,7 +12011,7 @@ The two theorems fail for different reasons (a cross-family reviewer).
 `parentRequestsRoot_of_not_before`: for a Heze parent before PQ, one preregistration makes `parentRequestsRoot` return `tooManyOperations 1 0`, where the old equation gives the full request hash (`Transition/ParentPayload.lean:231–244`).
 `applyParentExecutionPayload_ok`: a successful application with one fresh valid preregistration grows the preregistration array from 0 to 1, which the old reconstruction leaves empty (`Transition/PqRegistrations.lean:91–103`).
 A failing root check is no witness for the second, which assumes a successful application.
-`parentRequestsRoot_of_pq` describes the PQ root, `processParentExecutionPayload_cases` separates no change from successful application, and `applyParentExecutionPayload_writes` identifies the writes after settlement and requests.
+`parentRequestsRoot_of_pq` describes the PQ root, `processParentExecutionPayload_eq_or_applied` separates no change from successful application, and `applyParentExecutionPayload_writes` identifies the writes after settlement and requests.
 The hash and availability projections remain fork-general.
 
 At `d6fe940ab` with `ca846275d`, the full `RegistryWrites` module passes `--wfail`.
