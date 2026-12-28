@@ -859,12 +859,13 @@ public theorem mem_window_of_near_vote {store : Store preset fork} {v : Validato
     (reached : Store.ForwardReachableWith config checks anchorState anchorBlock store)
     -- The anchor block is at or before the slot of the anchor state.
     (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
-    -- The minimum seed lookahead is at least one epoch.
-    (minLookahead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
-    -- The maximum seed lookahead is at least one epoch.
-    (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
-    -- The ring of RANDAO mixes holds more than the minimum seed lookahead plus three epochs.
-    (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 3 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    -- Before PQ each seed lookahead is at least one epoch.
+    (minLookahead : fork < .pq → 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
+    -- From Izar the ring window gives this lower bound.
+    (maxLookahead : fork < .pq → 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- From PQ the shuffling source needs only one extra epoch of mixes.
+    (ring : preset.MIN_SEED_LOOKAHEAD.toNat + (if .pq ≤ fork then 1 else 3) <
+      preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     {head : ForkChoiceNode} {headState : BeaconState preset fork} {parentRoot : Root}
     {parent : BeaconBlock preset fork} {current first finish : Slot} {epoch : Epoch}
     {members : Std.TreeSet ValidatorIndex} {attestation : Attestation preset fork}
@@ -926,15 +927,17 @@ public theorem mem_window_of_near_vote {store : Store preset fork} {v : Validato
       Store.getSlotCommittee_ok_of_getCommitteesBetweenSlots window low high
     obtain ⟨shuffled, sourceOk, -⟩ := Store.exists_slotShufflingSource_of_getSlotCommittee pq slotOk
     obtain ⟨kept, count⟩ := reached.committeesKept_of_slotShufflingSource_of_voteOrigin anchorSlot
-      (ringWindow pq) maxLookahead (by omega) parentFound descends origin
+      (ringWindow pq) (Nat.le_trans (Nat.le_add_left 1 _) (ringWindow pq).seedRoom)
+      (by rwa [ite_eq_left pq] at ring) parentFound descends origin
       (voted := ⟨attestation.data.beaconBlockRoot, .pending⟩) rfl voteDescends
       (origin.targetEpoch ▸ near) stored sourceOk
     exact Store.mem_getCommitteesBetweenSlots_of_pq pq window low high sourceOk (count ▸ below)
       ((kept _ _ rfl).trans committeeOk) member
   have before := Nat.lt_of_not_le pq
   -- The target is at most one epoch after the ancestor, so the two states agree on its committees.
-  obtain ⟨kept, count⟩ := reached.committeesKept_of_voteOrigin anchorSlot minLookahead
-    maxLookahead (by omega) parentFound descends origin
+  rw [ite_eq_right pq] at ring
+  obtain ⟨kept, count⟩ := reached.committeesKept_of_voteOrigin anchorSlot (minLookahead before)
+    (maxLookahead before) (by omega) parentFound descends origin
     (voted := ⟨attestation.data.beaconBlockRoot, .pending⟩) rfl voteDescends
     (origin.targetEpoch ▸ near) stored (Store.blockState_ok_iff.mp headFound) (by omega)
     (fun pq => absurd pq (Nat.not_le_of_lt before))
@@ -1373,7 +1376,8 @@ public theorem Execution.votersInHeadWindow_of_newlyActive {anchor : Store prese
   obtain ⟨headState, headFound⟩ := headState_of_descends reached parentFound descends
   by_cases near : attestation.data.target.epoch.toNat ≤
       (computeEpochAtSlot preset parent.slot).toNat + 1
-  · exact mem_window_of_near_vote reached anchorSlot minLookahead maxLookahead ring headFound
+  · exact mem_window_of_near_vote reached anchorSlot (fun _ => minLookahead) (fun _ => maxLookahead)
+      (by split <;> omega) headFound
       parentFound descends slotRead epochRead horizon firstOk window origin voteDescends low high
       near ringWindow
   -- The target is the current epoch, two epochs after the ancestor.

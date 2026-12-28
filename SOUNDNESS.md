@@ -16011,8 +16011,9 @@ In that last use, a set `adverse` takes the place of `astray`.
 It must contain each counted honest validator outside the selected voters whose latest vote is for the empty node or a node below it.
 
 Slot 101 must be in the epoch of the base or in the next epoch.
-Both seed lookaheads must be at least one epoch, and the buffer of RANDAO mixes must hold more than `MIN_SEED_LOOKAHEAD + 3` epochs.
+Before Izar both seed lookaheads must be at least one epoch, and the buffer of RANDAO mixes must hold more than `MIN_SEED_LOOKAHEAD + 3` epochs.
 From Izar the minimum seed lookahead must be exactly one epoch, the maximum must be longer, and the state must hold three attesting sets (`RingWindow`).
+The buffer then needs more than `MIN_SEED_LOOKAHEAD + 1` epochs.
 Mainnet and minimal meet this: both have seed lookaheads of one and four epochs, and the buffer holds 65,536 epochs on mainnet and 64 on minimal (`MIN_SEED_LOOKAHEAD`, `MAX_SEED_LOOKAHEAD` and `EPOCHS_PER_HISTORICAL_VECTOR` in the phase0 presets of the consensus specs, [mainnet](https://github.com/ethereum/consensus-specs/blob/dbc6c68e3607c217009fcec8ef56db3461978ff7/presets/mainnet/phase0.yaml) and [minimal](https://github.com/ethereum/consensus-specs/blob/dbc6c68e3607c217009fcec8ef56db3461978ff7/presets/minimal/phase0.yaml)).
 Each position of the registry in the justified state must fit a 64-bit index.
 The payload committee votes stay a premise.

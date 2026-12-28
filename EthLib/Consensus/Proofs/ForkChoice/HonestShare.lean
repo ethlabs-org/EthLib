@@ -156,12 +156,12 @@ variable {anchor : Store preset fork}
   (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
   -- The fork is Gloas or later.
   (gloas : .glamsterdam ≤ fork)
-  -- The minimum seed lookahead is at least one epoch.
-  (minLookahead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
-  -- The maximum seed lookahead is at least one epoch.
-  (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
-  -- The buffer of RANDAO mixes holds more than the minimum seed lookahead plus three epochs.
-  (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 3 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+  -- Before PQ each seed lookahead is at least one epoch.
+  (minLookahead : fork < .pq → 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
+  (maxLookahead : fork < .pq → 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+  -- From PQ the shuffling source needs only one extra epoch of mixes.
+  (ring : preset.MIN_SEED_LOOKAHEAD.toNat + (if .pq ≤ fork then 1 else 3) <
+    preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
   -- From PQ the preset has the ring window (`RingWindow.mainnet`, `RingWindow.minimal`).
   (ringWindow : .pq ≤ fork → RingWindow preset)
 
@@ -378,7 +378,7 @@ theorem ProposalAt.payload_included_of_committees
         -- More than half voted that the data was available.
         (s.payloadDataAvailabilityVote gloas)[root]? = some av ∧
         av.size / 2 < av.toList.countP (· == some true) ∧
-        -- From PQ, both votes also clear the proposer boost share of the seats.
+        -- From PQ, each yes-minus-no lead must exceed the proposer boost share of seats.
         (.pq ≤ fork → hasPayloadVoteMargin config tv = true ∧
           hasPayloadVoteMargin config av = true))
     -- In the proposer's store, the voters of both slots carry the block.
