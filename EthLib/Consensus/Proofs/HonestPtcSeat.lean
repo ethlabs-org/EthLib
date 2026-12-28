@@ -271,6 +271,47 @@ theorem onPayloadAttestationMessage_of_getPtcAssignment_of_dutySigned_xmss {conf
   exact (payloadSignature_eq (SigningContextKept.of_chainSteps toBlock)
     (SigningContextKept.of_chainSteps toDuty)).trans signed
 
+-- The dependent root fixes the seat and the anchor fixes the signing context.
+private theorem Store.ForwardReachableWith.seatAndContext
+    {config : Config} {checks : SignatureChecks} {anchorState : BeaconState preset fork}
+    {anchorBlock : BeaconBlock preset fork} {store : Store preset fork}
+    (reached : Store.ForwardReachableWith config checks anchorState anchorBlock store)
+    (anchorSlot : anchorBlock.slot ≤ anchorState.slot) {gloas : .glamsterdam ≤ fork}
+    {dutyRoot dependent : Root} {dutyHeld duty state : BeaconState preset fork} {epoch : Epoch}
+    {dutySlot : Slot} {message : PayloadAttestationMessage fork}
+    (dutyDependent : store.getShufflingDependentRoot dutyRoot epoch = .ok dependent)
+    (blockDependent : store.getShufflingDependentRoot message.data.beaconBlockRoot epoch =
+      .ok dependent)
+    (dutyFound : store.blockStates[dutyRoot]? = some dutyHeld)
+    (dutyRun : lookaheadState config checks dutyHeld dutySlot = .ok duty)
+    (assigned : getPtcAssignment config duty gloas epoch message.validatorIndex =
+      .ok (some message.data.slot))
+    (known : store.blockStates[message.data.beaconBlockRoot]? = some state)
+    (atSlot : message.data.slot = state.slot) :
+    ∃ ptc, getPtc config state gloas message.data.slot = .ok ptc ∧
+      message.validatorIndex ∈ ptc.toList ∧ SigningContextKept anchorState state ∧
+      SigningContextKept anchorState duty := by
+  obtain ⟨rfl, ⟨ptc, dutyRead, member⟩, -⟩ := getPtcAssignment_sound assigned
+  -- The block is at the slot of the message, so no empty slot runs after it.
+  have blockRun : lookaheadState config checks state state.slot = .ok state :=
+    lookaheadState_eq_ok_iff.mpr (.inr ⟨UInt64.le_refl _, rfl⟩)
+  have blockEpoch : getCurrentEpoch state = computeEpochAtSlot preset message.data.slot := by
+    rw [atSlot]
+    rfl
+  have ptcOk := reached.getPtc_of_dependentRoot anchorSlot dutyDependent blockDependent dutyFound
+    known dutyRun blockRun dutyRead (by rw [blockEpoch]; omega) (by rw [blockEpoch]; omega)
+  -- Each block state keeps the signing context of its parent.
+  have context : ∀ {root : Root} {held : BeaconState preset fork},
+      store.blockStates[root]? = some held → SigningContextKept anchorState held := fun stored =>
+    reached.reachable.blockState_induction reached.reachable.blockStatesFromParents
+      (fun _ held => SigningContextKept anchorState held) (fun _ _ => .refl _)
+      (fun _ _ _ _ _ _ _ _ _ _ _ _ _ moved parent =>
+        parent.trans (signingContextKept_stateTransition moved)) stored
+  refine ⟨ptc, ptcOk, member, context known, ?_⟩
+  rcases lookaheadState_eq_ok_iff.mp dutyRun with ⟨-, slotsOk⟩ | ⟨-, rfl⟩
+  · exact (context dutyFound).trans (signingContextKept_processSlots slotsOk)
+  · exact context dutyFound
+
 /-- From Gloas to Heze, a member's message for another branch passes the handler's checks.
 
 Both branches are at one fork.
@@ -328,31 +369,11 @@ theorem Store.ForwardReachableWith.onPayloadAttestationMessage_of_getPtcAssignme
       store.onPayloadAttestationMessage config .bls gloas
           { message with signature := fun _ => signature } false =
         store.recordPtcVotes gloas message.data (ptcPositions ptc message.validatorIndex) := by
-  obtain ⟨rfl, ⟨ptc, dutyRead, member⟩, -⟩ := getPtcAssignment_sound assigned
-  -- The block is at the slot of the message, so no empty slot runs after it.
-  have blockRun : lookaheadState config checks state state.slot = .ok state :=
-    lookaheadState_eq_ok_iff.mpr (.inr ⟨UInt64.le_refl _, rfl⟩)
-  have blockEpoch : getCurrentEpoch state = computeEpochAtSlot preset message.data.slot := by
-    rw [atSlot]
-    rfl
-  -- The dependent root gives both states one committee for the slot.
-  have ptcOk := reached.getPtc_of_dependentRoot anchorSlot dutyDependent blockDependent dutyFound
-    known dutyRun blockRun dutyRead (by rw [blockEpoch]; omega) (by rw [blockEpoch]; omega)
+  obtain ⟨ptc, ptcOk, member, blockContext, dutyContext⟩ := reached.seatAndContext anchorSlot
+    dutyDependent blockDependent dutyFound dutyRun assigned known atSlot
   refine ⟨ptc, ptcOk, ?_⟩
   refine onPayloadAttestationMessage_getPayloadAttestationMessageSignature before
     known atSlot ptcOk member ?_ found keyed current
-  -- Every state of the store keeps the fork versions and the genesis validators root of the anchor.
-  have context : ∀ {root : Root} {held : BeaconState preset fork},
-      store.blockStates[root]? = some held → SigningContextKept anchorState held := fun stored =>
-    reached.reachable.blockState_induction reached.reachable.blockStatesFromParents
-      (fun _ held => SigningContextKept anchorState held) (fun _ _ => .refl _)
-      (fun _ _ _ _ _ _ _ _ _ _ _ _ _ moved parent =>
-        parent.trans (signingContextKept_stateTransition moved)) stored
-  have blockContext := context known
-  have dutyContext : SigningContextKept anchorState duty := by
-    rcases lookaheadState_eq_ok_iff.mp dutyRun with ⟨-, slotsOk⟩ | ⟨-, rfl⟩
-    · exact (context dutyFound).trans (signingContextKept_processSlots slotsOk)
-    · exact context dutyFound
   -- So the signature is the one under the state of the block.
   unfold getPayloadAttestationMessageSignature at signed ⊢
   have beforeIzar : ¬.izar ≤ fork := Nat.not_le_of_lt before
@@ -361,6 +382,29 @@ theorem Store.ForwardReachableWith.onPayloadAttestationMessage_of_getPtcAssignme
     (by rw [blockContext.forkVersions, dutyContext.forkVersions])
     (blockContext.genesisValidatorsRoot.trans dutyContext.genesisValidatorsRoot.symm)]
   exact signed
+
+-- A reachable store has room for every seat, including repeated seats of one validator.
+private theorem Store.Reachable.recordAssignedVotes
+    {config : Config} {anchorState : BeaconState preset fork}
+    {anchorBlock : BeaconBlock preset fork} {store : Store preset fork}
+    (reached : Store.Reachable config anchorState anchorBlock store)
+    {message : PayloadAttestationMessage fork} {state : BeaconState preset fork}
+    (known : store.blockStates[message.data.beaconBlockRoot]? = some state)
+    (gloas : .glamsterdam ≤ fork) (ptc : PayloadTimelinessCommittee preset fork) :
+    ∃ after, store.recordPtcVotes gloas message.data
+      (ptcPositions ptc message.validatorIndex) = .ok after := by
+  obtain ⟨block, held⟩ := reached.known_of_blockState known
+  have contained : store.blocks.contains message.data.beaconBlockRoot := by
+    simp [Std.TreeMap.contains_eq_isSome_getElem?, held]
+  obtain ⟨⟨timeliness, timelinessFound, timelinessSize⟩, availability, availabilityFound,
+    availabilitySize⟩ := reached.ptcVotes_size contained gloas
+  obtain ⟨_, _, set⟩ := setPtcVotes_ok_of_inside (timeliness := timeliness)
+    (availability := availability) (positions := ptcPositions ptc message.validatorIndex)
+    message.data.payloadPresent message.data.blobDataAvailable
+    fun position _ => ⟨position.isLt.trans_eq timelinessSize.symm,
+      position.isLt.trans_eq availabilitySize.symm⟩
+  simp [Store.recordPtcVotes, ptcVotes, timelinessFound, availabilityFound, set, bind,
+    Except.bind, pure, Except.pure]
 
 /-- From Gloas to Heze, within one fork, the handler accepts a member's message for another branch.
 
@@ -421,21 +465,44 @@ theorem Store.ForwardReachableWith.onPayloadAttestationMessage_of_getPtcAssignme
   obtain ⟨ptc, ptcOk, reduced⟩ := reached.onPayloadAttestationMessage_of_getPtcAssignment
     anchorSlot (gloas := gloas) before dutyDependent blockDependent dutyFound dutyRun assigned
     known atSlot signed found keyed current
-  -- The store holds both kinds of votes for the block, one for each seat, so recording succeeds.
-  obtain ⟨block, held⟩ := reached.reachable.known_of_blockState known
-  have contained : store.blocks.contains message.data.beaconBlockRoot := by
-    simp [Std.TreeMap.contains_eq_isSome_getElem?, held]
-  obtain ⟨⟨timeliness, timelinessFound, timelinessSize⟩, availability, availabilityFound,
-    availabilitySize⟩ := reached.reachable.ptcVotes_size contained gloas
-  obtain ⟨_, _, set⟩ := setPtcVotes_ok_of_inside (timeliness := timeliness)
-    (availability := availability) (positions := ptcPositions ptc message.validatorIndex)
-    message.data.payloadPresent message.data.blobDataAvailable
-    fun position _ => ⟨position.isLt.trans_eq timelinessSize.symm,
-      position.isLt.trans_eq availabilitySize.symm⟩
-  obtain ⟨after, recorded⟩ : ∃ after, store.recordPtcVotes gloas message.data
-      (ptcPositions ptc message.validatorIndex) = .ok after := by
-    simp [Store.recordPtcVotes, ptcVotes, timelinessFound, availabilityFound, set, bind,
-      Except.bind, pure, Except.pure]
+  obtain ⟨after, recorded⟩ := reached.reachable.recordAssignedVotes known gloas ptc
   exact ⟨ptc, after, ptcOk, recorded, reduced.trans recorded⟩
+
+/-- From Izar, a reachable store accepts a duty signature for another branch at the same fork.
+
+The two blocks must have the same shuffling dependent root for the duty epoch. -/
+theorem Store.ForwardReachableWith.onPayloadAttestationMessage_of_getPtcAssignment_of_dependentRoot_xmss
+    {config : Config} {checks : SignatureChecks} {anchorState : BeaconState preset fork}
+    {anchorBlock : BeaconBlock preset fork} {store : Store preset fork}
+    (reached : Store.ForwardReachableWith config checks anchorState anchorBlock store)
+    (anchorSlot : anchorBlock.slot ≤ anchorState.slot) (izar : .izar ≤ fork)
+    {dutyRoot dependent : Root} {dutyHeld duty state : BeaconState preset fork} {epoch : Epoch}
+    {dutySlot : Slot} {message : PayloadAttestationMessage fork}
+    {leaves : KeyLeaves} {privkey : Bytes32} {leafIndex : UInt64}
+    (dutyDependent : store.getShufflingDependentRoot dutyRoot epoch = .ok dependent)
+    (blockDependent : store.getShufflingDependentRoot message.data.beaconBlockRoot epoch =
+      .ok dependent)
+    (dutyFound : store.blockStates[dutyRoot]? = some dutyHeld)
+    (dutyRun : lookaheadState config checks dutyHeld dutySlot = .ok duty)
+    (assigned : getPtcAssignment config duty (Nat.le_trans (by decide) izar) epoch
+      message.validatorIndex = .ok (some message.data.slot))
+    (known : store.blockStates[message.data.beaconBlockRoot]? = some state)
+    (atSlot : message.data.slot = state.slot)
+    (signed : getPayloadAttestationMessageXmssSignature config duty izar message leaves
+      privkey leafIndex = .ok (message.xmssSignature izar))
+    {validator : Validator} (found : getValidator state message.validatorIndex = .ok validator)
+    (registered : bytesOfVector validator.xmssPubkey = encodePublicKey (publicKey privkey leaves))
+    (current : store.getCurrentSlot config = .ok message.data.slot) :
+    let gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) izar
+    ∃ ptc after, getPtc config state gloas message.data.slot = .ok ptc ∧
+      store.recordPtcVotes gloas message.data (ptcPositions ptc message.validatorIndex) =
+        .ok after ∧ store.onPayloadAttestationMessage config .bls gloas message false = .ok after := by
+  intro gloas
+  obtain ⟨ptc, ptcOk, member, blockContext, dutyContext⟩ := reached.seatAndContext anchorSlot
+    dutyDependent blockDependent dutyFound dutyRun assigned known atSlot
+  obtain ⟨after, recorded⟩ := reached.reachable.recordAssignedVotes known gloas ptc
+  refine ⟨ptc, after, ptcOk, recorded, Eq.trans ?_ recorded⟩
+  exact onPayloadAttestationMessage_getPayloadAttestationMessageXmssSignature izar known atSlot
+    ptcOk member ((payloadSignature_eq blockContext dutyContext).trans signed) found registered current
 
 end EthLib.Consensus
