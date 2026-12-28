@@ -9816,6 +9816,7 @@ touched pectra EthLib.Consensus.Store.validatePtcMessage
 touched fusaka EthLib.Consensus.Store.validatePtcMessage
 touched glamsterdam EthLib.Consensus.Store.validatePtcMessage
 touched hegota EthLib.Consensus.Store.validatePtcMessage
+touched pq EthLib.Consensus.Store.validatePtcMessage
 touched phase0 EthLib.Consensus.Store.validateTargetEpochAgainstCurrentTime
 touched altair EthLib.Consensus.Store.validateTargetEpochAgainstCurrentTime
 touched bellatrix EthLib.Consensus.Store.validateTargetEpochAgainstCurrentTime
@@ -13461,6 +13462,7 @@ touched pectra EthLib.Consensus.getSignedProposerPreferences
 touched fusaka EthLib.Consensus.getSignedProposerPreferences
 touched glamsterdam EthLib.Consensus.getSignedProposerPreferences
 touched hegota EthLib.Consensus.getSignedProposerPreferences
+touched pq EthLib.Consensus.getSignedProposerPreferencesXmss
 touched phase0 EthLib.Consensus.getSlotComponentDurationMs
 touched altair EthLib.Consensus.getSlotComponentDurationMs
 touched bellatrix EthLib.Consensus.getSlotComponentDurationMs
