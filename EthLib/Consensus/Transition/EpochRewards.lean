@@ -461,8 +461,6 @@ def applyAllDeltas (state : BeaconState preset fork) (deltas : RewardsAndPenalti
 
 /-- PQ `scale_orbit_deltas`, at spec 0272625d3.
 
-It is a WIP mirror of pq-fast/gloas-min-ring 0272625d3.
-
 It gives the deltas with those of the previous epoch's orbit scaled by its candidates over its size.
 
 Only unslashed members receive `floor(delta * C / K)` (1880af939, izar/beacon-chain.md:1986–1990).
@@ -506,8 +504,6 @@ def processRewardsAndPenalties (config : Config) (state : BeaconState preset for
     let flagDeltas ← (List.finRange PARTICIPATION_FLAG_WEIGHTS.length).mapM
       (getFlagIndexDeltas config state altair)
     -- From PQ each flag's deltas are scaled for the orbit.
-    --
-    -- WIP mirror of pq-fast/gloas-min-ring 0272625d3.
     let flagDeltas ← if pq : .pq ≤ fork then flagDeltas.mapM (scaleOrbitDeltas state pq)
       else pure flagDeltas
     let inactivityDeltas ← getInactivityPenaltyDeltas config state

@@ -7,11 +7,11 @@ import EthLib.Consensus.Proofs.Transition.DepartureQueue.PreElectra
 /-!
 # The exited accountable keys at weight 1 in the a priori bound at PQ
 
-Task 488 charges each exited accountable key three times its stake.
+The withdrawal window charges each exited accountable key three times its stake.
 
 In the a priori bound the left quorum state's departures and the exits share the window's churns.
 
-So the bookings pay twice and the key once (pq-orbit-swarm task 490).
+So the bookings pay twice and the key once.
 -/
 
 @[expose] public section
@@ -449,7 +449,7 @@ The exited keys' booked prices count once, with `x`'s carry, and the exits `x` q
 
 The bookings that the left quorum state's boundary charge spends add twice the one-epoch term.
 
-The fall to the exit prices counts three times, as in task 488.
+The fall to the exit prices counts three times, as in the withdrawal window.
 
 The charges are those of `accountable_share_direct_net`. -/
 theorem accountable_unwithdrawn_share_one_net {g x a b : ForkedBeaconState preset}

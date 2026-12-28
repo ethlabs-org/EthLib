@@ -14,7 +14,7 @@ import EthLib.Consensus.Proofs.Transition.AttestingSetsCounted
 
 From PQ the attesting-set update writes `core_entry_balance`.
 
-That is `compute_core_indices_and_update_churn`, at pq-orbit 5f07d0fe8.
+That is `compute_core_indices_and_update_churn`, at PQ draft 5f07d0fe8.
 
 It keeps the budget left only while an entrant waits, and that entrant's cost exceeds it.
 

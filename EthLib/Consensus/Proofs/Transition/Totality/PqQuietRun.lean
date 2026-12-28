@@ -23,7 +23,7 @@ That theorem still takes the draws and its other premises.
 
 `PqIssuanceFits` is not read: no orbit allowance is needed at such an end.
 
-pq-orbit-swarm task 413 records the route.
+The empty-slot proof records the route.
 -/
 
 @[expose] public section

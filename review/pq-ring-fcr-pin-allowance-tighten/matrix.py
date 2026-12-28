@@ -1,7 +1,7 @@
-"""Price task 322's bridge change and report task 324's separate branch weights."""
+"""Price the payment envelope's bridge change and report the reserve split's separate branch weights."""
 
 # `python3 matrix.py > matrix.md` writes the committed output.
-# On the capped ring of pq-orbit c49bb00df, at the sizes of pq-orbit fb56b74f1:
+# On the capped ring of PQ draft c49bb00df, at the sizes of PQ draft fb56b74f1:
 # `PIN_CAP=2048 PIN_CORE=7168 PIN_ORBIT=1024 python3 matrix.py > matrix_electra.md`.
 
 import importlib.util
@@ -70,13 +70,13 @@ def main():
     bridge_after = 5 * 8 * (1984 * model.GWEI + model.INC - 1)
     assert bridge_after - bridge_before == 31784 * model.GWEI - 40
     print("# Bridge allowance before and after\n")
-    print("Baseline: landed EthLib PR 77 on pq-ring 617e1012e53fe9b9484e8336f3c5c8a45eed3876.")
+    print("Baseline: EthLib PR 77 at 617e1012e53fe9b9484e8336f3c5c8a45eed3876.")
     print("Before/after changes only the bridge charge. Production branch weights are unchanged.")
-    print("Projected weights report task 324's separate A: 2 gain + 4 loss; B: 3 gain + 2 loss.")
+    print("Projected weights report the reserve split's separate A: 2 gain + 4 loss; B: 3 gain + 2 loss.")
     print("At depth 4 the maximum end counts are A=2, B=3; at depth 2 they are A=0, B=1.")
     print("The projected depth-4 total is 13 gain + 14 loss.")
     print("The projected depth-2 total is 3 gain + 2 loss.")
-    print("The projection fixes the original inputs, without task 324's orbit/pending changes.")
+    print("The projection fixes the original inputs, without the reserve split's orbit/pending changes.")
     print("Amounts are ETH, exact to the Gwei. Positive margins mean arithmetic confirmation only.")
     print("No due payments, above-band deficits or cohort members occur in the steady inputs.")
     print("Trace rows add eight 1984 ETH partials and zero deficits, not a priced reached state.")
@@ -165,7 +165,7 @@ def main():
             print(f"- {label}: {verdict}.")
         print("Non-partial repricing remains OPEN in BridgeFits.")
     print("These five registries do not establish a free-seat claim at mainnet registry size.")
-    print("Task 324's composition/activation analysis qualifies that claim separately.")
+    print("The reserve split's composition/activation analysis qualifies that claim separately.")
 
 
 if __name__ == "__main__":

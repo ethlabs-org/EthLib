@@ -16,7 +16,7 @@ import EthLib.Consensus.Proofs.Transition.AttestingSetsSized
 /-!
 # Proofs: the a priori price of the core balance charges from PQ
 
-pq-orbit-swarm task 459 prices the charges of task 381's `CoreBalanceLaw` over a window.
+The penalty bound prices the charges of `CoreBalanceLaw` over a window.
 
 This module holds the run-level bounds that the per-pass laws need along the window.
 
@@ -1532,7 +1532,7 @@ theorem attestations_rises_le_flags {f : Fork} (pq : .pq ≤ f) {checks : Signat
 
 /-! ## The rise charge, at the cap or below it
 
-`DirectSafety.riseChargesAt` (task 381) charges every key four terms.
+`DirectSafety.riseChargesAt` charges every key four terms.
 
 They are its credits, the window term, its opening surplus and its cap's rise.
 

@@ -15,7 +15,7 @@ From Izar a deposit amount is credited to a balance, or it is lost in one of fou
 
 (c) The upgrade removes a pending deposit that names an XMSS key for no validator.
 
-The spec is pq-orbit b4a00e5ab: `process_deposit_request` (pq/beacon-chain.md:2530–2556).
+The spec is PQ draft b4a00e5ab: `process_deposit_request` (pq/beacon-chain.md:2530–2556).
 
 It is also `apply_pending_deposit` (1963–1997) and `process_pending_deposits` (2004–2051).
 

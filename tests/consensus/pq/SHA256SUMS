@@ -1,8 +1,8 @@
 # Source: ethereum/consensus-specs, attesting set sizes at f01f20046ebee9803b9bdbbdb79b3b323854a358
 # Source: ethereum/consensus-specs, Izar reference tests at df787fc2e6dd3d4d7ee11612c9204b76f5da542f
 # Source: ethlabs-org/consensus-specs (Heze consolidation registrations) at 9950691c45feacf496351dd5f2710cb014d21669
-# Source: ethlabs-org/consensus-specs (Izar transitions) at 6490624dadf655cbf52ea87a17d33854e78152a8
-# Source: ethlabs-org/consensus-specs (Izar) at 8a27297a9e99b469517fc63fbffb38b3704ee0e1
+# Source: ethereum/consensus-specs (Izar transitions) at 6490624dadf655cbf52ea87a17d33854e78152a8
+# Source: ethereum/consensus-specs (Izar) at 8a27297a9e99b469517fc63fbffb38b3704ee0e1
 # Source: leanEthereum/leanVM (py-lean-pq 0.26.0) at 5693a0f899bf77f02e59c567e88c8ac22302555a
 d5de792b0be1b99138b361ec9540548a51ed875f62f84e53273ae835a3de5766  data_columns/mainnet/gossip_data_column_sidecar__valid/block_0x5eddfdeb2a4d6a753851b106d9975153892300a3a8161cfff54a3ecc6d7e0d61.ssz_snappy
 049d1a5cec938445cd98d6361be988e3a8a327ba21fd29e17af6f4e83cfb93a5  data_columns/mainnet/gossip_data_column_sidecar__valid/block_0xdc16230115b96c55a693111e800947f20c6d5ef95207dc7142e60406a3c3957c.ssz_snappy

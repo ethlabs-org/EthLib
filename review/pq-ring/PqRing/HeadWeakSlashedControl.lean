@@ -10,8 +10,6 @@ The store's boost root names no stored block, so `BoostEquivocatorsAgree` holds 
 
 This control separates `isHeadWeak` only, for the PQ-FORK section on the head's reads.
 
-It is written for pq-orbit-swarm task 427.
-
 Its state is on the minimal preset at PQ, at slot 0 of epoch 0.
 
 Its registry is one validator at the Electra cap, and that validator is slashed.

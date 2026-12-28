@@ -6,7 +6,7 @@ import KernelControls.StatePrinter
 /-!
 # The start state of the leaking-run witness
 
-The start state of the witness of `twoThirds_of_coreTarget_leakRun`, pq-orbit-swarm task 442.
+The start state of the witness of `twoThirds_of_coreTarget_leakRun`.
 
 `s0` is a constructed PQ state on the minimal preset, at slot 87, the last slot of epoch 10.
 

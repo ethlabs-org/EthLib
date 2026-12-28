@@ -3,7 +3,7 @@ import EthLib.Consensus.Transition.EpochUpdates
 /-!
 # The source state of the orbit-redraw control, and the draws of its ring
 
-This file holds the constructed state of `OrbitRedrawControl`, for pq-orbit-swarm task 355.
+This file holds the constructed state of `OrbitRedrawControl`.
 
 It checks that each set in the source's ring is the set that the orbit draw gives.
 
@@ -132,7 +132,7 @@ The core stays empty all the same: validator 1, the only candidate with no exit,
 
 Its 32 ETH exceeds the entry budget, which `entrant_unfunded` checks.
 
-From pq-orbit 5f07d0fe8 that budget is the exit churn, at least `MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA`.
+From PQ draft 5f07d0fe8 that budget is the exit churn, at least `MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA`.
 
 The minimal 64 ETH would fund validator 1, so the control lowers that floor to 1 ETH. -/
 def small : Config :=

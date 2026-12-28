@@ -275,7 +275,7 @@ def reftestConfig (base : Consensus.Config) (yaml : String) : Consensus.Config :
     ORBIT_SIZE := get "ORBIT_SIZE" base.ORBIT_SIZE
     CONSOLIDATION_CHURN_LIMIT_QUOTIENT :=
       get "CONSOLIDATION_CHURN_LIMIT_QUOTIENT" base.CONSOLIDATION_CHURN_LIMIT_QUOTIENT
-    -- From pq-orbit 5f07d0fe8 the core entry churn is the exit churn, which these two set.
+    -- From PQ draft 5f07d0fe8 the core entry churn is the exit churn, which these two set.
     CHURN_LIMIT_QUOTIENT_GLOAS := get "CHURN_LIMIT_QUOTIENT_GLOAS" base.CHURN_LIMIT_QUOTIENT_GLOAS
     MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA :=
       get "MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA" base.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA

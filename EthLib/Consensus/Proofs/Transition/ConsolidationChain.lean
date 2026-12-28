@@ -13,7 +13,7 @@ import all EthLib.Consensus.Transition.EpochUpdates
 /-!
 # Proofs: a chain of consolidations moves more than its sources book
 
-A control for pq-orbit-swarm task 495, part 2, on a state of the minimal preset at PQ.
+A control for the partial withdrawal bound, part 2, on a state of the minimal preset at PQ.
 
 Under the spec as written, the consolidation churn bounds the stake that sources book.
 

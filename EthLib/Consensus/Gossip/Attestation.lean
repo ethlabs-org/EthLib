@@ -322,8 +322,6 @@ the checks of an XMSS single attestation on a subnet, at a time in milliseconds.
 
 They follow `validate_beacon_attestation_gossip` at spec 0272625d3.
 
-That spec is a WIP mirror of pq-fast/gloas-min-ring 0272625d3.
-
 The epoch checks come before any committee is read (afb73c398).
 
 The committees are read from the head state processed to the target epoch.

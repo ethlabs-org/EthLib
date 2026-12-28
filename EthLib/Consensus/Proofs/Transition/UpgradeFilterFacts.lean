@@ -6,15 +6,15 @@ public import EthLib.Consensus.Proofs.Transition.PqRegistrations
 /-!
 # What the registration filter keeps at the upgrade to Izar
 
-From pq-orbit dcf80de99 the upgrade to Izar removes the unfinalized registrations and nothing else.
+From PQ draft dcf80de99 the upgrade to Izar removes the unfinalized registrations and nothing else.
 
 There is no consolidation merge: the filter keeps the validators, the balances and every queue.
 
 The relations `MergeKeep`, `MergePositions` and `ExitsFromFar` stay.
 
-They described the merge that pq-orbit dcf80de99 removes, and the filter meets them reflexively.
+They described the merge that PQ draft dcf80de99 removes, and the filter meets them reflexively.
 
-pq-orbit-swarm task 403 removes them with the filtered intermediate state.
+The builder registration filter removes them with the filtered intermediate state.
 -/
 
 @[expose] public section
@@ -25,7 +25,7 @@ open Base
 
 variable {preset : Preset}
 
-/-- A balance in whole increments, up to the PQ cap; unused since pq-orbit dcf80de99. -/
+/-- A balance in whole increments, up to the PQ cap; unused since PQ draft dcf80de99. -/
 abbrev mergedEffective (preset : Preset) (b : Gwei) : Gwei :=
   min (b - b % preset.EFFECTIVE_BALANCE_INCREMENT) preset.MAX_EFFECTIVE_BALANCE_ELECTRA
 

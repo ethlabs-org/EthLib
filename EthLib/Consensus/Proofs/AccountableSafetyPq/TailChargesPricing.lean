@@ -9,11 +9,11 @@ import EthLib.Consensus.Proofs.AccountableSafetyPq.WindowExits
 /-!
 # Proofs: the remaining tail balance charges from PQ, priced a priori
 
-pq-orbit-swarm task 494 prices the parts of the tail balance charges that task 459 left open.
+The tail pricing prices the parts of the tail balance charges that the penalty bound left open.
 
 A reference key slashed in the tail pays its flag and inactivity debits and its slashing falls.
 
-Task 459 prices the debits.
+The penalty bound prices the debits.
 
 A slashing operation lowers a key it newly slashes by its effective balance over the quotient.
 
@@ -345,7 +345,7 @@ The registry is indexable at each state that splits the tail, read from the run 
 
 The tail ends short of half a slashings vector after `x`.
 
-The penalties are task 459's `n` epoch prices plus one slashing charge per position newly slashed.
+The penalties are `n` epoch prices plus one slashing charge per position newly slashed.
 
 The charge is `MAX_EFFECTIVE_BALANCE_IZAR / MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA`. -/
 theorem Run.penalties_sum_le_slashed {checks : SignatureChecks} {g x y : ForkedBeaconState preset}
@@ -711,7 +711,7 @@ theorem sum_rewardCredit_eq (S : Finset Nat) (events : List (BalanceEvent preset
 open DirectSafety DirectSafety.Apriori.Internal in
 /-- **From PQ, a run's reward credits over `S`: its blocks' rewards and one price per epoch.**
 
-The premises at each state that splits the run are those of task 459's penalty debits. -/
+The premises at each state that splits the run are those of the penalty bound's penalty debits. -/
 theorem Run.rewardCredits_le {checks : SignatureChecks} {x y : ForkedBeaconState preset}
     (run : Run config checks x y) (pq : .pq ≤ x.fork)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
@@ -1676,7 +1676,7 @@ def CoreBalanceLawCap (checks : SignatureChecks) (balance : ForkedBeaconState pr
   PqInSharedPrefix x → (getCurrentEpoch u.state).toNat ≤ high + 1 →
     coreBalanceDrift tail ≤ balance x high + balanceChargesCap tail high
 
-/-- **The core balance law by headroom** (pq-orbit-swarm task 494).
+/-- **The core balance law by headroom**.
 
 It is `coreBalanceLaw` with each rise charged by `riseChargesCap`, through `heldKeys_rise_le_cap`.
 -/
@@ -3179,7 +3179,7 @@ At `U = 1,036` and an orbit balance of 32 ETH, the row fits the room up to 22 le
 
 23 exceed it.
 
-As in task 494, this bounds the budget, not necessarily a run's own price. -/
+As in the tail pricing, this bounds the budget, not necessarily a run's own price. -/
 theorem leakToleranceOrbitBalance_mainnet :
     2 * tailChargesRowMainnetAt 1036 967 22 (32 * 10 ^ 9) ≤ 1615051 * 10 ^ 9 ∧
       1615051 * 10 ^ 9 < 2 * tailChargesRowMainnetAt 1036 967 23 (32 * 10 ^ 9) := by
@@ -3247,7 +3247,7 @@ At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodR
 
 A capped key charged each epoch at the bound through that epoch pays 180.78 ETH at W = 860.
 
-Task 459's price, every epoch at the final score, is 361.13 ETH. -/
+The penalty bound's price, every epoch at the final score, is 361.13 ETH. -/
 theorem leakPerKey_mainnet :
     leakPenaltySum Preset.mainnet Config.mainnet 0
         Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat 0 860 860 = 180776366865 ∧

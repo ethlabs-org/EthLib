@@ -52,7 +52,7 @@ During a leak no one enters a nonempty core, so it stays exactly while it is act
 
 Once the slashed stake falls to a third, that obstruction ends; justification still needs votes.
 
-Source: pq-orbit c9ff9d9a8.
+Source: PQ draft c9ff9d9a8.
 
 There `process_slashings` and `compute_exit_epoch_and_update_churn` are in electra/beacon-chain.md.
 

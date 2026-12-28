@@ -275,7 +275,7 @@ theorem ChainStep.reachedExitsKept {x y : ForkedBeaconState preset}
 
 Each later state also keeps the exit epochs reached by then, so a reached exit stays fixed.
 
-From pq-orbit dcf80de99 it needs no premise: the upgrade to Izar exits no consolidation source.
+From PQ draft dcf80de99 it needs no premise: the upgrade to Izar exits no consolidation source.
 -/
 theorem Run.reachedExitsKept {x y : ForkedBeaconState preset} (run : Run config checks x y) :
     ReachedExitsKeptAcross x y := by

@@ -153,8 +153,6 @@ def processEpochAltair (config : Config) (checks : SignatureChecks)
   -- From PQ, the attesting set of epoch `current + MIN_SEED_LOOKAHEAD + 1` is fixed.
   --
   -- It is fixed before the window of payload committees reads it.
-  --
-  -- WIP mirror of pq-fast/gloas-min-ring 0272625d3.
   let state ← if pq : .pq ≤ fork then liftAccessor (processAttestingSetUpdate config state pq)
     else pure state
   -- From Gloas, the window of payload committees moves on, as EIP-7732 specifies.

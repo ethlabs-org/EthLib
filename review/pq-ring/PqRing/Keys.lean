@@ -12,7 +12,7 @@ Ring lane R2, rows K0–K2.
 
 PQ-FORK.md describes K0 in "Ring: K0 reads a ghost legacy set".
 
-Spec: consensus-specs `pq-orbit` at 1747ff569, `specs/_features/pq/`.
+Spec: consensus-specs PQ draft at 1747ff569, `specs/_features/pq/`.
 
 There the record holds the key, and no PQ step writes the key fields of an existing validator.
 

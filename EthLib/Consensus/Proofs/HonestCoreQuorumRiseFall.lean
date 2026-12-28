@@ -6,11 +6,11 @@ public import EthLib.Consensus.Proofs.AccountableSafetyPq.CoreBalancePricing
 import EthLib.Consensus.Proofs.Transition.RunAttestingSets
 
 /-!
-# The rise and fall premises of the honest core quorum (pq-orbit-swarm task 457)
+# The rise and fall premises of the honest core quorum
 
 `quorum_of_x` and `quorum_of_genesis_top` take the rise and the fall as premises over all runs.
 
-This module discharges them on a run from genesis, through the window ledger of task 381.
+This module discharges them on a run from genesis, through the window ledger of the balance law.
 
 A core of a later state `t` within two epochs of `s` has each member in the registry at `s`.
 
@@ -314,7 +314,7 @@ theorem Run.openingSweepExcessAt_eq_zero {g x : ForkedBeaconState preset}
 
 They are its penalties and partials, the window term, and its deficit at `x`.
 
-This is task 381's `position_fall`, started at a later state `s`.
+This is `position_fall`, started at a later state `s`.
 
 `events` starts at `x`, not at `s`, and the position must be in the registry at `x`.
 
@@ -507,13 +507,13 @@ theorem subsetFall_le_charges {g : ForkedBeaconState preset}
 
 /-! ## The premises of the honest core quorum, from the window sums
 
-The run-level sums of task 459 enter as named predicates, so its lemmas replace them unchanged.
+Named predicates let the penalty lemmas supply the sums over the run.
 
 Each takes a tail from `x` that ends by epoch `x + 2`, and its replay.
 
 It bounds a sum over a set `S` of at most `K` members by a constant. -/
 
-/-- Task 459's `Run.penalties_sum_le`, unslashed form: the penalties of `S` are at most `Pen`.
+/-- `Run.penalties_sum_le`, unslashed form: the penalties of `S` are at most `Pen`.
 
 `S` has at most `K` members, all in the registry of `x`, none slashed at the tail's end. -/
 def PenaltiesWithin (config : Config) (checks : SignatureChecks) (x : BeaconState preset .pq)
@@ -579,7 +579,7 @@ theorem CreditsWithin.core {x : BeaconState preset .pq} {honest : Finset Validat
 
 /-- **From PQ, `PenaltiesWithin` on a run from genesis.**
 
-It follows from task 459's `Run.penalties_sum_le_of_room`.
+It follows from `Run.penalties_sum_le_of_room`.
 
 The window is at most two epochs, so its penalties are at most two epoch prices read at two.
 
@@ -649,7 +649,7 @@ On a run from genesis each eligible weight is at most the cap, so `E` is `K` cap
 
 The previous orbit has at most `ORBIT_SIZE` members, so `O` is `ORBIT_SIZE` caps.
 
-That is task 459's `eligibleWeight_le_max`. -/
+That is `eligibleWeight_le_max`. -/
 theorem penaltiesWithin_card {g : ForkedBeaconState preset} {x : BeaconState preset .pq}
     -- A run from a genesis state reaches `x`.
     (genesis : Genesis config checks g) (history : Run config checks g ⟨.pq, x⟩)
@@ -950,7 +950,7 @@ theorem quorum_of_genesis_sums_of_coreCredits (caps : CapOrder preset)
 
 This is `quorum_of_genesis_top`, with `subsetRises` and `falls` proved from window sums.
 
-They are task 459's sums (`CreditsWithin`, `PenaltiesWithin` and `PartialsWithin`).
+They are the sums (`CreditsWithin`, `PenaltiesWithin` and `PartialsWithin`).
 
 `R` bounds the credits, the window term of `CORE_SIZE` members and `x`'s surplus below the maximum.
 

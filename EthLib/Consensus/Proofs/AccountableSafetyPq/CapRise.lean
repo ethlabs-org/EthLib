@@ -7,7 +7,7 @@ import EthLib.Consensus.Proofs.Transition.Totality.ShapeBlock
 /-!
 # Proofs: the rise charge for existing and new validators
 
-This is pq-orbit-swarm task 500, for the caps that a validator stores from Izar.
+This is the cap rise bound, for the caps that a validator stores from Izar.
 
 From Izar, an existing validator keeps its stored cap by `Run.capAt_eq_of_izar`.
 
@@ -80,7 +80,7 @@ noncomputable def riseCapRiseAt (x u : ForkedBeaconState preset) (i : Nat)
     (events : List (BalanceEvent preset)) : Nat :=
   min (riseCapAt x u i events) (headroomRiseAt x u i events)
 
-/-- The rise charge by headroom at `x` is at most task 494's `riseCapAt`. -/
+/-- The rise charge by headroom at `x` is at most `riseCapAt`. -/
 theorem riseCapRiseAt_le (x u : ForkedBeaconState preset)
     (i : Nat) (events : List (BalanceEvent preset)) :
     riseCapRiseAt x u i events ≤ riseCapAt x u i events :=
@@ -244,7 +244,7 @@ noncomputable def balanceChargesCapRise {x u : ForkedBeaconState preset}
     riseChargesCapRise x u (recentRefKeys u.state) (tailEvents tail high) +
     2 * riseChargesCapRise x u (recentRefKeys u.state \ refKeys u.state) (tailEvents tail high)
 
-/-- The balance charges by headroom at `x` are at most task 494's `balanceChargesCap`. -/
+/-- The balance charges by headroom at `x` are at most `balanceChargesCap`. -/
 theorem balanceChargesCapRise_le {x u : ForkedBeaconState preset} (tail : Run config checks x u)
     (high : Nat) : balanceChargesCapRise tail high ≤ balanceChargesCap tail high := by
   unfold balanceChargesCapRise balanceChargesCap riseChargesCapRise riseChargesCap
@@ -255,7 +255,7 @@ theorem balanceChargesCapRise_le {x u : ForkedBeaconState preset} (tail : Run co
   omega
 
 open DirectSafety.Apriori.Internal in
-/-- **The headline by headroom at `x`, from PQ: task 494's headline with `riseCapRiseAt`.**
+/-- **The headline by headroom at `x`, from PQ: the tail pricing's headline with `riseCapRiseAt`.**
 
 It reads each key present at `x` at its cap there.
 

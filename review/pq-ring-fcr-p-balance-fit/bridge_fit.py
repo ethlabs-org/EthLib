@@ -5,7 +5,7 @@
 # The sum is the ledger bridge, plus each branch's `Run.pinEndReserve`, plus `6 · pinUplift`.
 # A branch's `Run.pinEndReserve` is one quorum reserve for each epoch end that the branch crosses.
 # Each of those reserves is read against `fin`.
-# The allowance is the form that the integrator ruled on task 319, as EthLib PR 77 codes it.
+# The allowance follows EthLib PR 77.
 # PR 77 landed at 6e3917bd3, and its pin Lean equals that of 57bf85636.
 # The allowance's first term is `(2·d − 3)` quorum reserves of the call's state at a full epoch.
 # Those reserves are read against `fin`.
@@ -53,7 +53,7 @@ assert core_charge(0) == 155648
 # C0, the core's stake, and the call's turnover are in ETH, as PQ-FORK's slack table reads them.
 # The 512-compounding row's turnover is 3 · 512 · 32 ETH: its entrants displaced 512 members.
 # The last two fields describe one hypothetical cohort member: its cap and its uplift, in ETH.
-# Under the ruled allowance `6 · pinCohort` charges its cap; `BridgeFits` charges its uplift.
+# Under the allowance `6 · pinCohort` charges its cap; `BridgeFits` charges its uplift.
 # The free-seat row states no cap for its seats, so it has none.
 ROWS = [
     ("Threshold", 12_582_912, 23_769_589_465_088, 0, 8192, 8192 - 2048),
@@ -63,7 +63,7 @@ ROWS = [
     ("Free seat", 982_880, 18_854_770_479_672, 8192, None, None),
 ]
 
-# The eight-validator trace of task 270, the conditional separator, from a split S at epoch c.
+# The eight-validator trace of the eight-validator example, the conditional separator, from a split S at epoch c.
 # Each validator has 2,048 ETH effective at `fin` and a partial of 1,984 ETH due in `fin`'s queue.
 # A block of c pays the partials, and the update at the end of c admits the eight at 64 ETH.
 TRACE_KEYS = 8
@@ -77,7 +77,7 @@ assert (ADMIT_B, ADMIT_A, ADMIT_A + ADMIT_B) == (15872, 31744, 47616)
 # `pinBridgeBound`: three times the amounts due at `fin`.
 BRIDGE_BOUND = 3 * TRACE_KEYS * TRACE_DUE
 # `pinSeparatorTerm`: six times the whole balance at `fin` of each validator with a partial due.
-# The integrator ruled this form until task 324 proves the per-key decomposition.
+# Use this form until the reserve split proves the per-key decomposition.
 SEPARATOR_TERM = 6 * TRACE_KEYS * TRACE_BALANCE
 assert (BRIDGE_BOUND, SEPARATOR_TERM) == (47616, 98304)
 
@@ -233,7 +233,7 @@ def margin_rows():
 
 
 def check_trace():
-    """Check the integrator's accounting of the trace at depth 4, at the maximum count."""
+    """Check the accounting of the trace at depth 4, at the maximum count."""
     reserve = ROWS[0][2]
     rise = ruled_allowance(reserve, 4, True, True) - ruled_allowance(reserve, 4, False, True)
     ends = overlay_ends(2) + overlay_ends(3) + trace_bridge(2, 3)
@@ -247,7 +247,7 @@ def main():
         "# `BridgeFits` on the mainnet rows of EthLib PR 69",
         "",
         "Output of `bridge_fit.py`: `python3 bridge_fit.py > bridge_fit.md` writes it again.",
-        "`BridgeFits` of EthLib PR 72 (landed head 928210b00), against the ruled allowance as",
+        "`BridgeFits` of EthLib PR 72 (landed head 928210b00), against the allowance as",
         "EthLib PR 77 codes it (landed at 6e3917bd3).",
         "Amounts are in ETH, exact to the Gwei.",
         "",
@@ -255,7 +255,7 @@ def main():
         "",
         "Steady: each row as stated; every end reserve and the call's full-epoch reserve, read",
         "against `fin` with nothing queued, equal the row's reserve, and the cohort is empty.",
-        "Trace: the same row with the eight-validator trace of task 270 queued at `fin`, a split",
+        "Trace: the same row with the eight-validator trace of the eight-validator example queued at `fin`, a split",
         "at its epoch c; conditional, since no row is shown to reach it.",
         "Its terms are added to the steady state; it is not a state priced end to end.",
         "Every reserve then reads the eight at their own state: 3 · 8 · 2,048 in epoch c and",

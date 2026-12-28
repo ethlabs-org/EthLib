@@ -4,8 +4,6 @@ import EthLib.Consensus.Proofs.StakeFall.Window
 /-!
 # Mainnet figures of the honest core quorum, with each member's movement charged once
 
-This is the control of pq-orbit-swarm task 471.
-
 `table` decides the smallest honest count of a core that meets each margin, from `Config.mainnet`.
 
 The sizes are `CORE_SIZE = 7,168` and `N = 256` slot members, from `Config.mainnet`.
@@ -16,7 +14,7 @@ The band `w` is `StakeFall.windowTerm`, 1.5 ETH, read from `Preset.mainnet`.
 
 Every member of the core weighs the same, 32 ETH or the cap, and `h` of the members are honest.
 
-The old margin is `quorum_of_genesis_top`'s with `R = F = CORE_SIZE · w`, task 457's band.
+The old margin is `quorum_of_genesis_top`'s with `R = F = CORE_SIZE · w`, the quorum margin's band.
 
 It is `2B + 5E + 5·cc + 3·top + 10R + 6F ≤ 3H`.
 

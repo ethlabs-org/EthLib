@@ -3,9 +3,9 @@ import PqRing.OrbitRedrawDraws
 /-!
 # Control: core entry carries its budget while an entrant waits, and admits once it reaches the cost
 
-Kernel-checked control for `CoreEntryProgress`, pq-orbit-swarm task 411.
+Kernel-checked control for `CoreEntryProgress`.
 
-It runs `computeCoreIndicesFrom` (pq-orbit 5f07d0fe8) on one constructed PQ state.
+It runs `computeCoreIndicesFrom` (PQ draft 5f07d0fe8) on one constructed PQ state.
 
 That state is not a run from genesis.
 

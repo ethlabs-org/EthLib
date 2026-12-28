@@ -5,8 +5,6 @@ import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinInheritedCarries
 /-!
 # The slashing and cheap terms of the candidate decay cannot be dropped
 
-This is the control of pq-orbit-swarm task 422.
-
 `Run.candidates_decay` bounds the open candidates that drop by three terms.
 
 Its terms are the slashed candidates, the cheap departures and the queue budgets divided by `p`.

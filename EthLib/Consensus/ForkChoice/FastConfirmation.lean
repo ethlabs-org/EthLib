@@ -199,7 +199,7 @@ decreasing_by
 
 From PQ the shuffle comes from the state of the slot's epoch on the head's chain.
 
-So says PQ `get_slot_committee` at spec 0272625d3 (WIP mirror of pq-fast/gloas-min-ring 0272625d3).
+So says PQ `get_slot_committee` at spec 0272625d3.
 
 That is the state of the head's ancestor at the slot, processed to the start of the slot's epoch.
 

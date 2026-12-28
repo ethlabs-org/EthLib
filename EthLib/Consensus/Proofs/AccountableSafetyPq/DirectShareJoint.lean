@@ -15,7 +15,7 @@ A tail's partials and bookings share one exit counter (`Run.bookingsPartials_le_
 
 Here the partials of `x`'s reference keys ride in the membership law's departure term.
 
-The direct share then charges them no separate term: pq-orbit-swarm task 510.
+The direct share then charges them no separate term: the departure term.
 -/
 
 @[expose] public section
@@ -737,7 +737,6 @@ theorem accountable_share_direct_joint {g x a b : ForkedBeaconState preset}
     · exact .inl (.inr hashes)
   · exact .inr collision
 
-
 /-! ## The charges by headroom without the fall partials, and their mainnet headline -/
 
 /-- The balance charges by headroom, without the partials of the falls. -/
@@ -1120,7 +1119,6 @@ theorem accountable_share_direct_jointCap {g x a b : ForkedBeaconState preset}
       omega
     · exact .inl (.inr hashes)
   · exact .inr collision
-
 
 /-! ## The capped W = 860 row with the fall partials priced -/
 

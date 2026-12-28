@@ -5,8 +5,6 @@ import EthLib.Consensus.Proofs.CoreEntryProgress
 /-!
 # The honest core quorum margins are not met by a light kernel-scale core on minimal
 
-This is the first control of pq-orbit-swarm task 465.
-
 `quorum_of_genesis` and `quorum_of_genesis_top` read `N` and `C` from the config.
 
 On a member of the minimal `Config.ScheduledFrom` family, `N` is 32 slot members.
@@ -53,7 +51,7 @@ The cap form's charge takes `M = 32 ETH`.
 
 A core that is not light meets them in the same arithmetic: `heavy_meets` prices 8 members.
 
-The light core is what the witness of task 465 needs, so it changes two churn constants instead.
+The minimal example needs a light core, so it changes two churn constants instead.
 -/
 
 namespace EthLib.Consensus.HonestCoreQuorumMinimalControl

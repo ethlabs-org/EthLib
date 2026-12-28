@@ -17,7 +17,7 @@ Neither is compounding, so the cap stays.
 
 From Izar the cap is the stored maximum, which no step of a block changes.
 
-`pinConsolidationInflow` charges a queued source at its cap (pq-orbit-swarm task 349).
+`pinConsolidationInflow` charges a queued source at its cap.
 -/
 
 @[expose] public section

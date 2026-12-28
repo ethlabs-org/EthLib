@@ -11,7 +11,7 @@ It reduces the bound to the per-tail core membership law and a core balance law.
 
 `accountableDriftBoundPq` then proves it at `coreBalanceBudget`, since both laws are proved.
 
-pq-orbit-swarm task 374 restates it on the drift-weighted membership budget of task 380.
+The accountability theorem uses the drift-weighted membership budget.
 -/
 
 @[expose] public section
@@ -83,7 +83,7 @@ def AccountableDriftBoundPqWith (budget balance : ForkedBeaconState preset → N
           2 * openingRotation x +
           -- What `x`'s queues carry above the PQ churns, at the law's weight 2, doubled.
           4 * pinCarryExcess (config := config) x.state +
-          -- The balance charges each tail observes, until task 459 prices them a priori.
+          -- The balance charges each tail observes, until the penalty bound prices them a priori.
           2 * max (derivedBalanceCharges b.state.finalizedCheckpoint.epoch.toNat left)
             (derivedBalanceCharges b.state.finalizedCheckpoint.epoch.toNat right) ∨
       -- Otherwise the hash objects of the two runs contain hash evidence.
@@ -104,7 +104,7 @@ They are the core drift, and the opening rotation observed at `x`.
 
 The third is what `x`'s queues carry above the PQ churns, at twice the membership weight 2.
 
-The fourth is the balance charges each tail observes, until pq-orbit-swarm task 459 prices them. -/
+The fourth is the balance charges each tail observes, until the penalty bound prices them. -/
 def AccountableDriftBoundPq (balance : ForkedBeaconState preset → Nat → Nat) : Prop :=
   ∀ {g x a b : ForkedBeaconState preset}
   -- Two runs extend a common run from a genesis state `g` to `x`.
@@ -142,7 +142,7 @@ def AccountableDriftBoundPq (balance : ForkedBeaconState preset → Nat → Nat)
           2 * openingRotation x +
           -- What `x`'s queues carry above the PQ churns, at the law's weight 2, doubled.
           4 * pinCarryExcess (config := config) x.state +
-          -- The balance charges each tail observes, until task 459 prices them a priori.
+          -- The balance charges each tail observes, until the penalty bound prices them a priori.
           2 * max (derivedBalanceCharges b.state.finalizedCheckpoint.epoch.toNat left)
             (derivedBalanceCharges b.state.finalizedCheckpoint.epoch.toNat right) ∨
       -- Otherwise the hash objects of the two runs contain hash evidence.
@@ -278,7 +278,7 @@ theorem accountableDriftBoundPq_of_membership
 
 /-- **Direct accountable safety from PQ** at the observed balance budget, with no open law.
 
-Both laws are proved: `coreMembershipLawPq` (pq-orbit-swarm task 380) and `coreBalanceLaw` (381). -/
+Both laws are proved: `coreMembershipLawPq` and `coreBalanceLaw` (381). -/
 theorem accountableDriftBoundPq :
     AccountableDriftBoundPq (preset := preset) (config := config) (checks := checks)
       coreBalanceBudget :=
@@ -340,7 +340,7 @@ def CoreMembershipLawPqAtWith (budget : ForkedBeaconState preset → Nat → Gwe
         2 * queueCarryExcess (exitCapAt config preset A) (consolidationCapAt config preset A)
           x.state
 
-/-- Task 484's law at a ceiling is the `AtWith` law at its gross budget. -/
+/-- The gross budget's law at a ceiling is the `AtWith` law at its gross budget. -/
 theorem coreMembershipLawPqAt_atWith :
     CoreMembershipLawPqAtWith (preset := preset) (config := config) (checks := checks)
       (coreMembershipBudgetPqAt (config := config)) :=
@@ -394,7 +394,7 @@ theorem derivedDrift_le_coreDriftAtWith {budget : ForkedBeaconState preset → N
 
 `A` bounds each tail's window (`WindowCeiling`), and the carry is read at the churns at `A`.
 
-`accountableDriftBoundPqAt` is it at task 484's gross budget and `coreBalanceBudget`. -/
+`accountableDriftBoundPqAt` is it at the gross budget and `coreBalanceBudget`. -/
 def AccountableDriftBoundPqAtWith (budget : ForkedBeaconState preset → Nat → Gwei → Nat)
     (balance : ForkedBeaconState preset → Nat → Nat) : Prop :=
   ∀ {g x a b : ForkedBeaconState preset}
@@ -484,14 +484,13 @@ theorem accountableDriftBoundPqAtWith_of_laws {budget : ForkedBeaconState preset
     · exact .inl (.inr hashes)
   · exact .inr collision
 
-
-/-- Task 484's gross reading at a ceiling is the `AtWith` statement at its budgets. -/
+/-- The gross budget's gross reading at a ceiling is the `AtWith` statement at its budgets. -/
 theorem accountableDriftBoundPqAt_atWith :
     AccountableDriftBoundPqAtWith (preset := preset) (config := config) (checks := checks)
       (coreMembershipBudgetPqAt (config := config)) coreBalanceBudget :=
   accountableDriftBoundPqAtWith_of_laws coreMembershipLawPqAt_atWith coreBalanceLaw
 
-/-! ## The net membership budget at a ceiling (pq-orbit-swarm task 489) -/
+/-! ## The net membership budget at a ceiling -/
 
 /-- The net membership budget with the churns read at a ceiling `A` on the attesting stake.
 
@@ -605,7 +604,7 @@ theorem coreMembershipLawPqNetAt :
   · exact coreMembershipDrift_le_of_later_netAt window caps raised order twoSlots genesis pq shared
       tail possessed clear ledgerTail high within (by omega) ceiling
 
-/-- **At `pinCoreTotal` the net law at a ceiling gives back task 483's net law.** -/
+/-- **At `pinCoreTotal` the net law at a ceiling gives back the net law.** -/
 theorem coreMembershipLawPqNet_of_atWith
     (law : CoreMembershipLawPqAtWith (preset := preset) (config := config) (checks := checks)
       (coreMembershipBudgetPqNetAt (config := config))) :
@@ -650,7 +649,7 @@ theorem derivedDrift_le_coreDriftAt {g x y : ForkedBeaconState preset}
 
 It is `accountableDriftBoundPq` with the membership budget and the carry read at `A`.
 
-`A` stays a premise until pq-orbit-swarm task 459 prices the rise of kept members.
+`A` stays a premise until the penalty bound prices the rise of kept members.
 
 At `A = pinCoreTotal` `windowCeiling_pinCoreTotal` discharges both premises. -/
 theorem accountableDriftBoundPqAt {g x a b : ForkedBeaconState preset}

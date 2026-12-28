@@ -1177,7 +1177,7 @@ def pinCoreTotal (config : Config) (preset : Preset) : Gwei :=
 
 /-- The largest core entry churn of one PQ epoch, at the largest PQ total.
 
-From pq-orbit 5f07d0fe8 PQ `get_core_entry_churn_limit` is the exit churn of the total.
+From PQ draft 5f07d0fe8 PQ `get_core_entry_churn_limit` is the exit churn of the total.
 
 This bound does not round to an increment, so it is at least that churn, not always equal.
 
@@ -1355,7 +1355,7 @@ It keeps the deposit credit, which pays a pending key's top-up at a weighted end
 
 `rewardRise` is `keptRise` without the deposit credit and the due stake.
 
-The pin charges those two credits to its due keys separately (pq-orbit-swarm task 332). -/
+The pin charges those two credits to its due keys separately. -/
 structure ReserveParts where
   gain : ℕ
   loss : ℕ
@@ -1885,7 +1885,7 @@ def pinSeparatorTerm (state finalizedState : BeaconState preset fork) : ℕ :=
 
 /-- The joint coefficient of a near-exit cohort member's uplift, drift and bridge together.
 
-It is the largest over every admissible membership at depth `d` (pq-orbit-swarm task 331).
+It is the largest over every admissible membership at depth `d`.
 
 It is `5`, `6` and `8` at depths 2, 3 and 4.
 
@@ -1893,7 +1893,7 @@ Depth 2 is `5`, not `3`, because `BridgeFits` lets the counted state sit in the 
 
 A cohort key in the call's current core, outside its next core and not a voter, weighs `3 + 2`.
 
-This is from pq-orbit-swarm task 324. -/
+This is from the reserve split. -/
 def pinCohortCoeff (depth : ℕ) : ℕ :=
   if depth ≤ 2 then 5 else if depth = 3 then 6 else 8
 

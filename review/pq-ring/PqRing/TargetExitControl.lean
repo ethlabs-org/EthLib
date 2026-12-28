@@ -5,7 +5,7 @@ import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ReceiverExits
 /-!
 # A consolidation target that books its exit at 32 ETH is active at 2048 ETH before it leaves
 
-This is F2's control, ported to the current library for pq-orbit-swarm task 346.
+This control checks a constructed state.
 
 It checks the open law `R` of the exit reserve.
 

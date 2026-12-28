@@ -1,4 +1,4 @@
-# The credit maximum over the risers (pq-orbit-swarm task 324)
+# The credit maximum over the risers
 
 Output of `pin_allowance.py credit-max`. ETH, exact to the Gwei, shape (a) with option (i) and the 3·(d − 2)·R kept rises.
 Old: the credit maximum reads the keys active at E + 1. New: also the pending risers.

@@ -106,7 +106,7 @@ def since : ConsensusKey → Fork
   -- The fork of the consensus layer is Fulu, which the timeline names Fusaka.
   | .cgc | .nfd => .fusaka
 
-/-- Izar removes the sync committee bitfield (izar p2p-interface:904-909 at pq-orbit 9950691c4). -/
+/-- Izar removes the sync committee bitfield (izar p2p-interface:904-909 at PQ draft 9950691c4). -/
 def atFork (key : ConsensusKey) (fork : Fork) : Prop :=
   key.since ≤ fork ∧ (key ≠ .syncnets ∨ fork < .pq)
 

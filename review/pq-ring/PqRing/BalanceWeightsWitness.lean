@@ -3,7 +3,7 @@ import PqRing.BalanceWeightsControl
 import EthLib.Consensus.Transition.StateTransition
 
 /-!
-# The balance charge weights on one real crossing (pq-orbit-swarm task 466)
+# The balance charge weights on one real crossing
 
 Witness: positive fall and credit charges on one real crossing; effective balances unchanged.
 

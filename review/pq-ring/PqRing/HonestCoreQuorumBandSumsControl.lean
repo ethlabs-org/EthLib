@@ -6,8 +6,6 @@ import EthLib.Consensus.Proofs.CoreCredits
 /-!
 # Mainnet figures of the band form of the honest core quorum, read along the run
 
-This is the control of pq-orbit-swarm task 497.
-
 `table` and `table_492` decide the smallest honest count meeting `quorum_of_genesis_band_sums`.
 
 The window term is `w = StakeFall.windowTerm`, 1.5 ETH, once per member and direction, not `2w`.
@@ -20,7 +18,7 @@ A rise in both hops telescopes to the rise from `x`, and a rise in one hop is th
 
 `downOf_le` does the same for the fall, so the band does not add up across the two hops.
 
-Task 471's `d = 2w` bounds `natDist`, which charges a rise in one hop and a fall in the other.
+`d = 2w` bounds `natDist`, which charges a rise in one hop and a fall in the other.
 
 An honest member in the committees pays its rise three times and its fall once, four terms.
 
@@ -81,7 +79,7 @@ theorem margin_of_meets {weight : ValidatorIndex → Nat} {C H : Finset Validato
 
 /-- **The figures the tables take, from their sources, in Gwei.**
 
-`B` is 7,533.27 ETH (`proposerWindow_mainnet`) or task 492's 1,518.01 ETH (`proposerTight_mainnet`).
+`B` is 7,533.27 ETH (`proposerWindow_mainnet`) or 1,518.01 ETH (`proposerTight_mainnet`).
 
 `Pen` is `penHeadline`, about 3,901.16 ETH. -/
 theorem sources :
@@ -91,9 +89,9 @@ theorem sources :
   ⟨proposerWindow_mainnet.1, proposerTight_mainnet.2.2.2.2.1,
     HonestCoreQuorumRiseFallControl.penHeadline_eq⟩
 
-/-- **With task 459's proposer price, a 32 ETH core needs 79.85% honest stake at no carry.**
+/-- **With the proposer price, a 32 ETH core needs 79.85% honest stake at no carry.**
 
-`B` is task 459's two-epoch price over four orbits, 7,533.27 ETH (`proposerWindow_mainnet`).
+`B` is the two-epoch price over four orbits, 7,533.27 ETH (`proposerWindow_mainnet`).
 
 The four-orbit size assumes that `Orb` covers the tail's orbits with `4 · ORBIT_SIZE` positions.
 

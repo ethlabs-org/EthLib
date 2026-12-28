@@ -264,9 +264,9 @@ They are not in the `PqRing` glob, no default target imports them, and CI does n
 
 | Control | What it checks | Wall time | Peak memory |
 |---|---|---|---|
-| `BalanceWeightsWitnessControl.check_true` | one slot across an epoch boundary with its balance replay, for the balance charge weights (pq-orbit-swarm task 466) | 2 min 16 s | 26.4 GiB in one process |
+| `BalanceWeightsWitnessControl.check_true` | one slot across an epoch boundary with its balance replay, for the balance charge weights | 2 min 16 s | 26.4 GiB in one process |
 | `SelfBuildBidControl` | the empty signature of a PQ self-built bid, and a non-empty one | 3 s | 1.7 GiB in one process |
-| `LeakWitnessSlots` | eleven slot cachings and nine slots of the leaking-run witness (pq-orbit-swarm task 442) | 4 min 41 s with the next two | 10.7 GiB |
+| `LeakWitnessSlots` | eleven slot cachings and nine slots of the leaking-run witness | 4 min 41 s with the next two | 10.7 GiB |
 | `LeakWitnessBlock`, `LeakWitnessBlockHeader` | the parent, bid, operations and header stages of its block | with the row above | with the row above |
 | `LeakWitnessCross0`, `LeakWitnessCross1` | its two epoch crossings, each alone | 1 min 59 s, 2 min 11 s | 24.1 GiB, 24.0 GiB |
 | `LeakWitnessBlockReveal` | the VRF reveal of its block | 1 min 26 s | 16.1 GiB |
@@ -279,13 +279,13 @@ The balance weights row is from the landing gate's run of `lake build KernelCont
 `SelfBuildBidControl` was measured on a 32 GiB machine at 51ce25928, with `lake env lean` on the file, the library already built.
 A gate that checks these controls runs `lake build KernelControls` alone, after the other targets, with at least 30 GiB of memory.
 
-pq-orbit-swarm task 469 routes the vector comparisons of the PQ slot and block through lists.
+The PQ slot and block compare vectors as lists.
 The landing gate measured two kernel checks on a server before and after it, each as its own job:
 
-| Check | Before (pq-ring 568fe826e, or 442's 2877f7af1) | After (469's 1050d2d52, or its merge into 442) |
+| Check | Before (`568fe826e` or `2877f7af1`) | After (`1050d2d52` or its merge with the leaking run) |
 |---|---|---|
 | one slot across an epoch boundary (`EpochCrossingControl`, since removed) | 1 min 49 s, 22.8 GiB | 2 min 06 s, 21.9 GiB |
-| the bid stage of the PQ block in task 442's witness (`LeakWitnessBidStage`) | killed at 30.0 GiB | 3.2 s, 2.4 GiB |
+| the bid stage of the PQ block in the leaking run's witness (`LeakWitnessBidStage`) | killed at 30.0 GiB | 3.2 s, 2.4 GiB |
 
 The crossing barely changes, since its cost lies elsewhere.
 The bid stage changes because a self-built bid's 2,264-byte signature is now compared as a list.

@@ -3,7 +3,7 @@ import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ExitReserveBound
 /-!
 # From PQ a member of an attesting set need not be active
 
-This is L7's arbitrary-state control, ported to the current library for pq-orbit-swarm task 352.
+This control checks the consolidation proof on an arbitrary state.
 
 It shows why `Run.activated_of_source` takes the activation at the source as a premise.
 

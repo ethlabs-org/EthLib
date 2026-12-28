@@ -83,7 +83,7 @@ A candidate is active and unslashed, in the attesting set or not.
 
 From spec 0272625d3 every validator left active is registered.
 
-So the list reads no registration (WIP mirror of pq-fast/gloas-min-ring 0272625d3).
+So the list reads no registration.
 
 This is the candidate list of PQ `get_beacon_proposer_indices` at spec 0272625d3.
 

@@ -60,14 +60,14 @@ source = "tests/consensus/pq/README.md, and tests/consensus/pq/generator/xmss_ve
 imports = ["py_lean_pq"]
 
 [generators."izar pyspec, EthLib scenarios"]
-computes = "the Izar Python specification of ethlabs-org/consensus-specs, unchanged, called by three scripts that EthLib wrote; each case records what one of its functions returns, or that it raises, with XMSS in py-lean-pq"
-version = "ethlabs-org/consensus-specs 8a27297a9, package eth-consensus-specs 1.7.2, py-lean-pq 0.26.0, with the libraries of its uv.lock"
+computes = "the Izar Python specification of ethereum/consensus-specs, unchanged, called by three scripts that EthLib wrote; each case records what one of its functions returns, or that it raises, with XMSS in py-lean-pq"
+version = "ethereum/consensus-specs 8a27297a9, package eth-consensus-specs 1.7.2, py-lean-pq 0.26.0, with the libraries of its uv.lock"
 source = "tests/consensus/pq/README.md, and the izar_*.py scripts of tests/consensus/pq/generator"
 imports = ["eth_consensus_specs", "snappy", "ssz"]
 
 [generators."pq pyspec Izar transitions"]
-computes = "the Heze and Izar Python specifications of ethlabs-org/consensus-specs, unchanged, run by pytest with --reftests on the two transition tests of consensus-specs PR 6080, with BLS and XMSS signatures checked"
-version = "ethlabs-org/consensus-specs 6490624da (consensus-specs PR 6080), package eth-consensus-specs 1.7.3, py-lean-pq 0.26.0, with the libraries of its uv.lock"
+computes = "the Heze and Izar Python specifications of ethereum/consensus-specs, unchanged, run by pytest with --reftests on the two transition tests of consensus-specs PR 6080, with BLS and XMSS signatures checked"
+version = "ethereum/consensus-specs 6490624da (consensus-specs PR 6080), package eth-consensus-specs 1.7.3, py-lean-pq 0.26.0, with the libraries of its uv.lock"
 source = "tests/consensus/pq/README.md"
 
 [generators."izar pyspec reference tests"]
@@ -101,7 +101,7 @@ imports = ["eth_consensus_specs"]
 
 [generators."pq pyspec Heze registrations"]
 computes = "the Heze Python specification of ethlabs-org/consensus-specs, unchanged, run by pytest with --reftests on its tests of the two PQ registration requests"
-version = "ethlabs-org/consensus-specs pq-orbit 9950691c4, with the libraries of its uv.lock"
+version = "ethlabs-org/consensus-specs 9950691c4, with the libraries of its uv.lock"
 source = "tests/consensus/pq/README.md"
 
 [generators."pyspec v1.7.0-alpha.12"]

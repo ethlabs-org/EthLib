@@ -5,7 +5,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinBridgeBound
 /-!
 # Proofs: the per-key joint coefficients of the PQ pin's drift and ledger bridge
 
-The pin's drift weighs each key's effective balance at the branch ends (pq-orbit-swarm task 319).
+The pin's drift weighs each key's effective balance at the branch ends.
 
 The ledger bridge prices the same key again at the inputs of the branch's core updates.
 
@@ -31,15 +31,13 @@ At depth 3 only branch B has an update, at the end of `S`; at depth 2 neither br
 
 The bounds are the per-end weights of the shared `pinCallAllowance` (tasks 324 and 331).
 
-The tasks are those of pq-orbit-swarm.
-
 They also give the coefficient of each class of the uplift.
 
 The classes are the near-exit cohort, and the keys outside it with a partial due at `fin`.
 
 The bounds are statements about membership bits, decided by enumeration.
 
-Tying the bits to reached states is the producer's work (pq-orbit-swarm task 324).
+Tying the bits to reached states is the producer's work.
 
 That producer owes the admissibility constraints as membership facts of reached runs.
 
@@ -67,11 +65,11 @@ def bit (x : Bool) : ℤ := if x then 1 else 0
 
 /-- The drift weight of a key on branch A, at the call's previous, current and next cores.
 
-`voter` is the call's voter bit, inside the current core (task 319's `A = 3V − [cur] − T`). -/
+`voter` is the call's voter bit, inside the current core (`A = 3V − [cur] − T`). -/
 def weightA (prev cur next voter : Bool) : ℤ :=
   3 * bit voter - bit cur - (3 * bit (prev && !cur) + 2 * bit (cur && !next) + bit (next && !cur))
 
-/-- The drift weight of a key on branch B (task 319's `B = 3O − 2C`).
+/-- The drift weight of a key on branch B (`B = 3O − 2C`).
 
 `other` is a counted quorum voter outside the call's voters.
 
@@ -118,7 +116,7 @@ def endB4First (prev atB counted other leftB leftB' : Bool) : ℤ :=
 -- A fall costs `(4 + 1) · loss` on A, and `(2 + 3)`, then `(2 + 1)`, on B.
 --
 -- The later ends keep the drift weights `[−4, 2]` and `[−2, 3]`.
-/-- Depth 4: every end's coefficient is within shape (a)'s weights plus task 331's extras. -/
+/-- Depth 4: every end's coefficient is within shape (a)'s weights plus the joint extras. -/
 theorem ends_depth4 : ∀ prev cur next voter atB counted other leftA leftB leftB' : Bool,
     admissible4 prev cur next voter atB counted other leftA leftB leftB' = true →
     -(4 + 1) ≤ endA4 prev cur next voter leftA ∧ endA4 prev cur next voter leftA ≤ 2 ∧

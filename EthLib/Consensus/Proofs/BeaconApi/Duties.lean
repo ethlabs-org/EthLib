@@ -2294,7 +2294,7 @@ theorem dutiesResponse_ptc_error_code {config : Config} {state : BeaconState pre
   rcases dutiesResponse_ptc_error fits windowFits slotsFit room failed with
     rfl | rfl | rfl | rfl | ⟨_, -, rfl⟩ <;> rfl
 
-/-! ## The key of a duty names its validator (pq-orbit-swarm task 498)
+/-! ## The key of a duty names its validator
 
 From Izar the API names a validator by its 40-byte XMSS key, and before Izar by its BLS key. -/
 

@@ -34,7 +34,7 @@ From PQ so does an epoch whose counted sources earn nothing (`processEpoch_inflo
 
 A block raises no potential (`processBlock_inflowPotential`), since it keeps each cap of an exit.
 
-These are the per-epoch steps of the run-level bound of pq-orbit-swarm task 349.
+These are the per-epoch steps of the run-level bound of the consolidation inflow bound.
 -/
 
 @[expose] public section
@@ -251,7 +251,6 @@ theorem pinInflowCounted_of_entry (state finalizedState : BeaconState preset for
       exact absurd still outside
 
 /-! ## A pass over the queue -/
-
 
 /-- Whether the validator at a position is in the registry and not slashed. -/
 def unslashedAt (state : BeaconState preset fork) (i : ℕ) : Bool :=
@@ -944,7 +943,6 @@ theorem processEpoch_inflowPotential (pq : .pq ≤ fork) {c t : BeaconState pres
   rw [queueList] at pass
   rw [sums, queueList]
   omega
-
 
 /-! ## One block -/
 

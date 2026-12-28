@@ -16,7 +16,7 @@ import all EthLib.Consensus.Proofs.Transition.DepartureQueue.Frames
 
 A withdrawal request is accepted only from an active validator, so the entry it queues names one.
 
-Later steps keep the queue's entries or drop them, and keep each assigned activation: task 496.
+Later steps keep the queue's entries or drop them, and keep each assigned activation.
 -/
 
 @[expose] public section

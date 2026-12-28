@@ -1,11 +1,11 @@
-"""Compute the restated PQ pin allowance of pq-orbit-swarm task 319's follow-up."""
+"""Compute the restated PQ pin allowance of the balance bridge's follow-up."""
 
 # It is computed on the rows of EthLib PR 69's reserve table, against the vote margin.
 #
 # `python3 pin_allowance.py > pin_allowance.md` writes the committed output.
-# The capped ring of pq-orbit c49bb00df:
+# The capped ring of PQ draft c49bb00df:
 # `PIN_CAP=2048 PIN_CORE=7168 PIN_ORBIT=1024 python3 pin_allowance.py > pin_allowance_electra.md`.
-# `python3 pin_allowance.py block-bound > block_bound.md` writes pq-orbit-swarm task 327's pricing.
+# `python3 pin_allowance.py block-bound > block_bound.md` writes the whistleblower bound's pricing.
 # That pricing is of the per-block whistleblower bound.
 # Every amount is an exact integer in Gwei, printed in ETH.
 # The figures are maximum-count: every epoch end that a branch can cross is charged.
@@ -46,14 +46,14 @@ def require(script, environments, arguments):
 if PINS not in ({}, CAPPED_ENV):
     sys.exit(f"unpublished PIN_ environment {PINS}: use none or {CAPPED_ENV}")
 # The core and orbit sizes of the rows, `CORE_SIZE` and `ORBIT_SIZE`.
-# They are 6,144 and 2,048 until pq-orbit fb56b74f1, and 7,168 and 1,024 since.
+# They are 6,144 and 2,048 until PQ draft fb56b74f1, and 7,168 and 1,024 since.
 CORE = int(PINS.get("PIN_CORE", 6144))
 SEATS = int(PINS.get("PIN_ORBIT", 2048))
 # The rows' registry of 1,062,500 validators.
 N = 1_062_500
 # The orbit factor ⌈C / K⌉ of those rows: 516 at the sizes before fb56b74f1.
 ORBIT = -(-(N - CORE) // SEATS)
-# The largest effective balance on mainnet, in ETH: 8,192 before pq-orbit c49bb00df, 2,048 since.
+# The largest effective balance on mainnet, in ETH: 8,192 before PQ draft c49bb00df, 2,048 since.
 CAP = int(PINS.get("PIN_CAP", 8192))
 # The exit and consolidation churn per epoch at the largest PQ total, every seat at the cap.
 EXIT_CHURN = (CORE + SEATS) * CAP // 32768
@@ -71,7 +71,7 @@ def group(count, effective, actual=None, cap=None, scale=1, attester=1, pin=None
     """
     A set of `count` equal validators; balances in ETH, the actual balance in Gwei.
 
-    `pin` is the orbit scale of the pin-only end reserve of pq-orbit-swarm task 324's option (i).
+    `pin` is the orbit scale of the pin-only end reserve of the option (i).
     It scales every member of the end's previous orbit; it defaults to `scale`.
     """
     actual = effective * GWEI if actual is None else actual
@@ -92,7 +92,7 @@ def quorum_reserve(groups, churn, core_joining, n_p=SLOTS):
     return 2 * gain + 3 * loss
 
 
-# The PQ slashing caps of pq-orbit-swarm task 327, mainnet.
+# The PQ slashing caps of the whistleblower bound, mainnet.
 WHISTLEBLOWER_REWARD_QUOTIENT = 4096
 MAX_EFFECTIVE_BALANCE_PQ = CAP * GWEI
 MAX_PROPOSER_SLASHINGS = 16
@@ -128,7 +128,7 @@ def gain_loss(
     `joining` is `joiningStake` in Gwei: the keys active at E + 1 and not at E.
     `parts`, if a dict, receives the terms of `gain` and `loss`.
     `pending` lists the effective balances, in Gwei, of risers not yet active.
-    From task 324's accepted change, the pin-only credit maximum also reads them, at orbit scale 1.
+    From the reserve split's accepted change, the pin-only credit maximum also reads them, at orbit scale 1.
     """
     stake = sum(g["n"] * g["eff"] for g in groups)
     rate = per_increment(stake)
@@ -250,7 +250,7 @@ EXPECTED = [
     18_854_770_479_672,
 ]
 
-# Task 270's eight-validator trace: eight 1,984 ETH partials in `fin`'s queue, from 2,048 ETH.
+# The eight-validator example's eight-validator trace: eight 1,984 ETH partials in `fin`'s queue, from 2,048 ETH.
 TRACE_KEYS = 8
 TRACE_AMOUNT = 1984 * GWEI
 TRACE_BALANCE = 2048 * GWEI
@@ -262,7 +262,7 @@ RESERVE_WINDOW = 0
 TERMS_WINDOW = 1
 
 
-# The opening bank and the core entry churn per epoch on mainnet, in ETH (pq-orbit 5f07d0fe8).
+# The opening bank and the core entry churn per epoch on mainnet, in ETH (PQ draft 5f07d0fe8).
 # The bank is below three PQ caps, and the churn is the exit churn at the largest PQ total.
 # Before 5f07d0fe8 they were 8,192 and 512 ETH (half the consolidation churn).
 OPENING = 3 * CAP
@@ -275,7 +275,7 @@ def core_charge(depth, opening=None, churn=None):
 
     `opening` and `churn` default to `OPENING` and `CORE_CHURN`.
 
-    The task 324 check passes the rule before pq-orbit 5f07d0fe8: 8,192 and 512 ETH.
+    the reserve split check passes the rule before PQ draft 5f07d0fe8: 8,192 and 512 ETH.
     """
     opening = OPENING if opening is None else opening
     churn = CORE_CHURN if churn is None else churn
@@ -314,7 +314,7 @@ def free_seat_layout(balance, orbits):
     """
     The free seat with a full previous orbit of `SEATS` keys at `balance` ETH.
 
-    It is as repriced in pq-orbit-swarm task 324.
+    It is as repriced in the reserve split.
     It is the `CORE - 1` × 160 ETH core and its `CAP` ETH entrant.
     The current orbit holds the entrant and `SEATS - 1` keys at `balance`.
     With one orbit those are previous-orbit keys; with two orbits they are other keys.
@@ -335,12 +335,12 @@ def shape_b(gain, loss, depth):
 
 
 def shape_a(gain, loss, depth, call):
-    """Task 324's per-branch weights: A crosses d − 2 ends, B crosses d − 1, floored at `call`."""
+    """The reserve split's per-branch weights: A crosses d − 2 ends, B crosses d − 1, floored at `call`."""
     return max(call, (depth - 2) * (2 * gain + 4 * loss) + (depth - 1) * (3 * gain + 2 * loss))
 
 
 def block_bound_rows():
-    """Each row's name, groups, churn, `coreJoining`, C0 and turnover: PR 69's, then task 324's."""
+    """Each row's name, groups, churn, `coreJoining`, C0 and turnover: PR 69's, then the reserve split's."""
     rows = [(name, *rest) for name, *rest in ROWS]
     # The free seat on a registry of N validators: the others are active 32 ETH keys in no set.
     # They raise the active stake but not the deposit churn.
@@ -368,7 +368,7 @@ def block_bound_rows():
 def block_bound(slashed=SLASHED_PER_BLOCK):
     """Print the free seat and PR 69 rows before and after the per-block whistleblower bound."""
     out = [
-        "# The per-block whistleblower bound on the PQ pin (pq-orbit-swarm task 327)",
+        "# The per-block whistleblower bound on the PQ pin",
         "",
         "Output of `pin_allowance.py block-bound`. ETH, exact to the Gwei, maximum-count, steady.",
         f"A PQ block slashes at most {slashed} keys and credits at most"
@@ -376,7 +376,7 @@ def block_bound(slashed=SLASHED_PER_BLOCK):
         f" a full-epoch end at most {eth(block_whistleblower(SLOTS, slashed))} ETH.",
         "Before: `active stake / WHISTLEBLOWER_REWARD_QUOTIENT`. After: the smaller of that and"
         " the per-block bound.",
-        "(b) is today's allowance; (a)+(i) is task 324's ruled shape with the pin-only"
+        "(b) is today's allowance; (a)+(i) is the reserve split's ruled shape with the pin-only"
         " orbit scale.",
         "",
         "| Row | Shape | d | Whistleblower before | after | Slack 80% before | after |"
@@ -464,9 +464,8 @@ def main():
     print("\n".join(out))
 
 
-# Task 324's repriced free seat at d4 / 80% under (a)+(i), in Gwei.
-# pq-orbit-swarm task 324, comments 7656720504 and 7656734273.
-TASK_324 = {
+# The reserve split's repriced free seat at d4 / 80% under (a)+(i), in Gwei.
+FREE_SEAT_EXPECTED_GWEI = {
     (1, 32): 10_564_815_878_292,
     (1, 2048): -3_036_238_304_364,
     (1, 8192): -44_472_835_112_300,
@@ -477,15 +476,15 @@ TASK_324 = {
 
 
 def main_block_bound():
-    """Print the per-block table, after checking the model against task 324's figures."""
+    """Print the per-block table, after checking the model against the reserve split's figures."""
     for (orbits, balance), expected in (
-        TASK_324.items() if (CAP, CORE, SEATS) == (8192, 6144, 2048) else ()
+        FREE_SEAT_EXPECTED_GWEI.items() if (CAP, CORE, SEATS) == (8192, 6144, 2048) else ()
     ):
         groups, churn = free_seat_layout(balance, orbits)
         gain, loss = gain_loss(groups, churn, 8192 * GWEI)
         pin_gain, pin_loss = gain_loss(groups, churn, 8192 * GWEI, pin=True)
         allow = shape_a(pin_gain, pin_loss, 4, 2 * gain + 3 * loss)
-        # Task 324 priced the core charge of the rule before pq-orbit 5f07d0fe8.
+        # The reserve split priced the core charge of the rule before PQ draft 5f07d0fe8.
         slack = (
             Fraction(4, 10) * (CORE - 1) * 160 * GWEI
             - allow
@@ -516,7 +515,7 @@ def main_candidates():
     grid = [(4, Fraction(8, 10)), (4, Fraction(9, 10)), (2, Fraction(8, 10)), (2, Fraction(9, 10))]
     head = " | ".join(f"d{d} / {int(share * 100)}%" for d, share in grid)
     out = [
-        "# Whistleblower reward candidates from PQ on the free seat (pq-orbit-swarm task 327)",
+        "# Whistleblower reward candidates from PQ on the free seat",
         "",
         "Output of `pin_allowance.py candidates`. ETH, exact to the Gwei,"
         " shape (a) with option (i).",
@@ -577,7 +576,7 @@ def admit_bound(depth):
 
 def reach_joining(joining, depth, in_next_core=0):
     """
-    Pq-orbit-swarm task 329's tightened `joining`, in Gwei, for joiners that activate at E + 1.
+    the joining stake estimate's tightened `joining`, in Gwei, for joiners that activate at E + 1.
 
     From PQ the quorum counts the core alone (`justificationVoters`, `get_fork_choice_indices`).
     At depth 2 the finalized epoch is E, so core(E) and core(E + 1) are fixed before the split.
@@ -609,7 +608,7 @@ COMBOS = [
 
 
 def reach_layouts():
-    """Name, groups, churn, `coreJoining`, C0 and turnover of the rows task 329 prices."""
+    """Name, groups, churn, `coreJoining`, C0 and turnover of the rows the joining stake estimate prices."""
     light, light_churn = free_seat_layout(32, 1)
     seat = [group(CORE - 1, 160), group(1, CAP), group(N - CORE, 32)]
     return [
@@ -653,10 +652,10 @@ def attribution(depth):
 
 
 def main_joining_reach():
-    """Print task 329's attribution and its table of joining and whistleblower combinations."""
+    """Print the joining stake estimate's attribution and its table of joining and whistleblower combinations."""
     grid = [(4, Fraction(8, 10)), (4, Fraction(9, 10)), (2, Fraction(8, 10)), (2, Fraction(9, 10))]
     out = [
-        "# Joining reach and the whistleblower options (pq-orbit-swarm tasks 327 and 329)",
+        "# Joining reach and the whistleblower options",
         "",
         "Output of `pin_allowance.py joining-reach`. ETH, exact to the Gwei, shape (a) with"
         " option (i).",
@@ -731,7 +730,7 @@ def main_joining_fin():
         ("at fin, top-ups uncapped", lambda s, room, d: s + (topup_bound(d) if s else 0)),
     ]
     out = [
-        "# `joining` read at `fin` (pq-orbit-swarm task 329)",
+        "# `joining` read at `fin`",
         "",
         "Output of `pin_allowance.py joining-fin`. ETH, exact to the Gwei, shape (a) with"
         " option (i).",
@@ -788,7 +787,7 @@ def main_credit_max():
     """Print the cost of the pin-only credit maximum reading the pending risers."""
     grid = [(4, Fraction(8, 10)), (4, Fraction(9, 10)), (2, Fraction(8, 10)), (2, Fraction(9, 10))]
     out = [
-        "# The credit maximum over the risers (pq-orbit-swarm task 324)",
+        "# The credit maximum over the risers",
         "",
         "Output of `pin_allowance.py credit-max`. ETH, exact to the Gwei, shape (a) with option (i)"
         " and the 3·(d − 2)·R kept rises.",

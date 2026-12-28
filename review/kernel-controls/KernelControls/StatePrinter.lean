@@ -3,7 +3,7 @@ import EthLib.Consensus.Transition.StateTransition
 /-!
 # A printer of states as Lean source, and an equality the kernel decides
 
-Shared by the kernel witnesses of pq-orbit-swarm tasks 442 and 465.
+The leak and minimal quorum witnesses both use this printer.
 
 A witness that crosses several steps checks each step in its own module.
 

@@ -155,7 +155,7 @@ theorem window_lt_max {first opening closing : UInt64} {n entered fresh departed
 
 /-- At fixed active stake, only the numerator changes with the core (PQ 613c2731b).
 
-From pq-orbit 5f07d0fe8 the churn counts exits at 2/3.
+From PQ draft 5f07d0fe8 the churn counts exits at 2/3.
 
 It counts the core entry churn, which is the exit churn, at 1/3.
 -/

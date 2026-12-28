@@ -1,4 +1,4 @@
-# Task 331's joint allocation on the free seat at depth 4
+# The joint allocation on the free seat at depth 4
 
 Output of `joint.py`. ETH, exact to the Gwei, maximum-count, steady.
 

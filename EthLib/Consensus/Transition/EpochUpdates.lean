@@ -128,8 +128,6 @@ def processRegistryUpdates (config : Config) (state : BeaconState preset fork) :
   -- That pass is the rule of EIP-7251.
   --
   -- From PQ it is that pass again, since spec 0272625d3 drops the PQ change of the registry update.
-  --
-  -- That spec is a WIP mirror of pq-fast/gloas-min-ring 0272625d3.
   if .pectra ≤ fork then do
     -- They are activated at the first epoch an activation may take.
     let activationEpoch ←
@@ -339,8 +337,6 @@ def updateEffectiveBalance (state : BeaconState preset fork) (index : Nat) :
   -- The largest effective balance is that of the fork and, from Electra, of the credentials.
   --
   -- From PQ it is that cap again, since spec 0272625d3 drops the cap outside the attesting set.
-  --
-  -- That spec is a WIP mirror of pq-fast/gloas-min-ring 0272625d3.
   let cap := maxEffectiveBalanceAtFork preset fork validator
   let effectiveBalance ← updatedEffectiveBalance preset cap balance validator.effectiveBalance
   liftAccessor (state.setValidatorAt index { validator with effectiveBalance })

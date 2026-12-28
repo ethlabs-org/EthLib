@@ -7,8 +7,6 @@ public import EthLib.Consensus.Proofs.Transition.DepartureQueue.PqConsolidations
 /-!
 # Proofs: a pass of the pending consolidations moves at most each entry's cap
 
-pq-orbit-swarm task 495, part 2, option (a′) of the consolidation ruling.
-
 A pass moves `min(balance, effective balance)` from each source it reads.
 
 So it moves at most each entry's cap, whatever the source booked when it requested.

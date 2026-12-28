@@ -1,4 +1,4 @@
-"""Price the PQ pin past depth 4 (pq-orbit-swarm task 198) on mainnet rows."""
+"""Price the PQ pin past depth 4 on mainnet rows."""
 
 # `python3 deep_pin.py > deep_pin.md` writes the committed output.
 # It reads the shared split of `../pq-ring-fcr-p-allowance/pin_allowance.py` unchanged.
@@ -63,7 +63,7 @@ def interim(groups, churn, core_joining, depth):
 
 
 def with_parts(groups, churn, core_joining, depth):
-    """The deep allowance on task 324's parts: shape (a) plus the enumerated extras."""
+    """The deep allowance on the reserve split's parts: shape (a) plus the enumerated extras."""
     parts = {}
     gain, loss = PA.gain_loss(groups, churn, core_joining, pin=True, parts=parts)
     falls = parts["falls"]
@@ -99,7 +99,7 @@ def main():
         "",
         "Output of `deep_pin.py`. ETH, exact to the Gwei, maximum-count, steady, at 80% of C0.",
         "",
-        "| Row | Depth | Interim form | Margin used | With task 324's parts | Margin used |",
+        "| Row | Depth | Interim form | Margin used | With the parts | Margin used |",
         "|---|---:|---:|---:|---:|---:|",
     ]
     for row in rows():
@@ -113,10 +113,10 @@ def main():
     out += [
         "",
         "Depth 6 needs stage 2's post-split queue law; its rows show the charge, not a proof.",
-        "The free seat's slack at depth 6 with task 324's parts:"
+        "The free seat's slack at depth 6 with the reserve split's parts:"
         f" {PA.eth(int((3 * share - 2) * rows()[1][4] * GWEI - total(rows()[1], 6, with_parts)))}.",
         "",
-        "Stage 2 on the threshold row, with task 324's parts:",
+        "Stage 2 on the threshold row, with the reserve split's parts:",
         "",
         "| Depth | Total | Margin used |",
         "|---:|---:|---:|",

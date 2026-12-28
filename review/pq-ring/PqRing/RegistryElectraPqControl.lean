@@ -6,8 +6,6 @@ import EthLib.Consensus.Proofs.Transition.Totality.RegistryElectra
 
 This is the control for the premise `fork < .pq` of `processRegistryUpdates_total_of_electra`.
 
-It is written for pq-orbit-swarm task 358.
-
 It uses one constructed PQ state `ejecting` on the mainnet preset, at slot 0.
 
 Its one validator is active with 16 ETH, at `EJECTION_BALANCE`, so the registry stage ejects it.

@@ -4,7 +4,7 @@ import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ReceiverExits
 /-!
 # From PQ an orbit redraw drops a source attester with no exit
 
-This control re-checks `redraw_drops` on the current library, for pq-orbit-swarm task 355.
+This control re-checks `redraw_drops` on the current library.
 
 `exitReserveWithin` bounds the stake whose exit is due within a window.
 

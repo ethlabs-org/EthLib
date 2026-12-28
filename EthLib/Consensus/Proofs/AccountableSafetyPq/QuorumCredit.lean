@@ -4,7 +4,7 @@ public import EthLib.Consensus.Proofs.AccountableSafetyPq.AccountableBound
 import EthLib.Consensus.Proofs.Transition.FinalizedEpoch
 
 /-!
-# The balance drift at PQ, credited by a quorum's own voters (pq-orbit-swarm task 479)
+# The balance drift at PQ, credited by a quorum's own voters
 
 A quorum at a tail's end credits its voters' falls against the drift (`voterCredit`).
 

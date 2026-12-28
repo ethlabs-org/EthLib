@@ -19,7 +19,7 @@ A source that a run from genesis reaches meets each of them at a fixed bound:
 - the opening balance is at most `3 * MAX_EFFECTIVE_BALANCE_IZAR`;
 - the churn is at most `coreEntryChurnCap`, read at a set of `CORE_SIZE + ORBIT_SIZE` at the cap.
 
-From pq-orbit 5f07d0fe8 the update keeps less than a waiting entrant's cost.
+From PQ draft 5f07d0fe8 the update keeps less than a waiting entrant's cost.
 
 That cost is an effective balance, plus twice another for a displacement.
 
@@ -176,7 +176,7 @@ theorem runCoreOpeningWithin_of_run (caps : CapOrder preset) {g : ForkedBeaconSt
 
 /-- The core entry churn of a set of `CORE_SIZE + ORBIT_SIZE` members at the PQ cap.
 
-From pq-orbit 5f07d0fe8 `get_core_entry_churn_limit` is the exit churn.
+From PQ draft 5f07d0fe8 `get_core_entry_churn_limit` is the exit churn.
 
 That is the larger of `MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA` and a share of the total active balance.
 

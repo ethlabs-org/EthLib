@@ -5,7 +5,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreChain
 /-!
 # Proofs: from PQ, how fast any holder can gain core stake
 
-From pq-orbit 5f07d0fe8 each core update spends its carry and its churn on two things.
+From PQ draft 5f07d0fe8 each core update spends its carry and its churn on two things.
 
 They are the effective balance it admits and twice the effective balance it displaces.
 

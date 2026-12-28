@@ -13,7 +13,7 @@ Comparing 2,264 bytes that way took over 8 GiB in the kernel, and as lists 0.8 G
 
 Both figures are the peak of `lake env lean` on a file holding only that comparison.
 
-That made every PQ block costly to check in the kernel (pq-orbit-swarm task 469).
+That made every PQ block costly to check in the kernel.
 
 `Base.vectorBEq` is the Boolean equality of two vectors, through their lists.
 

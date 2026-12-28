@@ -5,7 +5,7 @@ import EthLib.Consensus.Proofs.Transition.EligibilityAssigned
 
 This is the arbitrary-state control for the registry stage of the ring, on the minimal preset.
 
-It is ported to the current library for pq-orbit-swarm task 352.
+It is ported to the current library for the consolidation proof.
 
 The ring here is spec 0272625d3, which runs the Electra pass at PQ.
 

@@ -496,7 +496,7 @@ theorem walkCoreEntrants_displaced_outside {state : BeaconState preset fork}
       · rw [List.mem_singleton.mp last]
         exact lowestOut
 
-/-- **The rank cut of `compute_core_indices_and_update_churn` (pq-orbit 5f07d0fe8).**
+/-- **The rank cut of `compute_core_indices_and_update_churn` (PQ draft 5f07d0fe8).**
 
 A previous core validator still active at the epoch that leaves the core was displaced.
 

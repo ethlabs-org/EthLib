@@ -18,7 +18,7 @@ From PQ only the core of the current epoch counts toward justification.
 
 Honest core members with two thirds of the core's stake justify two epochs.
 
-Honest proposers carry their votes, and the first epoch is finalized (pq-orbit-swarm task 414).
+Honest proposers carry their votes, and the first epoch is finalized.
 -/
 
 @[expose] public section

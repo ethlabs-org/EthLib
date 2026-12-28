@@ -20,7 +20,7 @@ The 48-byte key field becomes `requestPubkey` of the new XMSS key.
 
 The upgrade also forms the attesting sets of the upgrade epoch and the next.
 
-So does `upgrade_to_pq` at the WIP mirror of pq-fast/gloas-min-ring 0272625d3.
+See Izar fork.md, `upgrade_to_izar` (PR 6050).
 -/
 
 @[expose] public section
@@ -31,7 +31,7 @@ open Base Uint64 Cryptography.Bls Serialization.Ssz
 
 /-- Only finalized registrations stay.
 
-This is `remove_unfinalized_pq_registrations` in the PQ fork document at pq-orbit c9ff9d9a8.
+This is `remove_unfinalized_pq_registrations` in the PQ fork document at PQ draft c9ff9d9a8.
 
 `upgrade_to_pq` calls it first.
 
@@ -63,7 +63,7 @@ abbrev removeUnfinalizedPqRegistrations (pre : BeaconState preset .hegota) :
 
 A consolidation holds zero PQ data, so only a self-registered validator gets a key.
 
-Izar does the same (izar/fork.md:164-179 at b73d7584e; pq-orbit-swarm task 526).
+Izar does the same (izar/fork.md:164-179 at b73d7584e).
 
 A derived key is the XMSS key derived from the BLS key of a validator.
 
@@ -127,7 +127,7 @@ def upgradePqKeys (pqData : Option (PQData)) (v : Validator) : Validator :=
 
 /-- The epochs of one validator at the PQ upgrade.
 
-PQ `compute_validators` at spec 0272625d3 assigns them (WIP mirror of pq-fast/gloas-min-ring).
+PQ `compute_validators` at spec 0272625d3 assigns them.
 
 A registered validator is unchanged: nothing activates at the upgrade.
 

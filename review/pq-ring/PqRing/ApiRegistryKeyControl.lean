@@ -2,7 +2,7 @@ import PqRing.EnterCoreControl
 import EthLib.Consensus.BeaconApi.Registries
 
 /-!
-# Control: the Beacon API names a PQ validator by its 40-byte key (pq-orbit-swarm task 498)
+# Control: the Beacon API names a PQ validator by its 40-byte key
 
 At a PQ state built on `EnterCoreControl.s0`, a validator's 40-byte XMSS key names it.
 

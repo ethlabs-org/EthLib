@@ -13,7 +13,7 @@ import all EthLib.Consensus.Proofs.AccountableSafetyPq.PqPartialQueue
 /-!
 # Proofs: the window bound on bookings and partials, with the partials tied to the run
 
-`Run.windowExitsPartials_le_of_two` (pq-orbit-swarm task 483) bounds a tail's bookings.
+`Run.windowExitsPartials_le_of_two` bounds a tail's bookings.
 
 It also bounds the partial calls of an exit trace, which its statement does not tie to the run.
 
@@ -21,7 +21,7 @@ Here the same bound holds for an exit trace whose partial calls are the run's ow
 
 Take the entries the tail removes from the queue of partial withdrawals, then the queue at `u`.
 
-They are the queue at `x`, then the entries of that trace's calls (pq-orbit-swarm task 495).
+They are the queue at `x`, then the entries of that trace's calls.
 -/
 
 @[expose] public section

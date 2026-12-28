@@ -21,7 +21,7 @@ import EthLib.Consensus.Proofs.Transition.ActiveKept
 /-!
 # The PQ pin's rises and falls at one branch end, and its drift key by key
 
-The drift of the pin splits into one term per key (pq-orbit-swarm task 324).
+The drift of the pin splits into one term per key.
 
 At one epoch end the keys rise by at most the end's kept rise.
 

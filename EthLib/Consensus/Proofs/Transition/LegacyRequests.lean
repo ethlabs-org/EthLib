@@ -65,7 +65,7 @@ theorem findValidatorByPubkey_legacy (pq : .pq ≤ fork)
 
 /-- From Izar, a key that is not legacy names a validator in request form by its last 40 bytes.
 
-That is the comparison of `XMSSPubkey(pubkey[8:])` with the XMSS keys, at pq-orbit e956b70f8. -/
+That is the comparison of `XMSSPubkey(pubkey[8:])` with the XMSS keys, at PQ draft e956b70f8. -/
 theorem Validator.pubkey_beq_of_keysAt {validator : Validator} (pq : .pq ≤ fork)
     (keys : validator.KeysAt fork) {pubkey : BLSPubkey}
     (current : isLegacyPubkey pubkey.bytes = false) :

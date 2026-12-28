@@ -6,8 +6,6 @@ import EthLib.Consensus.Proofs.Transition.Totality.PtcWindow
 
 This is the control for the PTC draw of the PQ-FORK section "Fork-aware draw contracts".
 
-It is written for pq-orbit-swarm task 358.
-
 It reuses the mainnet-preset states of `DrawSyncControl` and queries the draw for epoch 5.
 
 Its registry is 32 copies of `electraV`, active, unslashed and at the Electra cap.

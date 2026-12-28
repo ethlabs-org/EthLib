@@ -49,7 +49,7 @@ directories = ["tests/consensus/pq"]
 
 # The Izar cases of tests/consensus/pq, minimal and mainnet, from the merged Izar specification.
 # They exclude tests/consensus/pq/minimal/izar/transition, which the next pin covers.
-[repositories."ethlabs-org/consensus-specs (Izar)"]
+[repositories."ethereum/consensus-specs (Izar)"]
 commit = "8a27297a9e99b469517fc63fbffb38b3704ee0e1"
 directories = ["tests/consensus/pq"]
 
@@ -57,7 +57,7 @@ directories = ["tests/consensus/pq"]
 # These files are local outputs of the pinned upstream generator, not a release archive.
 # Between 8a27297a9 and 6490624da, the tests and package version (1.7.2 to 1.7.3) changed.
 # The specification, presets and configurations did not.
-[repositories."ethlabs-org/consensus-specs (Izar transitions)"]
+[repositories."ethereum/consensus-specs (Izar transitions)"]
 commit = "6490624dadf655cbf52ea87a17d33854e78152a8"
 directories = ["tests/consensus/pq"]
 
@@ -70,8 +70,9 @@ directories = ["tests/consensus/pq"]
 commit = "df787fc2e6dd3d4d7ee11612c9204b76f5da542f"
 directories = ["tests/consensus/pq"]
 
-# The Heze registration cases of tests/consensus/pq/minimal/heze, generated at pq-orbit 9950691c4,
-# which carries consensus-specs PR 5987's consolidation registrations (pq-orbit-swarm task 526).
+# The cases in tests/consensus/pq/minimal/heze test consolidation registrations.
+# The generator used 9950691c4, which includes the rule from ethereum/consensus-specs#5987.
+# Upstream merged the rule as af30c331f9ce515a4b55092e6e57f7e053ddc823.
 [repositories."ethlabs-org/consensus-specs (Heze consolidation registrations)"]
 commit = "9950691c45feacf496351dd5f2710cb014d21669"
 directories = ["tests/consensus/pq"]

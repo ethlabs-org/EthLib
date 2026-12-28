@@ -4,7 +4,7 @@ public import EthLib.Consensus.Containers.State
 public import EthLib.Networking.Snappy.Block
 
 /-!
-# Izar fork fixtures at ethlabs-org/consensus-specs 1880af939
+# Izar fork fixtures for the direct upgrade (consensus-specs PR 6050)
 
 A fork case holds a Heze state, `pre.ssz_snappy`, and the Izar state that `upgrade_to_izar` makes of it, `post.ssz_snappy`.
 

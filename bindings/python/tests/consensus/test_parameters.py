@@ -61,7 +61,7 @@ def pq_preset(name: str) -> dict[str, JsonValue]:
         "MAX_ATTESTATION_SIGNATURES_PER_BLOCK": {"mainnet": "1024", "minimal": "128"}[name],
         # From presets/{name}/pq.yaml of the PQ spec at 55b1cd6c3.
         "MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK": {"mainnet": "128", "minimal": "64"}[name],
-        # From presets/{name}/pq.yaml of pq-orbit at eda0e51e7.
+        # From presets/{name}/pq.yaml of PQ draft at eda0e51e7.
         "MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK": {"mainnet": "128", "minimal": "16"}[name],
         "MAX_EFFECTIVE_BALANCE_IZAR": "8192000000000",
     }

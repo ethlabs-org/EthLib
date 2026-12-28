@@ -2,7 +2,7 @@ import EthLib.Consensus.Proofs.DirectSafety.Drift
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinInheritedCarries
 
 /-!
-# Both sides of a core-to-core consolidation count in the drift (pq-orbit-swarm task 480)
+# Both sides of a core-to-core consolidation count in the drift
 
 The a priori bound consumes `stateDrift`, which reads each key at its weights at `x` and at `y`.
 

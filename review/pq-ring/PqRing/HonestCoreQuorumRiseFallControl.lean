@@ -5,17 +5,15 @@ import EthLib.Consensus.Proofs.AccountableSafetyPq.CoreBalancePricing
 /-!
 # Mainnet figures of the honest core quorum with its rise and fall
 
-This is the control of pq-orbit-swarm task 457.
-
 With `R` and `F` discharged, `quorum_of_genesis_top` charges `K' + 10R + 6F` beyond twice the core.
 
-`K' = 5a + 5C + 3 · top` is task 458's charge (`HonestCoreQuorumLightControl.charge`).
+`K' = 5a + 5C + 3 · top` is the charge (`HonestCoreQuorumLightControl.charge`).
 
 Both `R` and `F` contain the band `CORE_SIZE · windowTerm`, 10,752 ETH on mainnet.
 
 Each theorem below decides the margin with `R` and `F` at that band alone, at per mille brackets.
 
-Task 459's terms are zero unless a theorem prices them, and `x` is the first state of an epoch.
+The terms are zero unless a theorem prices them, and `x` is the first state of an epoch.
 
 They are arithmetic witnesses, not reached states.
 -/
@@ -81,7 +79,7 @@ theorem drift_capped_mainnet :
 
 #print axioms drift_capped_mainnet
 
-/-- **Task 459's penalty price over the window, `Pen = 2 · epochPenaltyPrice E O … 2`, in ETH.**
+/-- **The penalty price over the window, `Pen = 2 · epochPenaltyPrice E O … 2`, in ETH.**
 
 The base-reward total is 34 million ETH and the scores start at zero.
 
@@ -110,7 +108,7 @@ theorem penalty_price_mainnet :
 
 #print axioms penalty_price_mainnet
 
-/-- Task 459's headline window penalty price in Gwei, `Pen = 2 · epochPenaltyPrice E O … 2`.
+/-- The window penalty price in Gwei, `Pen = 2 · epochPenaltyPrice E O … 2`.
 
 `E` is `CORE_SIZE` caps and `O` the orbit at the cap, at the inputs of `penalty_price_mainnet`. -/
 def penHeadline : Nat :=
@@ -125,9 +123,9 @@ theorem penHeadline_eq : penHeadline = 3901156385886 := by
 
 #print axioms penHeadline_eq
 
-/-- **With task 459's proposer price in `R`, the bound gives a 32 ETH core no share.**
+/-- **With the proposer price in `R`, the bound gives a 32 ETH core no share.**
 
-`B` charges the window's flag credits at task 459's two-epoch price, 7,533.27 ETH.
+`B` charges the window's flag credits at the penalty bound's two-epoch price, 7,533.27 ETH.
 
 That is the price of `Run.stepSum_le_window_orbit` for the union of four orbits.
 
@@ -170,9 +168,9 @@ theorem proposer_price_mainnet :
 
 That holds even with no carry.
 
-Task 492 reprices the proposer term per epoch over attesting-set members.
+The proposer credit bound reprices the proposer term per epoch over attesting-set members.
 
-Its arithmetic gives 1,518.01 ETH over the two-epoch window, against task 459's 7,533.27 ETH.
+Its arithmetic gives 1,518.01 ETH over the two-epoch window, against 7,533.27 ETH.
 
 That is the figure of `proposerTight_mainnet`.
 

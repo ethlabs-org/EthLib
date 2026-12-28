@@ -61,7 +61,7 @@ An exited source gets no rewards and its deposits wait, so only inflow from othe
 
 The actual balance at `fin` covers the effective update that such inflow can trigger.
 
-This is the one place that fixes the measure (pq-orbit-swarm task 349). -/
+This is the one place that fixes the measure. -/
 def pinInflowMass (finalizedState : BeaconState preset fork) (i : ℕ) : ℕ :=
   max (balanceAt finalizedState i)
     (min (((finalizedState.balances.data[i]?).map (·.toNat)).getD 0)

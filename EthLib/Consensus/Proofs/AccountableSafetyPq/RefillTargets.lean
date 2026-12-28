@@ -10,7 +10,7 @@ A consolidation credit into a key at Izar's maximum cap at `x` refills it at mos
 
 So such a key pays the smaller of its consolidation credits and the rest of its headroom form.
 
-The block reward credits are priced per epoch, and the row is tied to a run: task 516.
+The block reward credits are priced per epoch, and the row is tied to a run: the refill row.
 -/
 
 @[expose] public section
@@ -237,7 +237,7 @@ theorem Run.recentCreditRises_le_targets {g x u : ForkedBeaconState preset}
   omega
 
 open DirectSafety.Apriori.Internal in
-/-- **Task 515's bound with the recent keys split by target.**
+/-- **The refill bound with the recent keys split by target.**
 
 It is `Run.balanceChargesMinNoPartials_le_refill` with `Run.recentCreditRises_le_targets`.
 
@@ -477,7 +477,7 @@ theorem Run.rewardCredits_le_capped {g x y : ForkedBeaconState preset}
             (fun _ => raised (Nat.le_trans (by decide) pq)) late j
     _ ≤ c * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := Nat.mul_le_mul_right _ few
 
-/-- The block reward price of a tail crossing `n` epochs, at `ORBIT_SIZE` caps (task 492). -/
+/-- The block reward price of a tail crossing `n` epochs, at `ORBIT_SIZE` caps. -/
 def blockRewardPrice (preset : Preset) (config : Config) (T U n : Nat) : Nat :=
   (2 + n) * ((config.CORE_SIZE.toNat * capRewardAt preset T +
     config.ORBIT_SIZE.toNat * (max U 1 * capRewardAt preset T)) * flagWeightTotal Fork.pq) / 448
@@ -589,13 +589,13 @@ private theorem balanceChargesMinNoPartials_le_refillPrice {g x u : ForkedBeacon
   have windows := Nat.mul_le_mul_right (StakeFall.windowTerm preset) recentKeys
   omega
 
-/-- **Task 515's bound at mainnet: the charges are at most `refillRowMainnet`.**
+/-- **The refill bound at mainnet: the charges are at most `refillRowMainnet`.**
 
 It reads T = 34,000,000 ETH, U = 10, scores 0 at `x` and nothing newly slashed.
 
 It takes at most 7,168 / 14,336 keys, at most `n` epochs and at most `L` leak epochs.
 
-`B` is the boundary's per-key minimum, observed as in task 512.
+`B` is the boundary's per-key minimum, observed as in the boundary split.
 
 `D` is the recent keys' block reward credits, the deposit carry at `x` and the consolidation pool.
 
@@ -746,7 +746,7 @@ theorem blockRowMainnet_860 : blockRowMainnet 860 = 5331943948288 := by
 def narrowRowMainnet (n L B D : Nat) : Nat :=
   refillRowMainnet n L B (blockRowMainnet n + D)
 
-/-- **Task 515's bound at mainnet with D narrowed: the charges are at most `narrowRowMainnet`.**
+/-- **The refill bound at mainnet with D narrowed: the charges are at most `narrowRowMainnet`.**
 
 The labels are those of `Run.balanceChargesMinNoPartials_le_refillRow`.
 

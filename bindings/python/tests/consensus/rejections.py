@@ -17,7 +17,7 @@ from ethlib.errors import TransitionError
 # Each table maps a constructor of an EthLib error to the exception of the source at that step.
 # None means that the source never fails at that step.
 # Line numbers are those of consensus-specs at the pin of `tests/sources.toml`.
-# A PQ entry names the function of the `pq-orbit` branch of ethlabs-org/consensus-specs instead.
+# For PQ, read the named function at the fixture pin for the case in tests/sources.toml.
 # An entry without a comment is an assert of the rule.
 # The SSZ library of the source raises a `ValueError` for an integer out of range or a full list.
 

@@ -4,9 +4,9 @@ import EthLib.Consensus.Proofs.Transition.InactivityLeakCore
 /-!
 # Local checks: single premises of the core leak run at one leaking PQ state, half online
 
-Local checks for `twoThirds_of_coreTarget_leakRun` (pq-orbit-swarm task 430).
+Local checks for `twoThirds_of_coreTarget_leakRun`.
 
-They are not a premise witness in the sense of pq-orbit-swarm task 438.
+They are not a premise witness in the sense of the leak example.
 
 The state does not meet the run's joint premises: at slot 88 the slot does not end an epoch.
 

@@ -1414,7 +1414,7 @@ theorem verifiedConflict_of_accountable {g x a b : ForkedBeaconState preset}
     · exact .inl ⟨_, _, .inr ⟨one, rfl⟩, .inr ⟨two, rfl⟩, conflict⟩
     · exact .inr (.inr ⟨c, conflict⟩)
 
-/-! ## The pair form with accountable losses and non-voter boundaries left out (task 490) -/
+/-! ## The pair form with accountable losses and non-voter boundaries left out -/
 
 open Classical in
 /-- The drift from `x` at `y` that the voting form of accountable safety charges.

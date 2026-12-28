@@ -10,7 +10,7 @@ import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 
 From PQ within depth 4, the bridge charges a key with a partial due at `fin` at most its falls.
 
-It is in no removed set, so the call's allowance needs no due term (pq-orbit-swarm task 333).
+It is in no removed set, so the call's allowance needs no due term.
 -/
 
 @[expose] public section
@@ -254,7 +254,7 @@ theorem pinDue_rise_enters_negative :
 
 /-- A due key that fell from 2,048 to 32 ETH enters at its fall, 2,016 ETH.
 
-Task 322's envelope pays only the partial-payment part; other falls stay inside `BridgeFits`. -/
+The envelope pays only the partial-payment part; other falls stay inside `BridgeFits`. -/
 theorem pinDue_fall_enters_at_fall :
     ((2048 : ℕ) : ℤ) - (32 : ℕ) = ((2048 - 32 : ℕ) : ℤ) := by decide
 

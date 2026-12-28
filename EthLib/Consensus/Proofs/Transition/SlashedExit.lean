@@ -622,7 +622,7 @@ theorem Run.newly_slashed_withdrawableEpoch_of_caps {x y : ForkedBeaconState pre
 set_option linter.unusedVariables false in
 /-- `Run.newly_slashed_withdrawableEpoch_of_caps`, kept for compatibility.
 
-Since pq-orbit dcf80de99 it reads nothing of `start`; task 393 keeps its callers unchanged. -/
+The proof does not read `start`, but callers still supply it. -/
 theorem Run.newly_slashed_withdrawableEpoch {x y : ForkedBeaconState preset}
     (run : Run config checks x y)
     (caps : CapOrder preset)

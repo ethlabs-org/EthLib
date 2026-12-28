@@ -12,7 +12,7 @@ A zero delta scales to zero.
 
 So a validator that is not eligible keeps its balance through the rewards and penalties.
 
-The deep pin reads it for a key that is not yet active (pq-orbit-swarm task 350).
+The deep pin reads it for a key that is not yet active.
 -/
 
 @[expose] public section

@@ -15,7 +15,7 @@ At `e + 1` it is the largest stake of `N` members of `x`'s core of `e + 1`, plus
 
 At `e + 2` it adds a second rise and the stake that the update at `e` admits.
 
-The admitted stake is within the carry and the entry churn, by task 396's spend inequality.
+The admitted stake is within the carry and the entry churn, by the spend inequality.
 
 The rise is a per-subset premise, `subsetRises`, which implies the net `rises` of `quorum_of_x`.
 -/

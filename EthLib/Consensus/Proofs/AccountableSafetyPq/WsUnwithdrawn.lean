@@ -16,7 +16,7 @@ That bounds a withdrawable epoch: a slashing also needs the validator unslashed 
 
 An accountable key that exited after its votes may be withdrawable by then.
 
-The exit and consolidation churns bound those keys at their booked prices (pq-orbit-swarm task 488).
+The exit and consolidation churns bound those keys at their booked prices.
 -/
 
 @[expose] public section
@@ -155,7 +155,7 @@ The last two read it at every state of the window, as `derivedDrift` does.
 
 There, an exited key's departure is in the left drift, and 1 is necessary in the instance below.
 
-With the drift charged a priori, 1 suffices with a one-epoch term (pq-orbit-swarm task 490). -/
+With the drift charged a priori, 1 suffices with a one-epoch term. -/
 
 /-- **The three-key control: the exited stake needs a constant above 0, and here 3.**
 
@@ -594,7 +594,7 @@ A key held at its booking falls to its exit price by at most its fall to its lea
 
 The drift bound spends those terms there, so this term is charged on its own.
 
-It stays unpriced until pq-orbit-swarm task 459. -/
+It stays unpriced until the penalty bound. -/
 noncomputable def exitedFall {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a)
     (right : Run config checks x b) (E : Nat) : Nat :=
@@ -757,7 +757,7 @@ At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodR
 
 The bound at 967 epochs would not.
 
-The a priori form at c = 1 adds a one-epoch term (pq-orbit-swarm task 490).
+The a priori form at c = 1 adds a one-epoch term.
 
 The bound would be 24.19% at 860 epochs and 23.00% at 967. -/
 theorem unwithdrawnShare_c1_mainnet :

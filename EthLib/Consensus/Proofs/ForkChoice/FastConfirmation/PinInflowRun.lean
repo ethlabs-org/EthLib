@@ -10,7 +10,7 @@ public import EthLib.Consensus.Proofs.Transition.LookaheadActive
 /-!
 # A run's consolidation inflow into a key fits that key's share
 
-pq-orbit-swarm task 349 charges each due source of fin's queue once, at `pinInflowMass`.
+The consolidation inflow bound charges each due source of fin's queue once, at `pinInflowMass`.
 
 `Run.pinInflow T` reads what each epoch of a run moves into a key `T`, at `consolidationGain`.
 
@@ -22,7 +22,7 @@ The share of `T` sums the charged sources whose chain of targets first leaves th
 
 So the shares of distinct keys sum to at most the charge (`pinInflowShare_sum_le`).
 
-The bound needs `pinDepth - 1 ≤ MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, as task 349 ruled.
+The bound needs `pinDepth - 1 ≤ MIN_VALIDATOR_WITHDRAWABILITY_DELAY`.
 
 Then each charged source exits before fin's epoch, so it earns nothing of its own in the window.
 -/

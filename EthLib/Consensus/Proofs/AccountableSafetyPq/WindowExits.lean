@@ -1384,7 +1384,6 @@ theorem Run.windowBookings_le {g : ForkedBeaconState preset} {fork : Fork}
   Run.pinPostBookings_le genesis caps order (fun _ => raised (Nat.le_trans (by decide) pq)) fits pq
     shared .nil tail post fresh
 
-
 /-- A member of a list of numbers is at most the list's largest member. -/
 private theorem le_foldr_max : ∀ (l : List ℕ) (a : ℕ), a ∈ l → a ≤ l.foldr max 0
   | [], _, mem => by simp at mem
@@ -1813,7 +1812,7 @@ theorem Run.windowBookings_le_open {g : ForkedBeaconState preset} {fork : Fork}
 
 `c` is at least `x`'s epoch and lookahead, and `H` may be after the tail's end.
 
-It is `Run.windowBookings_le_open` with the window's ends as arguments (pq-orbit-swarm task 490). -/
+It is `Run.windowBookings_le_open` with the window's ends as arguments. -/
 theorem Run.windowBookings_le_from {g : ForkedBeaconState preset} {fork : Fork}
     -- The state `g` is a genesis state, and the effective-balance caps of the preset are in order.
     (genesis : Genesis config checks g) (caps : CapOrder preset)
@@ -2010,7 +2009,6 @@ theorem Run.windowExitsPartials_le_of_charges {g : ForkedBeaconState preset} {fo
   dsimp only at bound ⊢
   rw [Nat.mul_add]
   omega
-
 
 /-- **The tail's bookings that land by an epoch `H` fit both PQ churns per epoch up to `H`.**
 
@@ -3034,7 +3032,6 @@ theorem departedRef_sum_le (window : RingWindow preset) {fork : Fork} (caps : Ca
   dsimp only at outer
   omega
 
-
 open Classical in
 /-- **Departed keys booked and held at their bookings fit the window's exit churn.**
 
@@ -3807,7 +3804,7 @@ theorem noLegacyKeyCollision_append_of_pq {g x y : ForkedBeaconState preset}
   rw [Run.legacyKeys_append, Run.legacyKeys_eq_nil_of_pq tail pq, List.append_nil]
   exact clear
 
-/-! ## An admitted member's departure (pq-orbit-swarm task 473) -/
+/-! ## An admitted member's departure -/
 
 /-- **Two splits of one run are ordered, with the run between them joining both.**
 
@@ -3995,7 +3992,7 @@ theorem admitted_booked_or_popped (window : RingWindow preset)
     exact Finset.mem_union_right _
       (keyY ▸ mem_nextRefKeys_of_held pq held read' (keyY.symm ▸ unslashedMs))
 
-/-! ## The per-tail core membership law, drift-weighted (pq-orbit-swarm task 380) -/
+/-! ## The per-tail core membership law, drift-weighted -/
 
 /-- The core entry bank that a PQ state holds, observed there; `0` before PQ. -/
 def coreEntryBankAt (x : ForkedBeaconState preset) : Nat :=
@@ -4229,7 +4226,7 @@ Take a state `y` of a tail from `x`, in a later epoch, and a ledger of the tail.
 
 Take a member of `y`'s previous core that no core of `x` holds.
 
-An update of the ledger before its last admitted it: that is task 473's `early` premise.
+An update of the ledger before its last admitted it: that is `early` premise.
 
 The ledger to `y`'s previous epoch admitted it, and its last update reads that epoch's core. -/
 theorem previousCore_admitted_early (window : RingWindow preset)
@@ -4371,7 +4368,7 @@ theorem Run.UpdateAt.setExit_later (window : RingWindow preset) {fork : Fork} (p
 
 /-- **An admitted member's key is held where its charging step starts.**
 
-Take a member that the `i`-th update of the tail's ledger admits, with task 473's booked case.
+Take a member that the `i`-th update of the tail's ledger admits, in the booked departure case.
 
 The member has no exit at the update's input (`updateEntrant_unexited`).
 
@@ -4432,7 +4429,7 @@ theorem admitted_held_at_step (window : RingWindow preset)
 
 Take positions that updates of the tail's ledger admitted.
 
-Each is booked by the tail's charges and held after its update: task 473's booked case.
+Each is booked by the tail's charges and held after its update: the departure bound's booked case.
 
 Their keys at the tail's end have least held prices at most their booked prices.
 
@@ -4540,7 +4537,7 @@ So an update `i` of the tail's ledger with `i + 1 < long.length` admitted it.
 
 That is `previousCore_admitted_early`.
 
-Then task 473 gives its booking, held after the update, or a later update popped it. -/
+Then the departure bound gives its booking, held after the update, or a later update popped it. -/
 theorem boundaryAdmitted_cases (window : RingWindow preset) {fork : Fork} (caps : CapOrder preset)
     -- The Izar balance cap covers every balance allowed at Electra.
     (raised : .pq ≤ fork →
@@ -4747,7 +4744,6 @@ theorem leavingAdmitted_sum_le (window : RingWindow preset) {fork : Fork} (caps 
       Models.stake (effectiveWeight x) (recentRefKeys x \ nextRefKeys x) +
       ∑ k ∈ B, (minWeight tail k).getD 0 + ∑ k ∈ P, (minWeight tail k).getD 0
   omega
-
 
 open Classical in
 /-- **The leaving part of the membership drift is twice one sum over leaving keys.**
@@ -5240,7 +5236,6 @@ theorem leavingBooked_le_caps (window : RingWindow preset) {fork : Fork} (caps :
   simp only at ineq
   rw [Nat.mul_add]
   omega
-
 
 open Classical in
 /-- **The two booked leaving parts share one window bound, each queue from its opening epoch.**
@@ -5844,8 +5839,7 @@ theorem coreMembershipLawPq_of_lawPqAt
     possessed clearShared upgraded within
     (tailCeiling_pinCoreTotal genesis caps raised fits upgraded shared tail)
 
-
-/-! ## The membership law over the voting drift, with an extra booked set (pq-orbit-swarm task 490)
+/-! ## The membership law over the voting drift, with an extra booked set
 
 The voting drift (`votingDrift`) leaves out the losses of a set `acc` of keys.
 
@@ -5966,7 +5960,6 @@ theorem votingDrift_le_membership_add (acc V : Finset BLSPubkey) {x y : ForkedBe
   unfold votingDrift votingMembershipDrift votingLeaving coreBalanceDrift
   rw [leaveEq]
   omega
-
 
 open Classical in
 /-- **The voting membership drift fits the opening rotation, the admissions and three sums.**
@@ -6122,7 +6115,6 @@ theorem votingLeavingPopped_le (window : RingWindow preset)
       · exact (Finset.mem_filter.mp inP).1
     exact (leaving_left (x := ⟨_, x⟩) (y := ⟨_, y⟩) k (votingLeaving_subset acc V _ _ inL)).2
 
-
 open Classical in
 /-- **The booked leaving parts and a disjoint booked set of an extension share one window bound.**
 
@@ -6132,7 +6124,7 @@ None is a leaving key's position whose charge lands by the tail's end, so the th
 
 The churns are any that bound the extended tail's reads, as in `leavingBooked_le_caps`.
 
-This is `leavingBooked_le_open` with the extra set (pq-orbit-swarm task 490). -/
+This is `leavingBooked_le_open` with the extra set. -/
 theorem leavingBooked_le_open_with (window : RingWindow preset) {fork : Fork} (caps :
   CapOrder preset)
     -- From Izar, the largest effective balance of Electra is at most that of Izar.
@@ -6360,7 +6352,6 @@ theorem leavingBooked_le_open_with (window : RingWindow preset) {fork : Fork} (c
       Models.stake booked post1 + Models.stake booked post2 := Finset.sum_union apart
   refine ⟨booked, okE, ?_⟩
   omega
-
 
 open Classical in
 /-- The voting membership drift is at most the membership drift: its leaving keys are fewer. -/

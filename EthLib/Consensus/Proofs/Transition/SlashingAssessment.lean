@@ -39,7 +39,7 @@ From PQ the charge per increment is `min(3 S, T)` over `T` in increments, rounde
 
 With aligned effective balances the whole effective balance is charged exactly when `3 S ≥ T`.
 
-Source: pq-orbit c9ff9d9a8.
+Source: PQ draft c9ff9d9a8.
 
 There `slash_validator` is in gloas/beacon-chain.md, and `process_slashings` in electra.
 

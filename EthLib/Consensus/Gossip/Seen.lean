@@ -180,7 +180,7 @@ def headState : Except ForkChoiceError (BeaconState preset fork) := do
 
 /-- From Izar, the head state that the block and slashing gossip checks start from.
 
-It is `get_head_state` at pq-orbit 9950691c4, in Izar's form and in PQ's.
+It is `get_head_state` at PQ draft 9950691c4, in Izar's form and in PQ's.
 
 At Izar, a head state from before `IZAR_FORK_EPOCH` is read at that epoch, at the head's root.
 

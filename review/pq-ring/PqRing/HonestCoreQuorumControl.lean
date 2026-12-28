@@ -3,8 +3,6 @@ import EthLib.Consensus.Proofs.HonestCoreQuorum
 /-!
 # Some last-slot charge of the honest core quorum cannot be dropped
 
-This is the control of pq-orbit-swarm task 429.
-
 `quorum_of_x` asks a margin at `x` beyond twice the core and the update budget.
 
 It also counts three times the stake of the last slot's committee members, `3NM`.

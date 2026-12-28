@@ -6,8 +6,6 @@ import EthLib.Consensus.Transition.Genesis
 
 This is the control for the PQ-FORK entry on `CountPath`'s key premise.
 
-It is written for pq-orbit-swarm task 360.
-
 It uses one constructed Phase 0 state `s0` on the minimal preset, at slot 0, with three validators.
 
 Validator 0 is active and holds key `A`.

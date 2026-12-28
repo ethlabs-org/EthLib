@@ -10,29 +10,25 @@ import Mathlib.Data.List.Dedup
 /-!
 # The PQ attesting-set ring (core + orbit), from the spec branch
 
-This file translates the ring of consensus-specs `pq-fast/gloas-min-ring` at [48c8fb1c7].
+This model follows the historical ring at consensus-specs 48c8fb1c7.
 
 It does so line for line, on the PQ state of this branch.
 
-It began as a sketch of the core and orbit ring design, which is not public.
+For the Izar core and orbit rules see ethereum/consensus-specs PR 6044.
 
 Below, `beacon-chain.md`, `fork.md`, `fork-choice.md` and `weak-subjectivity.md` name files.
 
 They are the files of `specs/_features/pq` at 48c8fb1c7.
 
-The `[New in PQ:…]` and `[Modified in PQ:…]` tags below are those of `pq-orbit` 21ca930a0.
+The `[New in PQ:…]` and `[Modified in PQ:…]` tags below are those of PQ draft 21ca930a0.
 
 A docstring that names 48c8fb1c7 quotes the tag at that commit.
 
-Ring lanes state their properties against these names.
+The ring proofs use these names.
 
 They do so in their own files under `review/pq-ring/PqRing/`.
 
-A rename needs an integrator ruling.
-
 The code mirror of these functions in `EthLib.Consensus` uses the same names.
-
-That mirror is R5, on `work/fradamt/pq-ring`.
 
 ## How the model sits on the b002504af model
 
@@ -78,14 +74,13 @@ The model does not yet place it in the epoch schedule of `EthLib.Consensus.Trans
   Implementations should wait until the justified checkpoint is at or after the upgrade.
   It is in fork-choice.md and fork.md (0272625d3), as advice, not a rule.
 - `apply_pending_deposit` (838e0dff4: register a new key, else exit, in one branch).
-  The ring lanes read EthLib's `applyPendingDeposit` on the ring mirror.
+  The ring proofs read EthLib's `applyPendingDeposit` on the ring mirror.
 - The store-reading functions of fork-choice.md.
   They include `get_attestation_score`, `is_head_weak`, `get_node_support_between_slots`.
   They also include `get_equivocation_score`.
   Each keeps a validator only if it is in `getForkChoiceIndices`.
   The model gives that with the store's epoch as an argument.
 
-[48c8fb1c7]: https://github.com/ethlabs-org/consensus-specs/tree/48c8fb1c7/specs/_features/pq
 -/
 
 namespace EthLib.Consensus.Ring
@@ -120,7 +115,7 @@ def RingConfig.Valid (rc : RingConfig) : Prop :=
 
 /-- The mainnet ring configuration: `CORE_SIZE = 7 * 2^10` and `ORBIT_SIZE = 2^10`.
 
-These are 7,168 and 1,024, the values of configs/mainnet.yaml at pq-orbit fb56b74f1. -/
+These are 7,168 and 1,024, the values of configs/mainnet.yaml at PQ draft fb56b74f1. -/
 def RingConfig.mainnet : RingConfig := ⟨7168, 2 ^ 10⟩
 
 /-- The minimal ring configuration of configs/minimal.yaml at that commit, the same as mainnet.
@@ -641,7 +636,7 @@ It does nothing at the genesis epoch.
 
 Otherwise it applies each list of deltas in turn, by increasing index, reward then penalty.
 
-`pq-orbit` 21ca930a0 leaves it unmodified and scales the orbit in `get_flag_index_deltas`. -/
+PQ draft 21ca930a0 leaves it unmodified and scales the orbit in `get_flag_index_deltas`. -/
 def processRewardsAndPenalties (config : Config) (s : RingState preset) :
     Except RingError (RingState preset) := do
   if getCurrentEpoch s.beacon = GENESIS_EPOCH then return s
@@ -808,9 +803,9 @@ The spec takes as source the state of the head's ancestor at `slot`.
 
 If that state is from an earlier epoch, it is processed to the start of the slot's epoch.
 
-The model has no ring store, so lanes take that choice of source as a named hypothesis.
+The model has no ring store, so the proofs take that choice of source as a named hypothesis.
 
-The code mirror (R5) discharges it. -/
+The library discharges it. -/
 def getSlotCommitteeOf (source : RingState preset) (slot : Slot) :
     Except RingError (Std.TreeSet ValidatorIndex) := do
   let count ← getCommitteeCountPerSlot source (computeEpochAtSlot preset slot)

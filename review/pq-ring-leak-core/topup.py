@@ -1,8 +1,8 @@
 """Estimate how much top-ups of absent core members delay a PQ leak's two thirds."""
 
-# `python3 topup.py > topup.md` writes the committed output (pq-orbit-swarm task 430).
+# `python3 topup.py > topup.md` writes the committed output.
 # That output is at the former `CORE_SIZE` of 6,144.
-# `PIN_CORE=7168 python3 topup.py > topup_7168.md` writes it at 7,168 (pq-orbit-swarm task 456).
+# `PIN_CORE=7168 python3 topup.py > topup_7168.md` writes it at 7,168.
 # The figures are scenario-specific estimates, not proved and not a general delay bound.
 # They are idealized: each epoch the churn is shared continuously over every absent member.
 # The PQ queue applies at most 16 deposits an epoch, each to one key.
@@ -31,7 +31,7 @@ import sys
 GWEI = 10**9
 INCREMENT = GWEI
 CAP = 2048 * GWEI
-# `CORE_SIZE`, 6,144 before pq-orbit fb56b74f1 and 7,168 since.
+# `CORE_SIZE`, 6,144 before PQ draft fb56b74f1 and 7,168 since.
 # It accepts no argument, and no `PIN_` variable or exactly `PIN_CORE=7168`; it refuses the rest.
 PINS = {name: value for name, value in os.environ.items() if name.startswith("PIN_")}
 if PINS not in ({}, {"PIN_CORE": "7168"}) or sys.argv[1:]:

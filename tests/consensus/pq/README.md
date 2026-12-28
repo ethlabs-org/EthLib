@@ -8,7 +8,7 @@ In the Lean code the fork tag of Izar is `.pq`.
 
 ## Izar cases at 8a27297a9
 
-`minimal/izar/` and `mainnet/izar/` come from the merged Izar specification, ethlabs-org/consensus-specs `8a27297a9e99b469517fc63fbffb38b3704ee0e1`.
+`minimal/izar/` and `mainnet/izar/` come from the merged Izar specification, ethereum/consensus-specs `8a27297a9e99b469517fc63fbffb38b3704ee0e1`.
 The exception is `minimal/izar/transition/`, which has its own pin below.
 Every fork before Izar is at epoch 0 and Izar is at epoch 2, on the minimal preset.
 The states come from `upgrade_to_izar` on 64 validators at slot 16.
@@ -560,7 +560,7 @@ Then copy `$OUT/general/izar` to `general/izar`; two runs give the same bytes.
 
 `minimal/izar/transition/core/` holds the outputs of two reference tests of consensus-specs PR 6080.
 Upstream published no PR 6080 vectors.
-They come from ethlabs-org/consensus-specs (Izar transitions) at `6490624dadf655cbf52ea87a17d33854e78152a8`, the merge of that PR.
+They come from ethereum/consensus-specs (Izar transitions) at `6490624dadf655cbf52ea87a17d33854e78152a8`, the merge of that PR.
 These files are local outputs of the pinned upstream generator, not a release archive.
 Between `8a27297a9` and `6490624da`, the tests and package version (1.7.2 to 1.7.3) changed.
 The specification, presets and configurations did not.

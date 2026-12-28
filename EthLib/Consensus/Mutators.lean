@@ -208,7 +208,7 @@ def addPendingDeposit (state : BeaconState preset fork) (electra : .pectra ≤ f
 
 Before PQ it is the point at infinity, as Electra writes it.
 
-From PQ it is `Bytes96()`, 96 zero bytes (pq-orbit c9ff9d9a8, `queue_excess_active_balance`). -/
+From PQ it is `Bytes96()`, 96 zero bytes (PQ draft c9ff9d9a8, `queue_excess_active_balance`). -/
 def excessDepositSignature (fork : Base.Fork) : Cryptography.Bls.BLSSignature :=
   if fork < .pq then Cryptography.Bls.Signatures.G2_POINT_AT_INFINITY else Vector.replicate 96 0
 

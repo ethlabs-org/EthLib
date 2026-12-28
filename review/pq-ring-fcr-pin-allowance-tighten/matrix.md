@@ -1,12 +1,12 @@
 # Bridge allowance before and after
 
-Baseline: landed EthLib PR 77 on pq-ring 617e1012e53fe9b9484e8336f3c5c8a45eed3876.
+Baseline: EthLib PR 77 at 617e1012e53fe9b9484e8336f3c5c8a45eed3876.
 Before/after changes only the bridge charge. Production branch weights are unchanged.
-Projected weights report task 324's separate A: 2 gain + 4 loss; B: 3 gain + 2 loss.
+Projected weights report the reserve split's separate A: 2 gain + 4 loss; B: 3 gain + 2 loss.
 At depth 4 the maximum end counts are A=2, B=3; at depth 2 they are A=0, B=1.
 The projected depth-4 total is 13 gain + 14 loss.
 The projected depth-2 total is 3 gain + 2 loss.
-The projection fixes the original inputs, without task 324's orbit/pending changes.
+The projection fixes the original inputs, without the reserve split's orbit/pending changes.
 Amounts are ETH, exact to the Gwei. Positive margins mean arithmetic confirmation only.
 No due payments, above-band deficits or cohort members occur in the steady inputs.
 Trace rows add eight 1984 ETH partials and zero deficits, not a priced reached state.
@@ -42,4 +42,4 @@ In the before/after columns, threshold confirms in all cells; free seat confirms
 the trace at 80% at both depths. Quiet, 512 compounding and heavy orbits never confirm.
 Signs are unchanged. Non-partial repricing remains OPEN in BridgeFits.
 These five registries do not establish a free-seat claim at mainnet registry size.
-Task 324's composition/activation analysis qualifies that claim separately.
+The reserve split's composition/activation analysis qualifies that claim separately.

@@ -200,25 +200,25 @@ The Altair beacon chain specification sets it, §Constants, Misc. -/
 def PARTICIPATION_FLAG_WEIGHTS : List UInt64 :=
   [TIMELY_SOURCE_WEIGHT, TIMELY_TARGET_WEIGHT, TIMELY_HEAD_WEIGHT]
 
-/-- From PQ: the weight of the reward for a timely source vote (pq-orbit b4a00e5ab).
+/-- From PQ: the weight of the reward for a timely source vote (PQ draft b4a00e5ab).
 
 It takes one unit of the former sync weight. -/
 def TIMELY_SOURCE_WEIGHT_PQ : UInt64 := 15
 
-/-- From PQ: the weight of the reward for a timely head vote (pq-orbit b4a00e5ab).
+/-- From PQ: the weight of the reward for a timely head vote (PQ draft b4a00e5ab).
 
 It takes the other unit of the former sync weight. -/
 def TIMELY_HEAD_WEIGHT_PQ : UInt64 := 15
 
 /-- From PQ: the reward weight of each participation flag, in the order of the flag indices.
 
-pq-orbit b4a00e5ab names it; the target weight stays that of Altair. -/
+PQ draft b4a00e5ab names it; the target weight stays that of Altair. -/
 def PARTICIPATION_FLAG_WEIGHTS_PQ : List UInt64 :=
   [TIMELY_SOURCE_WEIGHT_PQ, TIMELY_TARGET_WEIGHT, TIMELY_HEAD_WEIGHT_PQ]
 
 /-- PQ gives the former sync weight to the source and head flags, one unit each (`2bd5af717`).
 
-pq-orbit b4a00e5ab names those weights `PARTICIPATION_FLAG_WEIGHTS_PQ`. -/
+PQ draft b4a00e5ab names those weights `PARTICIPATION_FLAG_WEIGHTS_PQ`. -/
 def participationFlagWeight (fork : Base.Fork)
     (flag : Fin PARTICIPATION_FLAG_WEIGHTS.length) : UInt64 :=
   if .pq ≤ fork then PARTICIPATION_FLAG_WEIGHTS_PQ[flag] else PARTICIPATION_FLAG_WEIGHTS[flag]
@@ -372,7 +372,7 @@ def ATTESTATION_SUBNET_COUNT_IZAR : UInt64 := 1
 
 /-- From PQ: the domain type of the seed that draws the orbit of an attesting set.
 
-WIP mirror of pq-orbit 21ca930a0 (pq/beacon-chain.md, Domains). -/
+PQ draft 21ca930a0 (pq/beacon-chain.md, Domains). -/
 def DOMAIN_ORBIT : DomainType := #v[0x12, 0x00, 0x00, 0x00]
 
 /-- From Gloas: the builder index of a payload that the proposer built itself, `2^64 - 1`.

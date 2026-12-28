@@ -1,4 +1,4 @@
-# Joining reach and the whistleblower options (pq-orbit-swarm tasks 327 and 329)
+# Joining reach and the whistleblower options
 
 Output of `pin_allowance.py joining-reach`. ETH, exact to the Gwei, shape (a) with option (i).
 

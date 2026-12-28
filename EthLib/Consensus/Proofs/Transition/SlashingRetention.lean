@@ -38,7 +38,7 @@ At a charge with `d + W + 1 ≤ V + floor(V / 2)` the bucket of `s` is still hel
 
 Otherwise the run has passed the slot that emptied it, and the vector holds no slashing of `s`.
 
-Source: pq-orbit c9ff9d9a8.
+Source: PQ draft c9ff9d9a8.
 
 There `process_slashings_reset` is in phase0/beacon-chain.md and `slash_validator` in gloas.
 -/

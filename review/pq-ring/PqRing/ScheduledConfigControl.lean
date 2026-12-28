@@ -4,7 +4,7 @@ import EthLib.Consensus.Proofs.ForkSchedule
 /-!
 # Control: an epoch can be past the Izar fork epoch of a scheduled configuration, not of mainnet
 
-Kernel-checked control for `Config.ScheduledFrom`, pq-orbit-swarm task 436.
+Kernel-checked control for `Config.ScheduledFrom`.
 
 - `minimal_never_upgraded` and `mainnet_never_upgraded`: no epoch is past the disabled default.
   That no genesis run reaches PQ follows from the slot bound in `upgradeDue`, not from this check.

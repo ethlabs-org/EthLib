@@ -6,8 +6,6 @@ public import EthLib.Consensus.Proofs.HonestCoreQuorumRiseFall
 /-!
 # The band form of the honest core quorum, read along the run
 
-This is pq-orbit-swarm task 497.
-
 `quorum_of_genesis_band` bounds each member's movement by `d v`, fixed before the run.
 
 So `d v` must cover each member's worst run, and the margin adds those worst cases.
@@ -28,7 +26,7 @@ A member of `H` in the last slot's committees pays at most three times its rise 
 - `charge_le_dir`: the six charges of the `e + 2` margin, in `upOf` and `downOf`.
 - `quorum_next_epoch_charged`, `quorum_two_epochs_charged`: the two cases with the charge bounded.
 - `upOf_le`, `fallFirst_le`, `downOf_le`: a member's rise and fall over the two hops of a tail.
-  Each costs one window term, read from task 381's ledgers through task 457's position bounds.
+  Each costs one window term, read from the ledgers through the position bounds.
 - `sum_riseCharge_le`, `sum_fallCharge_le`: the members' charges, within the priced terms.
 - `quorum_of_genesis_band_sums`: the quorum from one margin at `x`, with the priced terms.
 - `quorum_of_genesis_band_sums_of_coreCredits_of_epochStart`: the same at an epoch's first state.
@@ -311,7 +309,6 @@ theorem quorum_two_epochs_charged (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
       Array.mem_toList_iff] at member ⊢
     exact ⟨⟨member.1.1.1, member.1.2⟩, member.2⟩
   exact goal.trans (Nat.mul_le_mul_left 3 (stake_mono more))
-
 
 /-! ## Each member's rise and fall over the two hops, from the ledgers -/
 
@@ -1093,7 +1090,7 @@ So `Cred + belowCapSurplus x` is charged three times.
 
 The coefficient 3 is the rise of an honest member in the committees.
 
-`Cred` and `Par` are premises, not produced by task 494.
+`Cred` and `Par` are premises, not produced by the tail pricing.
 
 The honest members are unslashed at the state that reads the core.
 

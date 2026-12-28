@@ -181,7 +181,7 @@ def attestationRewards (config : Config) (state : BeaconState preset fork)
       (getFlagIndexDeltas config state altair)
     -- From PQ the flag deltas of the previous epoch's orbit are scaled, as the transition does.
     --
-    -- The inactivity deltas are not (WIP mirror of pq-fast/gloas-min-ring 0272625d3).
+    -- The inactivity deltas are not.
     let flags ← if pq : .pq ≤ fork then flags.mapM (scaleOrbitDeltas state pq) else pure flags
     let flag (flagIndex : UInt64) (position : Nat) : Except TransitionError Int := do
       let some deltas := flags[flagIndex.toNat]?

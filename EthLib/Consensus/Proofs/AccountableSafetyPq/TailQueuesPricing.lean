@@ -7,7 +7,7 @@ public import EthLib.Consensus.Proofs.AccountableSafetyPq.WsSlashable
 /-!
 # Proofs: the tail balance charges from PQ, with the partial withdrawals priced
 
-`Run.balanceChargesCap_le_priced` is task 494's headline (pq-orbit-swarm task 494).
+`Run.balanceChargesCap_le_priced` is the tail pricing's headline.
 
 It charges the partial withdrawals that a tail pays its keys as observed terms (`partialsOf`).
 
@@ -15,7 +15,7 @@ It charges the partial withdrawals that a tail pays its keys as observed terms (
 
 This file states the headline with that price in place of each observed partial term.
 
-That is pq-orbit-swarm task 495.
+That is the partial withdrawal bound.
 -/
 
 @[expose] public section
@@ -165,7 +165,7 @@ theorem Run.balanceChargesCap_le_priced_queues {checks : SignatureChecks}
 
 It is the row of `Run.balanceChargesCap_le_priced_queues` as proved.
 
-It is task 494's capped-ring price with no leak epoch, `tailChargesRowMainnet 10 W 0`.
+It is the tail pricing's capped-ring price with no leak epoch, `tailChargesRowMainnet 10 W 0`.
 
 It adds five partial prices, two for the falls and three for the rises.
 
@@ -232,9 +232,9 @@ theorem tailQueuesWindow_mainnet :
     Models.Network.pinExitChurn_mainnet]
   decide +kernel
 
-/-- **The headline's price on mainnet over `W` epochs, assuming task 505's rise pricing.**
+/-- **The headline's price on mainnet over `W` epochs, assuming the rise pricing.**
 
-It is task 494's capped-ring price with no leak epoch, `tailChargesRowMainnet 10 W 0`.
+It is the tail pricing's capped-ring price with no leak epoch, `tailChargesRowMainnet 10 W 0`.
 
 It adds one partial price, `pinExitChurn` for each epoch of a span, at the weight of the falls.
 
@@ -244,7 +244,7 @@ Partials and full exits book one exit-churn budget (`Run.bookingsPartials_le_joi
 
 So the falls carry one price for every key set.
 
-The rises carry none: that assumes task 505's rise pricing, which is open.
+The rises carry none: that assumes the rise pricing, which is open.
 
 The proved headline charges the rises three partial prices (`tailQueuesRowMainnet`).
 
@@ -262,7 +262,7 @@ No such ring is expected on mainnet, and this says nothing about a real core.
 
 At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
 
-**Assuming task 505's rise pricing, the joint budget fits the room up to 779 epochs.**
+**Assuming the rise pricing, the joint budget fits the room up to 779 epochs.**
 
 At W = 779 twice the price is 4,674,182 ETH, within the room of 4,695,243 ETH.
 
@@ -286,7 +286,7 @@ No such ring is expected on mainnet, and this says nothing about a real core.
 
 At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
 
-**Assuming task 505's rise pricing, the joint budget gives no share at W = 860.**
+**Assuming the rise pricing, the joint budget gives no share at W = 860.**
 
 Twice the price is 5,368,253 ETH, against the room of 3,368,139 ETH. -/
 theorem tailQueuesJointRow_mainnet :
@@ -322,7 +322,7 @@ def consolidationCreditsPriceMainnet (W : Nat) : Nat :=
 
 /-- The headline's price on mainnet with the partials and the consolidation credits priced.
 
-It builds on the joint row, so it assumes task 505's rise pricing for the partials.
+It builds on the joint row, so it assumes the rise pricing for the partials.
 
 The credit form charges the consolidation credits to the rises, three times. -/
 def tailCreditsRowMainnet (W : Nat) : Nat :=

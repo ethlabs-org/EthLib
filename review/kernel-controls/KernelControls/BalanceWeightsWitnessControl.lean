@@ -1,7 +1,7 @@
 import PqRing.BalanceWeightsWitness
 
 /-!
-# Control: the balance charge weights on one real crossing (pq-orbit-swarm task 466)
+# Control: the balance charge weights on one real crossing
 
 Witness: positive fall and credit charges on one real crossing; effective balances unchanged.
 

@@ -10,7 +10,7 @@ set_option maxHeartbeats 1000000
 /-!
 # The proposer credits at per-epoch attesting-set weights
 
-Task 459 prices a run's proposer credits with one reward weight over the whole window.
+The penalty bound prices a run's proposer credits with one reward weight over the whole window.
 
 The weight then carries the union of the window's orbits.
 
@@ -515,7 +515,6 @@ theorem slot_flagSum_attesting {z w : ForkedBeaconState preset}
       flagSumOf _ _ (run.result.currentEpochParticipation altair)
     rw [prevSame, sameEpoch, prevFlags, currFlags]
 
-
 end EthLib.Consensus
 
 namespace EthLib.Consensus
@@ -525,7 +524,6 @@ open Base Cryptography.Bls Uint64
 variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
 open BlockLedger
-
 
 end EthLib.Consensus
 

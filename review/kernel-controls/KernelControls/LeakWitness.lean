@@ -8,7 +8,7 @@ import EthLib.Consensus.Proofs.Transition.InactivityLeakCore
 /-!
 # A witness of the premises of `twoThirds_of_coreTarget_leakRun`
 
-Premise witness for the core leak run, pq-orbit-swarm task 442, under pq-orbit-swarm task 438.
+Premise witness for the core leak run, the leaking run, under the leak example.
 
 Consistency only: `missing` is made trivially true.
 

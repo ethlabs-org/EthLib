@@ -1,7 +1,7 @@
 import EthLib.Consensus.Proofs.AccountableSafetyPq.CoreBalance
 
 /-!
-# The weights of the balance charges (pq-orbit-swarm task 381)
+# The weights of the balance charges
 
 `balanceChargesAt` charges each key at the weight `coreBalanceDrift` gives it.
 

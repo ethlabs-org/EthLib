@@ -3,10 +3,10 @@ import KernelControls.LeakWitnessRoots
 /-!
 # The cheap stages of the block of slot 98 in the leaking-run witness
 
-Three of the five stages of the block, each checked in the kernel (pq-orbit-swarm task 442).
+Three of the five stages of the block, each checked in the kernel.
 
 - `parent98`: the parent payload is empty, so the state is kept.
-- `bid98`: the withdrawals and the self-built bid, 3.2 s and 2.4 GiB on the box.
+- `bid98`: the withdrawals and the self-built bid, 3.2 s and 2.4 GiB.
 - `operations98`: the four attestations of the online members.
 
 The header and the VRF reveal hash more.

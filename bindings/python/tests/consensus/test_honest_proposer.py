@@ -582,7 +582,7 @@ def test_execution_requests_of_builders():
 
 
 # From Heze a validator and a builder PQ registration follow, with their types 5 and 6.
-# pq-orbit e956b70f8, Heze beacon chain: the two requests carry 80 and 40 bytes of PQ data.
+# PQ draft e956b70f8, Heze beacon chain: the two requests carry 80 and 40 bytes of PQ data.
 # The address, the key and the PQ data, then the rest of the record as Lean sizes it.
 VALIDATOR_PQ_REGISTRATION_FIELDS = bytes([6]) * 20 + bytes([7]) * 48 + bytes([8]) * 80
 VALIDATOR_PQ_REGISTRATION = VALIDATOR_PQ_REGISTRATION_FIELDS + bytes([12]) * (

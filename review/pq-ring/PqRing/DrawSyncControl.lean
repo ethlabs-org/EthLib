@@ -5,8 +5,6 @@ import EthLib.Consensus.Proofs.Transition.Totality.SyncCommittee
 
 This is the control for the sync draw of the PQ-FORK section "Fork-aware draw contracts".
 
-It is written for pq-orbit-swarm task 358.
-
 Its states are on the mainnet preset, at Heze or at PQ, with draws queried for epoch 5.
 
 Their one validator is active and unslashed.

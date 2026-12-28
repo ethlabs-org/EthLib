@@ -4,9 +4,9 @@ import KernelControls.LeakWitnessRoots
 /-!
 # The crossing into epoch 11 of the leaking-run witness
 
-The epoch transition at slot 87, checked in the kernel (pq-orbit-swarm task 442).
+The epoch transition at slot 87, checked in the kernel.
 
-It is one crossing, so it runs on the box alone, at about 2.5 min and 23 GiB as task 443's did.
+Checking one crossing took about 2.5 minutes and 23 GiB.
 
 The check leaves out the state roots: `processEpoch_stateRoots` keeps them.
 -/

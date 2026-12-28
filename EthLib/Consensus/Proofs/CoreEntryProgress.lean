@@ -12,7 +12,7 @@ import Batteries.Data.UInt
 /-!
 # Proofs: core entry makes progress while an entrant waits
 
-pq-orbit-swarm task 411, for `compute_core_indices_and_update_churn` at pq-orbit 5f07d0fe8.
+This proves progress for `compute_core_indices_and_update_churn` at 5f07d0fe8.
 
 A *stall* is a ranked core update whose entrant list is non-empty and that admits nobody.
 
@@ -102,7 +102,7 @@ abbrev rankedEntrants (config : Config) (sorted retained : List ValidatorIndex) 
 
 `retained` is the retained core, the previous core's members active at the epoch, without repeats.
 
-The update is ranked, as pq-orbit-swarm task 410 defines it.
+The update ranks candidates before it admits them.
 
 That is, it is not in an inactivity leak, or `retained` is empty.
 
@@ -244,13 +244,13 @@ theorem RankedWithEntrant.admits {state after : BeaconState preset fork} {pq : .
   · have := one empty
     omega
 
-/-- **An entrant waits (task 411, item 5, the bridge).** The ranked entrant list is non-empty.
+/-- **An entrant waits.** The ranked entrant list is non-empty.
 
 That holds when the retained core has fewer than `CORE_SIZE` members, without repeats.
 
 Some non-exiting candidate must also lie outside it.
 
-pq-orbit-swarm task 422 (`Run.coreEntrant_of_decay`) supplies such a candidate along a run.
+The candidate decay bound (`Run.coreEntrant_of_decay`) supplies such a candidate along a run.
 
 Here that candidate is a premise. -/
 theorem rankedEntrants_ne_nil {state : BeaconState preset fork} {epoch : Epoch}
@@ -517,7 +517,7 @@ theorem getCoreEntryChurnLimit_ge {state : BeaconState preset fork} {churn : Gwe
 def LeastUpdates (cost rate n : Nat) : Prop :=
   (n - 1) * rate < cost ∧ cost ≤ n * rate
 
-/-- **Figures (task 411, item 3).** The least count of updates that reaches the cost from zero.
+/-- **Figures.** The least count of updates that reaches the cost from zero.
 
 Each update adds the least churn of its preset, 128 ETH on mainnet and 64 ETH on minimal.
 
@@ -596,7 +596,7 @@ def Run.Stalls {checks : SignatureChecks} {x y : ForkedBeaconState preset}
       UpdateInput config checks z.state before →
       UpdateStalls config checks before pq (churns (epochAt z - epochAt x))
 
-/-- **Carry growth along a run (task 411, item 1).** From PQ, the carry grows by each churn read.
+/-- **Carry growth along a run.** From PQ, the carry grows by each churn read.
 
 Over a run whose updates stall, it is the first carry plus the churns of the epochs crossed.
 
@@ -667,7 +667,7 @@ theorem Run.carry_of_stalls {checks : SignatureChecks} {x y : ForkedBeaconState 
         rw [kept pqM, same]
         exact carried
 
-/-- **Progress along a run (task 411, item 2).** After a run of stalls, an entrant is admitted.
+/-- **Progress along a run.** After a run of stalls, an entrant is admitted.
 
 `updated` is the actual update from `before`, the update input of the slot after the run.
 

@@ -3,7 +3,7 @@ import Mathlib.Data.Nat.Sqrt
 
 namespace EthLib.Consensus
 
-/-- Task 492's two-epoch attestation price in Gwei at the Izar cap.
+/-- The proposer credit bound's two-epoch attestation price in Gwei at the Izar cap.
 
 The four lists use a 34 million ETH active stake floor and an orbit multiplier bound of 1,036.
 This checks the arithmetic, not that a run meets those bounds. -/

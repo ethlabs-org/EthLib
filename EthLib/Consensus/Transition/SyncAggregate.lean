@@ -85,7 +85,7 @@ def syncAggregateVerify (checks : SignatureChecks) (pubkeys : Array BLSPubkey)
 def syncParticipantReward (state : BeaconState preset fork) : Except TransitionError Gwei :=
   -- PQ removed sync committees and their reward weight (`cf229747e`).
   --
-  -- The weight stays until PQ: which fork moves it is pin-dependent (pq-orbit-swarm task 525).
+  -- The weight stays until PQ: which fork moves it is pin-dependent.
   if .pq ≤ fork then .ok 0 else do
     let total ← liftAccessor (getTotalActiveBalance state)
     let perIncrement ← liftAccessor (getBaseRewardPerIncrement preset total)

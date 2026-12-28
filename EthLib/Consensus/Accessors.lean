@@ -149,7 +149,7 @@ def readCircular {α : Type} {n : UInt64} (buffer : Vector α n.toNat) (i : UInt
 
 /-! ## PQ attesting sets
 
-WIP mirror of pq-fast/gloas-min-ring 0272625d3, with `get_attesting_set` at 48c8fb1c7.
+See Izar beacon-chain.md, `get_attesting_set` (PR 6044).
 
 The state holds the attesting sets of the previous, current and next epochs.
 
@@ -158,7 +158,7 @@ Each sits at the position of its epoch modulo `ATTESTING_SET_EPOCHS`.
 The attesting set of an epoch is its core and its orbit.
 -/
 
-/-- PQ `get_attesting_set`, at spec 48c8fb1c7 (WIP mirror of pq-fast/gloas-min-ring).
+/-- PQ `get_attesting_set`, at spec 48c8fb1c7.
 
 It returns the attesting set of an epoch.
 
@@ -196,8 +196,6 @@ From PQ they are the attesting set of the epoch, its core and its orbit, sorted.
 
 PQ `get_active_validator_indices` reads them so at spec 0272625d3.
 
-That spec is a WIP mirror of pq-fast/gloas-min-ring 0272625d3.
-
 Before PQ, an active position of `2^64` or more wraps modulo `2^64`, where the specification fails.
 -/
 def getActiveValidatorIndices (state : BeaconState preset fork) (epoch : Epoch) :
@@ -230,8 +228,6 @@ def liftArith {α : Type} (result : Except ArithError α) : Except AccessorError
   result.mapError .arith
 
 /-- PQ `get_attesting_candidates`, at spec 0272625d3.
-
-That spec is a WIP mirror of pq-fast/gloas-min-ring 0272625d3.
 
 It lists:
 

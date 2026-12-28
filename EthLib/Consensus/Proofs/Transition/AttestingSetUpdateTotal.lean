@@ -28,7 +28,7 @@ It admits entrants within the entry budget, and draws the orbit.
 * that set's members are registered (`AttestingSetsInRange`), so each read of a validator succeeds;
 * the finalized epoch is at most the previous one, so the leak test succeeds;
 * the entry budget fits 64 bits (`coreRoom`).
-  It is the old `coreEntryBalance` plus the core entry churn (pq-orbit 5f07d0fe8);
+  It is the old `coreEntryBalance` plus the core entry churn (PQ draft 5f07d0fe8);
 * three times the largest effective balance fits 64 bits (`costRoom`).
   That is the cost of a displacement;
 * a full core and a full orbit fit the bound of their lists (`AttestingSetFits`).

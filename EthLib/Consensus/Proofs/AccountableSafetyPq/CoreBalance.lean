@@ -8,7 +8,7 @@ import EthLib.Consensus.Proofs.ForkChoice.BlockRuns
 import EthLib.Consensus.Proofs.DirectSafety.Apriori.Ceiling
 
 /-!
-# The core balance law from PQ (pq-orbit-swarm task 381)
+# The core balance law from PQ
 
 It bounds the balance part of a tail's drift, `coreBalanceDrift`, at any depth.
 -/
@@ -743,7 +743,7 @@ theorem heldKeys_rise_le {g x u : ForkedBeaconState preset}
 
 /-! ## The core balance law -/
 
-/-- **The core balance law, observed form** (pq-orbit-swarm task 381).
+/-- **The core balance law, observed form**.
 
 On every prefix of a tail from PQ, the balance drift is at most the budget observed at `x`.
 

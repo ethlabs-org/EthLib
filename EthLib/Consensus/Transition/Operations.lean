@@ -83,8 +83,6 @@ def recordPendingAttestation (state : BeaconState preset fork) (before : fork < 
 
 /-- PQ `get_attester_base_reward`, at spec 0272625d3.
 
-It is a WIP mirror of pq-fast/gloas-min-ring 0272625d3.
-
 It gives the base reward of a validator for attesting at an epoch.
 
 For an orbit validator it is scaled as its flag rewards are, to `floor(base_reward * C / K)`.
@@ -834,7 +832,7 @@ def hasValidSignatureCounts (body : BeaconBlockBody preset fork) : Bool :=
   getAttestationSignatureCount body ≤ preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat &&
     getAttesterSlashingSignatureCount body ≤ preset.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK.toNat
 
-/-- PQ `get_orbit_attestation_signature_count`, `beacon-chain.md:1565–1574` at pq-orbit f48ccf95a.
+/-- PQ `get_orbit_attestation_signature_count`, `beacon-chain.md:1565–1574` at PQ draft f48ccf95a.
 
 It counts the signatures of orbit validators that the attestations of a block carry.
 

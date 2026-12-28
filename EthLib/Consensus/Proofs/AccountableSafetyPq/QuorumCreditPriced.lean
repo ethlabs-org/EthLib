@@ -5,11 +5,11 @@ public import EthLib.Consensus.Proofs.AccountableSafetyPq.TailChargesPricing
 import EthLib.Consensus.Proofs.Transition.FinalizedEpoch
 
 /-!
-# Form B: the quorum credit with the falls priced a priori (pq-orbit-swarm task 479, step 3b)
+# Form B: the quorum credit with the falls priced a priori
 
 `accountableDriftBoundPq_credited_observed` credits each quorum's voters, with falls observed.
 
-Here the falls are priced by pq-orbit-swarm task 494's leak price, as a rate `a / d` per Gwei.
+Here the falls are priced by the leak price, as a rate `a / d` per Gwei.
 
 The quorum step `Models.three_mul_nonvoters_le` then bounds the non-voters by `N·(3 − 2ℓ)`.
 
@@ -572,7 +572,7 @@ noncomputable def Run.derivedOver {x : ForkedBeaconState preset} (high : Nat)
 
 /-! ## Form B -/
 
-/-- **Task 494's run premises on each prefix of a tail that ends by `high + 1`.**
+/-- **The tail pricing's run premises on each prefix of a tail that ends by `high + 1`.**
 
 - `few`: the prefix has at most `L` leak epochs;
 - `floor`: at each state that splits it, the base-reward total is at least `T`;
@@ -588,14 +588,13 @@ def PricedWindow {x y : ForkedBeaconState preset} (tail : Run config checks x y)
         →
       set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size)
 
-
 /-- **Form B: direct accountable safety from PQ, credited by each quorum, with priced falls.**
 
 It is the shape of `AccountableDriftBoundPqWith`, for a membership budget `budget`.
 
-The falls are priced by task 494 at the rate `a / d` of `penaltyRateNum` and `penaltyRateDen`.
+Falls cost `a / d` of `penaltyRateNum` and `penaltyRateDen`.
 
-The premises added are task 494's, by its names, on each prefix that ends by `fin(b) + 1`:
+The premises added are the tail pricing's, by its names, on each prefix that ends by `fin(b) + 1`:
 
 - `floor`: the base-reward total is at least `T`; `uplift`: a seat has at most `U` candidates;
 - `scored`: the scores at `x` are at most `bound`;
@@ -626,7 +625,7 @@ def AccountableDriftBoundPqCreditedWith (budget : ForkedBeaconState preset → N
   a.state.finalizedCheckpoint.epoch ≤ b.state.finalizedCheckpoint.epoch →
   Conflict (shared.append left) (shared.append right)
     a.state.finalizedCheckpoint b.state.finalizedCheckpoint →
-  -- Task 494's pricing premises, by its names: `lookahead`, `recovers`, the window, `short`.
+  -- Premises for pricing the tail: `lookahead`, `recovers`, the window, `short`.
   preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat →
   config.INACTIVITY_SCORE_BIAS.toNat ≤ config.INACTIVITY_SCORE_RECOVERY_RATE.toNat →
   windowEpochs x b.state.finalizedCheckpoint.epoch.toNat ≤ W →
@@ -1037,7 +1036,7 @@ theorem formBGood_at {budget : ForkedBeaconState preset → Nat → Nat}
     linarith only [scaled, falls', pN2, riseN2', fixedN2', gains', rises', boundary',
       boundaryRises', departed', departedFalls', mins', nonneg]
 
-/-- **Form B holds for any membership budget whose law holds** (pq-orbit-swarm task 479, step 3b).
+/-- **Form B holds for any membership budget whose law holds**.
 
 The credited bound is `accountable_safety_credited`. Each tail's credited drift is a maximum.
 
@@ -1136,7 +1135,7 @@ theorem accountableDriftBoundPqCredited (W L T U bound : Nat) :
       (coreMembershipBudgetPq (config := config)) W L T U bound :=
   accountableDriftBoundPqCredited_of_law coreMembershipLawPq W L T U bound
 
-/-- **Form B at the net membership budget** (pq-orbit-swarm task 483). -/
+/-- **Form B at the net membership budget**. -/
 theorem accountableDriftBoundPqCreditedNet (W L T U bound : Nat) :
     AccountableDriftBoundPqCreditedWith (preset := preset) (config := config) (checks := checks)
       (coreMembershipBudgetPqNet (config := config)) W L T U bound :=
@@ -1144,7 +1143,7 @@ theorem accountableDriftBoundPqCreditedNet (W L T U bound : Nat) :
 
 /-! ## Mainnet rows
 
-The rows read task 494's reference state, with scores 0 at `x`.
+The rows read the reference state, with scores 0 at `x`.
 
 `formBRows_mainnet` reads W = 860 epochs, and `formBWindowRows_mainnet` reads W = 256 and 1,575.
 
@@ -1160,14 +1159,14 @@ The rows measure the leak coefficient only.
 
 Terms priced elsewhere, not shown to be 0 here:
 
-- the membership terms, by task 415 and task 483;
-- the orbit term, which does not scale with stake, by task 494's rows.
+- the membership terms, by the weak subjectivity bound and the net budget;
+- the orbit term, which does not scale with stake, by the tail pricing's rows.
 
 Terms set to 0, each for a stated reason:
 
 - the eligible rise: every key is at `MAX_EFFECTIVE_BALANCE_IZAR` at `x`;
 - the slashed opening stake: no key is newly slashed on either tail;
-- the partials, the deficits and the rises, as in task 494. -/
+- the partials, the deficits and the rises, as in the tail pricing. -/
 
 /-- The floor of the reference state, 34,000,000 ETH. -/
 def referenceFloorMainnet : Nat := 34000000 * 10 ^ 9
@@ -1194,7 +1193,7 @@ instance (a d p : Nat) : Decidable (creditlessPointsWithin a d p) := by
 
 With no leak epoch: 0.0254 points without the credit, 0.0127 with form B.
 
-With 51 leak epochs first, task 494's tolerance: 0.3639 and 0.1818.
+With 51 leak epochs first, the tail pricing's tolerance: 0.3639 and 0.1818.
 
 With every epoch a leak epoch, the bound at `L = W`: 2.9678 and 1.4768.
 

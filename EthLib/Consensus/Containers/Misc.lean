@@ -203,13 +203,11 @@ end Validator
 
 They are the validators of the core or of the orbit of an attesting set.
 
-WIP mirror of pq-fast/gloas-min-ring 0272625d3. -/
+See Izar beacon-chain.md, `AttestingSet` (PR 6044). -/
 abbrev AttestingSetIndices (preset : Preset) :=
   LimitedProgressiveList ValidatorIndex preset.ATTESTING_SET_LIMIT.toNat
 
 /-- From PQ: the attesting set of an epoch, as PQ `AttestingSet` defines it.
-
-WIP mirror of pq-fast/gloas-min-ring 0272625d3.
 
 It holds the validators of the core and of the orbit, each in the order of their indices.
 
@@ -360,7 +358,7 @@ instance : SszType BeaconBlockHeader :=
     (fun (slot, proposerIndex, parentRoot, stateRoot, bodyRoot) =>
       { slot, proposerIndex, parentRoot, stateRoot, bodyRoot })
 
-/-- PQ signatures contain 2,264 bytes, including the leaf index (pq-orbit e956b70f8). -/
+/-- PQ signatures contain 2,264 bytes, including the leaf index (PQ draft e956b70f8). -/
 def XMSS_SIGNATURE_SIZE : UInt64 := 2264
 
 abbrev XMSSSignature := Vector UInt8 XMSS_SIGNATURE_SIZE.toNat

@@ -134,7 +134,7 @@ theorem computeWeakSubjectivityPeriodElectra_eq_ok_iff {config : Config}
 
 /-- From PQ, the core entry churn that the weighted churn adds: a third of the exit churn.
 
-From pq-orbit 5f07d0fe8 `get_core_entry_churn_limit` is the exit churn, at weight 1/3.
+From PQ draft 5f07d0fe8 `get_core_entry_churn_limit` is the exit churn, at weight 1/3.
 
 Before PQ it is 0. -/
 def coreEntryTerm (fork : Base.Fork) (exit : Gwei) : Nat :=

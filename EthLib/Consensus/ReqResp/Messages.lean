@@ -135,7 +135,7 @@ def ReqRespProtocol.versions (fork : Fork) : ReqRespProtocol → List Nat
     else if .altair ≤ fork then [1, 2] else [1]
   -- Izar removes the light client protocol with the sync committees.
   --
-  -- That is izar p2p-interface:51-52 at pq-orbit b73d7584e.
+  -- That is izar p2p-interface:51-52 at PQ draft b73d7584e.
   | .lightClientBootstrap | .lightClientUpdatesByRange | .lightClientFinalityUpdate
   | .lightClientOptimisticUpdate => if .altair ≤ fork ∧ fork < .pq then [1] else []
   | .blobSidecarsByRange | .blobSidecarsByRoot => if .dencun ≤ fork then [1] else []
@@ -213,7 +213,7 @@ structure MetaData (config : Config) (fork : Fork) where
   attnets : Attnets config.ATTESTATION_SUBNET_COUNT
   /-- From Altair until Izar: the sync committee subnets that the node subscribes to.
 
-  Izar removes them (izar p2p-interface:121-133 at pq-orbit 9950691c4). -/
+  Izar removes them (izar p2p-interface:121-133 at PQ draft 9950691c4). -/
   syncnets : During .altair .pq fork Syncnets
   /-- From Fulu: the number of custody groups of the node. -/
   custodyGroupCount : Since .fusaka fork UInt64

@@ -13,7 +13,7 @@ From PQ a deposit that names a BLS key and finds no validator with its bound key
 
 That validator exits at the current epoch (`apply_pending_deposit`, pq/beacon-chain.md:1963–1997).
 
-It is withdrawable `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` epochs later (pq-orbit b4a00e5ab).
+It is withdrawable `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` epochs later (PQ draft b4a00e5ab).
 
 It is never active at any epoch, so it is never an attesting candidate.
 

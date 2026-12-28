@@ -5,7 +5,7 @@ public import EthLib.Consensus.Proofs.AccountableSafetyPq.TailChargesPricing
 /-!
 # Proofs: the tail's inactivity penalties per key, with recovery
 
-pq-orbit-swarm task 499 charges the tail's inactivity penalties per key.
+The per-key inactivity bound charges the tail's inactivity penalties per key.
 
 A key that meets the target in an epoch pays no inactivity penalty there.
 
@@ -139,7 +139,7 @@ The recovery rate is at least the bias, as on mainnet (16 against 4).
 
 A validator added on the run starts at score 0, within the bound.
 
-`add_validator_to_registry` sets it, at pq-orbit ca2ef0242 `pq/beacon-chain.md` line 2613. -/
+`add_validator_to_registry` sets it, at PQ draft ca2ef0242 `pq/beacon-chain.md` line 2613. -/
 theorem Run.scoreAt_le_scoreBound {checks : SignatureChecks} {x y : ForkedBeaconState preset}
     (pq : .pq ≤ x.fork)
     (recovers : config.INACTIVITY_SCORE_BIAS.toNat ≤ config.INACTIVITY_SCORE_RECOVERY_RATE.toNat)
@@ -1375,7 +1375,7 @@ section Rows
 
 -- Each missing key pays one key's schedule price (`Run.inactivityPenalties_le_missing`).
 
--- The rise side keeps the headroom form, so the tolerance stays short of pq-orbit-swarm task 505.
+-- The rise side keeps the headroom form, so the tolerance stays short of the per-key rise bound.
 
 /-- One key's price on the leak-at-start schedule over `n` epochs, from epoch `e` at score `s`.
 

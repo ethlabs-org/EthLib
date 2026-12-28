@@ -217,7 +217,7 @@ structure BeaconState (preset : Preset) (fork : Fork) where
 
   Each sits at the position of its epoch modulo `ATTESTING_SET_EPOCHS`.
 
-  WIP mirror of pq-fast/gloas-min-ring 0272625d3. -/
+  See Izar beacon-chain.md, `AttestingSet` (PR 6044). -/
   attestingSets : Since .pq fork (Vector (AttestingSet preset) preset.ATTESTING_SET_EPOCHS.toNat)
   /-- From PQ: the effective balance that waiting core entrants have accumulated. -/
   coreEntryBalance : Since .pq fork Gwei

@@ -1,7 +1,7 @@
-"""Price the PQ pin past depth 5 (pq-orbit-swarm task 338) on the mainnet rows."""
+"""Price the PQ pin past depth 5 on the mainnet rows."""
 
 # `python3 deep_pin2.py > deep_pin2.md` writes the committed output.
-# The capped ring of pq-orbit c49bb00df:
+# The capped ring of PQ draft c49bb00df:
 # `PIN_CAP=2048 PIN_CORE=7168 PIN_ORBIT=1024 python3 deep_pin2.py > deep_pin2_electra.md`.
 # It reads the shared split of `../pq-ring-fcr-p-allowance/pin_allowance.py` unchanged.
 # Every amount is an exact integer in Gwei, printed in ETH.
@@ -33,8 +33,8 @@ ENVELOPE_EPOCH, OVERSHOOTS = PA.EXIT_CHURN + PA.CONSOLIDATION_CHURN, 2 * PA.CAP
 # MAX_SEED_LOOKAHEAD and MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS on mainnet.
 SEED, DEPOSIT_CHURN = 4, 256
 # MAX_PENDING_DEPOSITS_PER_EPOCH funded keys per end, each rounding up by at most the upward band.
-FUNDED_BANDS = 16 * 5 // 4  # 16 keys at 1.25 ETH (pq-orbit-swarm task 350)
-# The largest rise coefficients per epoch end, on A and on B (task 198's enumeration).
+FUNDED_BANDS = 16 * 5 // 4  # 16 keys at 1.25 ETH
+# The largest rise coefficients per epoch end, on A and on B (the enumeration of depth-five examples).
 RISE_A, RISE_B = 3, 6
 
 
@@ -95,7 +95,7 @@ def rises_extra(depth):
 
 def parts_allowance(groups, churn, core_joining, depth):
     """
-    The deep allowance on task 324's parts, as `pinDeepAllowance` reads them.
+    The deep allowance on the reserve split's parts, as `pinDeepAllowance` reads them.
 
     It is the larger of the call's quorum reserve and `pinDeepWeightedEnds`.
     That is shape (a) with the proved falls and the rises extra on the kept rises.

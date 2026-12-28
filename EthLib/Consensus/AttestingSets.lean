@@ -5,7 +5,7 @@ public import EthLib.Consensus.Mutators
 /-!
 # PQ attesting sets: the core and the orbit
 
-WIP mirror of pq-fast/gloas-min-ring 0272625d3, with the core update of pq-orbit 5f07d0fe8.
+See Izar beacon-chain.md, `compute_core_indices_and_update_churn` (PR 6044).
 
 The attesting set of an epoch is its core and its orbit.
 
@@ -36,7 +36,7 @@ open Base Uint64
 
 variable {preset : Preset} {fork : Base.Fork}
 
-/-- PQ `get_total_active_stake`, at spec 0272625d3 (WIP mirror of pq-fast/gloas-min-ring 0272625d3):
+/-- PQ `get_total_active_stake`, at spec 0272625d3:
 
 the total effective balance of every validator active in the current epoch.
 
@@ -62,7 +62,7 @@ def getBaseRewardTotal (_config : Config) (state : BeaconState preset fork) :
     Except AccessorError Gwei :=
   if .pq ≤ fork then getTotalActiveStake state else getTotalActiveBalance state
 
-/-- PQ `get_core_entry_churn_limit` at pq-orbit 5f07d0fe8: the exit churn.
+/-- PQ `get_core_entry_churn_limit` at PQ draft 5f07d0fe8: the exit churn.
 
 The limit is in units of quorum drift.
 
@@ -72,7 +72,7 @@ def getCoreEntryChurnLimit (config : Config) (state : BeaconState preset fork) :
     Except AccessorError Gwei :=
   getExitChurnLimit config state
 
-/-- PQ `get_core_entry_churn_limit` before pq-orbit 5f07d0fe8, at spec `0067c1d0b`.
+/-- PQ `get_core_entry_churn_limit` before PQ draft 5f07d0fe8, at spec `0067c1d0b`.
 
 It is half the consolidation churn.
 
@@ -185,9 +185,9 @@ def inInactivityLeak (state : BeaconState preset fork) : Except AccessorError Bo
   let delay ← liftArith (subChecked (getPreviousEpoch state) state.finalizedCheckpoint.epoch)
   return preset.MIN_EPOCHS_TO_INACTIVITY_PENALTY < delay
 
-/-- PQ `update_core`, at spec 56c37e91b (WIP mirror of pq-fast/gloas-min-ring 56c37e91b).
+/-- PQ `update_core`, at spec 56c37e91b.
 
-This is the rule before pq-orbit 5f07d0fe8, which `computeCoreIndicesFrom` replaces.
+This is the rule before PQ draft 5f07d0fe8, which `computeCoreIndicesFrom` replaces.
 
 The review model of `review/pq-ring` reads it; no transition calls it.
 
@@ -232,7 +232,7 @@ def updateCore (config : Config) (state : BeaconState preset fork) (pq : .pq ≤
   let (core, kept) ← admitEntrants config state epoch core entrants budget
   return ({ state with coreEntryBalance := fun _ => kept }, Base.mergeSort core)
 
-/-! ## The core update of pq-orbit 5f07d0fe8
+/-! ## The core update of PQ draft 5f07d0fe8
 
 `compute_core_indices_and_update_churn` keeps each previous core validator while it is active.
 
@@ -279,7 +279,7 @@ def coreEntrantCost (state : BeaconState preset fork) (staying : List ValidatorI
       liftArith (addChecked balance twice)
   else pure balance
 
-/-- The entry walk of PQ `compute_core_indices_and_update_churn`, at pq-orbit 5f07d0fe8.
+/-- The entry walk of PQ `compute_core_indices_and_update_churn`, at PQ draft 5f07d0fe8.
 
 `staying` is the core in rank order, best first, and `admitted` the entrants admitted so far.
 
@@ -303,7 +303,7 @@ def walkCoreEntrants (config : Config) (state : BeaconState preset fork) :
     walkCoreEntrants config state (if displaces then staying.dropLast else staying)
       (admitted ++ [index]) rest (budget - cost)
 
-/-- PQ `compute_core_indices_and_update_churn` at pq-orbit 5f07d0fe8, after it reads the candidates.
+/-- PQ `compute_core_indices_and_update_churn` at PQ draft 5f07d0fe8, after it reads the candidates.
 
 It returns the core of an epoch and the state with `core_entry_balance` written.
 
@@ -356,7 +356,7 @@ def computeCoreIndicesFrom (config : Config) (state : BeaconState preset fork) (
   return ({ state with coreEntryBalance := fun _ => kept },
     ← sortByCoreRank state epoch (staying ++ admitted))
 
-/-- PQ `compute_core_indices_and_update_churn`, at pq-orbit 5f07d0fe8.
+/-- PQ `compute_core_indices_and_update_churn`, at PQ draft 5f07d0fe8.
 
 It returns the core of an epoch, from the candidates it reads.
 

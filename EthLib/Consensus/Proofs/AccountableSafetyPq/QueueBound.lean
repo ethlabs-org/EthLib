@@ -9,7 +9,7 @@ import EthLib.Consensus.Proofs.UpgradeAttestingSets
 public import EthLib.Consensus.Proofs.DirectSafety.KeySplit
 
 /-!
-# The exits queued at a PQ state, bounded from the run (pq-orbit-swarm task 489)
+# The exits queued at a PQ state, bounded from the run
 
 A core seats a validator only while it has no exit, and keeps it only while it is active.
 
@@ -411,7 +411,6 @@ theorem UpgradeQueuesCarry.of_drained {g : ForkedBeaconState preset} {fork : For
   obtain ⟨exitDrained, consolidationDrained⟩ := drained toM step rest split early pn
   exact ⟨fun late => absurd late (by omega), fun late => absurd late (by omega)⟩
 
-
 open Classical in
 /-- **The exits that `x`'s cores have queued fit the epochs that its queues hold.**
 
@@ -421,7 +420,7 @@ It lands after `x`'s epoch and by the later of `x`'s two queue epochs.
 
 The queues add one maximal balance each, and what they carried in from before PQ, `XE` and `XC`.
 
-Each position's effective balance at `x` exceeds its booking by at most `r` (task 459's rise). -/
+Each position's effective balance at `x` exceeds its booking by at most `r`. -/
 theorem Run.windowQueuedCoreExitStake_le {g : ForkedBeaconState preset} {fork : Fork}
     {x : BeaconState preset fork} (genesis : Genesis config checks g) (caps : CapOrder preset)
     -- The Izar balance cap covers every balance allowed at Electra.
@@ -442,7 +441,7 @@ theorem Run.windowQueuedCoreExitStake_le {g : ForkedBeaconState preset} {fork : 
     (XE XC : ℕ)
     (inherited : UpgradeQueuesCarry shared exitCap consolidationCap XE XC)
     (high : Nat) (r : ValidatorIndex → ℕ)
-    -- Task 459's rise: a position's balance at `x` above any booking of its exit.
+    -- The penalty bound's rise: a position's balance at `x` above any booking of its exit.
     (rise : ∀ v ∈ queuedCorePositions pq x high, ∀ charge ∈ shared.departureCharges,
       charge.index = v.toNat → positionWeight x v.toNat ≤ charge.amount + r v) :
     windowQueuedCoreExitStake ⟨fork, x⟩ high ≤

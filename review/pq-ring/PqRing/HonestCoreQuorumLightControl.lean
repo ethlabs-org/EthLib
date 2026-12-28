@@ -3,8 +3,6 @@ import EthLib.Consensus.Proofs.HonestCoreQuorumLight
 /-!
 # Mainnet figures of the honest core quorum for light cores
 
-This is the control of pq-orbit-swarm task 458.
-
 `quorum_of_genesis_top` charges, beyond twice the core, `K' = 5a + 5C + 3 · top + 10R + 6F`.
 
 Here `a` is the carry at `x`, `C` the entry churn cap, and `top` the largest stake of `N` members.
@@ -35,11 +33,11 @@ def slotMembers (core : Nat) : Nat :=
   (core + Config.mainnet.ORBIT_SIZE.toNat + (Preset.mainnet.SLOTS_PER_EPOCH.toNat - 1)) /
     Preset.mainnet.SLOTS_PER_EPOCH.toNat
 
-/-- The cap form's charge (task 429), at no rise and no fall, for carry `a` and cap stake `top`. -/
+/-- The cap form's charge, at no rise and no fall, for carry `a` and cap stake `top`. -/
 def capCharge (a top : Nat) : Nat :=
   2 * a + 2 * Models.Network.coreEntryChurnCap Config.mainnet Preset.mainnet + 3 * top
 
-/-- The carry bound of task 396, `3 · MAX_EFFECTIVE_BALANCE_IZAR`: 24,576 ETH on mainnet. -/
+/-- The carry bound, `3 · MAX_EFFECTIVE_BALANCE_IZAR`: 24,576 ETH on mainnet. -/
 def carryBound : Nat :=
   3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat
 
@@ -70,7 +68,7 @@ theorem light_core_mainnet :
 
 /-- **Former size: a core of 32 ETH validators at `CORE_SIZE = 6,144`, `ORBIT_SIZE = 2,048`.**
 
-Those were the sizes before pq-orbit fb56b74f1; this row is historical arithmetic on literal sizes.
+Those were the sizes before PQ draft fb56b74f1; this row is historical arithmetic on literal sizes.
 
 The churn cap and the carry bound are today's.
 

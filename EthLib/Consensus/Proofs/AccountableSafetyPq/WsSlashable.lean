@@ -11,7 +11,7 @@ public import EthLib.Consensus.Proofs.DirectSafety.KeySplit
 
 A validator cannot withdraw for `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` epochs after an active epoch.
 
-So each accountable vote bounds its position's withdrawable epoch (pq-orbit-swarm task 481).
+So each accountable vote bounds its position's withdrawable epoch.
 
 That is a bound on the withdrawable epoch, not a guarantee that a slashing is included.
 
@@ -70,7 +70,6 @@ theorem withdrawable_of_active {g y : ForkedBeaconState preset} (run : Run confi
         exact absurd (UInt64.toNat_inj.mp (by rw [farVal]; omega)) far
       · exact absurd atFork (fell pq)
       · exact absurd before.1 entered
-
 
 /-- A vote's position cannot withdraw before the delay after its target, at a run's end.
 
@@ -178,7 +177,6 @@ theorem accountable_slashable_after_vote (window : RingWindow preset) (caps : Ca
       · exact .inr (held _ onRight)
   · exact .inr (.inl evidence)
   · exact .inr (.inr evidence)
-
 
 /-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
 

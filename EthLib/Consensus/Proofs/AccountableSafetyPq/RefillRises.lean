@@ -5,13 +5,13 @@ public import EthLib.Consensus.Proofs.AccountableSafetyPq.DirectShareJoint
 import EthLib.Consensus.Proofs.Transition.FinalizedEpoch
 
 /-!
-# Proofs: refill rises once, on task 512's exact split
+# Proofs: refill rises once, on the two sides of the boundary
 
 A recent key's partial is real stake only when a later credit refills it.
 
 So every recent key takes its credit form at weight 1; the boundary's extra copies keep the minimum.
 
-That discharges two labels of the capped W = 860 row and leaves two observed run terms: task 515.
+That discharges two labels of the capped W = 860 row and leaves two observed run terms.
 -/
 
 @[expose] public section
@@ -170,7 +170,7 @@ The floor is 34,000,000 ETH and the uplift is 10 at every split state.
 
 The starting scores and newly slashed count are zero, with at most 7,168 / 14,336 keys.
 
-`B` is the observed boundary minimum before its two extra copies, as in task 512.
+`B` is the observed boundary minimum before its two extra copies, as in the boundary split.
 
 `D` is the remaining observed price at its headline weights, listed in PQ-FORK. -/
 

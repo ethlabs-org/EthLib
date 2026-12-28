@@ -4,9 +4,9 @@ import EthLib.Consensus.Proofs.CoreDisplacementOrder
 /-!
 # Control: a ranked core update displaces its last-ranked non-target member
 
-Controls for pq-orbit-swarm task 410.
+Controls for the ranked update.
 
-They check the order of `compute_core_indices_and_update_churn` (pq-orbit 5f07d0fe8).
+They check the order of `compute_core_indices_and_update_churn` (PQ draft 5f07d0fe8).
 
 **The real update.** `state` is a constructed PQ state on the minimal preset, with two core seats.
 

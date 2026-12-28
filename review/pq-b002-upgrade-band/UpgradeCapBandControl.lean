@@ -3,7 +3,7 @@ import EthLib.Consensus.Transition.EpochUpdates
 /-!
 # The effective-balance update at a cap raised by the PQ upgrade, on mainnet
 
-Control for the former anchor premise of the PQ drift producer (pq-orbit-swarm task 165, L11).
+Control for the former anchor premise of the PQ drift producer (the safety proof, L11).
 
 The upgrade to Izar now updates every effective balance, so no theorem takes that premise.
 
