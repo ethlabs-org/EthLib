@@ -2998,7 +2998,7 @@ theorem epochBalanceReplay_eventsBounded {fork : Fork} {s : BeaconState preset f
 
 An exit that waits the delay comes after the current epoch, so the withdrawal comes after the next.
 
-An exit that Izar or PQ assigned outside the queue is of a validator never activated.
+An exit that Izar assigned outside the queue is of a validator never activated.
 
 Or the upgrade to Izar assigned it at the Izar fork epoch, which the run has reached.
 

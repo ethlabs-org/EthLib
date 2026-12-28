@@ -294,7 +294,7 @@ private theorem upgradeToIzar1880_proposerLookahead {pre : BeaconState preset .h
     rfl⟩ := ok
   exact drawn
 
-/-- An upgrade that reaches Izar or PQ draws the lookahead again, on the upgraded state.
+/-- The upgrade to Izar draws the lookahead again, on the upgraded state.
 
 It does not read the lookahead of the state before it.
 
@@ -311,7 +311,7 @@ theorem upgradeNext_proposerLookahead_redraw {pre : ForkedBeaconState preset}
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
     exact upgradeToIzar1880_proposerLookahead upgraded
-  -- Every other upgrade reaches a fork before Izar, and Izar and PQ have no next fork.
+  -- Every other upgrade reaches a fork before Izar, and Izar has no next fork.
   all_goals
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw, throwThe,
       MonadExceptOf.throw, reduceCtorEq] at computed
@@ -390,7 +390,7 @@ private theorem Run.proposerLookaheadShifted {x y : ForkedBeaconState preset}
       · exact .inr (Fork.ctorIdx_injective (Nat.le_antisymm next (same ▸ early)))
     exact (ih first).trans (step.chainStep.proposerLookaheadShifted second) early
 
-/-- A run that crosses into Izar or PQ passes through the state that the last upgrade gives.
+/-- A run that crosses into Izar passes through the state that the upgrade gives.
 
 That state draws its lookahead on its own registry, and the run from it keeps its fork.
 
@@ -427,7 +427,7 @@ The slot is in the epochs that the lookahead covers, and the run ends at or befo
 
 The last state then names the same proposer at the position of that slot.
 
-A run that crosses into Izar or PQ splits at the redraw, by `Run.exists_redraw`. -/
+A run that crosses into Izar splits at the redraw, by `Run.exists_redraw`. -/
 theorem Run.proposerLookahead_getElem? {x y : ForkedBeaconState preset}
     -- A run from `x` to `y`.
     (run : Run config checks x y)
@@ -461,7 +461,7 @@ The run crosses no redraw: it ends before Izar, or keeps its fork.
 
 The name is the entry of that slot in the lookahead of the first state of the run.
 
-A run that crosses into Izar or PQ splits at the redraw, by `Run.exists_redraw`. -/
+A run that crosses into Izar splits at the redraw, by `Run.exists_redraw`. -/
 theorem Run.getBeaconProposerIndex_of_proposerLookahead {x y : ForkedBeaconState preset}
     (run : Run config checks x y) (fulu : .fusaka ≤ x.fork)
     -- The run ends before Izar or stays at one fork.

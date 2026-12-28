@@ -297,7 +297,7 @@ theorem RunHolds.advanceSlotAcross_exists_ok_pq
     -- At the end of an epoch, the draws of the epoch transition end.
     (draws : (forked.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
       ∀ cached, processSlot forked.state = .ok cached → EpochDrawsEnd config checks cached)
-    -- The draws of the upgrades due at the next slot end, except the upgrades to Izar and to PQ.
+    -- The draws of the upgrades due at the next slot end, except the upgrade from Heze to Izar.
     (upgradeDraws : ∀ advanced, advanceSlot config checks forked.state = .ok advanced →
       ∀ upgrading, UpgradesPass config checks ⟨forked.fork, advanced⟩ upgrading →
         upgradeDue config upgrading = true → upgrading.fork ≠ .hegota →
@@ -354,7 +354,7 @@ theorem RunHolds.advanceSlotAcross_exists_ok
     -- At the end of an epoch, the draws of the epoch transition end.
     (draws : (forked.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
       ∀ cached, processSlot forked.state = .ok cached → EpochDrawsEnd config checks cached)
-    -- The draws of the upgrades due at the next slot end, except the upgrades to Izar and to PQ.
+    -- The draws of the upgrades due at the next slot end, except the upgrade from Heze to Izar.
     (upgradeDraws : ∀ advanced, advanceSlot config checks forked.state = .ok advanced →
       ∀ upgrading, UpgradesPass config checks ⟨forked.fork, advanced⟩ upgrading →
         upgradeDue config upgrading = true → upgrading.fork ≠ .hegota →
@@ -1227,7 +1227,7 @@ theorem RunHolds.advanceSlotAcross_exists_ok_pqReserved
     -- At the end of an epoch, the draws of the epoch transition end.
     (draws : (forked.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
       ∀ cached, processSlot forked.state = .ok cached → EpochDrawsEnd config checks cached)
-    -- The draws of the upgrades due at the next slot end, except the upgrades to Izar and to PQ.
+    -- The draws of the upgrades due at the next slot end, except the upgrade from Heze to Izar.
     (upgradeDraws : ∀ advanced, advanceSlot config checks forked.state = .ok advanced →
       ∀ upgrading, UpgradesPass config checks ⟨forked.fork, advanced⟩ upgrading →
         upgradeDue config upgrading = true → upgrading.fork ≠ .hegota →

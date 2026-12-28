@@ -9,7 +9,7 @@ It asks the upgrade half of `NoMergeControl` for the direct upgrade of spec `3c2
 
 It is available at d2aa130ba.
 
-Before pq-orbit dcf80de99, PQ data that opened with zero bytes named a validator to merge into.
+Before PQ draft dcf80de99, PQ data that opened with zero bytes named a validator to merge into.
 
 At `3c2f7efb5` only the indices of a registration make it a consolidation.
 

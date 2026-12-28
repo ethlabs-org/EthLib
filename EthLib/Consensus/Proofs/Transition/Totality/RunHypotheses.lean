@@ -135,7 +135,7 @@ abbrev UpgradeDrawsIzar (pre : BeaconState preset .hegota) : Prop :=
 
 /-- The draws of the upgrade from the fork of a state stop at a validator at the cap.
 
-The upgrades to Izar and to PQ take the end of their draws as the premise.
+For the upgrade to Izar, the premise is that its draws end.
 
 Izar's cap is `MAX_EFFECTIVE_BALANCE_IZAR`, which no Heze balance need reach. -/
 def UpgradeDraws (forked : ForkedBeaconState preset) : Prop :=
@@ -413,7 +413,7 @@ def DrawsEnd (config : Config) (checks : SignatureChecks) (forked : ForkedBeacon
         upgradeDue config upgrading = true → upgrading.fork ≠ .hegota →
           upgrading.fork ≠ .pq → UpgradeDrawsEnd upgrading
 
-/-- `DrawsEnd` with the draws of the upgrades to Izar and to PQ as well.
+/-- `DrawsEnd` with the draws of the upgrade to Izar as well.
 
 It implies `DrawsEnd`, for callers that state the draws of every upgrade. -/
 def DrawsEndAll (config : Config) (checks : SignatureChecks) (forked : ForkedBeaconState preset)
@@ -425,7 +425,7 @@ def DrawsEndAll (config : Config) (checks : SignatureChecks) (forked : ForkedBea
       ∀ upgrading, UpgradesPass config checks ⟨reached.fork, advanced⟩ upgrading →
         upgradeDue config upgrading = true → UpgradeDrawsEnd upgrading
 
-/-- The draws of every upgrade include those of every upgrade but the ones to Izar and to PQ. -/
+/-- If every upgrade's draws end, so do those of every upgrade before Izar. -/
 theorem DrawsEndAll.drawsEnd {forked : ForkedBeaconState preset} {count : Nat}
     (draws : DrawsEndAll config checks forked count) : DrawsEnd config checks forked count :=
   fun steps lt reached advanced =>
@@ -490,7 +490,7 @@ theorem EpochDraws.drawsEnd {state : BeaconState preset fork} (fits : DrawFits p
 
 /-- The draws of an upgrade end when each meets a validator at the cap of its fork.
 
-The upgrades to Izar and to PQ take their end as given.
+For the upgrade to Izar we assume that its draws end.
 
 The products of each draw fit in 64 bits at the fork of the state.
 

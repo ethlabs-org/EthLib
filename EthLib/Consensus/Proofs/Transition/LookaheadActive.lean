@@ -158,7 +158,7 @@ private theorem LookaheadActive.upgradeNext {pre : ForkedBeaconState preset}
     LookaheadActive post.val.state := by
   by_cases early : .fusaka ≤ pre.fork
   · by_cases reached : .pq ≤ post.val.fork
-    · -- The upgrades to Izar and PQ draw the lookahead from their registry, which starts it.
+    · -- The upgrade to Izar draws the lookahead from its registry, which starts it.
       intro late k inside e he
       obtain ⟨epoch, proposers, epochNat, computed, member⟩ :=
         initializeProposerLookahead_drawn (upgradeNext_proposerLookahead_redraw ok reached late)

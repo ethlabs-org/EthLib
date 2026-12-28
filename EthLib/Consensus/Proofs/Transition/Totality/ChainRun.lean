@@ -334,7 +334,7 @@ theorem ChainHolds.of_run
       simp only [Run.spent, Run.blockCount, Step.spent, same]
       exact ChainHolds.of_advanceSlotAcross (conditions.spend priorLe) fits priorHolds
         (by rw [← moved]; exact within) (signers (.slot ok) (.last pre _))
-        -- The run is before Izar, so the premises on Izar and PQ are empty.
+        -- The run is before Izar, so the premises on Izar are empty.
         (fun _ _ _ pq => absurd (Nat.le_trans (by decide : Fork.pq ≤ .pq) pq)
           (Nat.not_le_of_lt middleEarly))
         (fun _ izar => absurd izar (Nat.not_le_of_lt middleEarly))
@@ -452,7 +452,7 @@ theorem advanceSlotAcross_exists_ok_of_run
       room run early bounded spentLe signers
       ((Nat.div_le_div_right (Nat.le_succ _)).trans within))
     sized within (fun ends cached cachedOk _ => signersLast ends cached cachedOk)
-    -- The run is before Izar, so the premises on Izar and PQ are empty.
+    -- The run is before Izar, so the premises on Izar are empty.
     (fun _ _ _ pq => absurd (Nat.le_trans (by decide : Fork.pq ≤ .pq) pq)
       (Nat.not_le_of_lt early))
     (fun _ izar => absurd izar (Nat.not_le_of_lt early))

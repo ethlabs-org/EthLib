@@ -10976,14 +10976,13 @@ The slashing state checks both indexed attestations again.
 Each signer index must exist in the second state and give the same public key that the check reads in the first.
 That key is BLS before Izar and leanXMSS at the complete Izar tag `.pq`.
 The states must agree on the fork version at the target epoch and the genesis validators root.
-The intermediate tag `.izar` reads neither keys nor domains, so only the index bounds matter there.
 `processAttesterSlashing_eq_noneSlashed_iff_of_signerKeys` (`DirectSafety/Includable.lean`) applies this to conflicting votes, each valid in its own state, as the state of an accepted check of a run is (`AttestationCheck.valid`).
 The slashing returns `noneSlashed` with the count of common indices exactly when no validator in both attestations is slashable in the slashing state, at its current epoch.
 This does not rule out other errors.
 `processAttesterSlashing_slashed_of_slashable` (`Consensus/Proofs/Transition/AttesterSlashingAccepted.lean`) shows that an accepted slashing slashes every validator in both that was slashable before it.
 The condition on the keys is the caller's.
 It fails when the slashing state holds another key at a signer's position, as a branch that registered another validator there does, or when the position is past its registry.
-At `.izar` only the position must exist, and at `.pq` the condition is on the leanXMSS key, which `isValidIndexedAttestation_of_keys` takes as its premise `registered`.
+At `.pq` the condition is on the leanXMSS key, which `isValidIndexedAttestation_of_keys` takes as its premise `registered`.
 Before Izar, the registry keeps its BLS keys as a prefix on one chain.
 So the condition holds there for each signer inside the registry of the later state (`isValidIndexedAttestation_of_keys`).
 From Electra until Gloas, it also holds between two branches of a chain, for each signer inside the registry of the slashing state (`validatorKeys_prefix_or_prefix_of_branches`, `Consensus/Proofs/Transition/BranchKeys.lean`).

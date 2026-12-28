@@ -64,7 +64,7 @@ private theorem assignedProposers_upgradeNext {pre : ForkedBeaconState preset}
     AssignedProposers post.val.state := by
   by_cases early : .fusaka ≤ pre.fork
   · by_cases reached : .pq ≤ post.val.fork
-    -- The upgrades to Izar and to PQ draw the lookahead from their own registry.
+    -- The upgrade to Izar draws the lookahead from its own registry.
     · intro late i member
       exact initializeProposerLookahead_assigned
         (upgradeNext_proposerLookahead_redraw ok reached late) i member
