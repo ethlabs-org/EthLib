@@ -5,7 +5,11 @@ import PqRing.DirectBoundaryControl
 
 It ports `QuorumWitnessSetup` to the direct upgrade of spec `3c2f7efb5`.
 
-`QuorumWitnessSetup` stays as the setup of the historical witness of pq-orbit-swarm task 465.
+`QuorumWitnessSetup` was the setup of the witness of pq-orbit-swarm task 465.
+
+It is removed from the tree.
+
+Its last public commit is d2aa130ba (PQ-FORK.md, "Review files that are removed").
 
 `cfg` is `Config.minimal` with the same two churn constants, and Izar at epoch 10.
 

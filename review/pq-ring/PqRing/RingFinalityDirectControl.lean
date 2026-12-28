@@ -6,7 +6,11 @@ import EthLib.Consensus.Proofs.Transition.BuilderDebtBlock
 
 It ports `RingFinalityControl` to the direct upgrade of spec `3c2f7efb5`.
 
-`RingFinalityControl` stays as the historical control of the ring model's two upgrades.
+`RingFinalityControl` was the control of the ring model's two upgrades.
+
+It is removed from the tree.
+
+Its last public commit is d2aa130ba (PQ-FORK.md, "Review files that are removed").
 
 There `upgradeToIzarRing` dropped a builder registration written after the finalized slot.
 

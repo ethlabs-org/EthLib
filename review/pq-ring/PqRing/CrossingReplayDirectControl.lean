@@ -4,25 +4,35 @@ import EthLib.Consensus.Proofs.DirectSafety.Apriori.Assembly
 /-!
 # The replay of the direct upgrade into Izar lists no crossing
 
-Control for the premise `within : PqUncrossed u.fork v.fork` of `upgradeBalanceReplay_electra_nil`.
+Control for `within : PqUncrossed u.fork v.fork`.
+
+It was a premise of `upgradeBalanceReplay_electra_nil`.
+
+That theorem no longer takes it (Apriori/Assembly.lean:1536).
+
+The control shows why an empty replay does not imply unchanged balances.
 
 It asks the question of `CrossingReplayControl` for the direct upgrade of spec `3c2f7efb5`.
 
-That control stays as the historical control of the two upgrades.
+That control is removed from the tree.
+
+Its last public commit is d2aa130ba (PQ-FORK.md, "Review files that are removed").
 
 There the replay listed the crossing from the Izar state to the PQ state, so its conclusion failed.
 
-The direct upgrade has no Izar state: `upgradeBalanceReplay` records a crossing only from `.izar`.
+From Electra onward, `upgradeBalanceReplay` records a crossing only from `.izar`.
 
-So the replay of the direct upgrade lists nothing, and the conclusion `crossings = []` holds.
+It also records one from Deneb (DirectSafety/IntervalFunding.lean:1366).
 
-The premise `within` still fails, since the upgrades cross from Heze into `.pq`.
+The direct upgrade has no Izar state, so its replay lists nothing, and `crossings = []` holds.
 
-So `within` is not needed for the conclusion on this path.
+The span still fails `PqUncrossed`, since the upgrades cross from Heze into `.pq`.
 
-It is needed for what the replay leaves out: the direct upgrade moves balances by consolidations.
+The replay leaves out the balances that the direct upgrade moves by consolidations.
 
 That is `process_consolidations` (izar/fork.md:233), which the replay does not record.
+
+A separate funding bound still takes `within` for that reason (DirectSafety/FundingSlot.lean:197).
 
 `upgrades_crossing` covers every Heze state whose upgrade is due and succeeds.
 

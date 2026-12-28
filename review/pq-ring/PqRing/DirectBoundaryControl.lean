@@ -8,7 +8,11 @@ import EthLib.Networking.Snappy.Block
 
 Control for the direct Heze-to-Izar upgrade of ethlabs-org/consensus-specs `3c2f7efb5`.
 
-It asks the question of `BoundaryControl`, which stays as a historical control of two upgrades.
+It asks the question of `BoundaryControl`, the control of the two upgrades.
+
+That control is removed from the tree.
+
+Its last public commit is d2aa130ba (PQ-FORK.md, "Review files that are removed").
 
 The question is which set the justifying steps read for the epoch `IZAR_FORK_EPOCH - 1`.
 
@@ -38,11 +42,9 @@ The `#eval` at the end runs the spec's fork case `every_validator_registered`.
 
 The spec at `3c2f7efb5` gives it, at slot 16 of the minimal preset with `IZAR_FORK_EPOCH = 2`.
 
-On a run the Heze step reads its state at slot 15, and the Izar step its state at slot 23.
+At slot 16 we compare the two voter selectors for epoch 1.
 
-The control reads both sides at the upgrade slot 16.
-
-That the reads of slots 15 and 23 are the same is argued, not checked.
+Heze skips justification at slot 15; Izar reads epoch 1 at slot 23.
 -/
 
 namespace EthLib.Consensus.DirectBoundaryControl

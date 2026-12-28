@@ -5,7 +5,11 @@ import PqRing.DirectBoundaryControl
 
 Control for the builder half of the registration filter, at the direct upgrade of spec `3c2f7efb5`.
 
-It asks the question of `BuilderFinalityControl`, which stays as the historical control.
+It asks the question of `BuilderFinalityControl`.
+
+That control is removed from the tree.
+
+Its last public commit is d2aa130ba (PQ-FORK.md, "Review files that are removed").
 
 The answer is the opposite of that control's.
 
