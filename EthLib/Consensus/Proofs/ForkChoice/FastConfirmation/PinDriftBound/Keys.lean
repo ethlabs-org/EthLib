@@ -1050,7 +1050,7 @@ end Rewards
 The upgrades from Electra keep both, and so do upgrades that leave the fork as it is. -/
 private theorem mid_data {s n : ForkedBeaconState preset}
     (fits : .pectra ≤ s.fork ∨ n.fork ≤ s.fork)
-    (upgrades : processUpgrades config checks s = .ok n) (early : n.fork < .izar) :
+    (upgrades : processUpgrades config checks s = .ok n) (early : n.fork < .pq) :
     n.state.validators.data = s.state.validators.data ∧
       n.state.balances.data = s.state.balances.data := by
   rcases fits with electra | stays
@@ -1070,7 +1070,7 @@ theorem Run.effective_floor_pair {x y : ForkedBeaconState preset}
     -- A run `tail` leads from `x` to `y`.
     (tail : Run config checks x y)
     -- The run ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- Each position of the registry at the end fits a 64-bit index.
     (indexable : y.state.RegistryIndexable)
     -- The run starts at or after Electra, or it stays in one fork from Altair.
@@ -1156,7 +1156,7 @@ theorem Run.effective_floor_pair {x y : ForkedBeaconState preset}
       (registryGrows_of_chainSteps (.single step.chainStep)).trans indexable
     have middleFits : .pectra ≤ x.fork ∨ (.altair ≤ x.fork ∧ middle.fork ≤ x.fork) :=
       fits.imp_right fun ⟨altair, stays⟩ => ⟨altair, Nat.le_trans step.chainStep.fork_le stays⟩
-    have middleEarly : middle.fork < .izar := Nat.lt_of_le_of_lt step.chainStep.fork_le early
+    have middleEarly : middle.fork < .pq := Nat.lt_of_le_of_lt step.chainStep.fork_le early
     obtain ⟨ihFloor, ihEnvelope, ihCeiling, ihCredit⟩ := ih middleEarly middleIndexable middleFits
     have room : i < middle.state.validators.data.size :=
       Nat.lt_of_lt_of_le inside
@@ -1243,7 +1243,7 @@ theorem Run.effective_floor_pair {x y : ForkedBeaconState preset}
           rw [Nat.min_comm] at c1
           have envelope : effectiveAt middle i ≤ E := c1.trans closed
           have rewards := PinDrift.Internal.epochRewards_le step altair
-            (Nat.lt_trans middleEarly (by decide)) middleIndexable i
+            middleEarly middleIndexable i
             (Or.inl room) E P
             (.inr envelope)
             (rate step (.last pre step))
@@ -1289,7 +1289,7 @@ theorem Run.effective_floor_pair {x y : ForkedBeaconState preset}
         · exact .inr (Nat.le_trans stays (fork_le_of_chainSteps pre.chainSteps))
       obtain ⟨vr, br⟩ :=
         mid_data (s := ⟨middle.fork, next⟩) fitsM upgraded early
-      have earlyMid : middle.fork < .pq := Nat.lt_trans middleEarly (by decide)
+      have earlyMid : middle.fork < .pq := middleEarly
       have balance : actualBalanceAt last i = actualBalanceAt ⟨middle.fork, next⟩ i := by
         simp only [actualBalanceAt, br]
       have eff : effectiveAt last i = effectiveAt ⟨middle.fork, next⟩ i := by
@@ -1364,7 +1364,7 @@ theorem Run.effective_floor_rounded {x y : ForkedBeaconState preset}
     -- The run `tail` goes from `x` to `y`.
     (tail : Run config checks x y)
     -- The run ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- Each position of the registry at the end fits a 64-bit index.
     (indexable : y.state.RegistryIndexable)
     -- The run starts at or after Electra, or it stays in one fork from Altair.
@@ -1386,7 +1386,7 @@ private theorem Run.effective_floor_of_balance_floor {x y : ForkedBeaconState pr
     -- A run `tail` leads from `x` to `y`.
     (tail : Run config checks x y)
     -- The run ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- Each position of the registry at the end fits a 64-bit index.
     (indexable : y.state.RegistryIndexable)
     -- The run starts at or after Electra, or it stays in one fork from Altair.
@@ -1416,7 +1416,7 @@ theorem Run.effective_ceiling_of_balance_ceiling {x y : ForkedBeaconState preset
     -- A run `tail` leads from `x` to `y`.
     (tail : Run config checks x y)
     -- The run ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- Each position of the registry at the end fits a 64-bit index.
     (indexable : y.state.RegistryIndexable)
     -- The run starts at or after Electra, or it stays in one fork from Altair.
@@ -1732,7 +1732,7 @@ private theorem blockReplay_invariant {f : Fork}
       intro rest changedQuiet
     all_goals
       -- before Altair no sync aggregate runs, and before Gloas the fork is before Izar
-      have beforeIzar : f < .izar := Nat.lt_trans early (by decide)
+      have beforeIzar : f < .pq := Nat.lt_trans early (by decide)
       by_cases altair : .altair ≤ f <;>
         simp only [altair, beforeIzar, and_self, false_and, ↓reduceDIte] at rest
       · exact record (by decide : BalanceSource.sync ≠ .deposits) (by decide) changedQuiet rest
@@ -2179,13 +2179,13 @@ private def capBound (x : ForkedBeaconState preset) (high : ℕ) (c : PendingCon
 
 /-- A key that cannot switch to compounding credentials has a cap that does not rise. -/
 private theorem withdrawalMax_le {f g : Fork} (hf : .pectra ≤ f) (hg : .pectra ≤ g)
-    (ef : f < .izar) (eg : g < .izar)
+    (ef : f < .pq) (eg : g < .pq)
     (caps : CapOrder preset) {v w : Validator}
     (frozen : hasCompoundingWithdrawalCredential w = true →
       hasCompoundingWithdrawalCredential v = true) :
     maxEffectiveBalanceAtFork preset f w ≤ maxEffectiveBalanceAtFork preset g v := by
-  have nf : ¬ Fork.izar ≤ f := Nat.not_le_of_lt ef
-  have ng : ¬ Fork.izar ≤ g := Nat.not_le_of_lt eg
+  have nf : ¬ Fork.pq ≤ f := Nat.not_le_of_lt ef
+  have ng : ¬ Fork.pq ≤ g := Nat.not_le_of_lt eg
   simp only [maxEffectiveBalanceAtFork, hf, hg, nf, ng,
     ↓reduceIte, getMaxEffectiveBalance]
   by_cases hw : hasCompoundingWithdrawalCredential w = true
@@ -2201,8 +2201,8 @@ private structure PassFacts (x : ForkedBeaconState preset) (high : ℕ) {f : For
     (p : BeaconState preset f) : Prop where
   electraX : .pectra ≤ x.fork
   electraP : .pectra ≤ f
-  earlyX : x.fork < .izar
-  earlyP : f < .izar
+  earlyX : x.fork < .pq
+  earlyP : f < .pq
   caps : CapOrder preset
   delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat
   within : high + 2 ≤ (getCurrentEpoch x.state).toNat +
@@ -2301,7 +2301,7 @@ private theorem pass_step_targets {x : ForkedBeaconState preset} {high : ℕ} {f
         (((((x.state.pendingConsolidations facts.electraX).data.toList.drop n).take r).filter
           fun c => c.targetIndex.toNat ∈ T).map (capBound x high)).sum := by
   obtain ⟨-, passed, read, left, pass, suffix, out⟩ := processPendingConsolidations_eq computed
-  have early : f < .pq := Nat.lt_trans facts.earlyP (by decide)
+  have early : f < .pq := facts.earlyP
   have sameValidators := (processPendingConsolidations_kept computed).1.1 early
   have life : RegistryLifecycle p t := .of_data (congrArg (·.data) sameValidators)
   have queue : fundingSources t = (fundingSources p).drop read := by
@@ -2343,10 +2343,10 @@ private theorem pass_step_targets {x : ForkedBeaconState preset} {high : ℕ} {f
 /-- The upgrades of a step that ends before Izar keep the shape of the queue. -/
 private theorem upgrades_shape {L : List PendingConsolidation} {e0 : Epoch} {n : ℕ}
     {advanced last : ForkedBeaconState preset} (shape : Shape L e0 n advanced.state)
-    (ok : processUpgrades config checks advanced = .ok last) (early : last.fork < .izar) :
+    (ok : processUpgrades config checks advanced = .ok last) (early : last.fork < .pq) :
     Shape L e0 n last.state :=
   shape.carry (processUpgrades_fundingSources ok (.inl early)) (processUpgrades_induction
-    (property := fun post => post.fork < .izar → RegistryLifecycle advanced.state post.state)
+    (property := fun post => post.fork < .pq → RegistryLifecycle advanced.state post.state)
     (fun {_ post} held ok late => (held (Nat.lt_trans post.2 late)).trans
       (registryLifecycle_upgradeNext ok late)) (fun _ => .refl _) ok early)
 
@@ -2426,7 +2426,7 @@ private theorem slot_step_targets {g x m last : ForkedBeaconState preset}
     -- The slot step takes `m` to `last`.
     (ok : advanceSlotAcross config checks m = .ok last)
     -- The step ends before Izar.
-    (early : last.fork < .izar)
+    (early : last.fork < .pq)
     -- The step ends at an epoch at most `high + 1`.
     (endEpoch : (getCurrentEpoch last.state).toNat ≤ high + 1) {n : ℕ}
     -- The queue at `m` is X's queue past its first `n` entries, then entries that are new since X.
@@ -2443,8 +2443,8 @@ private theorem slot_step_targets {g x m last : ForkedBeaconState preset}
             (((((queueX x electra).drop n).take r).filter fun c => c.targetIndex.toNat ∈ T).map
               (capBound x high)).sum := by
   have mFork : .pectra ≤ m.fork := Nat.le_trans electra (fork_le_of_chainSteps pre.chainSteps)
-  have beforeFork : m.fork < .izar := Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le early
-  have xEarly : x.fork < .izar :=
+  have beforeFork : m.fork < .pq := Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le early
+  have xEarly : x.fork < .pq :=
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps pre.chainSteps) beforeFork
   obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
   obtain ⟨crossings, crossingOk, -⟩ := upgradeBalanceReplay_bounded upgrades
@@ -2481,7 +2481,7 @@ private theorem slot_step_targets {g x m last : ForkedBeaconState preset}
       rw [cachedEq]; exact Internal.CapStep.data
     -- The stages up to the pass.
     obtain ⟨lifeCD, slotCD, queueCD, orderedCD⟩ :=
-      prefix_rel (Nat.lt_trans beforeFork (by decide)) (by
+      prefix_rel beforeFork (by
       intro k member
       simp only [List.mem_cons, List.not_mem_nil, or_false] at member
       rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
@@ -2530,7 +2530,7 @@ private theorem slot_step_targets {g x m last : ForkedBeaconState preset}
         rw [h1] at cutOk
         exact Except.ok.inj cutOk
       subst midEq
-      obtain ⟨lifeTail, -, queueTail, -⟩ := prefix_rel (Nat.lt_trans beforeFork (by decide))
+      obtain ⟨lifeTail, -, queueTail, -⟩ := prefix_rel beforeFork
         (fun _ member => ne_of_mem_of_not_mem member (by decide)) tailTrace
       have shapeEpoched := shapeMiddle.carry queueTail lifeTail
       have shapeAdvanced : Shape (queueX x electra) (getCurrentEpoch x.state) (n + r)
@@ -2597,7 +2597,7 @@ private theorem run_credits_targets {g x y : ForkedBeaconState preset}
     -- The run `tail` goes from X to `y`.
     (tail : Run config checks x y)
     -- The run ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- The run ends before Gloas, or at a fork at most that of X.
     (route : y.fork < .glamsterdam ∨ y.fork ≤ x.fork)
     -- The run ends at an epoch at most `high + 1`.
@@ -2622,7 +2622,7 @@ private theorem run_credits_targets {g x y : ForkedBeaconState preset}
     simp only [Run.balanceEvents, bind_ok_iff] at replayed
     obtain ⟨prior, priorOk, rest⟩ := replayed
     have epochStep := UInt64.le_iff_toNat_le.mp step.chainStep.currentEpoch_le
-    have beforeFork : middle.fork < .izar := Nat.lt_of_le_of_lt step.chainStep.fork_le early
+    have beforeFork : middle.fork < .pq := Nat.lt_of_le_of_lt step.chainStep.fork_le early
     obtain ⟨n, shape, bound⟩ := ih beforeFork
       (route.imp (Nat.lt_of_le_of_lt step.chainStep.fork_le) (Nat.le_trans step.chainStep.fork_le))
       (by omega) priorOk
@@ -2647,7 +2647,7 @@ private theorem run_credits_targets {g x y : ForkedBeaconState preset}
               (capBound x high)).sum := by
       cases step with
       | block engine signed due ok =>
-        refine ⟨0, block_step inFork (Nat.lt_trans beforeFork (by decide)) (by omega) ok started
+        refine ⟨0, block_step inFork beforeFork (by omega) ok started
           shape, fun {added} addedOk T => ?_⟩
         have none : (added.filter (·.source = .consolidations)) = [] :=
           List.filter_eq_nil_iff.mpr fun e member => by
@@ -2775,7 +2775,7 @@ theorem Run.exiting_deposit_credit_zero {x y : ForkedBeaconState preset}
     -- The run starts at or after Electra.
     (tail : Run config checks x y) (electra : .pectra ≤ x.fork)
     -- The run ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     (high : ℕ) {events : List (BalanceEvent preset)}
     -- The run replays to `events`, from its steps that start at an epoch at most `high + 1`.
     (replayed : tail.balanceEvents high = .ok events)
@@ -2788,7 +2788,7 @@ theorem Run.exiting_deposit_credit_zero {x y : ForkedBeaconState preset}
     -- The deposits credit the key nothing.
     ((events.filter (·.source = .deposits)).map (PinDrift.Internal.keyCredit i)).sum = 0 :=
   Run.exiting_deposit_credit_zero_of_kept tail electra
-    (Nat.lt_trans early (by decide)) high replayed
+    early high replayed
     (fun {_ _} ok contained {_} replayedEs e member source => by
       have kept := PinDrift.Internal.Run.events_kept holds tail electra early ok contained
         replayedEs e member source
@@ -2804,7 +2804,7 @@ private theorem Step.charge_deposit_credit_zero {a b : ForkedBeaconState preset}
     -- The step goes from `a` to `b`, and `a` is from Electra.
     (step : Step config checks a b) (electra : .pectra ≤ a.fork)
     -- The state `b` is before Izar.
-    (early : b.fork < .izar)
+    (early : b.fork < .pq)
     -- The step replays to the balance events `events`.
     {events : List (BalanceEvent preset)} (replayed : step.balanceEvents = .ok events)
     -- The key `i` is in the registry of `a`.
@@ -2816,7 +2816,7 @@ private theorem Step.charge_deposit_credit_zero {a b : ForkedBeaconState preset}
     -- The deposits of the step credit nothing to the key.
     ((events.filter (·.source = .deposits)).map (PinDrift.Internal.keyCredit i)).sum = 0 := by
   refine PinDrift.Internal.Run.exiting_deposit_credit_zero_of_exited (Run.nil.snoc step)
-    electra (Nat.lt_trans early (by decide)) (getCurrentEpoch b.state).toNat
+    electra early (getCurrentEpoch b.state).toNat
     (DirectSafety.Apriori.Internal.single_balanceEvents step replayed) i ?_
   intro u w' ok contains es replayedEs e member source
   cases contains with
@@ -2845,7 +2845,7 @@ theorem Run.charge_deposit_credit_zero {a b y : ForkedBeaconState preset}
     -- The run starts at or after Electra.
     (electra : .pectra ≤ a.fork)
     -- The run ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     (high : ℕ)
     {events : List (BalanceEvent preset)}
     -- The run replays to `events`, from steps that start by epoch `high + 1`, maybe not the first.
@@ -2900,7 +2900,7 @@ theorem Run.consolidation_credits_le_X_targets {g x y : ForkedBeaconState preset
     -- The run `tail` goes from X to `y`, and X is at or after Electra.
     (tail : Run config checks x y) (electra : .pectra ≤ x.fork)
     -- The run ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- The run ends before Gloas, or at a fork at most that of X.
     (route : y.fork < .glamsterdam ∨ y.fork ≤ x.fork)
     (high : ℕ) {events : List (BalanceEvent preset)}
@@ -2970,7 +2970,7 @@ private theorem ExitFarFrom.of_set {n position : ℕ} {f : Fork} {s t : BeaconSt
 
 /-- Before PQ a pending deposit appends a validator with no exit epoch. -/
 private theorem ExitFarFrom.of_apply {n : ℕ} {f : Fork} {s t : BeaconState preset f}
-    {deposit : PendingDeposit} (before : f < .izar)
+    {deposit : PendingDeposit} (before : f < .pq)
     (ok : Consensus.applyPendingDeposit config checks s deposit = .ok t) (holds : ExitFarFrom n s) :
     ExitFarFrom n t := by
   rcases applyPendingDeposit_cases_of_lt_pq before ok with rfl | ⟨index, raised⟩ | ⟨_, added⟩
@@ -2985,7 +2985,7 @@ private theorem ExitFarFrom.of_apply {n : ℕ} {f : Fork} {s t : BeaconState pre
 
 /-- Before Izar applying the pending deposits assigns no exit from position `n` on. -/
 private theorem ExitFarFrom.of_deposits {n : ℕ} {f : Fork} {s t : BeaconState preset f}
-    {electra : .pectra ≤ f} (before : f < .izar)
+    {electra : .pectra ≤ f} (before : f < .pq)
     (ok : Consensus.processPendingDeposits config checks s electra = .ok t)
     (holds : ExitFarFrom n s) : ExitFarFrom n t := by
   obtain ⟨run, rfl⟩ := processPendingDeposits_applied ok
@@ -3011,7 +3011,7 @@ So before Izar a validator that the epoch creates has no exit epoch.
 
 From Izar a new validator with a legacy key exits at once, so `before` is needed. -/
 theorem ExitFarFrom.of_epoch {n : ℕ} {f : Fork} {s t : BeaconState preset f}
-    (electra : .pectra ≤ f) (before : f < .izar)
+    (electra : .pectra ≤ f) (before : f < .pq)
     (ok : Consensus.processEpoch config checks s = .ok t)
     (small : s.validators.data.size ≤ n) : ExitFarFrom n t := by
   obtain ⟨run⟩ := EpochTrace.through_payments (processEpoch_trace ok)
@@ -3050,13 +3050,13 @@ theorem ExitFarFrom.of_epoch {n : ℕ} {f : Fork} {s t : BeaconState preset f}
   have atDeposited : ExitFarFrom n deposited := by
     have edge := EpochStage.action_cases.mp depositedOk
     simp only [EpochStage.Edge, electra, ↓reduceDIte,
-      processPendingDepositsAtFork_of_before _ _ _ _ (Nat.lt_trans before (by decide))] at edge
+      processPendingDepositsAtFork_of_before _ _ _ _ before] at edge
     exact atReset.of_deposits before edge
   have atConsolidated : ExitFarFrom n consolidated :=
     atDeposited.of_data (congrArg (·.data)
       ((EpochStage.action_cases.mp consolidatedOk).validators_eq
         ⟨nofun, nofun, nofun,
-          fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans before (by decide)))⟩))
+          fun pq => absurd pq (Nat.not_le_of_lt before)⟩))
   have atSettled : ExitFarFrom n settled :=
     atConsolidated.of_data (congrArg (·.data) ((EpochTrace.records (by decide) between).1.trans
       ((EpochStage.action_cases.mp paidOk).validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩)))
@@ -3105,8 +3105,8 @@ From Izar a deposit with a legacy key exits the validator it creates at once.
 From Gloas the parent payload runs first, and it appends no validator. -/
 theorem ExitFarFrom.of_chainStep {a b : ForkedBeaconState preset}
     (step : ChainStep config checks a b) (electra : .pectra ≤ a.fork)
-    (early : b.fork < .izar) : ExitFarFrom a.state.validators.data.size b.state := by
-  have earlyA : a.fork < .izar := Nat.lt_of_le_of_lt step.fork_le early
+    (early : b.fork < .pq) : ExitFarFrom a.state.validators.data.size b.state := by
+  have earlyA : a.fork < .pq := Nat.lt_of_le_of_lt step.fork_le early
   cases step with
   | slot ok =>
     obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
@@ -3122,7 +3122,7 @@ theorem ExitFarFrom.of_chainStep {a b : ForkedBeaconState preset}
     -- An upgrade before Izar keeps the registry.
     exact ((processUpgrades_induction (config := config) (checks := checks)
       (forked := ⟨a.fork, run.result⟩) (after := b)
-      (property := fun post => post.fork < .izar →
+      (property := fun post => post.fork < .pq →
         ExitFarFrom a.state.validators.data.size post.state ∧ .pectra ≤ post.fork)
       (fun {pre post} held ok late =>
         have earlier := held (Nat.lt_trans post.property late)
@@ -3150,7 +3150,7 @@ theorem ExitFarFrom.of_chainStep {a b : ForkedBeaconState preset}
 
 The charge is at that exit epoch. From Izar the upgrade lowers exits with no charge. -/
 theorem Run.charge_of_exit {x y : ForkedBeaconState preset}
-    (tail : Run config checks x y) (early : y.fork < .izar)
+    (tail : Run config checks x y) (early : y.fork < .pq)
     (i : ℕ) (unset : ∀ v, x.state.validators.data[i]? = some v → v.exitEpoch = FAR_FUTURE_EPOCH)
     (v : Validator) (found : y.state.validators.data[i]? = some v)
     (assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH) :
@@ -3165,7 +3165,7 @@ theorem Run.charge_of_exit {x y : ForkedBeaconState preset}
       (fun z => i < z.state.validators.data.size)
       (Nat.not_lt.mpr (Array.getElem?_eq_none_iff.mp initial))
       (Array.getElem?_eq_some_iff.mp found).1
-    have earlyN : n.fork < .izar :=
+    have earlyN : n.fork < .pq :=
       Nat.lt_of_le_of_lt (fork_le_of_chainSteps post.chainSteps) early
     have read := Array.getElem?_eq_getElem arrived
     have pending :=
@@ -3678,13 +3678,13 @@ private def newBq (preset : Preset) (fork : Fork) : ℕ :=
       (EthLib.Consensus.parameters preset fork).MIN_SLASHING_PENALTY_QUOTIENT.toNat
 
 /-- Before Izar, each current member of a state is a present validator, active at its epoch. -/
-private theorem activeMembers_present {x : ForkedBeaconState preset} (early : x.fork < .izar)
+private theorem activeMembers_present {x : ForkedBeaconState preset} (early : x.fork < .pq)
     -- Each position of the registry fits a 64-bit index.
     (indexable : x.state.RegistryIndexable) :
     ∀ i ∈ getActiveValidatorIndices x.state (getCurrentEpoch x.state), ∀ v,
       x.state.validators.data[i.toNat]? = some v →
         isActiveValidator v (getCurrentEpoch x.state) := by
-  have before : x.fork < .pq := Nat.lt_trans early (by decide)
+  have before : x.fork < .pq := early
   intro i member v found
   obtain ⟨w, read, listed⟩ := (mem_getActiveValidatorIndices_of_indexable indexable
     (AttestingSetsInRange.of_lt before x.state)).mp member
@@ -3698,7 +3698,7 @@ private theorem activeMembers_present {x : ForkedBeaconState preset} (early : x.
 Before Electra each active key holds at most the activation balance. -/
 private theorem reference_le_ceiling_zero {g x : ForkedBeaconState preset} {high : ℕ}
     (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
-    (caps : CapOrder preset) (early : x.fork < .izar) (gloas : Bool) :
+    (caps : CapOrder preset) (early : x.fork < .pq) (gloas : Bool) :
     referenceStake x ≤ stakeCeilingAtWith config gloas x high 0 := by
   by_cases electra : .pectra ≤ x.fork
   · exact (funding_active_le x (activeMembers_present early
@@ -3764,13 +3764,13 @@ private structure Ctx (config : Config) (checks : SignatureChecks) {preset : Pre
   room : 600 * (high + 2 - (getCurrentEpoch x.state).toNat) ≤ pinFloor config x high 0
   bands : preset.IncrementWithinUpwardBand
   -- The window ends before Izar, whose upgrade changes the caps and the registry.
-  beforeIzar : top < .izar
+  beforeIzar : top < .pq
   -- So its start is before Izar too.
-  early : x.fork < .izar
+  early : x.fork < .pq
 
 /-- Every state of the window is before Izar. -/
 private theorem Ctx.before {g x : ForkedBeaconState preset} {high : ℕ}
-    (c : Ctx config checks g x high) {fork : Fork} (below : fork ≤ c.top) : fork < .izar :=
+    (c : Ctx config checks g x high) {fork : Fork} (below : fork ≤ c.top) : fork < .pq :=
   Nat.lt_of_le_of_lt below c.beforeIzar
 
 /-- Along the window, the floor stays within three halves of its start.
@@ -3867,7 +3867,7 @@ private def EpochClaim (x z : ForkedBeaconState preset) (high i : ℕ) {m : Fork
 /-- The facts on the cap and the slashing charge that each step of the floor of a key reads. -/
 private theorem Ctx.step_facts {g x m : ForkedBeaconState preset} {high : ℕ}
     -- The context `c` holds for the window from X, and the run `hm` goes from X to `m`.
-    (c : Ctx config checks g x high) (hm : Run config checks x m) (mEarly : m.fork < .izar)
+    (c : Ctx config checks g x high) (hm : Run config checks x m) (mEarly : m.fork < .pq)
     -- At `m`, the key `i` holds the validator `val`.
     {i : ℕ} {val : Validator} (found : m.state.validators.data[i]? = some val) :
     -- The slashing quotient is positive.
@@ -4407,9 +4407,9 @@ private theorem Ctx.inv_step {g x z y q p' m : ForkedBeaconState preset} {high :
   have pBelow : p'.fork ≤ c.top := Nat.le_trans (fork_le_of_chainSteps rest.chainSteps) below
   have cmN : (getCurrentEpoch m.state).toNat = (getCurrentEpoch q.state).toNat :=
     congrArg UInt64.toNat cm
-  have pEarly : p'.fork < .izar := c.before pBelow
-  have qEarly : q.fork < .izar := Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le pEarly
-  have mEarly : m.fork < .izar :=
+  have pEarly : p'.fork < .pq := c.before pBelow
+  have qEarly : q.fork < .pq := Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le pEarly
+  have mEarly : m.fork < .pq :=
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps ins.chainSteps) qEarly
   obtain ⟨val, found, life⟩ := (rm.registryLifecycle mEarly).validators i v0 found0
   have activated : val.activationEpoch ≠ FAR_FUTURE_EPOCH := by
@@ -4449,8 +4449,8 @@ private theorem Ctx.inv_step {g x z y q p' m : ForkedBeaconState preset} {high :
   obtain ⟨vr, br⟩ := mid_data (s := ⟨q.fork, next⟩) (.inl eQ) upgraded pEarly
   have eN : .pectra ≤ p'.fork := Nat.le_trans eQ (Step.slot ok).chainStep.fork_le
   exact (hysteresis_of_advanceSlot c.bands advanced first).of_data vr br (fun v => by
-    have nP : ¬ Fork.izar ≤ p'.fork := Nat.not_le_of_lt pEarly
-    have nQ : ¬ Fork.izar ≤ q.fork := Nat.not_le_of_lt qEarly
+    have nP : ¬ Fork.pq ≤ p'.fork := Nat.not_le_of_lt pEarly
+    have nQ : ¬ Fork.pq ≤ q.fork := Nat.not_le_of_lt qEarly
     simp only [maxEffectiveBalanceAtFork, eN, eQ, nP, nQ, ↓reduceIte])
 
 /-- The potential claim holds at the start of the epoch of every state of the climb. -/
@@ -4599,7 +4599,7 @@ private theorem Ctx.claimAt {g x z y p : ForkedBeaconState preset} {high : ℕ}
     c.inv hz below within i v0 found0 unslashed0 activated0 bal0 hystZ exitLate rp rest
   have pBelow : p.fork ≤ c.top := Nat.le_trans (fork_le_of_chainSteps rest.chainSteps) below
   have hm : Run config checks x m := hz.append rm
-  have mEarly : m.fork < .izar :=
+  have mEarly : m.fork < .pq :=
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps ins.chainSteps) (c.before pBelow)
   obtain ⟨val, found, life⟩ := (rm.registryLifecycle mEarly).validators i v0 found0
   have activated : val.activationEpoch ≠ FAR_FUTURE_EPOCH := by
@@ -4818,7 +4818,7 @@ private theorem Ctx.floors {g x z y zz n : ForkedBeaconState preset} {high : ℕ
           preset.downwardBand - 1 ≤ actualBalanceAt p i + keyDebits i Ef := by
   have nY := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps rest0.chainSteps)
   have nBelow : n.fork ≤ c.top := Nat.le_trans (fork_le_of_chainSteps rest0.chainSteps) below
-  have nEarly : n.fork < .izar := c.before nBelow
+  have nEarly : n.fork < .pq := c.before nBelow
   -- a state of the run before the last step
   have runState : ∀ (p : ForkedBeaconState preset) (rp : Run config checks z p)
       (rest : Run config checks p zz), pre0 = rp.append rest →
@@ -4844,7 +4844,7 @@ private theorem Ctx.floors {g x z y zz n : ForkedBeaconState preset} {high : ℕ
       ⟨q, n', rq, ok', rest, adv, eq, -, hp, upgrades⟩
     · exact runState p rp rest eq
     · have step := runState n' (rq.snoc (Step.slot ok')) rest eq
-      have n'Early : n'.fork < .izar := Nat.lt_of_le_of_lt (Nat.le_trans
+      have n'Early : n'.fork < .pq := Nat.lt_of_le_of_lt (Nat.le_trans
         (fork_le_of_chainSteps rest.chainSteps) (Step.slot ok).chainStep.fork_le) nEarly
       have data := mid_data (config := config) (checks := checks) (s := ⟨q.fork, adv⟩)
         ((c.fits_at (hz.append rq) (Nat.le_trans (Nat.le_trans
@@ -4909,7 +4909,7 @@ theorem Run.funded_at_start {g x z : ForkedBeaconState preset}
     -- The run `pre` goes from X to `z`.
     (pre : Run config checks x z)
     -- The state `z` is before Izar.
-    (early : z.fork < .izar)
+    (early : z.fork < .pq)
     -- At `z`, the key `i` holds the validator `v0`.
     (i : ℕ) {v0 : Validator} (found0 : z.state.validators.data[i]? = some v0)
     -- The activation epoch of `v0` is assigned.
@@ -4983,7 +4983,7 @@ theorem Run.new_key_effective_floor {g x y : ForkedBeaconState preset}
     -- A run `tail` leads from `x` to `y`.
     (tail : Run config checks x y)
     -- The tail ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- The tail ends before Gloas when `x` is before Gloas.
     (flag : x.fork < .glamsterdam → y.fork < .glamsterdam)
     -- From Gloas a state of the window up to the fork of `y` has at most `2^40` keys.
@@ -5076,7 +5076,7 @@ theorem Run.new_key_effective_floor {g x y : ForkedBeaconState preset}
   obtain ⟨zz, n, pre0, ok, rest0, splitPost, hzz, hn⟩ :=
     Run.cross_split post ((getCurrentEpoch y.state).toNat - 1) (by omega) (by omega)
   have nY := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps rest0.chainSteps)
-  have nEarly : n.fork < .izar :=
+  have nEarly : n.fork < .pq :=
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps rest0.chainSteps) early
   have nIndexable : n.state.RegistryIndexable :=
     (run_justified_separated (shared.append (pre.append (pre0.snoc (Step.slot ok)))) genesis).1
@@ -5114,7 +5114,7 @@ theorem Run.new_key_effective_floor {g x y : ForkedBeaconState preset}
     (fun p member => by
       obtain ⟨⟨val, found⟩, -⟩ := floors p member
       -- Every state of the climb is before Izar, where a cap reads the credentials.
-      have pEarly : p.fork < .izar := by
+      have pEarly : p.fork < .pq := by
         rcases Run.mem_balancePath_split (pre0.snoc (Step.slot ok)) member with
           ⟨_, rest, -⟩ | ⟨q, _, _, stepOk, rest, _, -, -, rfl, -⟩
         · exact Nat.lt_of_le_of_lt (fork_le_of_chainSteps rest.chainSteps) nEarly

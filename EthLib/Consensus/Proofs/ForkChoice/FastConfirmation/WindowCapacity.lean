@@ -445,7 +445,7 @@ So its held block states are sized whenever its anchor is.
 
 An anchor that a run reaches from before PQ is sized (`Run.attestingSetsSized_of_lt`).
 
-It is sized because that run's upgrade to PQ writes sized sets (`upgradeToPq_sized`). -/
+It is sized because that run's upgrade to PQ writes sized sets (`upgradeToIzar1880_sized`). -/
 theorem Store.Reachable.attestingSetsSized_of_blockState_of_last {checks : SignatureChecks}
     {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
     -- The store is reachable from the anchor state and block.

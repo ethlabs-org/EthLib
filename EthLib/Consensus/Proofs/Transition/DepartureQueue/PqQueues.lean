@@ -160,7 +160,7 @@ private theorem IndexedPqPartialSites.withdrawalRequest {fork : Fork} (electra :
     calls, trace, appended, read⟩, (sameSizes_processWithdrawalRequest ok).1.trans_le indexable⟩
 
 /-- From PQ, slashings and exits record calls, and each other operation keeps the queues. -/
-private theorem pqPartialSitesLaws {fork : Fork} (pq : .izar ≤ fork) (electra : .pectra ≤ fork) :
+private theorem pqPartialSitesLaws {fork : Fork} (pq : .pq ≤ fork) (electra : .pectra ≤ fork) :
     BlockPreRequestLaws (preset := preset) config checks
       (IndexedPqPartialSites config electra) := by
   let sites := sitePrefixPreRequestLaws (preset := preset) (config := config)
@@ -266,7 +266,7 @@ Its withdrawals remove a prefix of the queue after the parent payload, each entr
 Each call reads the churn and the epoch of the block's input.
 
 The read of the queue after the header pays each validator at most its removed entries. -/
-private theorem block_partials_pq {fork : Fork} (pq : .izar ≤ fork)
+private theorem block_partials_pq {fork : Fork} (pq : .pq ≤ fork)
     {engine : ExecutionEngine preset fork} {s t : BeaconState preset fork}
     -- The registry positions of `s` fit 64-bit indices.
     {block : BeaconBlock preset fork} (indexable : s.RegistryIndexable)
@@ -301,7 +301,7 @@ private theorem block_partials_pq {fork : Fork} (pq : .izar ≤ fork)
   have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) pq
   obtain ⟨_, last, started, operated, -, synced⟩ := processBlock_operationsInput ok
   -- From Izar no sync aggregate runs, so the block ends with its operations.
-  rw [dite_eq_right (fun during : .altair ≤ fork ∧ fork < .izar => Nat.not_le_of_lt during.2 pq)]
+  rw [dite_eq_right (fun during : .altair ≤ fork ∧ fork < .pq => Nat.not_le_of_lt during.2 pq)]
     at synced
   simp only [pure, Except.pure, Except.ok.injEq] at synced
   subst synced

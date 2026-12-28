@@ -64,7 +64,7 @@ private theorem operations_validators {state input after : BeaconState preset fo
       honest.requests ⟨electra, Nat.lt_of_not_le gloas⟩
     simp only [processExecutionRequests, noDeposit, noWithdrawal, noConsolidation,
       Array.foldlM_empty, pure, Except.pure, bind, Except.bind, Except.ok.injEq] at requestsOk
-    have beforeIzar : fork < .izar := Nat.lt_trans (Nat.lt_of_not_le gloas) (by decide)
+    have beforeIzar : fork < .pq := Nat.lt_trans (Nat.lt_of_not_le gloas) (by decide)
     have noChange := honest.changes
     simp only [BeaconBlockBody.credentialChanges, capella, beforeIzar, and_self,
       ↓reduceDIte] at noChange
@@ -273,11 +273,11 @@ private theorem lt_far {epoch : Epoch} (notFar : epoch ≠ FAR_FUTURE_EPOCH) :
 /-- A slot step sets no exit up to the bound, above the ejection floor. -/
 private theorem moved_slot {bound : Epoch} {m n : ForkedBeaconState preset}
     (notFar : bound ≠ FAR_FUTURE_EPOCH) (electra : .pectra ≤ m.fork)
-    (ok : advanceSlotAcross config checks m = .ok n) (beforeIzar : n.fork < .izar)
+    (ok : advanceSlotAcross config checks m = .ok n) (beforeIzar : n.fork < .pq)
     (floor : Floor config bound m) :
     Moved bound m.state.validators.data n.state.validators.data := by
   have beforePq : m.fork < .pq := Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le
-    (Nat.lt_trans beforeIzar (by decide))
+    beforeIzar
   have flags := slashedFlagAt_advanceSlotAcross ok
   have fresh := (Step.slot ok).new_validators_unassigned beforeIzar
   obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
@@ -336,7 +336,7 @@ private theorem moved_run {bound : Epoch} {honest : Finset ValidatorIndex}
     -- The run starts at or after Fulu.
     (fulu : .fusaka ≤ first.fork)
     -- The run ends before Izar, whose upgrade can lower exits.
-    (beforeIzar : last.fork < .izar) :
+    (beforeIzar : last.fork < .pq) :
     -- Under honesty and the ejection floor, exits only move past `bound`.
     run.Honest config honest payloadVote key →
     (∀ {before after : ForkedBeaconState preset}
@@ -379,7 +379,7 @@ private theorem noExit_iff {first last : ForkedBeaconState preset}
     (moved : Moved (getCurrentEpoch last.state) first.state.validators.data
       last.state.validators.data)
     -- The run ends before Izar.
-    (beforeIzar : last.fork < .izar)
+    (beforeIzar : last.fork < .pq)
     -- Activation-before-exit order at `first`.
     (ordered : ActivationExitOrder first.state) :
     -- `NoExitAtBoundary` at `last` is decided by `first`'s registry.
@@ -479,7 +479,7 @@ private theorem ejected_slot {m n : ForkedBeaconState preset}
     -- Slot step from `m` to `n`.
     (ok : advanceSlotAcross config checks m = .ok n)
     -- The step ends before Izar.
-    (beforeIzar : n.fork < .izar)
+    (beforeIzar : n.fork < .pq)
     -- The slot ends an epoch.
     (ends : (m.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0)
     -- Target validator lookup at `i`.
@@ -499,7 +499,7 @@ private theorem ejected_slot {m n : ForkedBeaconState preset}
       -- With positive withdrawability delay, its exit epoch is finite.
       (0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat → w.exitEpoch ≠ FAR_FUTURE_EPOCH) := by
   have beforePq : m.fork < .pq := Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le
-    (Nat.lt_trans beforeIzar (by decide))
+    beforeIzar
   obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
   rw [DirectSafety.processUpgrades_validators_of_electra (s := ⟨m.fork, advanced⟩) electra upgraded
     beforeIzar]
@@ -560,7 +560,7 @@ theorem Run.Honest.noExitAtBoundary_iff
     -- The run starts at or after Fulu.
     (fulu : .fusaka ≤ first.fork)
     -- The run ends before Izar, whose upgrade can lower exits.
-    (beforeIzar : last.fork < .izar)
+    (beforeIzar : last.fork < .pq)
     -- The last epoch is not `FAR_FUTURE_EPOCH`.
     (notFar : getCurrentEpoch last.state ≠ FAR_FUTURE_EPOCH)
     -- At epoch ends with epoch + lookahead < last, active unslashed unexited ones exceed ejection.
@@ -595,7 +595,7 @@ theorem Run.Honest.signersAtEnds_of_unscheduled
     -- The run starts at or after Fulu.
     (fulu : .fusaka ≤ first.fork)
     -- The run ends before Izar, whose upgrade can lower exits.
-    (beforeIzar : last.fork < .izar)
+    (beforeIzar : last.fork < .pq)
     -- The last epoch is not `FAR_FUTURE_EPOCH`.
     (notFar : getCurrentEpoch last.state ≠ FAR_FUTURE_EPOCH)
     -- At epoch ends with epoch + lookahead < last, active unslashed unexited ones exceed ejection.
@@ -617,7 +617,7 @@ theorem Run.Honest.signersAtEnds_of_unscheduled
   refine run.signersAtEnds_of_noExitAtBoundary
     (fun old => absurd old (Nat.not_lt_of_le (Nat.le_trans (by decide) fulu)))
     (.of_altair (Nat.le_trans (by decide) fulu) _) ?_
-    (Nat.lt_trans beforeIzar (by decide))
+    beforeIzar
   intro before after ok member _
   obtain ⟨start, tail, rfl⟩ := run.contains_split _ member
   have ahead : getCurrentEpoch before.state ≤ getCurrentEpoch last.state :=
@@ -647,7 +647,7 @@ theorem Run.Honest.signersWithinActive_of_unexited
     -- The run starts at or after Fulu.
     (fulu : .fusaka ≤ first.fork)
     -- The run ends before Izar, whose upgrade can lower exits.
-    (beforeIzar : last.fork < .izar)
+    (beforeIzar : last.fork < .pq)
     -- The last epoch is not `FAR_FUTURE_EPOCH`.
     (notFar : getCurrentEpoch last.state ≠ FAR_FUTURE_EPOCH)
     -- At epoch ends with epoch + lookahead < last, active unslashed unexited ones exceed ejection.
@@ -667,7 +667,7 @@ theorem Run.Honest.signersWithinActive_of_unexited
     {cached : BeaconState preset last.fork} (cachedOk : processSlot last.state = .ok cached) :
     -- `SignersWithinActive` holds at `cached`.
     SignersWithinActive cached :=
-  NoExitAtBoundary.signersWithinActive_of_processSlot (Nat.lt_trans beforeIzar (by decide))
+  NoExitAtBoundary.signersWithinActive_of_processSlot beforeIzar
     (noExit_of_unexited (moved_run run notFar fulu beforeIzar honestRun fun ok member ends soon =>
         floor ok member ends soon) unexited)
     (.of_altair (Nat.le_trans (by decide)
@@ -685,7 +685,7 @@ theorem exists_ejected_not_noExitAtBoundary
     -- The step starts at or after Fulu.
     (fulu : .fusaka ≤ before.fork)
     -- The run ends before Izar, whose upgrade can lower exits.
-    (beforeIzar : last.fork < .izar)
+    (beforeIzar : last.fork < .pq)
     -- The last epoch is not `FAR_FUTURE_EPOCH`.
     (notFar : getCurrentEpoch last.state ≠ FAR_FUTURE_EPOCH)
     -- The slot step ends an epoch.
@@ -716,7 +716,7 @@ theorem exists_ejected_not_noExitAtBoundary
       (getCurrentEpoch last.state = ejected.exitEpoch → ¬ NoExitAtBoundary last.state) := by
   have forward : before.fork ≤ after.fork := (Step.slot ok).chainStep.fork_le
   have electra : Fork.pectra ≤ before.fork := Nat.le_trans (by decide) fulu
-  have afterIzar : after.fork < .izar :=
+  have afterIzar : after.fork < .pq :=
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps run.chainSteps) beforeIzar
   obtain ⟨ejected, foundAfter, late, assignedExit⟩ :=
     ejected_slot electra ok afterIzar ends found unset eligible active low

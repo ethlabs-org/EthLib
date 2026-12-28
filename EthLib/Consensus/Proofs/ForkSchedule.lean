@@ -570,12 +570,6 @@ theorem consensusForkAtEpoch_eq_hegota_iff (epoch : Epoch) :
   repeat' split
   all_goals simp_all [UInt64.not_le]
 
-/-- No epoch uses the former intermediate state. -/
-theorem forkAtEpoch_ne_izar (epoch : Epoch) : config.consensusForkAtEpoch epoch ≠ .izar := by
-  unfold consensusForkAtEpoch
-  repeat' split
-  all_goals decide
-
 /-- The fork at an epoch is PQ exactly from the first epoch of PQ. -/
 theorem forkAtEpoch_eq_pq_iff (epoch : Epoch) :
     config.consensusForkAtEpoch epoch = .pq ↔ config.IZAR_FORK_EPOCH ≤ epoch := by
@@ -585,12 +579,12 @@ theorem forkAtEpoch_eq_pq_iff (epoch : Epoch) :
 
 /-- On an ordered schedule, an epoch's fork is Izar or later exactly from Izar's first epoch. -/
 theorem izar_le_forkAtEpoch_iff (_ordered : config.ForkEpochsOrdered) (epoch : Epoch) :
-    .izar ≤ config.consensusForkAtEpoch epoch ↔ config.IZAR_FORK_EPOCH ≤ epoch := by
-  have either : .izar ≤ config.consensusForkAtEpoch epoch ↔
-      config.consensusForkAtEpoch epoch = .izar ∨ config.consensusForkAtEpoch epoch = .pq := by
+    .pq ≤ config.consensusForkAtEpoch epoch ↔ config.IZAR_FORK_EPOCH ≤ epoch := by
+  have either : .pq ≤ config.consensusForkAtEpoch epoch ↔
+      config.consensusForkAtEpoch epoch = .pq := by
     generalize config.consensusForkAtEpoch epoch = f
     cases f <;> decide
-  rw [either, or_iff_right (forkAtEpoch_ne_izar epoch), forkAtEpoch_eq_pq_iff]
+  rw [either, forkAtEpoch_eq_pq_iff]
 
 /-- Before the first epoch of PQ, the fork is the one of a configuration where PQ never starts.
 

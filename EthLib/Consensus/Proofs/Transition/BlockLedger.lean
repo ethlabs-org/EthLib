@@ -81,7 +81,7 @@ structure Ledger {fork : Fork} (s t : BeaconState preset fork)
   kept : ∀ (v : ValidatorIndex) validator, v ∉ conv → s.validators.data[v.toNat]? = some validator →
     ∃ later, t.validators.data[v.toNat]? = some later ∧
       hasCompoundingWithdrawalCredential later = hasCompoundingWithdrawalCredential validator ∧
-      (fork < .izar → maxEffectiveBalanceAtFork preset fork later =
+      (fork < .pq → maxEffectiveBalanceAtFork preset fork later =
         maxEffectiveBalanceAtFork preset fork validator)
   -- A converted validator did not compound before.
   fresh : ∀ v ∈ conv, ∀ validator, s.validators.data[v.toNat]? = some validator →
@@ -160,7 +160,7 @@ private theorem Ledger.of_kept {fork : Fork} {s t : BeaconState preset fork}
         -- Whether its credentials compound stays.
         hasCompoundingWithdrawalCredential later = hasCompoundingWithdrawalCredential validator ∧
         -- Before Izar, its largest effective balance stays too.
-        (fork < .izar → maxEffectiveBalanceAtFork preset fork later =
+        (fork < .pq → maxEffectiveBalanceAtFork preset fork later =
           maxEffectiveBalanceAtFork preset fork validator)) :
     -- The ledger holds with no validator paid or converted, and with all amounts zero.
     Ledger s t ∅ ∅ 0 0 0 where
@@ -1153,7 +1153,7 @@ private theorem ledger_slashValidator {r u w : BeaconState preset fork} {index :
       obtain ⟨later, laterRead, same⟩ := credentials_slashValidator computed v before read
       refine ⟨later, laterRead, by simp only [hasCompoundingWithdrawalCredential, same], ?_⟩
       intro early
-      have late : ¬ Fork.izar ≤ fork := Nat.not_le.mpr early
+      have late : ¬ Fork.pq ≤ fork := Nat.not_le.mpr early
       unfold maxEffectiveBalanceAtFork getMaxEffectiveBalance hasCompoundingWithdrawalCredential
       simp only [late, ↓reduceIte]
       rw [same]
@@ -1486,7 +1486,7 @@ theorem ledger_processDeposit {before : fork < .hegota} {deposit : Deposit}
 private theorem Ledger.setValidator {i : ValidatorIndex} {old new : Validator}
     (found : getValidator s i = .ok old)
     (same : hasCompoundingWithdrawalCredential new = hasCompoundingWithdrawalCredential old)
-    (cap : fork < .izar → maxEffectiveBalanceAtFork preset fork new =
+    (cap : fork < .pq → maxEffectiveBalanceAtFork preset fork new =
       maxEffectiveBalanceAtFork preset fork old)
     (set : s.setValidator i new = .ok t) : Ledger s t ∅ ∅ 0 0 0 := by
   obtain ⟨inside, rfl⟩ := setValidator_ok set
@@ -1855,7 +1855,7 @@ private theorem BalancesMaximaKept.exit {i : ValidatorIndex}
 /-- From Izar no consolidation request switches a validator to compounding.
 
 So a request only queues the exit of its source, and moves no balance. -/
-private theorem BalancesMaximaKept.consolidationRequest (izar : .izar ≤ fork)
+private theorem BalancesMaximaKept.consolidationRequest (izar : .pq ≤ fork)
     {electra : .pectra ≤ fork} {request : ConsolidationRequest}
     (computed : processConsolidationRequest config s electra request = .ok t) :
     BalancesMaximaKept s t := by
@@ -1876,7 +1876,7 @@ private theorem BalancesMaximaKept.consolidationRequest (izar : .izar ≤ fork)
 /-- From Izar, the parent payload step moves no balance and writes no stored maximum.
 
 Each validator of the first state keeps its place. -/
-theorem processParentExecutionPayload_balances_maxima (izar : .izar ≤ fork)
+theorem processParentExecutionPayload_balances_maxima (izar : .pq ≤ fork)
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks s gloas body = .ok t) :
     t.balances = s.balances ∧
@@ -1914,7 +1914,7 @@ theorem processParentExecutionPayload_balances_maxima (izar : .izar ≤ fork)
     (exits.trans (.of_eq rfl rfl))
 
 /-- The sync aggregate step keeps the registry and the current sync committee. -/
-theorem processSyncAggregate_kept {altair : .altair ≤ fork ∧ fork < .izar}
+theorem processSyncAggregate_kept {altair : .altair ≤ fork ∧ fork < .pq}
     {aggregate : SyncAggregate preset}
     (computed : processSyncAggregate config checks s altair aggregate = .ok t) :
     t.validators = s.validators ∧ t.currentSyncCommittee = s.currentSyncCommittee := by
@@ -2001,7 +2001,7 @@ private theorem foldl_syncReward_bounds (r p : ℕ) (chosen : ValidatorIndex) (j
 /-- The sync aggregate pays each member for each seat it signed, and charges it for the others. -/
 theorem ledger_processSyncAggregate
     -- The fork is Altair or later, and before Izar.
-    {altair : .altair ≤ fork ∧ fork < .izar}
+    {altair : .altair ≤ fork ∧ fork < .pq}
     {aggregate : SyncAggregate preset}
     -- The sync aggregate takes `s` to `t`.
     (computed : processSyncAggregate config checks s altair aggregate = .ok t) :

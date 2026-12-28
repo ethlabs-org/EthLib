@@ -36,11 +36,11 @@ namespace EthLib.Consensus
 open Base
 
 variable {preset : Preset} {fork : Fork} {config : Config}
-  {state after : BeaconState preset fork} {heze : .hegota ≤ fork ∧ fork < .izar}
+  {state after : BeaconState preset fork} {heze : .hegota ≤ fork ∧ fork < .pq}
 
 /-- The two facts about the registrations of validators that a run keeps from Heze until Izar. -/
 def RegistrationsReachable (state : BeaconState preset fork)
-    (heze : .hegota ≤ fork ∧ fork < .izar) : Prop :=
+    (heze : .hegota ≤ fork ∧ fork < .pq) : Prop :=
   RegisteredValidatorsCredentialed state heze ∧
     ((state.validatorPqRegistrations heze).data.toList.map (·.validatorIndex)).Nodup
 
@@ -374,7 +374,7 @@ private theorem reachable_pendingConsolidations {electra : .pectra ≤ fork}
 private theorem reachable_epoch {checks : SignatureChecks}
     (ok : processEpoch config checks state = .ok after)
     (held : RegistrationsReachable state heze) : RegistrationsReachable after heze := by
-  have before : fork < .izar := heze.2
+  have before : fork < .pq := heze.2
   let R := fun s t : BeaconState preset fork =>
     RegistrationsReachable s heze → RegistrationsReachable t heze
   apply (processEpoch_trace ok).transport R (fun _ => id) (fun a b => b ∘ a) _ held
@@ -398,11 +398,11 @@ private theorem reachable_epoch {checks : SignatureChecks}
   case attestingSetUpdate =>
     split at edge
     · rename_i pq
-      exact absurd pq (Nat.not_le_of_lt (Nat.lt_trans before (by decide : Fork.izar < .pq)))
+      exact absurd pq (Nat.not_le_of_lt before)
     · exact edge ▸ h
   case pendingDeposits =>
     rw [processPendingDepositsAtFork_of_before _ _ _ _
-      (Nat.lt_trans before (by decide : Fork.izar < .pq))] at edge
+      before] at edge
     exact processPendingDeposits_of R (fun _ => id) (fun a b => b ∘ a)
       (fun step => reachable_pendingDeposit step) (fun _ _ _ => id) edge h
   case pendingConsolidations => exact reachable_pendingConsolidations edge h
@@ -454,9 +454,10 @@ theorem upgradeNext_registrationsReachable {checks : SignatureChecks} {x : Forke
     {y : {post : ForkedBeaconState preset // x.fork < post.fork}}
     (ok : upgradeNext config checks x = .ok y)
     -- The upgrade to Izar removes the registration lists, so only Heze holds them.
-    (holds : ∀ (late : .hegota ≤ x.fork) (before : x.fork < .izar),
+    (holds : ∀ (late : .hegota ≤ x.fork) (before : x.fork < .pq),
       RegistrationsReachable x.state ⟨late, before⟩)
-    (late : .hegota ≤ y.val.fork) (before : y.val.fork < .izar) :
+    -- Registrations are available at Heze, before the Izar upgrade.
+    (late : .hegota ≤ y.val.fork) (before : y.val.fork < .pq) :
     RegistrationsReachable y.val.state ⟨late, before⟩ := by
   obtain ⟨fork, s⟩ := x
   cases fork <;>
@@ -473,7 +474,7 @@ theorem upgradeNext_registrationsReachable {checks : SignatureChecks} {x : Forke
 The Izar state holds no registration list, so the facts are stated only before Izar. -/
 theorem Run.registrationsReachable {g x : ForkedBeaconState preset} {checks : SignatureChecks}
     (run : Run config checks g x) (genesis : Genesis config checks g) :
-    ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .izar),
+    ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
       RegistrationsReachable x.state ⟨heze, before⟩ := by
   induction run with
   | nil =>
@@ -487,7 +488,7 @@ theorem Run.registrationsReachable {g x : ForkedBeaconState preset} {checks : Si
     | slot ok =>
       obtain ⟨advanced, slot, upgrades⟩ := bind_ok_iff.mp ok
       exact processUpgrades_induction (forked := ⟨_, advanced⟩) (property := fun z =>
-        ∀ (h : .hegota ≤ z.fork) (early : z.fork < .izar),
+        ∀ (h : .hegota ≤ z.fork) (early : z.fork < .pq),
           RegistrationsReachable z.state ⟨h, early⟩)
         (fun {_ post} held step h early => upgradeNext_registrationsReachable step held h early)
         (fun h _ => advanceSlot_registrationsReachable slot (ih h middle)) upgrades
@@ -503,13 +504,13 @@ theorem Run.registrationsReachable {g x : ForkedBeaconState preset} {checks : Si
 The validator may have started to exit since it registered. -/
 theorem Run.registeredCredentialed {g x : ForkedBeaconState preset} {checks : SignatureChecks}
     (run : Run config checks g x) (genesis : Genesis config checks g) (heze : .hegota ≤ x.fork)
-    (before : x.fork < .izar) : RegisteredValidatorsCredentialed x.state ⟨heze, before⟩ :=
+    (before : x.fork < .pq) : RegisteredValidatorsCredentialed x.state ⟨heze, before⟩ :=
   (run.registrationsReachable genesis heze before).credentialed
 
 /-- **From Heze until Izar no two registrations of a reached state name the same validator.** -/
 theorem Run.registrationOwnersDistinct {g x : ForkedBeaconState preset}
     {checks : SignatureChecks} (run : Run config checks g x) (genesis : Genesis config checks g)
-    (heze : .hegota ≤ x.fork) (before : x.fork < .izar) :
+    (heze : .hegota ≤ x.fork) (before : x.fork < .pq) :
     ((x.state.validatorPqRegistrations ⟨heze, before⟩).data.toList.map (·.validatorIndex)).Nodup :=
   (run.registrationsReachable genesis heze before).ownersDistinct
 

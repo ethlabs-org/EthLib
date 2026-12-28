@@ -170,7 +170,7 @@ private theorem scheduled_charge {w x : ForkedBeaconState preset}
     -- Its exit epoch is after the epoch of `x`.
     (late : (getCurrentEpoch x.state).toNat < v.exitEpoch.toNat)
     -- The run ends before Izar.
-    (beforeIzar : x.fork < .izar) :
+    (beforeIzar : x.fork < .pq) :
     -- The run charges the exit of position `i` at the exit epoch of `v`.
     ∃ c ∈ suffix.departureCharges, c.index = i ∧ c.epoch = v.exitEpoch.toNat := by
   rcases suffix.exit_inherited_or_charged i v found assigned beforeIzar with
@@ -198,7 +198,7 @@ private theorem scheduled_le_charges {w x : ForkedBeaconState preset}
     (settled : ∀ (i : Nat) (v : Validator), w.state.validators.data[i]? = some v →
       v.exitEpoch ≠ FAR_FUTURE_EPOCH → v.exitEpoch.toNat ≤ (getCurrentEpoch x.state).toNat)
     -- The run ends before Izar.
-    (early : x.fork < .izar)
+    (early : x.fork < .pq)
     -- Exits count through epoch `high + 1`.
     (high : Nat) :
     -- The active stake at `x` that exits by epoch `high + 1` is at most the rise of the charges.

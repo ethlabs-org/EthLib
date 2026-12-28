@@ -47,7 +47,7 @@ variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureCh
 /-- The received attestations of one committee with one attester at a state, as single votes.
 
 Before Izar a single vote carries a BLS signature. -/
-noncomputable def receivedSingles (electra : .pectra ≤ fork) (early : fork < .izar)
+noncomputable def receivedSingles (electra : .pectra ≤ fork) (early : fork < .pq)
     (first : BeaconState preset fork)
     (view : Set (Message preset fork)) (committee : CommitteeIndex)
     (pool : List (Attestation preset fork)) : List SingleAttestation :=
@@ -63,7 +63,7 @@ noncomputable def receivedSingles (electra : .pectra ≤ fork) (early : fork < .
 /-- The aggregator selects the vote and constructs the aggregate from received messages.
 
 Before Izar it joins BLS signatures. -/
-def AggregatesVote (early : fork < .izar) (first : BeaconState preset fork)
+def AggregatesVote (early : fork < .pq) (first : BeaconState preset fork)
     (view : Set (Message preset fork)) (committee : CommitteeIndex)
     (att network : Attestation preset fork) : Prop :=
   ∃ pool, att ∈ pool ∧
@@ -78,7 +78,7 @@ def AggregatesVote (early : fork < .izar) (first : BeaconState preset fork)
         (receivedAttestations view pool) = .ok network
 
 /-- A delivered single vote contributes its signer to the committee aggregate. -/
-theorem AggregatesVote.includes {early : fork < .izar} {v : ValidatorIndex}
+theorem AggregatesVote.includes {early : fork < .pq} {v : ValidatorIndex}
     {committee : CommitteeIndex}
     {att network : Attestation preset fork} {view : Set (Message preset fork)}
     -- The aggregator selects the vote and constructs the aggregate.
@@ -112,7 +112,7 @@ theorem AggregatesVote.includes {early : fork < .izar} {v : ValidatorIndex}
 /-- An honest aggregator sends the vote's aggregate, and an honest proposer packs it in a block.
 
 Both use the committees of `state` for the vote, and the run records the proposal slot. -/
-def PacksVote (early : fork < .izar)
+def PacksVote (early : fork < .pq)
     (e : Execution (honestForkChoice config checks sources anchorState anchorBlock assignment
       genesisTimeMs) J)
     (state : BeaconState preset fork)
@@ -132,7 +132,7 @@ def PacksVote (early : fork < .izar)
         a ∈ signed.message.body.attestations.data
 
 /-- An honest deadline vote whose aggregate a proposer packs in the run or its continuation. -/
-def CoveredVoteThrough (early : fork < .izar)
+def CoveredVoteThrough (early : fork < .pq)
     (e : Execution (honestForkChoice config checks sources anchorState anchorBlock assignment
       genesisTimeMs) J)
     (run : Run config checks { fork, state := first } { fork, state := last })
@@ -149,7 +149,7 @@ def CoveredVoteThrough (early : fork < .izar)
     PacksVote early e first (run.append tail) Δ deadline committee att
 
 /-- The proposer packs the honest deadline vote's aggregate before the run ends. -/
-def CoveredVote (early : fork < .izar)
+def CoveredVote (early : fork < .pq)
     (e : Execution (honestForkChoice config checks sources anchorState anchorBlock assignment
       genesisTimeMs) J)
     (run : Run config checks { fork, state := first } { fork, state := last })
@@ -211,7 +211,7 @@ private theorem PacksVote.included {state : BeaconState preset fork}
     -- The committee state is on the chain that leads to the run.
     (toFirst : Run config checks { fork, state } { fork, state := first })
     -- Before Izar attestations carry BLS signatures, which an aggregator joins.
-    (early : fork < .izar)
+    (early : fork < .pq)
     -- The buffer of mixes leaves room for the seed lookahead.
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     -- Both messages travel within the delay.
@@ -294,7 +294,7 @@ theorem AnchoredRun.included_append {v : ValidatorIndex} {att : Attestation pres
     -- The run and the network agree on the boundary block.
     (anchored : AnchoredRun e run root)
     -- Before Izar attestations carry BLS signatures, which an aggregator joins.
-    (early : fork < .izar)
+    (early : fork < .pq)
     -- The buffer of mixes leaves room for the seed lookahead.
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     -- Both messages travel within the delay.
@@ -325,7 +325,7 @@ theorem AnchoredRun.included {v : ValidatorIndex} {att : Attestation preset fork
     -- The run and the network agree on the boundary block.
     (anchored : AnchoredRun e run root)
     -- Before Izar attestations carry BLS signatures, which an aggregator joins.
-    (early : fork < .izar)
+    (early : fork < .pq)
     -- The buffer of mixes leaves room for the seed lookahead.
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     -- Both messages travel within the delay.
@@ -353,7 +353,7 @@ theorem AnchoredEpoch.included_of_packed_votes {slot : Slot} {state : BeaconStat
     -- The payment run, on the same fork.
     (run : Run config checks { fork, state := first } { fork, state := last })
     -- Before Izar attestations carry BLS signatures, which an aggregator joins.
-    (early : fork < .izar)
+    (early : fork < .pq)
     -- The buffer of mixes leaves room for the seed lookahead.
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     -- Both messages travel within the delay.
@@ -380,7 +380,7 @@ theorem AnchoredEpoch.included_of_packed_votes {slot : Slot} {state : BeaconStat
     epoch single).1
 
 /-- One delay covers the vote of each voter outside this epoch's missed set. -/
-structure VoteCoverage (early : fork < .izar)
+structure VoteCoverage (early : fork < .pq)
     (e : Execution (honestForkChoice config checks sources anchorState anchorBlock assignment
       genesisTimeMs) J)
     (run : Run config checks { fork, state := first } { fork, state := last })
@@ -397,7 +397,7 @@ variable {voters missed : Finset ValidatorIndex}
 /-- Every voter outside the missed set has its target vote included in the run. -/
 theorem VoteCoverage.included
     -- Before Izar attestations carry BLS signatures, which an aggregator joins.
-    {early : fork < .izar}
+    {early : fork < .pq}
     -- The epoch covers every voter outside its missed set.
     (coverage : VoteCoverage early e run root voters missed)
     -- The buffer of mixes leaves room for the seed lookahead.
@@ -412,7 +412,7 @@ theorem VoteCoverage.included
 /-- After a covered quorum, honest votes in the next anchored epoch use its target as source. -/
 theorem VoteCoverage.next_source
     -- Before Izar attestations carry BLS signatures, which an aggregator joins.
-    {early : fork < .izar}
+    {early : fork < .pq}
     -- The first epoch covers every voter outside its missed set.
     (coverage : VoteCoverage early e run root voters missed)
     -- The buffer of mixes leaves room for the seed lookahead.
@@ -459,7 +459,7 @@ theorem VoteCoverage.next_source
     -- The vote links the justified checkpoint of the first epoch to the next boundary.
     att.data.source = { epoch := getCurrentEpoch last, root } ∧
       att.data.target = { epoch := getCurrentEpoch nextLast, root := nextRoot } := by
-  have beforePq : fork < .pq := Nat.lt_trans early (by decide)
+  have beforePq : fork < .pq := early
   have justified := run.currentJustified_of_included apart altair coverage.anchored.same
     lastSlot late rootOk (coverage.included apart) unslashed
     (fun pq => absurd pq (Nat.not_le_of_lt beforePq))
@@ -471,7 +471,7 @@ open scoped Classical in
 /-- Covered quorums make the first checkpoint final unless both later epochs reach quorum. -/
 theorem VoteCoverage.finalized_of_delayed_votes
     -- The first run is before Izar, where an aggregator joins the BLS signatures.
-    {early : fork < .izar}
+    {early : fork < .pq}
     -- The first epoch covers every voter outside its missed set.
     (coverage : VoteCoverage early e run root voters missed)
     -- The history holds two epochs of roots.
@@ -495,7 +495,7 @@ theorem VoteCoverage.finalized_of_delayed_votes
       3 * stake (fun index => balanceAt last index.toNat) (voters \ missed))
     {nextFork : Fork} {nextFirst nextLast : BeaconState preset nextFork}
     -- The later runs are before Izar too.
-    (nextEarly : nextFork < .izar)
+    (nextEarly : nextFork < .pq)
     -- The slot step that ends the first epoch starts the next run.
     (advanced : advanceSlotAcross config checks { fork, state := last } =
       .ok { fork := nextFork, state := nextFirst })
@@ -545,8 +545,8 @@ theorem VoteCoverage.finalized_of_delayed_votes
       if CurrentTargetQuorum nextLast ∧ CurrentTargetQuorum third then
         { epoch := getCurrentEpoch nextLast, root := nextRoot }
       else { epoch := getCurrentEpoch last, root } := by
-  have beforePq : fork < .pq := Nat.lt_trans early (by decide)
-  have nextBeforePq : nextFork < .pq := Nat.lt_trans nextEarly (by decide)
+  have beforePq : fork < .pq := early
+  have nextBeforePq : nextFork < .pq := nextEarly
   -- Before PQ justification weighs the active validators, and no premise on the core remains.
   refine run.finalized_of_delayed_included window apart altair coverage.anchored.same lastSlot late
     rootOk (coverage.included apart) unslashed (fun pq => absurd pq (Nat.not_le_of_lt beforePq))

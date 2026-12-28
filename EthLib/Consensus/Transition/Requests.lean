@@ -73,7 +73,7 @@ def requestPartialWithdrawal (config : Config) (state : BeaconState preset fork)
   -- Izar drops that check (izar/beacon-chain.md:4066–4067 at 1880af939).
   --
   -- Its effective balance is at least `MIN_ACTIVATION_BALANCE`, and its balance `b` is above `k`.
-  unless (.izar ≤ fork || hasCompoundingWithdrawalCredential validator) &&
+  unless (.pq ≤ fork || hasCompoundingWithdrawalCredential validator) &&
       preset.MIN_ACTIVATION_BALANCE ≤ validator.effectiveBalance && kept < balance do
     return state
   -- It withdraws `min(b - k, a)`, for the requested amount `a`.
@@ -95,7 +95,7 @@ def processWithdrawalRequest (config : Config) (state : BeaconState preset fork)
     (electra : .pectra ≤ fork) (request : WithdrawalRequest) :
     Except TransitionError (BeaconState preset fork) := do
   -- From Izar a request with a legacy key changes nothing (3d396fa7a beacon-chain.md:2864–2865).
-  if .izar ≤ fork && isLegacyPubkey request.validatorPubkey.bytes then return state
+  if .pq ≤ fork && isLegacyPubkey request.validatorPubkey.bytes then return state
   -- An amount of `FULL_EXIT_REQUEST_AMOUNT`, which is 0, asks for a full exit.
   let fullExit := request.amount == FULL_EXIT_REQUEST_AMOUNT
   -- While the pending partial withdrawals are at their limit, only a full exit is taken.
@@ -135,7 +135,7 @@ def isValidSwitchToCompoundingRequest (state : BeaconState preset fork)
   -- The request comes from the address of its credentials, which have the prefix `0x01`.
   --
   -- The validator is active, and its exit epoch is `FAR_FUTURE_EPOCH`.
-  (!(.izar ≤ fork) && credentialAddress validator.withdrawalCredentials == request.sourceAddress) &&
+  (!(.pq ≤ fork) && credentialAddress validator.withdrawalCredentials == request.sourceAddress) &&
     hasEth1WithdrawalCredential validator &&
     isActiveValidatorAtFork fork validator (getCurrentEpoch state) &&
     validator.exitEpoch == FAR_FUTURE_EPOCH
@@ -170,7 +170,7 @@ def processConsolidationRequest (config : Config) (state : BeaconState preset fo
   -- The rule checks this first, before the switch and the churn.
   --
   -- That is 3d396fa7a beacon-chain.md:2976–2979.
-  if .izar ≤ fork && (isLegacyPubkey request.sourcePubkey.bytes ||
+  if .pq ≤ fork && (isLegacyPubkey request.sourcePubkey.bytes ||
       isLegacyPubkey request.targetPubkey.bytes) then
     return state
   -- A request with one key for source and target may only switch that validator to compounding.
@@ -213,7 +213,7 @@ def processConsolidationRequest (config : Config) (state : BeaconState preset fo
     -- Source: izar/beacon-chain.md:4208–4211 at 1880af939.
     --
     -- A sum of 2^64 or more is an overflow, as in the specification.
-    if .izar ≤ fork then
+    if .pq ≤ fork then
       let consolidated ← liftAccessor (liftArith
         (addChecked (← liftAccessor (getBalance state sourceIndex))
           (← liftAccessor (getBalance state targetIndex))))
@@ -221,7 +221,7 @@ def processConsolidationRequest (config : Config) (state : BeaconState preset fo
         (addChecked target.maxEffectiveBalance preset.EFFECTIVE_BALANCE_INCREMENT))
       if cap < consolidated then return state
     -- Before Izar the target has compounding credentials.
-    unless .izar ≤ fork || hasCompoundingWithdrawalCredential target do return state
+    unless .pq ≤ fork || hasCompoundingWithdrawalCredential target do return state
     -- Both are active in the current epoch, and the exit epoch of each is `FAR_FUTURE_EPOCH`.
     let epoch := getCurrentEpoch state
     unless isActiveValidatorAtFork fork source epoch && isActiveValidatorAtFork fork target epoch do return state

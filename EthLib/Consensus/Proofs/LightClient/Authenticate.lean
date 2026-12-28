@@ -324,7 +324,7 @@ theorem stateForkAtSlot_gindices {config : Config} {slot : Slot} {stateFork : Fo
     -- The fork `stateFork` is Altair or later.
     (altair : .altair ≤ stateFork)
     -- The fork of the store is that fork or later, and before Izar.
-    (later : stateFork ≤ fork) (before : fork < .izar)
+    (later : stateFork ≤ fork) (before : fork < .pq)
     -- The fork schedule gives that fork at the epoch of the slot.
     (scheduled : config.consensusForkAtEpoch (computeEpochAtSlot preset slot) = stateFork)
     -- The fork schedule must start Electra no later than Fulu.
@@ -373,7 +373,7 @@ theorem currentSyncCommitteeGindexAtSlot_eq_iff {config : Config} {slot : Slot}
     -- The fork of the client is Altair or later.
     (altair : .altair ≤ fork)
     -- That fork is before Izar, which has no light client.
-    (before : fork < .izar)
+    (before : fork < .pq)
     -- The fork schedule gives that fork at the epoch of the slot.
     (scheduled : config.consensusForkAtEpoch (computeEpochAtSlot preset slot) = fork) :
     -- The client reads the current committee at the index of its own fork.
@@ -460,7 +460,7 @@ theorem validateLightClientUpdate_nextSyncCommittee_state {config : Config}
     -- The beacon state of that fork has a lawful SSZ type, and a committee has at least one seat.
     [LawfulSszProjection (BeaconState preset stateFork)] [NeZero preset.SYNC_COMMITTEE_SIZE.toNat]
     -- The fork of the state is from Altair to Heze.
-    (altair : .altair ≤ stateFork ∧ stateFork < .izar) (state : BeaconState preset stateFork)
+    (altair : .altair ≤ stateFork ∧ stateFork < .pq) (state : BeaconState preset stateFork)
     -- The root of the beacon state `state` is the attested state root.
     (rooted : SszType.hashTreeRoot state = .ok update.attestedHeader.beacon.stateRoot)
     -- At the attested slot, the client must read the committee at the index of that fork.
@@ -507,7 +507,7 @@ theorem initializeLightClientStore_currentSyncCommittee {config : Config}
     -- The beacon state of a fork `stateFork` has a lawful SSZ type.
     {stateFork : Fork} [LawfulSszProjection (BeaconState preset stateFork)]
     -- A committee has at least one seat, and the fork of the state is from Altair to Heze.
-    [NeZero preset.SYNC_COMMITTEE_SIZE.toNat] (altair : .altair ≤ stateFork ∧ stateFork < .izar)
+    [NeZero preset.SYNC_COMMITTEE_SIZE.toNat] (altair : .altair ≤ stateFork ∧ stateFork < .pq)
     (state : BeaconState preset stateFork)
     -- The root of the beacon state `state` is the state root of the bootstrap header.
     (rooted : SszType.hashTreeRoot state = .ok bootstrap.header.beacon.stateRoot)

@@ -34,7 +34,7 @@ theorem stake_sdiff_activeSetAt_le_of_rates {x forked last : ForkedBeaconState p
     -- Steps of the chain take the end of the run to `last`, where the sets are read.
     (toLast : Relation.ReflTransGen (ChainStep config checks) forked last)
     -- The state `last` is before Izar.
-    (beforeIzar : last.fork < .izar)
+    (beforeIzar : last.fork < .pq)
     -- The run goes from `x` to `forked`.
     (tail : Run config checks x forked)
     -- The run starts at Electra or later.
@@ -80,13 +80,13 @@ theorem stake_sdiff_activeSetAt_le_of_rates {x forked last : ForkedBeaconState p
   have next : (epoch + 1).toNat = epoch.toNat + 1 := by
     rw [Uint64.toNat_add_of_lt (by simp; omega)]
     rfl
-  have forkedIzar : forked.fork < .izar :=
+  have forkedIzar : forked.fork < .pq :=
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps toLast) beforeIzar
   -- The chain from the end of the run keeps the activity of both epochs.
   have same (e : Epoch) (near : e.toNat ≤ (getCurrentEpoch forked.state).toNat + 1) :
       activeSetAt last.state e.toNat = activeSetAt forked.state e.toNat :=
     (activeSetAt_eq_of_chainSteps .refl toLast (le_activityFixedEpoch maxLookahead near)
-      (Nat.lt_trans forkedIzar (by decide)) (Nat.lt_trans beforeIzar (by decide))
+      forkedIzar beforeIzar
       (.inr ⟨.inl forkedIzar, .inl beforeIzar⟩)).symm
   rw [← next, same epoch (by omega), same (epoch + 1) (by omega), activeSetAt_toNat,
     activeSetAt_toNat]
@@ -99,7 +99,7 @@ theorem stake_sdiff_activeSetAt_le_of_run {x forked last : ForkedBeaconState pre
     -- Steps of the chain take the end of the run to `last`, where the sets are read.
     (toLast : Relation.ReflTransGen (ChainStep config checks) forked last)
     -- The state `last` is before Izar.
-    (beforeIzar : last.fork < .izar)
+    (beforeIzar : last.fork < .pq)
     -- The run goes from `x` to `forked`.
     (tail : Run config checks x forked)
     -- The run starts at Electra or later.
@@ -146,7 +146,7 @@ theorem slack_le_of_mem_justifyingBalances_of_rates {β : Type*} {block : Root �
     -- The weights are those of a state of the chain whose epoch step may justify `c`.
     (member : weights ∈ justifyingBalances config checks block first last c)
     -- The state `last` is before Izar.
-    (beforeIzar : last.fork < .izar)
+    (beforeIzar : last.fork < .pq)
     -- An epoch has at least two slots, so the epoch after the current one is not the far future.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     -- The seed lookahead is at least one epoch, so both epochs keep their activity.
@@ -205,7 +205,7 @@ theorem slack_le_of_mem_justifyingBalances {β : Type*} {block : Root → β}
     -- The weights are those of a state of the chain whose epoch step may justify `c`.
     (member : weights ∈ justifyingBalances config checks block first last c)
     -- The state `last` is before Izar.
-    (beforeIzar : last.fork < .izar)
+    (beforeIzar : last.fork < .pq)
     -- An epoch has at least two slots, so the epoch after the current one is not the far future.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     -- The seed lookahead is at least one epoch, so both epochs keep their activity.

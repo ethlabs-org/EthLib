@@ -138,7 +138,7 @@ Every such upgrade after the one to Electra keeps the registry, the balances and
 From Fulu on it also keeps the queue of consolidations. -/
 private theorem funding_slot_upgrade_le {s : ForkedBeaconState preset}
     {t : {t : ForkedBeaconState preset // s.fork < t.fork}}
-    (ok : upgradeNext config checks s = .ok t) (early : t.val.fork < .izar) :
+    (ok : upgradeNext config checks s = .ok t) (early : t.val.fork < .pq) :
     fundedStake t.val ≤ fundedStake s := by
   have slot := (upgradeFrame_upgradeNext ok).slot
   obtain ⟨fork, state⟩ := s
@@ -203,7 +203,7 @@ private theorem funding_slot_upgrades {s t : ForkedBeaconState preset}
     | case1 s due ih =>
       obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp ok
       refine (ih next rest early).trans (funding_slot_upgrade_le nextOk (Nat.lt_of_not_le ?_))
-      -- An upgrade that reaches `.izar` reaches `.pq`, and the fork never falls after it.
+      -- An upgrade that reaches `.pq` reaches `.pq`, and the fork never falls after it.
       exact fun crossed => absurd early (Nat.not_lt_of_le
         ((upgradeNext_pq_of_izar_le nextOk crossed).trans (processUpgrades_fork_le rest)))
     | case2 => cases ok; exact Nat.le_refl _

@@ -441,14 +441,14 @@ def validatorOfRounded (preset : Preset) (fork : Base.Fork) (pubkey : BLSPubkey)
   let validator : Validator :=
     { pubkey
       withdrawalCredentials :=
-        if .izar ≤ fork then Validator.zeroCredentials else withdrawalCredentials
+        if .pq ≤ fork then Validator.zeroCredentials else withdrawalCredentials
       effectiveBalance := 0, slashed := false
       activationEligibilityEpoch := FAR_FUTURE_EPOCH, activationEpoch := FAR_FUTURE_EPOCH
       exitEpoch := FAR_FUTURE_EPOCH, withdrawableEpoch := FAR_FUTURE_EPOCH
       xmssPubkey, vrfRoot
-      executionAddress := if .izar ≤ fork then depositExecutionAddress withdrawalCredentials
+      executionAddress := if .pq ≤ fork then depositExecutionAddress withdrawalCredentials
         else Validator.zeroAddress
-      maxEffectiveBalance := if .izar ≤ fork then
+      maxEffectiveBalance := if .pq ≤ fork then
         getDepositMaxEffectiveBalance preset withdrawalCredentials else 0 }
   -- Its effective balance is `min(r, M)`, for the rounded amount `r`.
   --
@@ -574,7 +574,7 @@ def applyPendingDeposit (config : Config) (checks : SignatureChecks)
     if .hegota ≤ fork ∧ deposit.withdrawalCredentials[0] = BLS_WITHDRAWAL_PREFIX[0] then
       pure state
     -- From Izar the new validator holds the keys its deposit names, with no signature check.
-    else if .izar ≤ fork then do
+    else if .pq ≤ fork then do
       let key := computeValidatorDepositPubkey deposit.pubkey.bytes deposit.withdrawalCredentials
       let index ← liftAccessor (getIndexForNewValidator state)
       -- The validator joins the registry with the key and the VRF root of the deposit.
@@ -687,7 +687,7 @@ So only deposits pending at the upgrade name a legacy key from PQ on.
 -/
 def processDepositRequest (state : BeaconState preset fork) (electra : .pectra ≤ fork)
     (request : DepositRequest) : Except TransitionError (BeaconState preset fork) := do
-  if .izar ≤ fork && isLegacyPubkey request.pubkey.bytes then return state
+  if .pq ≤ fork && isLegacyPubkey request.pubkey.bytes then return state
   -- In Electra the first request records its index as the start of the requests.
   --
   -- From Fulu nothing is recorded.
@@ -814,7 +814,7 @@ def processBlsToExecutionChanges (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (body : BeaconBlockBody preset fork) :
     Except TransitionError (BeaconState preset fork) :=
   -- From Capella each change of the block, in order.
-  if during : .shapella ≤ fork ∧ fork < .izar then
+  if during : .shapella ≤ fork ∧ fork < .pq then
     (body.blsToExecutionChanges during).data.foldlM (processBlsToExecutionChange config checks)
       state
   else pure state
@@ -886,7 +886,7 @@ def processOperationsGloas (config : Config) (checks : SignatureChecks)
   -- The attestations read the slot of the parent block, for their payload vote.
   let state ← body.attestations.data.foldlM (processAttestation config checks · parentSlot ·) state
   -- The voluntary exits and the changes of credentials follow, and the payload attestations last.
-  if before : fork < .izar then
+  if before : fork < .pq then
     let state ← (body.voluntaryExits before).data.foldlM (processVoluntaryExit config checks) state
     let state ← (body.blsToExecutionChanges ⟨capella, before⟩).data.foldlM
       (processBlsToExecutionChange config checks) state

@@ -298,7 +298,8 @@ It has at most `L` leak epochs and `W` epochs; the floor and uplift hold where i
 theorem fallChargesOn_le_priced {g x u : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x u) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -611,7 +612,7 @@ def AccountableDriftBoundPqCreditedWith (budget : ForkedBeaconState preset → N
   Parameters preset → Genesis (config := config) (checks := checks) g →
   shared.RegistrationsPossessed →
   CapOrder preset →
-  (.izar ≤ x.fork →
+  (.pq ≤ x.fork →
     preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) →
   RingWindow preset →
   ExitChurnOrder config → RingStakeFits config preset →
@@ -762,7 +763,8 @@ theorem formBGood_at {budget : ForkedBeaconState preset → Nat → Nat}
     {g x u : ForkedBeaconState preset} (shared : Run config checks g x)
     (pre : Run config checks x u) (high : Nat) (excluded : Finset BLSPubkey)
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (ring : RingWindow preset) (order : ExitChurnOrder config) (fits : RingStakeFits config preset)
     (bands : preset.IncrementWithinUpwardBand) (delays : config.UpgradeDelayFits)

@@ -27,11 +27,11 @@ namespace EthLib.Consensus
 open Base
 
 variable {preset : Preset} {fork : Fork} {config : Config} {n : Nat}
-  {state after : BeaconState preset fork} {heze : .hegota ≤ fork ∧ fork < .izar}
+  {state after : BeaconState preset fork} {heze : .hegota ≤ fork ∧ fork < .pq}
 
 /-- At Heze, the builder registrations number at most `n`. -/
 def BuilderRegistrationsWithin (n : Nat) (state : BeaconState preset fork)
-    (heze : .hegota ≤ fork ∧ fork < .izar) : Prop :=
+    (heze : .hegota ≤ fork ∧ fork < .pq) : Prop :=
   (state.builderPqRegistrations heze).data.size ≤ n
 
 /-- An exit keeps the builder registrations. -/
@@ -323,7 +323,7 @@ private theorem within_pendingConsolidations {electra : .pectra ≤ fork}
 private theorem within_epoch {checks : SignatureChecks}
     (ok : processEpoch config checks state = .ok after)
     (held : BuilderRegistrationsWithin n state heze) : BuilderRegistrationsWithin n after heze := by
-  have before : fork < .izar := heze.2
+  have before : fork < .pq := heze.2
   let R := fun s t : BeaconState preset fork =>
     BuilderRegistrationsWithin n s heze → BuilderRegistrationsWithin n t heze
   apply (processEpoch_trace ok).transport R (fun _ => id) (fun a b => b ∘ a) _ held
@@ -346,11 +346,11 @@ private theorem within_epoch {checks : SignatureChecks}
   case attestingSetUpdate =>
     split at edge
     · rename_i pq
-      exact absurd pq (Nat.not_le_of_lt (Nat.lt_trans before (by decide : Fork.izar < .pq)))
+      exact absurd pq (Nat.not_le_of_lt before)
     · exact edge ▸ h
   case pendingDeposits =>
     rw [processPendingDepositsAtFork_of_before _ _ _ _
-      (Nat.lt_trans before (by decide : Fork.izar < .pq))] at edge
+      before] at edge
     exact processPendingDeposits_of R (fun _ => id) (fun a b => b ∘ a)
       (fun step => within_pendingDeposit step) (fun _ _ _ => id) edge h
   case pendingConsolidations => exact within_pendingConsolidations edge h
@@ -446,14 +446,14 @@ theorem advanceSlotAcross_headerSlot {checks : SignatureChecks}
 
 The slots count up to that of the latest block header. -/
 def BuilderRegistrationsBounded (first : Nat) (forked : ForkedBeaconState preset) : Prop :=
-  ∀ heze : .hegota ≤ forked.fork ∧ forked.fork < .izar,
+  ∀ heze : .hegota ≤ forked.fork ∧ forked.fork < .pq,
     BuilderRegistrationsWithin (first + forked.state.latestBlockHeader.slot.toNat *
       preset.MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD.toNat) forked.state heze
 
 /-- An upgrade into Heze starts with no builder registration, and Izar has none. -/
 private theorem upgradeNext_registrationsWithin {checks : SignatureChecks}
     {x : ForkedBeaconState preset} {y : {post : ForkedBeaconState preset // x.fork < post.fork}}
-    (ok : upgradeNext config checks x = .ok y) (heze : .hegota ≤ y.val.fork ∧ y.val.fork < .izar) :
+    (ok : upgradeNext config checks x = .ok y) (heze : .hegota ≤ y.val.fork ∧ y.val.fork < .pq) :
     BuilderRegistrationsWithin n y.val.state heze := by
   obtain ⟨fork, s⟩ := x
   cases fork <;>
@@ -475,11 +475,11 @@ theorem ChainStep.builderRegistrationsBounded {checks : SignatureChecks} {first 
   | @slot _ _ ok =>
     obtain ⟨advanced, slot, upgrades⟩ := bind_ok_iff.mp ok
     -- Before Heze nothing is held, so any bound serves until an upgrade empties the list.
-    have kept : ∀ m, (∀ late : .hegota ≤ x.fork ∧ x.fork < .izar,
+    have kept : ∀ m, (∀ late : .hegota ≤ x.fork ∧ x.fork < .pq,
         BuilderRegistrationsWithin m x.state late) →
           BuilderRegistrationsWithin m y.state heze := fun m old =>
       processUpgrades_induction (forked := ⟨_, advanced⟩) (property := fun z =>
-        ∀ late : .hegota ≤ z.fork ∧ z.fork < .izar, BuilderRegistrationsWithin m z.state late)
+        ∀ late : .hegota ≤ z.fork ∧ z.fork < .pq, BuilderRegistrationsWithin m z.state late)
         (fun _ stepOk late => upgradeNext_registrationsWithin stepOk late)
         (fun late => advanceSlot_registrationsWithin slot (old late)) upgrades heze
     refine kept _ fun late => ?_
@@ -500,7 +500,7 @@ theorem ChainStep.builderRegistrationsBounded {checks : SignatureChecks} {first 
 /-- The bound keeps the builder registrations below `2^256`, from at most `2^64` of them. -/
 theorem BuilderRegistrationsBounded.lt {first : Nat} {forked : ForkedBeaconState preset}
     (bounded : BuilderRegistrationsBounded first forked) (le : first ≤ 2 ^ 64)
-    (heze : .hegota ≤ forked.fork ∧ forked.fork < .izar) :
+    (heze : .hegota ≤ forked.fork ∧ forked.fork < .pq) :
     (forked.state.builderPqRegistrations heze).data.size < 2 ^ 256 := by
   have product := Nat.mul_le_mul (UInt64.toNat_lt forked.state.latestBlockHeader.slot).le
     (UInt64.toNat_lt preset.MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD).le

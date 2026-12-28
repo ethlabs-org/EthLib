@@ -295,12 +295,12 @@ theorem debit_slashed (setup : Setup history state) {y : ForkedBeaconState prese
       rw [ite_eq_right (by omega)] at ih
       rw [ite_eq_left (by omega)]
       have capped : stepDebit i (Step.slot (checks := checks) ok) ≤ capAt ⟨.pq, fin⟩ i := by
-        rw [← pre.capAt_eq_of_izar (show Fork.izar ≤ Fork.pq by decide) inside]
+        rw [← pre.capAt_eq_of_izar (show Fork.pq ≤ Fork.pq by decide) inside]
         exact Nat.min_le_right _ _
       have fine : stepDebit i (Step.slot (checks := checks) ok) +
           stepFine i (Step.slot (checks := checks) ok) ≤ capAt ⟨.pq, fin⟩ i := by
         unfold stepFine
-        rw [pre.capAt_eq_of_izar (show Fork.izar ≤ Fork.pq by decide) inside]
+        rw [pre.capAt_eq_of_izar (show Fork.pq ≤ Fork.pq by decide) inside]
         split <;> omega
       omega
 

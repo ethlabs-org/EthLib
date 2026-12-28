@@ -59,7 +59,7 @@ The right side is the lookup of `compute_deposit_pubkey` in the spec (beacon-cha
 
 It finds the first 40-byte key equal to that key. -/
 theorem depositTargetPosition_eq_findIdx?_xmssPubkey {fork : Fork}
-    {state : BeaconState preset fork} (izar : .izar ≤ fork)
+    {state : BeaconState preset fork} (izar : .pq ≤ fork)
     (keys : ∀ validator ∈ state.validators.data, validator.KeysAt fork) (pubkey : BLSPubkey)
     (withdrawalCredentials : Bytes32) :
     depositTargetPosition state pubkey withdrawalCredentials =
@@ -88,7 +88,7 @@ theorem Run.pubkey_eq_requestPubkey {g : ForkedBeaconState preset} {fork : Fork}
     (genesis : Genesis config checks g) (pq : .pq ≤ fork) :
     ∀ validator ∈ state.validators.data, validator.pubkey = requestPubkey validator.xmssPubkey :=
   fun validator member => by
-    have izar : Fork.izar ≤ fork := Nat.le_trans (by decide) pq
+    have izar : Fork.pq ≤ fork := Nat.le_trans (by decide) pq
     have held := run.validators_keysAt genesis pq validator member
     simp only [Validator.KeysAt, izar, ↓reduceIte] at held
     exact held.1

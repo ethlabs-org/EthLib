@@ -95,7 +95,7 @@ def runOperation {preset : Preset} {fork : Fork} (config : Config) (checks : Sig
       toResult none (processDeposit config checks before state (← decodeInput Deposit operation))
     else rejectArgument none s!"no operation deposit at {fork.name}"
   | "sync_aggregate" =>
-    if altair : .altair ≤ fork ∧ fork < .izar then do
+    if altair : .altair ≤ fork ∧ fork < .pq then do
       toResult none (processSyncAggregate config checks state altair
         (← decodeInput (SyncAggregate preset) operation))
     else rejectArgument none s!"no operation sync_aggregate at {fork.name}"
@@ -119,7 +119,7 @@ def runOperation {preset : Preset} {fork : Fork} (config : Config) (checks : Sig
     else rejectArgument none s!"no operation withdrawals at {fork.name}"
   | "bls_to_execution_change" =>
     -- From Izar a block holds no change of credentials.
-    if .shapella ≤ fork ∧ fork < .izar then do
+    if .shapella ≤ fork ∧ fork < .pq then do
       toResult none (processBlsToExecutionChange config checks state
         (← decodeInput SignedBLSToExecutionChange operation))
     else rejectArgument none s!"no operation bls_to_execution_change at {fork.name}"
@@ -139,7 +139,7 @@ def runOperation {preset : Preset} {fork : Fork} (config : Config) (checks : Sig
     else rejectArgument none s!"no operation consolidation_request at {fork.name}"
   | "payload_attestation" =>
     -- From Izar a block holds no payload vote.
-    if gloas : .glamsterdam ≤ fork ∧ fork < .izar then do
+    if gloas : .glamsterdam ≤ fork ∧ fork < .pq then do
       toResult none (processPayloadAttestation config checks state gloas.1
         (← decodeInput (PayloadAttestation preset) operation))
     else rejectArgument none s!"no operation payload_attestation at {fork.name}"
@@ -159,12 +159,12 @@ def runOperation {preset : Preset} {fork : Fork} (config : Config) (checks : Sig
         (← decodeInput BuilderExitRequest operation))
     else rejectArgument none s!"no operation builder_exit_request at {fork.name}"
   | "validator_pq_registration_request" =>
-    if heze : .hegota ≤ fork ∧ fork < .izar then do
+    if heze : .hegota ≤ fork ∧ fork < .pq then do
       toResult none (processValidatorPqRegistrationRequest state heze
         (← decodeInput ValidatorPQRegistrationRequest operation))
     else rejectArgument none s!"no operation validator_pq_registration_request at {fork.name}"
   | "builder_pq_registration_request" =>
-    if heze : .hegota ≤ fork ∧ fork < .izar then do
+    if heze : .hegota ≤ fork ∧ fork < .pq then do
       toResult none (processBuilderPqRegistrationRequest state heze
         (← decodeInput BuilderPQRegistrationRequest operation))
     else rejectArgument none s!"no operation builder_pq_registration_request at {fork.name}"
@@ -227,7 +227,7 @@ def runEpochStep {preset : Preset} {fork : Fork} (config : Config) (handler : St
     if altair : .altair ≤ fork then pure (processParticipationFlagUpdates state altair)
     else rejectArgument none s!"no epoch step participation_flag_updates at {fork.name}"
   | "sync_committee_updates" =>
-    if altair : .altair ≤ fork ∧ fork < .izar then
+    if altair : .altair ≤ fork ∧ fork < .pq then
       toResult none (processSyncCommitteeUpdates state altair)
     else rejectArgument none s!"no epoch step sync_committee_updates at {fork.name}"
   | "ptc_window" =>
@@ -372,7 +372,7 @@ def upgradeStateOf
   let (name, fork, pre, replacements, verify) := args
   let preset ← presetOf name
   -- `izar` is refused as in every export, and here the error names the fork that upgrades.
-  if fork = Fork.izar.name then
+  if fork = "izar" then
     rejectArgument none
       "fork izar not yet specified: Izar is a draft, and its upgrade runs as fork pq"
   -- The name is read as it is: a fork that is not a consensus fork, such as BPO2, has no upgrade.

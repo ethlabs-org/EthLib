@@ -41,7 +41,7 @@ theorem drawFits_presets (fork : Base.Fork) :
   -- The cap and the scale depend on the fork only through these two tests, so split on them.
   constructor <;> refine ⟨?_, by decide⟩ <;> unfold drawCap
   all_goals
-    by_cases izar : .izar ≤ fork
+    by_cases izar : .pq ≤ fork
     · have electra : .pectra ≤ fork := Nat.le_trans (by decide) izar
       simp only [izar, electra, ↓reduceIte]
       decide
@@ -261,7 +261,7 @@ The two forks must be on the same side of Electra and of Izar.
 
 From Izar the draw compares against another largest effective balance. -/
 theorem proposerDrawAccepts_eq_of_electra_iff {fork' : Base.Fork}
-    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (izar : .izar ≤ fork' ↔ .izar ≤ fork) :
+    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (izar : .pq ≤ fork' ↔ .pq ≤ fork) :
     proposerDrawAccepts preset fork' = proposerDrawAccepts preset fork := by
   funext seed i balance
   simp only [proposerDrawAccepts, drawHash, drawsPerHash, drawAccepts, electra, izar]
@@ -273,7 +273,7 @@ private theorem balanceWeightedSearch_eq_of_electra_iff
     -- The two forks are on the same side of Electra.
     (electra : .pectra ≤ fork' ↔ .pectra ≤ fork)
     -- The two forks are on the same side of Izar.
-    (izar : .izar ≤ fork' ↔ .izar ≤ fork)
+    (izar : .pq ≤ fork' ↔ .pq ≤ fork)
     -- The candidates, their balances, the order of the positions, the seed and the size.
     (indices : Array ValidatorIndex)
     (balances : Array Gwei) (order : Nat → Nat) (seed : Bytes32) (size : Nat) :
@@ -325,7 +325,7 @@ The two forks must be on the same side of Electra and of Izar. -/
 theorem computeBalanceWeightedSelection_eq_of_eq {fork' : Base.Fork}
     {state : BeaconState preset fork} {other : BeaconState preset fork'}
     (validators : other.validators.data = state.validators.data)
-    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (izar : .izar ≤ fork' ↔ .izar ≤ fork)
+    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (izar : .pq ≤ fork' ↔ .pq ≤ fork)
     (indices : Array ValidatorIndex) (seed : Bytes32) (size : UInt64) (shuffleIndices : Bool) :
     computeBalanceWeightedSelection other indices seed size shuffleIndices =
       computeBalanceWeightedSelection state indices seed size shuffleIndices := by
@@ -382,17 +382,17 @@ theorem getNextSyncCommitteeIndices_eq_of_eq {fork' : Base.Fork}
     {state : BeaconState preset fork} {other : BeaconState preset fork'}
     (slot : other.slot = state.slot) (validators : other.validators.data = state.validators.data)
     (mixes : other.randaoMixes.elements = state.randaoMixes.elements)
-    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (early : fork < .izar)
-    (early' : fork' < .izar) :
+    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (early : fork < .pq)
+    (early' : fork' < .pq) :
     getNextSyncCommitteeIndices other = getNextSyncCommitteeIndices state := by
   have checked : ∀ epoch : Epoch, getActiveValidatorIndicesChecked other epoch =
       getActiveValidatorIndicesChecked state epoch := fun _ => by
-    have noSets : ¬.pq ≤ fork := Nat.not_le_of_lt (Nat.lt_trans early (by decide))
-    have noSets' : ¬.pq ≤ fork' := Nat.not_le_of_lt (Nat.lt_trans early' (by decide))
+    have noSets : ¬.pq ≤ fork := Nat.not_le_of_lt early
+    have noSets' : ¬.pq ≤ fork' := Nat.not_le_of_lt early'
     simp only [getActiveValidatorIndicesChecked, noSets, noSets', ↓reduceDIte, validators,
       isActiveValidatorAtFork_eq]
     rfl
-  have izar : .izar ≤ fork' ↔ .izar ≤ fork :=
+  have izar : .pq ≤ fork' ↔ .pq ≤ fork :=
     ⟨fun late => absurd late (Nat.not_le_of_lt early'),
       fun late => absurd late (Nat.not_le_of_lt early)⟩
   simp only [getNextSyncCommitteeIndices, getCurrentEpoch, slot, getSeed_eq_of_eq mixes, checked,
@@ -405,8 +405,8 @@ theorem getNextSyncCommittee_eq_of_eq {fork' : Base.Fork}
     {state : BeaconState preset fork} {other : BeaconState preset fork'}
     (slot : other.slot = state.slot) (validators : other.validators.data = state.validators.data)
     (mixes : other.randaoMixes.elements = state.randaoMixes.elements)
-    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (early : fork < .izar)
-    (early' : fork' < .izar) :
+    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (early : fork < .pq)
+    (early' : fork' < .pq) :
     getNextSyncCommittee other = getNextSyncCommittee state := by
   simp only [getNextSyncCommittee, getNextSyncCommitteeIndices_eq_of_eq slot validators mixes
     electra early early', getValidator, validators]
@@ -532,7 +532,8 @@ theorem SyncDrawEnds.of_eq {fork' : Base.Fork}
     {state : BeaconState preset fork} {other : BeaconState preset fork'} {epoch : Epoch}
     (validators : other.validators.data = state.validators.data)
     (mixes : other.randaoMixes.elements = state.randaoMixes.elements)
-    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (izar : .izar ≤ fork' ↔ .izar ≤ fork)
+    -- Both forks use the same attestation format across the Electra and Izar changes.
+    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (izar : .pq ≤ fork' ↔ .pq ≤ fork)
     (pq : .pq ≤ fork' ↔ .pq ≤ fork) (ends : SyncDrawEnds state epoch)
     (records : ∀ (late : .pq ≤ fork) (late' : .pq ≤ fork'),
       other.forkVersions.epoch = state.forkVersions.epoch ∧
@@ -676,7 +677,7 @@ structure SyncDrawable (state : BeaconState preset fork) : Prop where
 /-- From Altair and before Izar, the sync committee update succeeds under bounds on the state. -/
 theorem processSyncCommitteeUpdates_ok
     -- The fork is Altair or later and before Izar, and a state.
-    (altair : .altair ≤ fork ∧ fork < .izar) {state : BeaconState preset fork}
+    (altair : .altair ≤ fork ∧ fork < .pq) {state : BeaconState preset fork}
     -- The next epoch plus the length of the history of mixes is below `2^64`, even without a draw.
     (epochRoom : (getCurrentEpoch state).toNat + 1 + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat <
       2 ^ 64)

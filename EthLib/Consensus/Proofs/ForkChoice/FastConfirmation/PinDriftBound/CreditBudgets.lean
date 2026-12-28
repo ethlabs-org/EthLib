@@ -2107,7 +2107,7 @@ private theorem slot_idle_step {g m n : ForkedBeaconState preset}
     -- Processing one slot takes `m` to `n`.
     (ok : advanceSlotAcross config checks m = .ok n)
     -- The slot ends before Izar.
-    (early : n.fork < .izar)
+    (early : n.fork < .pq)
     -- The state `m` is at or after Altair.
     (altair : .altair ≤ m.fork)
     -- A key at position `v`.
@@ -2126,7 +2126,7 @@ private theorem slot_idle_step {g m n : ForkedBeaconState preset}
   obtain ⟨events, replayed⟩ := (Step.slot ok : Step config checks m n).balanceEvents_ok_any_fork
   have base := Internal.step_balance_le (Step.slot ok : Step config checks m n) (.inl early) v
   have rewards := Internal.epochRewards_le (Step.slot ok : Step config checks m n) altair
-    (Nat.lt_trans (Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le early) (by decide))
+    (Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le early)
     (shared.invariant genesis.invariant).registryIndexable v
     known 0 0 (.inl idle) (.inl idle)
   have rewardsZero : Internal.epochRewards v (Step.slot ok : Step config checks m n) = 0 := by
@@ -2162,7 +2162,7 @@ private theorem block_idle_step {g : ForkedBeaconState preset}
     -- The fork is Altair or later.
     (altair : .altair ≤ f)
     -- The fork is before Izar.
-    (early : f < .izar)
+    (early : f < .pq)
     -- A key at position `v`.
     (v : ℕ)
     -- The key `v` is not active at the epoch of `s`.
@@ -2205,7 +2205,7 @@ private theorem key_idle_walk
     -- The key `v` fits a 64-bit index.
     {z : ForkedBeaconState preset} (v : ℕ) (small : v < 2 ^ 64) (highC : ℕ)
     -- The state `z` is before Izar.
-    (zEarly : z.fork < .izar)
+    (zEarly : z.fork < .pq)
     -- The epoch of `z` is at most `highC + 1`.
     (zHigh : (getCurrentEpoch z.state).toNat ≤ highC + 1)
     -- At each state with a run to `z`, an assigned activation of the key is past the next epoch.
@@ -2248,9 +2248,9 @@ private theorem key_idle_walk
     have shared : Run config checks g middle := (toFin.append fromFin).append pre
     have afterStep : Run config checks middle z := (Run.nil.snoc step).append post
     have middleZ := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps afterStep.chainSteps)
-    have lastEarly : last.fork < .izar :=
+    have lastEarly : last.fork < .pq :=
       Nat.lt_of_le_of_lt (fork_le_of_chainSteps post.chainSteps) zEarly
-    have middleEarly : middle.fork < .izar :=
+    have middleEarly : middle.fork < .pq :=
       Nat.lt_of_le_of_lt step.chainStep.fork_le lastEarly
     have selected : (getCurrentEpoch middle.state).toNat ≤ highC + 1 := by omega
     rw [Internal.grossScan_snoc, Internal.creditScan_snoc, Internal.creditScan_snoc]
@@ -2285,9 +2285,9 @@ private theorem key_idle_walk
         obtain ⟨w, found, isActive⟩ :=
           (mem_getActiveValidatorIndices_of_indexable
             (Run.invariant (Genesis.invariant h.genesis) shared).registryIndexable
-            (AttestingSetsInRange.of_lt (Nat.lt_trans middleEarly (by decide)) _)).mp active
+            (AttestingSetsInRange.of_lt middleEarly _)).mp active
         rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' small] at found
-        simp only [isAttestingAtFork_of_lt (Nat.lt_trans middleEarly (by decide))] at isActive
+        simp only [isAttestingAtFork_of_lt middleEarly] at isActive
         have previous := getPreviousEpoch_toNat middle.state
         rw [inactive middle afterStep w found _ (by omega)] at isActive
         exact Bool.false_ne_true isActive
@@ -2410,7 +2410,7 @@ theorem created_start
   have actNeFar : v0.activationEpoch ≠ FAR_FUTURE_EPOCH := fun same =>
     neFar (sameAct.symm.trans same)
   have zFork : z.fork ≤ fork := fork_le_of_chainSteps post.chainSteps
-  have zEarly : z.fork < .izar := Nat.lt_of_le_of_lt zFork h.beforeIzar
+  have zEarly : z.fork < .pq := Nat.lt_of_le_of_lt zFork h.beforeIzar
   have actZ : (getCurrentEpoch z.state).toNat + 2 = v0.activationEpoch.toNat := by
     rw [sameAct]
     exact actEq
@@ -2469,7 +2469,7 @@ theorem cons_due_bound
     -- A run reaches the finalized state from `g`.
     (shared : Run config checks g ⟨fork, fin⟩)
     -- The fork is before Izar.
-    (early : fork < .izar)
+    (early : fork < .pq)
     -- The effective-balance caps of the preset are in order.
     (caps : CapOrder preset)
     -- The shared segment runs from the finalized state to the split.
@@ -3509,7 +3509,7 @@ theorem slash_floor_across
         m1.state.validators.data[v.toNat]? = some u →
         (getCurrentEpoch mS).toNat - 1 + 1 < u.withdrawableEpoch.toNat := by
       intro m1 toM1 toM u foundU
-      have m1Before : m1.fork < .izar :=
+      have m1Before : m1.fork < .pq :=
         Nat.lt_of_le_of_lt (fork_le_of_chainSteps toM.chainSteps) h.beforeIzar
       by_cases flag : u.slashed = true
       · have := slashed_beyond_horizon h v toC inside clean toM1 u foundU flag
@@ -4154,7 +4154,7 @@ private theorem pre_credit_seat
     -- The RANDAO mixes span more than `MIN_SEED_LOOKAHEAD + 2` epochs.
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     -- The fork is from Altair to Heze, where the state holds sync committees.
-    (altair : .altair ≤ fork ∧ fork < .izar)
+    (altair : .altair ≤ fork ∧ fork < .pq)
     -- The withdrawability delay is positive.
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- An epoch has at least one slot.
@@ -4339,7 +4339,7 @@ theorem bands_seats
   obtain ⟨B, cardB, creditB⟩ := pre_credit_seat h.genesis h.parameters.lookahead
     h.syncForks
     (Internal.Setting.delay h) (by have := h.twoSlots; omega) toB pre sameEpoch highC
-  have altairF : .altair ≤ fork ∧ fork < .izar := h.syncForks
+  have altairF : .altair ≤ fork ∧ fork < .pq := h.syncForks
   have whistleblower := h.facts.whistleblower fork
   -- the charged newly slashed keys that were credited on `pre`
   set fP := (chargedNewlySlashed pulled counted split tailC).filter fun v =>
@@ -4722,10 +4722,10 @@ def activeNewlySlashed (config : Config) (pulled anc fin counted split : BeaconS
     isActiveAt counted (getCurrentEpoch counted) v.toNat = true
 
 /-- The largest cap of a fork is at most that of a later fork before Izar. -/
-theorem drawCap_le_of_le {f1 f2 : Fork} (later : f1 ≤ f2) (early : f2 < .izar)
+theorem drawCap_le_of_le {f1 f2 : Fork} (later : f1 ≤ f2) (early : f2 < .pq)
     (caps : CapOrder preset) : drawCap preset f1 ≤ drawCap preset f2 := by
-  have first : ¬ Fork.izar ≤ f1 := Nat.not_le_of_lt (Nat.lt_of_le_of_lt later early)
-  have second : ¬ Fork.izar ≤ f2 := Nat.not_le_of_lt early
+  have first : ¬ Fork.pq ≤ f1 := Nat.not_le_of_lt (Nat.lt_of_le_of_lt later early)
+  have second : ¬ Fork.pq ≤ f2 := Nat.not_le_of_lt early
   unfold drawCap
   simp only [first, second, ↓reduceIte]
   by_cases e1 : .pectra ≤ f1
@@ -4740,10 +4740,10 @@ theorem drawCap_le_of_le {f1 f2 : Fork} (later : f1 ≤ f2) (early : f2 < .izar)
 The state is before Izar. -/
 theorem effectiveAt_le_drawCap {g0 x : ForkedBeaconState preset} (shared : Run config checks g0 x)
     (genesis : Genesis (config := config) (checks := checks) g0) (caps : CapOrder preset)
-    (early : x.fork < .izar) (i : ℕ) :
+    (early : x.fork < .pq) (i : ℕ) :
     effectiveAt x i ≤ drawCap preset x.fork := by
   unfold drawCap
-  rw [ite_eq_right (show ¬ Fork.izar ≤ x.fork from Nat.not_le_of_lt early)]
+  rw [ite_eq_right (show ¬ Fork.pq ≤ x.fork from Nat.not_le_of_lt early)]
   split_ifs with electra
   · exact effectiveAt_le_electra shared genesis caps early i
   · exact effectiveAt_le_cap_pre shared genesis caps electra i

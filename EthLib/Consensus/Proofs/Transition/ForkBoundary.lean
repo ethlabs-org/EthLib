@@ -1009,7 +1009,7 @@ theorem processUpgrades_induction_within {property : ForkedBeaconState preset �
 /-- No successful upgrade starts at or after Izar. -/
 theorem upgradeNext_validators_of_izar_le {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
-    (computed : upgradeNext config checks pre = .ok post) (izar : .izar ≤ pre.fork) :
+    (computed : upgradeNext config checks pre = .ok post) (izar : .pq ≤ pre.fork) :
     post.val.state.validators.data = pre.state.validators.data := by
   obtain ⟨fork, state⟩ := pre
   dsimp only at izar
@@ -1019,10 +1019,10 @@ theorem upgradeNext_validators_of_izar_le {pre : ForkedBeaconState preset}
 /-- The only step across the Izar boundary goes directly from Heze to PQ. -/
 theorem upgradeNext_eq_pq_of_crossing {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
-    (computed : upgradeNext config checks pre = .ok post) (early : pre.fork < .izar)
-    (late : .izar ≤ post.val.fork) : pre.fork = .hegota ∧ post.val.fork = .pq := by
+    (computed : upgradeNext config checks pre = .ok post) (early : pre.fork < .pq)
+    (late : .pq ≤ post.val.fork) : pre.fork = .hegota ∧ post.val.fork = .pq := by
   -- The schedule alone decides the two forks, whatever the states.
-  have scheduled (source target : Fork) (early : source < .izar) (late : .izar ≤ target)
+  have scheduled (source target : Fork) (early : source < .pq) (late : .pq ≤ target)
       (next : (config.nextConsensusFork source).map Prod.fst = some target) :
       source = .hegota ∧ target = .pq := by
     cases source <;> try exact absurd early (by decide)
@@ -1036,9 +1036,9 @@ theorem upgradeNext_eq_pq_of_crossing {pre : ForkedBeaconState preset}
 /-- An upgrade that ends at Izar or later ends at PQ, the tag of the complete Izar state. -/
 theorem upgradeNext_pq_of_izar_le {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
-    (computed : upgradeNext config checks pre = .ok post) (late : .izar ≤ post.val.fork) :
+    (computed : upgradeNext config checks pre = .ok post) (late : .pq ≤ post.val.fork) :
     .pq ≤ post.val.fork := by
-  have scheduled (source target : Fork) (late : .izar ≤ target)
+  have scheduled (source target : Fork) (late : .pq ≤ target)
       (next : (config.nextConsensusFork source).map Prod.fst = some target) : .pq ≤ target := by
     cases source
     all_goals
@@ -1048,31 +1048,22 @@ theorem upgradeNext_pq_of_izar_le {pre : ForkedBeaconState preset}
       first | exact Nat.le_refl _ | exact absurd late (by decide)
   exact scheduled _ _ late (upgradeNext_fork computed)
 
-/-- No upgrade ends at the tag `.izar`. -/
-theorem upgradeNext_fork_ne_izar {pre : ForkedBeaconState preset}
-    {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
-    (computed : upgradeNext config checks pre = .ok post) : post.val.fork ≠ .izar := by
-  intro izar
-  have pq := upgradeNext_pq_of_izar_le computed (by rw [izar]; exact Nat.le_refl _)
-  rw [izar] at pq
-  exact absurd pq (by decide)
-
 /-- A span from fork `first` to fork `last` does not cross into Izar.
 
 It ends before Izar, or it starts at Izar. -/
-abbrev IzarUncrossed (first last : Fork) : Prop := last < .izar ∨ .izar ≤ first
+abbrev IzarUncrossed (first last : Fork) : Prop := last < .pq ∨ .pq ≤ first
 
 /-- A span inside one fork does not cross into Izar. -/
 theorem IzarUncrossed.refl (fork : Fork) : IzarUncrossed fork fork :=
   Nat.lt_or_ge _ _
 
 /-- A span that ends before Izar does not cross into Izar. -/
-theorem IzarUncrossed.of_lt_izar {first last : Fork} (early : last < .izar) :
+theorem IzarUncrossed.of_lt_izar {first last : Fork} (early : last < .pq) :
     IzarUncrossed first last :=
   .inl early
 
 /-- A span that starts at Izar does not cross into Izar. -/
-theorem IzarUncrossed.of_izar_le {first last : Fork} (late : .izar ≤ first) :
+theorem IzarUncrossed.of_izar_le {first last : Fork} (late : .pq ≤ first) :
     IzarUncrossed first last :=
   .inr late
 
@@ -1115,7 +1106,7 @@ theorem processUpgrades_induction_within_izar {property : ForkedBeaconState pres
     (fun {pre post} ⟨forward, held⟩ (stepOk : upgradeNext config checks pre = .ok post) => by
       refine ⟨Nat.le_trans forward (Nat.le_of_lt post.property), fun early => ?_⟩
       rcases early with early | late
-      · have pre_early : pre.fork < .izar := Nat.lt_trans post.property early
+      · have pre_early : pre.fork < .pq := Nat.lt_trans post.property early
         exact step (held (.inl pre_early)) stepOk (.inl early)
       · exact step (held (.inr late)) stepOk (.inr (Nat.le_trans late forward)))
     ⟨Nat.le_refl _, fun _ => holds⟩ computed

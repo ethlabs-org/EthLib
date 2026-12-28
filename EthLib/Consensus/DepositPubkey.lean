@@ -106,7 +106,7 @@ So a legacy deposit reaches the validator that holds its credential-bound key, i
 The hash does not say who created that holder: holder provenance is a separate fact. -/
 def validatorDepositRecordPubkey (fork : Base.Fork) (pubkey : Cryptography.Bls.BLSPubkey)
     (withdrawalCredentials : Bytes32) : Cryptography.Bls.BLSPubkey :=
-  if .izar ≤ fork then requestPubkey (computeValidatorDepositPubkey pubkey.bytes
+  if .pq ≤ fork then requestPubkey (computeValidatorDepositPubkey pubkey.bytes
     withdrawalCredentials)
   else pubkey
 

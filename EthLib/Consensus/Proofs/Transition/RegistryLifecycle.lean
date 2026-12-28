@@ -1366,7 +1366,7 @@ theorem upgradeNext_rel
     -- The upgrade takes `pre` to `post`.
     (computed : upgradeNext config checks pre = .ok post)
     -- The upgrade ends before Izar.
-    (beforePq : post.val.fork < .izar) :
+    (beforePq : post.val.fork < .pq) :
     -- The relation holds from `pre` to `post`.
     R pre.state post.val.state := by
   have fold {f : Base.Fork} {α ε : Type} {step : BeaconState preset f → α → Except ε _}
@@ -1405,12 +1405,12 @@ theorem upgradeNext_rel
     exact of_data (upgradeHezeFields_lists _).1
   -- The upgrade from Heze goes straight to PQ, which is not before Izar.
   · obtain ⟨_, _, rfl⟩ := computed
-    exact absurd (show Fork.pq < Fork.izar from beforePq) (by decide)
+    exact absurd (show Fork.pq < Fork.pq from beforePq) (by decide)
 
 /-- An upgrade that ends before Izar keeps the lifecycle of the validators. -/
 theorem registryLifecycle_upgradeNext {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
-    (computed : upgradeNext config checks pre = .ok post) (beforePq : post.val.fork < .izar) :
+    (computed : upgradeNext config checks pre = .ok post) (beforePq : post.val.fork < .pq) :
     RegistryLifecycle pre.state post.val.state :=
   upgradeNext_rel RegistryLifecycle (fun one two => one.trans two)
     (fun same => .of_data same) registryLifecycle_queuePreActivation
@@ -1418,27 +1418,27 @@ theorem registryLifecycle_upgradeNext {pre : ForkedBeaconState preset}
 
 /-- Every step of a chain that ends before Izar keeps the lifecycle of the validators. -/
 theorem RegistryLifecycle.chainStep {first last : ForkedBeaconState preset}
-    (step : ChainStep config checks first last) (beforePq : last.fork < .izar) :
+    (step : ChainStep config checks first last) (beforePq : last.fork < .pq) :
     RegistryLifecycle first.state last.state := by
   have firstBefore := Nat.lt_of_le_of_lt step.fork_le beforePq
   cases step with
   | slot ok =>
     obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
     have rest := processUpgrades_induction
-      (property := fun post => post.fork < .izar → RegistryLifecycle advanced post.state)
+      (property := fun post => post.fork < .pq → RegistryLifecycle advanced post.state)
       (fun {pre post} before ok late =>
         (before (Nat.lt_trans post.2 late)).trans (registryLifecycle_upgradeNext ok late))
       (fun _ => .refl advanced) upgrades beforePq
     exact (registryLifecycle_advanceSlot
-      (Nat.lt_trans firstBefore (by decide : Fork.izar < .pq)) slotOk).trans rest
+      firstBefore slotOk).trans rest
   | block engine signed validate ok =>
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
-    exact registryLifecycle_processBlock (Nat.lt_trans beforePq (by decide : Fork.izar < .pq))
+    exact registryLifecycle_processBlock beforePq
       blockRun.processedOk
 
 /-- A run that ends before Izar preserves the assigned epochs of every existing registry entry. -/
 theorem Run.registryLifecycle {first last : ForkedBeaconState preset}
-    (run : Run config checks first last) (beforePq : last.fork < .izar) :
+    (run : Run config checks first last) (beforePq : last.fork < .pq) :
     RegistryLifecycle first.state last.state := by
   -- Each chain step preserves assigned epochs.
   --
@@ -1503,13 +1503,13 @@ theorem registryLifecycle_advanceSlot_atFork
 
 The upgrade to PQ carries the registry. -/
 theorem RegistryLifecycle.chainStep_of_pq {first last : ForkedBeaconState preset}
-    (step : ChainStep config checks first last) (pq : .izar ≤ first.fork) :
+    (step : ChainStep config checks first last) (pq : .pq ≤ first.fork) :
     RegistryLifecycle first.state last.state := by
   cases step with
   | slot ok =>
     obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
     have kept := processUpgrades_induction (forked := ⟨first.fork, advanced⟩)
-      (property := fun upgraded => .izar ≤ upgraded.fork ∧
+      (property := fun upgraded => .pq ≤ upgraded.fork ∧
         upgraded.state.validators.data = advanced.validators.data)
       (fun {pre post} ⟨late, same⟩ stepOk =>
         ⟨Nat.le_trans late (Nat.le_of_lt post.2),
@@ -1521,7 +1521,7 @@ theorem RegistryLifecycle.chainStep_of_pq {first last : ForkedBeaconState preset
 
 /-- A run that starts at Izar preserves the assigned epochs of every existing registry entry. -/
 theorem Run.registryLifecycle_of_pq {first last : ForkedBeaconState preset}
-    (run : Run config checks first last) (pq : .izar ≤ first.fork) :
+    (run : Run config checks first last) (pq : .pq ≤ first.fork) :
     RegistryLifecycle first.state last.state := by
   induction run with
   | nil => exact .refl _
@@ -1727,9 +1727,9 @@ theorem registryLifecycleTo_upgradeNext_pq {pre : ForkedBeaconState preset}
 /-- A chain step keeps the two facts about the registrations of Heze, once it starts with them. -/
 theorem ChainStep.registrationsReachable {first last : ForkedBeaconState preset}
     (step : ChainStep config checks first last)
-    (registered : ∀ (heze : .hegota ≤ first.fork) (before : first.fork < .izar),
+    (registered : ∀ (heze : .hegota ≤ first.fork) (before : first.fork < .pq),
       RegistrationsReachable first.state ⟨heze, before⟩) :
-    ∀ (heze : .hegota ≤ last.fork) (before : last.fork < .izar),
+    ∀ (heze : .hegota ≤ last.fork) (before : last.fork < .pq),
       RegistrationsReachable last.state ⟨heze, before⟩ := by
   intro late before
   have middle := Nat.lt_of_le_of_lt step.fork_le before
@@ -1737,7 +1737,7 @@ theorem ChainStep.registrationsReachable {first last : ForkedBeaconState preset}
   | slot ok =>
     obtain ⟨advanced, slot, upgrades⟩ := bind_ok_iff.mp ok
     exact processUpgrades_induction (forked := ⟨_, advanced⟩) (property := fun z =>
-      ∀ (h : .hegota ≤ z.fork) (before : z.fork < .izar), RegistrationsReachable z.state ⟨h,
+      ∀ (h : .hegota ≤ z.fork) (before : z.fork < .pq), RegistrationsReachable z.state ⟨h,
         before⟩)
       (fun {_ post} held step h early => upgradeNext_registrationsReachable step held h early)
       (fun h _ => advanceSlot_registrationsReachable slot (registered h middle)) upgrades
@@ -1751,7 +1751,8 @@ theorem ChainStep.registrationsReachable {first last : ForkedBeaconState preset}
 The step keeps the epoch, or lowers it to the Izar fork epoch from after it.
 
 Only the direct upgrade from Heze to PQ can lower it, at the Izar fork epoch.
-No successful upgrade starts from the intermediate Izar tag. -/
+
+No successful upgrade starts from Izar. -/
 theorem RegistryLifecycleTo.chainStep {first last : ForkedBeaconState preset}
     (step : ChainStep config checks first last) :
     RegistryLifecycleTo config.IZAR_FORK_EPOCH first.state last.state := by
@@ -1761,8 +1762,8 @@ theorem RegistryLifecycleTo.chainStep {first last : ForkedBeaconState preset}
     have rest := processUpgrades_induction_due (forked := ⟨first.fork, advanced⟩)
       (property := fun post => RegistryLifecycleTo config.IZAR_FORK_EPOCH advanced post.state)
       (fun {pre post} due before stepOk => by
-        by_cases late : .izar ≤ post.val.fork
-        · by_cases started : .izar ≤ pre.fork
+        by_cases late : .pq ≤ post.val.fork
+        · by_cases started : .pq ≤ pre.fork
           · -- From Izar the upgrade to PQ carries the registry.
             exact before.trans ((RegistryLifecycle.of_data
               (upgradeNext_validators_of_izar_le stepOk started)).lifecycleTo _)
@@ -1844,8 +1845,8 @@ theorem RegistryActivationsKept.chainStep {first last : ForkedBeaconState preset
     have rest := processUpgrades_induction_due (forked := ⟨first.fork, advanced⟩)
       (property := fun post => RegistryActivationsKept advanced post.state)
       (fun {pre post} _ before stepOk => by
-        by_cases late : .izar ≤ post.val.fork
-        · by_cases started : .izar ≤ pre.fork
+        by_cases late : .pq ≤ post.val.fork
+        · by_cases started : .pq ≤ pre.fork
           · exact before.trans (RegistryLifecycle.of_data
               (upgradeNext_validators_of_izar_le stepOk started)).activationsKept
           exact before.trans
@@ -1880,7 +1881,7 @@ theorem ValidatorLifecycleTo.toLifecycle {bound : Epoch} {validator later : Vali
 
 /-- A run that ends before Izar meets no upgrade to PQ, so it keeps each assigned epoch exactly. -/
 theorem Run.registryLifecycleTo_of_lt {first last : ForkedBeaconState preset}
-    (run : Run config checks first last) (beforePq : last.fork < .izar) :
+    (run : Run config checks first last) (beforePq : last.fork < .pq) :
     RegistryLifecycle first.state last.state :=
   run.registryLifecycle beforePq
 
@@ -1960,7 +1961,7 @@ private theorem increaseBalance {i : ValidatorIndex} {amount : Gwei}
 /-- Before PQ, a pending deposit appends only an unassigned validator.
 
 From Izar the new validator of a legacy deposit exits at once, so it is assigned an exit. -/
-private theorem applyPendingDeposit {deposit : PendingDeposit} (before : fork < .izar)
+private theorem applyPendingDeposit {deposit : PendingDeposit} (before : fork < .pq)
     (ok : Consensus.applyPendingDeposit config checks state deposit = .ok after) :
     UnassignedKept state after := by
   rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ |
@@ -2101,7 +2102,7 @@ private theorem processExecutionRequests {body : BeaconBlockBody preset fork}
     (fun ok => processWithdrawalRequest ok)
     (fun ok => processConsolidationRequest ok) ok
 
-private theorem processPendingDeposits {electra : .pectra ≤ fork} (before : fork < .izar)
+private theorem processPendingDeposits {electra : .pectra ≤ fork} (before : fork < .pq)
     (computed : Consensus.processPendingDeposits config checks state electra = .ok after) :
     UnassignedKept state after :=
   processPendingDeposits_of UnassignedKept refl (fun one two => one.trans two)
@@ -2117,7 +2118,7 @@ private theorem processEffectiveBalanceUpdates
   exact setValidatorAt found set id
 
 /-- Every epoch stage but the registry updates keeps the unassigned suffixes. -/
-private theorem edge {k : EpochStage} (beforePq : fork < .izar)
+private theorem edge {k : EpochStage} (beforePq : fork < .pq)
     (edge : EpochStage.Edge config checks k state after)
     (other : k ≠ .registry) : UnassignedKept state after := by
   cases k
@@ -2126,12 +2127,12 @@ private theorem edge {k : EpochStage} (beforePq : fork < .izar)
     simp only [EpochStage.Edge] at edge
     split at edge
     · rw [processPendingDepositsAtFork_of_before _ _ _ _
-        (Nat.lt_trans beforePq (by decide : Fork.izar < .pq))] at edge
+        beforePq] at edge
       exact processPendingDeposits beforePq edge
     · exact edge ▸ refl _
   case effectiveBalances => exact processEffectiveBalanceUpdates edge
   all_goals exact of_data (congrArg (·.data) (edge.validators_eq
-    ⟨nofun, nofun, nofun, fun pq => absurd (Nat.lt_trans beforePq (by decide : Fork.izar < .pq))
+    ⟨nofun, nofun, nofun, fun pq => absurd beforePq
       (Nat.not_lt_of_le pq)⟩))
 
 /-- Queueing a validator that is not yet active keeps its activation and exit epochs. -/
@@ -2153,7 +2154,7 @@ The upgrade to Izar exits each validator that is neither registered nor active. 
 theorem upgradeNext {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (computed : Consensus.upgradeNext config checks pre = .ok post)
-    (beforePq : post.val.fork < .izar) :
+    (beforePq : post.val.fork < .pq) :
     UnassignedKept pre.state post.val.state :=
   upgradeNext_rel UnassignedKept (fun one two => one.trans two) (fun same => of_data same)
     queuePreActivation queueExcessActiveBalance computed beforePq
@@ -2208,7 +2209,7 @@ The stages before the pending deposits keep the registry size, so the suffix is 
 The registry updates are among them, so a new validator gets no activation in the same epoch.
 
 The pending deposits append unassigned validators, and the later stages keep them so. -/
-private theorem newUnassigned_processEpoch (beforePq : fork < .izar)
+private theorem newUnassigned_processEpoch (beforePq : fork < .pq)
     (computed : processEpoch config checks state = .ok after) :
     UnassignedFrom state.validators.data.size after := by
   obtain ⟨reset, deposited, head, depositedOk, rest⟩ := processEpoch_cut .pendingDeposits computed
@@ -2240,7 +2241,7 @@ private theorem newUnassigned_processEpoch (beforePq : fork < .izar)
   exact tail _ (keeps depositedOk nofun _ start)
 
 /-- A slot appends validators with no assigned epoch, through its epoch step if it has one. -/
-private theorem newUnassigned_advanceSlot (beforePq : fork < .izar)
+private theorem newUnassigned_advanceSlot (beforePq : fork < .pq)
     (computed : advanceSlot config checks state = .ok after) :
     UnassignedFrom state.validators.data.size after := by
   obtain ⟨run, rfl⟩ := advanceSlot_steps computed
@@ -2289,7 +2290,7 @@ From Izar the pending deposits exit a new validator that is not registered.
 
 The upgrade to Izar exits a validator that is neither registered nor active. -/
 theorem advanceSlotAcross_new_validators_unassigned {m n : ForkedBeaconState preset}
-    (ok : advanceSlotAcross config checks m = .ok n) (early : n.fork < .izar) :
+    (ok : advanceSlotAcross config checks m = .ok n) (early : n.fork < .pq) :
     ∀ (i : Nat) (w : Validator), m.state.validators.data.size ≤ i →
       n.state.validators.data[i]? = some w →
       w.activationEpoch = FAR_FUTURE_EPOCH ∧ w.exitEpoch = FAR_FUTURE_EPOCH := by
@@ -2297,7 +2298,7 @@ theorem advanceSlotAcross_new_validators_unassigned {m n : ForkedBeaconState pre
     ).chainStep.fork_le early
   obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
   exact (processUpgrades_induction (forked := ⟨m.fork, advanced⟩)
-    (property := fun post => post.fork < .izar →
+    (property := fun post => post.fork < .pq →
       UnassignedFrom m.state.validators.data.size post.state)
     (fun {pre post} held next late =>
       UnassignedKept.upgradeNext next late _ (held (Nat.lt_trans post.2 late)))
@@ -2309,7 +2310,7 @@ A block appends them in its operations, and a slot in the pending deposits of it
 
 From Gloas the payload of the parent, applied before the operations, keeps the registry size. -/
 theorem Step.new_validators_unassigned {m n : ForkedBeaconState preset}
-    (step : Step config checks m n) (early : n.fork < .izar) :
+    (step : Step config checks m n) (early : n.fork < .pq) :
     ∀ (i : Nat) (w : Validator), m.state.validators.data.size ≤ i →
       n.state.validators.data[i]? = some w →
       w.activationEpoch = FAR_FUTURE_EPOCH ∧ w.exitEpoch = FAR_FUTURE_EPOCH := by

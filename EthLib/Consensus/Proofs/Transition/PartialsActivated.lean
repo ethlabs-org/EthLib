@@ -381,27 +381,6 @@ private theorem upgradeToElectra_partials {pre : BeaconState preset .dencun}
     one compounded
   simpa [departureQueues] using two
 
-/-- The merged upgrade to Izar carries the queue of the Heze state. -/
-private theorem upgradeToIzarMerged_partials {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .izar} (ok : upgradeToIzarMerged config pre = .ok post) :
-    (post.pendingPartialWithdrawals (by decide)).data =
-      (pre.pendingPartialWithdrawals (by decide)).data := by
-  obtain ⟨_, _, midOk, -, rfl⟩ := upgradeToIzarMerged_redraw ok
-  clear ok
-  unfold upgradeToIzarMergedLookahead at midOk
-  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp midOk
-  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
-  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
-  dsimp only at ok
-  split at ok
-  case isFalse => simp [liftSsz, Except.mapError, bind, Except.bind] at ok
-  simp only [pure, Except.pure, bind, Except.bind] at ok
-  split at ok
-  · cases ok
-  simp only [Except.ok.injEq] at ok
-  subst ok
-  rfl
-
 /-- **Each upgrade carries the queue, or starts an empty one at Electra.**
 
 So no upgrade appends to the queue. -/

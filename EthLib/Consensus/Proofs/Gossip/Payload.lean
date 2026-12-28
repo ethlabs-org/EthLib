@@ -538,7 +538,7 @@ With `IZAR_FORK_EPOCH = 1` on mainnet the floor is epoch 1 at both forks.
 At Heze it stays `GLOAS_FORK_EPOCH`. -/
 theorem payloadAttestationEpochFloor_mainnet :
     payloadAttestationEpochFloor { Config.mainnet with IZAR_FORK_EPOCH := 1 } .pq = 1 ∧
-      payloadAttestationEpochFloor { Config.mainnet with IZAR_FORK_EPOCH := 1 } .izar = 1 ∧
+      payloadAttestationEpochFloor { Config.mainnet with IZAR_FORK_EPOCH := 1 } .pq = 1 ∧
       payloadAttestationEpochFloor { Config.mainnet with IZAR_FORK_EPOCH := 1 } .hegota =
         Config.mainnet.GLOAS_FORK_EPOCH := by
   decide

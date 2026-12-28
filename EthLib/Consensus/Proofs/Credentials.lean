@@ -72,16 +72,16 @@ theorem getMaxEffectiveBalance_eq (preset : Preset) (validator : Validator) :
 
 /-- From Electra and before Izar, the credentials give the largest effective balance. -/
 theorem maxEffectiveBalanceAtFork_of_electra (preset : Preset) {fork : Fork}
-    (validator : Validator) (electra : .pectra ≤ fork) (early : fork < .izar) :
+    (validator : Validator) (electra : .pectra ≤ fork) (early : fork < .pq) :
     maxEffectiveBalanceAtFork preset fork validator = getMaxEffectiveBalance preset validator := by
-  have beforeIzar : ¬.izar ≤ fork := Nat.not_le_of_lt early
+  have beforeIzar : ¬.pq ≤ fork := Nat.not_le_of_lt early
   rw [maxEffectiveBalanceAtFork, ite_eq_right beforeIzar, ite_eq_left electra]
 
 /-- Before Electra, the largest effective balance of every validator is the preset maximum. -/
 theorem maxEffectiveBalanceAtFork_of_lt_electra (preset : Preset) {fork : Fork}
     (validator : Validator) (before : fork < .pectra) :
     maxEffectiveBalanceAtFork preset fork validator = preset.MAX_EFFECTIVE_BALANCE := by
-  have early : ¬.izar ≤ fork := fun izar =>
+  have early : ¬.pq ≤ fork := fun izar =>
     Nat.not_le_of_lt before (Nat.le_trans (by decide) izar)
   have beforeElectra : ¬.pectra ≤ fork := Nat.not_le_of_lt before
   rw [maxEffectiveBalanceAtFork, ite_eq_right early, ite_eq_right beforeElectra]

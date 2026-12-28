@@ -214,15 +214,6 @@ theorem BeaconState.names_pq_removed :
         "next_sync_committee"].all (· ∉ BeaconState.names .pq) := by
   decide
 
-/-- At Izar, the layout has forty-six places, with no attesting sets and no core entry balance.
-
-So `fieldPlace_added_pq` depends on the fork. -/
-theorem BeaconState.fieldPlace_absent_izar :
-    ["attesting_sets", "core_entry_balance"].map
-        (fieldPlace (BeaconState.activeFields .izar) (BeaconState.names .izar)) =
-      [none, none] ∧ (BeaconState.activeFields .izar).length = 46 := by
-  decide
-
 /-- Before Gloas, the registry holds at most the number of validators that the preset allows. -/
 theorem BeaconState.registryWithinLimit_of_lt (before : fork < .glamsterdam)
     (state : BeaconState preset fork) : state.RegistryWithinLimit :=
@@ -288,8 +279,8 @@ theorem BeaconState.sized_of_lt [LawfulSszProjection (BeaconState preset fork)]
   have beforeHeze : fork < .hegota := Nat.lt_of_not_le heze
   have beforePq : fork < .pq := Nat.lt_trans beforeHeze (by decide)
   have pq : ¬Fork.pq ≤ fork := Nat.not_le_of_lt beforePq
-  have beforeIzar : fork < .izar := Nat.lt_trans beforeHeze (by decide)
-  have izar : ¬Fork.izar ≤ fork := Nat.not_le_of_lt beforeIzar
+  have beforeIzar : fork < .pq := Nat.lt_trans beforeHeze (by decide)
+  have izar : ¬Fork.pq ≤ fork := Nat.not_le_of_lt beforeIzar
   unfold SszType.desc BeaconState.instSszType SszType.forkContainer
   by_cases altair : Fork.altair ≤ fork <;> by_cases bellatrix : Fork.bellatrix ≤ fork <;>
     by_cases capella : Fork.shapella ≤ fork <;> by_cases electra : Fork.pectra ≤ fork <;>
@@ -328,31 +319,23 @@ instance : LawfulSszProjection (BeaconState preset fork) :=
       have capella : Fork.shapella ≤ fork := Nat.le_trans (by decide) gloas
       have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) gloas
       have fulu : Fork.fusaka ≤ fork := Nat.le_trans (by decide) gloas
-      by_cases pq : Fork.pq ≤ fork
-      · have izar : Fork.izar ≤ fork := Nat.le_trans (by decide) pq
-        have heze : Fork.hegota ≤ fork := Nat.le_trans (by decide) pq
-        exact ⟨by simp [BeaconState.activeFields, izar, pq],
-          by simp [BeaconState.activeFields, izar, pq, maxActiveFields], by
-          simp [BeaconState.activeFields, SszFields.descs, altair, capella, electra, fulu, gloas,
-            heze, izar, pq, not_lt_of_switch gloas, not_lt_of_switch altair,
-            not_lt_of_switch heze, not_lt_of_switch izar]⟩
-      by_cases izar : Fork.izar ≤ fork
+      by_cases izar : Fork.pq ≤ fork
       · have heze : Fork.hegota ≤ fork := Nat.le_trans (by decide) izar
-        exact ⟨by simp [BeaconState.activeFields, izar, pq],
-          by simp [BeaconState.activeFields, izar, pq, maxActiveFields], by
+        exact ⟨by simp [BeaconState.activeFields, izar],
+          by simp [BeaconState.activeFields, izar, maxActiveFields], by
           simp [BeaconState.activeFields, SszFields.descs, altair, capella, electra, fulu, gloas,
-            heze, izar, pq, not_lt_of_switch gloas, not_lt_of_switch altair,
+            heze, izar, not_lt_of_switch gloas, not_lt_of_switch altair,
             not_lt_of_switch heze, not_lt_of_switch izar]⟩
       by_cases heze : Fork.hegota ≤ fork
       · exact ⟨by simp [BeaconState.activeFields, heze, izar],
           by simp [BeaconState.activeFields, heze, izar, maxActiveFields], by
           simp [BeaconState.activeFields, SszFields.descs, altair, capella, electra, fulu, gloas,
-            heze, izar, pq, not_lt_of_switch gloas, not_lt_of_switch altair,
+            heze, izar, not_lt_of_switch gloas, not_lt_of_switch altair,
             not_lt_of_switch heze, lt_of_not_switch izar]⟩
       · exact ⟨by simp [BeaconState.activeFields, heze, izar],
           by simp [BeaconState.activeFields, heze, izar, maxActiveFields], by
           simp [BeaconState.activeFields, SszFields.descs, altair, capella, electra, fulu, gloas,
-            heze, izar, pq, not_lt_of_switch gloas, not_lt_of_switch altair,
+            heze, izar, not_lt_of_switch gloas, not_lt_of_switch altair,
             lt_of_not_switch heze, lt_of_not_switch izar]⟩)
     ⟨by
       cases fork <;> simp (config := { decide := true }) [BeaconState.names, sinceNames,

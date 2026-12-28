@@ -223,7 +223,8 @@ private theorem run_departures_paid_pq {x : ForkedBeaconState preset} (pq : .pq 
 private theorem Run.windowExitsPartials_le_open_carry_tied {g : ForkedBeaconState preset}
     {fork : Fork}
     (genesis : Genesis config checks g) (caps : CapOrder preset)
-    (raised : .izar ≤ fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (pq : .pq ≤ fork) {x u : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, u⟩)
@@ -458,7 +459,7 @@ private theorem Run.windowExitsPartials_le_open_post_tied {g : ForkedBeaconState
     -- The state `g` is a genesis state, and the effective-balance caps are in order.
     (genesis : Genesis config checks g) (caps : CapOrder preset)
     -- From Izar, the cap of Electra is at most the cap of Izar.
-    (raised : .izar ≤ fork →
+    (raised : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- The fork is PQ or later.
     (pq : .pq ≤ fork) {x u : BeaconState preset fork}
@@ -546,7 +547,8 @@ private theorem Run.windowExitsPartials_le_open_post_tied {g : ForkedBeaconState
 /-- `Run.windowExitsPartials_le_of_charges` with the exit trace tied to the run. -/
 theorem Run.windowExitsPartials_le_of_charges_tied {g : ForkedBeaconState preset} {fork : Fork}
     (genesis : Genesis config checks g) (caps : CapOrder preset)
-    (raised : .izar ≤ fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset)
@@ -619,7 +621,8 @@ They are the queue at `x`, then the entries of the trace's calls.
 Each removed entry is due by the epoch of `u`. -/
 theorem Run.windowExitsPartials_le_of_two_tied {g : ForkedBeaconState preset} {fork : Fork}
     (genesis : Genesis config checks g) (caps : CapOrder preset)
-    (raised : .izar ≤ fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (pq : .pq ≤ fork) {x u : BeaconState preset fork}
@@ -679,7 +682,8 @@ That term is the bound of `Run.windowExitsPartials_le_of_charges` for the post s
 Each position of `P` fits a 64-bit index. -/
 theorem Run.bookingsPartials_le_joint {g : ForkedBeaconState preset} {fork : Fork}
     (genesis : Genesis config checks g) (caps : CapOrder preset)
-    (raised : .izar ≤ fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset)
@@ -744,7 +748,8 @@ So the exit queue fits its churn from its opening, with no per-call overshoot.
 The consolidation queue keeps one overshoot of a maximal balance, the cap of each booked call. -/
 theorem Run.bookingsPartials_le_jointFrom {g : ForkedBeaconState preset} {fork : Fork}
     (genesis : Genesis config checks g) (caps : CapOrder preset)
-    (raised : .izar ≤ fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset)

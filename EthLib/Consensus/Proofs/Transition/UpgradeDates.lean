@@ -91,7 +91,7 @@ theorem Run.dates_of_izarUpgrade {x y : ForkedBeaconState preset} {run : Run con
   have epoch : getCurrentEpoch pre = config.IZAR_FORK_EPOCH := upgradeDue_izar_epoch due
   obtain rfl := links_pq links
   obtain ⟨-, rest, -⟩ := Run.contains_split run step member
-  have kept := rest.registryKept_of_sides (.inr (show Fork.izar ≤ .pq by decide))
+  have kept := rest.registryKept_of_sides (.inr (show Fork.pq ≤ .pq by decide))
   -- A slash stays, so the validator is not slashed before the upgrade either.
   have clean : new.slashed = false := by
     by_contra flag
@@ -148,15 +148,15 @@ private theorem links_of_processUpgrades {s t : ForkedBeaconState preset}
 
 /-- The upgrades of one slot that cross into Izar upgrade a Heze state on the way. -/
 private theorem crossing_of_processUpgrades {s t : ForkedBeaconState preset}
-    (ok : processUpgrades config checks s = .ok t) (early : s.fork < .izar)
-    (late : .izar ≤ t.fork) :
+    (ok : processUpgrades config checks s = .ok t) (early : s.fork < .pq)
+    (late : .pq ≤ t.fork) :
     ∃ (pre : BeaconState preset .hegota) (post : BeaconState preset .pq),
       UpgradeLinks config checks s ⟨.hegota, pre⟩ ∧ upgradeDue config ⟨.hegota, pre⟩ = true ∧
         upgradeToIzar1880 config pre = .ok post ∧ UpgradeLinks config checks ⟨.pq, post⟩ t := by
   fun_induction processUpgrades config checks s with
   | case1 forked due more =>
     obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp ok
-    by_cases before : next.val.fork < .izar
+    by_cases before : next.val.fork < .pq
     · obtain ⟨pre, post, links, reached, upgraded, tail⟩ := more next rest before
       exact ⟨pre, post, .link next due nextOk links, reached, upgraded, tail⟩
     · obtain ⟨pre, post, rfl, same, upgraded⟩ :=
@@ -168,13 +168,13 @@ private theorem crossing_of_processUpgrades {s t : ForkedBeaconState preset}
 
 /-- A run that starts before Izar and ends at Izar or later upgrades a Heze state to Izar. -/
 private theorem exists_izarUpgrade {x y : ForkedBeaconState preset}
-    (run : Run config checks x y) (early : x.fork < .izar) (late : .izar ≤ y.fork) :
+    (run : Run config checks x y) (early : x.fork < .pq) (late : .pq ≤ y.fork) :
     ∃ (pre : BeaconState preset .hegota) (post : BeaconState preset .pq),
       run.IzarUpgrade pre post := by
   induction run with
   | nil => exact absurd late (Nat.not_le_of_lt early)
   | @snoc middle last before step ih =>
-    by_cases crossed : .izar ≤ middle.fork
+    by_cases crossed : .pq ≤ middle.fork
     · obtain ⟨pre, post, u, w, found, contained, rest⟩ := ih crossed
       exact ⟨pre, post, u, w, found, .earlier contained step, rest⟩
     cases step with
@@ -188,7 +188,7 @@ private theorem exists_izarUpgrade {x y : ForkedBeaconState preset}
 
 /-- An upgrade chain that ends before Izar keeps the exact dates. -/
 private theorem exactExitDates_of_links {s t : ForkedBeaconState preset} {i : Nat}
-    (links : UpgradeLinks config checks s t) (early : t.fork < .izar)
+    (links : UpgradeLinks config checks s t) (early : t.fork < .pq)
     (exact : ExactExitDates config i s.state) : ExactExitDates config i t.state := by
   induction links with
   | refl => exact exact
@@ -257,7 +257,7 @@ theorem Run.withdrawable_eq_exit_delay_or_upgrade {first last : ForkedBeaconStat
             else max old.withdrawableEpoch
               (config.IZAR_FORK_EPOCH + config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY) := by
   intro i v found unslashed
-  by_cases early : last.fork < .izar
+  by_cases early : last.fork < .pq
   · exact (run.withdrawable_eq_exit_delay_of_lt_pq genesis early i v found unslashed).imp_right
       .inl
   obtain ⟨pre, post, crossing⟩ := exists_izarUpgrade run
@@ -273,13 +273,13 @@ theorem Run.withdrawable_eq_exit_delay_or_upgrade {first last : ForkedBeaconStat
         v.withdrawableEpoch.toNat =
           v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat := by
     have held := rest.exactExitDates ((shared.snoc step).invariant genesis.invariant)
-      (show Fork.izar ≤ .pq by decide) exact v found
+      (show Fork.pq ≤ .pq by decide) exact v found
     by_cases far : v.exitEpoch = FAR_FUTURE_EPOCH
     · exact .inl ⟨far, held.1 far⟩
     · exact .inr (held.2 unslashed far)
   -- Just before the upgrade the dates are exact.
   have start : ExactExitDates config i pre := by
-    have before : u.fork < .izar := Nat.lt_of_le_of_lt links.fork_le (by dsimp only; decide)
+    have before : u.fork < .pq := Nat.lt_of_le_of_lt links.fork_le (by dsimp only; decide)
     have atSlot : ExactExitDates config i u.state := fun o read =>
       ⟨shared.withdrawable_far_of_exit_far genesis o (Array.mem_of_getElem? read),
         fun clean far => (shared.withdrawable_eq_exit_delay_of_lt_pq genesis before i o read

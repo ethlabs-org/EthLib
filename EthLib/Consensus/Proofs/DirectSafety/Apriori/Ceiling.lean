@@ -366,7 +366,7 @@ private theorem epoch_issuance_actual {r s w : ForkedBeaconState preset}
     -- The state `r` is at Electra or later.
     (electra : .pectra ≤ r.fork)
     -- The state `s` is before Izar.
-    (sEarly : s.fork < .izar)
+    (sEarly : s.fork < .pq)
     -- The slot from `s`, with the upgrades it reaches, gives `w`.
     (boundary : advanceSlotAcross config checks s = .ok w)
     -- The epoch of `s` is less than the epoch of `w`.
@@ -400,7 +400,7 @@ private theorem epoch_issuance_actual {r s w : ForkedBeaconState preset}
       -- The slot moves the epoch on by one.
       (getCurrentEpoch w.state).toNat = (getCurrentEpoch s.state).toNat + 1 := by
   have sElectra : .pectra ≤ s.fork := Nat.le_trans electra (fork_le_of_chainSteps inner.chainSteps)
-  have rEarly : r.fork < .izar :=
+  have rEarly : r.fork < .pq :=
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps inner.chainSteps) sEarly
   have altair : .altair ≤ s.fork := Nat.le_trans (by decide) sElectra
   obtain ⟨reads, creditBound⟩ := epoch_credits_data inner electra sEarly same high insideOk
@@ -430,7 +430,7 @@ private theorem epoch_issuance_actual {r s w : ForkedBeaconState preset}
   obtain ⟨activeKept, effectiveKept, passEpoch⟩ := pass_kept inner electra same run.cachedOk
     justified scored
   have totalSame := total_active_congr activeKept passEpoch effectiveKept
-    (Nat.lt_trans rEarly (by decide)) (Nat.lt_trans sEarly (by decide))
+    rEarly sEarly
   -- The stages before the rewards keep the registry of `s`.
   have registry := (pass_kept_of_effective inner (run_same_epoch_effective inner same) same
     run.cachedOk justified scored).2.2.2.1
@@ -444,14 +444,14 @@ private theorem epoch_issuance_actual {r s w : ForkedBeaconState preset}
         (rewardEvents.map (·.creditLimit)).sum = 0) := by
     rcases reads with reads | quiet
     · exact .inl reads
-    rcases replayRewards_credit_sum altair (Nat.lt_trans sEarly (by decide)) rewarded with
+    rcases replayRewards_credit_sum altair sEarly rewarded with
       ⟨_, zero⟩ | ⟨source, _, _, sourceOk, _⟩
     · exact .inr ⟨quiet.1, quiet.2.1, zero⟩
     by_cases scaled : preset.EFFECTIVE_BALANCE_INCREMENT.toNat *
         preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64
     · obtain ⟨_, _, total, _, -, -, passTotal, -⟩ := getFlagIndexDeltas_ok_iff.mp sourceOk
       -- Before PQ the share reads the active balance.
-      rw [flagRewardBalance_of_lt pass (Nat.lt_trans sEarly (by decide))] at passTotal
+      rw [flagRewardBalance_of_lt pass sEarly] at passTotal
       have totalOk : getTotalActiveBalance r.state = .ok total := totalSame.symm.trans passTotal
       have value := (getTotalBalance_ok_iff_stake.mp (getTotalActiveBalance_ok totalOk)).2.2
       have positive : 0 < total.toNat := by
@@ -474,11 +474,11 @@ private theorem epoch_issuance_actual {r s w : ForkedBeaconState preset}
       exact epochs
   obtain ⟨proposers, sync, _⟩ := creditBound total perIncrement totalOk per
   have passTotal : getTotalActiveBalance pass = .ok total := totalSame.trans totalOk
-  have flags := replayRewards_credits_le altair (Nat.lt_trans sEarly (by decide))
+  have flags := replayRewards_credits_le altair sEarly
     passIndexable rewarded passTotal
     per ceiling fun _ _ _ flagged weighed =>
       (participating_le_previous inner same electra run.cachedOk justified scored altair
-        (.of_lt (Nat.lt_trans rEarly (by decide)) _) flagged weighed).trans (max_le unit previousLe)
+        (.of_lt rEarly _) flagged weighed).trans (max_le unit previousLe)
   have bound := epoch_issuance_certificate aligned inc totalOk per unit previousLe currentLe
     (ratio total totalOk) flags proposers sync
   have rewardsLe := sourceCredits_le .rewards rewardEvents
@@ -494,7 +494,7 @@ theorem epoch_prefix_issuance_le {r s : ForkedBeaconState preset}
     -- The state `r` is at Electra or later.
     (electra : .pectra ≤ r.fork)
     -- The run ends before Izar.
-    (early : s.fork < .izar)
+    (early : s.fork < .pq)
     -- The run stays inside the epoch of `r`.
     (same : getCurrentEpoch s.state = getCurrentEpoch r.state)
     -- Every effective balance of `r` is a whole number of increments.
@@ -558,7 +558,7 @@ private theorem apriori_prefix_witness {g v y : ForkedBeaconState preset}
     -- The flag `gloas` makes the deposit cap cover the Gloas churn cap; unset, `y` is before Gloas.
     (gloas : Bool) (flag : gloas = false → y.fork < .glamsterdam)
     -- The state `y` is before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- The withdrawability delay is at least two epochs.
     (delay : 2 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- Each largest effective balance of the preset is a whole number of increments.
@@ -580,14 +580,14 @@ private theorem apriori_prefix_witness {g v y : ForkedBeaconState preset}
     -- Each run `head` from `v` to a state `u` meets the bound on its other credits below.
     (others : ∀ {u : ForkedBeaconState preset} (head : Run config checks v u),
       -- It applies when `u` is before Gloas unless `gloas` is set, at an epoch at most `high + 1`.
-      (gloas = false → u.fork < .glamsterdam) → u.fork < .izar →
+      (gloas = false → u.fork < .glamsterdam) → u.fork < .pq →
       (getCurrentEpoch u.state).toNat ≤ high + 1 →
         -- The funding credits of `head` other than rewards and sync sum to at most `allowance`.
         ∀ found, head.balanceEvents high = .ok found → (found.map otherCredit).sum ≤ allowance)
     -- Each state `u` of the branch from `v` to `y` meets the next condition.
     (ratio : ∀ {u : ForkedBeaconState preset}, Run config checks v u → Run config checks u y →
       -- The state `u` is before Gloas unless the flag is set.
-      (gloas = false → u.fork < .glamsterdam) → u.fork < .izar →
+      (gloas = false → u.fork < .glamsterdam) → u.fork < .pq →
       -- The epoch of `u` is less than the epoch of `y`.
       (getCurrentEpoch u.state).toNat < (getCurrentEpoch y.state).toNat → ∀ total,
         -- Then twice the ceiling of its epoch is at most three times its total active balance.
@@ -638,7 +638,7 @@ private theorem apriori_prefix_witness {g v y : ForkedBeaconState preset}
   -- Each head ends inside an epoch that started at `r`, with the facts above at `r`.
   have key : ∀ {u : ForkedBeaconState preset} (head : Run config checks v u),
       Run config checks u y →
-      (gloas = false → u.fork < .glamsterdam) → u.fork < .izar →
+      (gloas = false → u.fork < .glamsterdam) → u.fork < .pq →
       (getCurrentEpoch u.state).toNat ≤ high + 1 →
       (getCurrentEpoch u.state).toNat ≤ (getCurrentEpoch y.state).toNat →
       ∃ (r : ForkedBeaconState preset) (pre : Run config checks v r)
@@ -654,12 +654,12 @@ private theorem apriori_prefix_witness {g v y : ForkedBeaconState preset}
       intro _ _ vEarly _ _
       refine ⟨v, .nil, .nil, [], [], rfl, rfl, rfl, rfl, ?_, ?_, by simp [sourceCredits]⟩
       · have funded : currentStake v ≤ fundedStake v :=
-          activeEffective_le_funded v (.of_lt (Nat.lt_trans vEarly (by decide)) _) vIndexable
+          activeEffective_le_funded v (.of_lt vEarly _) vIndexable
             vUnique
         have zero : ceiling 0 ≤ ceiling (index v) := mono (Nat.zero_le _)
         omega
       · have previous : previousStake v ≤ fundedStake v + previousOnlyStake v :=
-          previousStake_le_start v (.of_lt (Nat.lt_trans vEarly (by decide)) _) vIndexable
+          previousStake_le_start v (.of_lt vEarly _) vIndexable
             vUnique
         have zero : ceiling 0 ≤ ceiling (index v) := mono (Nat.zero_le _)
         omega
@@ -668,7 +668,7 @@ private theorem apriori_prefix_witness {g v y : ForkedBeaconState preset}
       have uReach : Run config checks u y := (Run.nil.snoc step).append lReach
       have uFlag : gloas = false → u.fork < .glamsterdam := fun unset =>
         Nat.lt_of_le_of_lt step.chainStep.fork_le (lFlag unset)
-      have uEarly : u.fork < .izar := Nat.lt_of_le_of_lt step.chainStep.fork_le lEarly
+      have uEarly : u.fork < .pq := Nat.lt_of_le_of_lt step.chainStep.fork_le lEarly
       have uEpoch := (UInt64.le_iff_toNat_le.mp step.chainStep.currentEpoch_le).trans lEpoch
       obtain ⟨r, toR, inner, before, during, split, beforeOk, duringOk, same, current, previous,
         issuance⟩ := ih uReach uFlag uEarly uEpoch
@@ -691,7 +691,7 @@ private theorem apriori_prefix_witness {g v y : ForkedBeaconState preset}
       have uElectra : .pectra ≤ u.fork :=
         Nat.le_trans rElectra (fork_le_of_chainSteps inner.chainSteps)
       have rEpoch := congrArg UInt64.toNat same
-      have rIzar : r.fork < .izar :=
+      have rIzar : r.fork < .pq :=
         Nat.lt_of_le_of_lt (fork_le_of_chainSteps inner.chainSteps) uEarly
       have aligned := ((run_justified_separated (shared.append toR) genesis).1.aligned
         maxAligned fun izar => absurd izar (Nat.not_le_of_lt rIzar)).1
@@ -726,18 +726,18 @@ private theorem apriori_prefix_witness {g v y : ForkedBeaconState preset}
         rw [List.map_append, List.sum_append]
       have bound := total (index r + 1)
       -- Both ends are before Gloas, so neither PQ premise applies.
-      have lPq : ¬ Fork.izar ≤ _ := Nat.not_le_of_lt lEarly
-      have uPq : ¬ Fork.izar ≤ _ := Nat.not_le_of_lt uEarly
+      have lPq : ¬ Fork.pq ≤ _ := Nat.not_le_of_lt lEarly
+      have uPq : ¬ Fork.pq ≤ _ := Nat.not_le_of_lt uEarly
       have funded := funding_le_ceiling shared toNext genesis gloas lFlag
-        (.inl (Nat.lt_trans lEarly (by decide))) delay
+        (.inl lEarly) delay
         (absurd · lPq) high
         lEpoch _ nextOk (start := start) (by omega)
       have uFunded := funding_le_ceiling shared (toR.append inner) genesis gloas uFlag
-        (.inl (Nat.lt_trans uEarly (by decide))) delay (absurd · uPq) high uEpoch _ middleOk
+        (.inl uEarly) delay (absurd · uPq) high uEpoch _ middleOk
         (start := start) (by omega)
       have previousNext := previousStake_le_ceiling (shared.append (toR.append inner)) genesis
         boundary crossing uElectra gloas lFlag lEarly delay addedOk
-      have currentNext := activeEffective_le_funded u' (.of_lt (Nat.lt_trans lEarly (by decide)) _)
+      have currentNext := activeEffective_le_funded u' (.of_lt lEarly _)
         (run_justified_separated (shared.append toNext) genesis).1.registryIndexable
         ((shared.append toNext).pubkeysDistinct genesis lEarly)
       have epochNext : (getCurrentEpoch u'.state).toNat - (getCurrentEpoch v.state).toNat =
@@ -837,7 +837,7 @@ theorem activeStake_prefix_witnessOn {g x y : ForkedBeaconState preset}
     -- The flag `gloas` makes the deposit cap cover the Gloas churn cap; unset, `y` is before Gloas.
     (gloas : Bool) (flag : gloas = false → y.fork < .glamsterdam)
     -- The state `y` is before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- The epoch of `y` is at most `high + 1`.
     (high : Nat) (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
     -- The guard of the branch, read at `x` with the flag `gloas`, holds through `high + 1`.
@@ -849,7 +849,7 @@ theorem activeStake_prefix_witnessOn {g x y : ForkedBeaconState preset}
     -- The credits other than rewards and sync credits fit the whistleblower allowance `Omega`.
     (others : ∀ {u : ForkedBeaconState preset} (head : Run config checks x u),
       -- It applies when `u` is before Gloas unless `gloas` is set, at an epoch at most `high + 1`.
-      (gloas = false → u.fork < .glamsterdam) → u.fork < .izar →
+      (gloas = false → u.fork < .glamsterdam) → u.fork < .pq →
       (getCurrentEpoch u.state).toNat ≤ high + 1 →
         -- The funding credits of `head` other than rewards and sync credits sum to at most `Omega`.
         ∀ found, head.balanceEvents high = .ok found → (found.map otherCredit).sum ≤
@@ -860,7 +860,7 @@ theorem activeStake_prefix_witnessOn {g x y : ForkedBeaconState preset}
     -- Each earlier state from `x` to `y` has a total active balance at least the floor `T_minus`.
     (floor : ∀ {u : ForkedBeaconState preset}, Run config checks x u → Run config checks u y →
       -- The state `u` is before Gloas unless `gloas` is set.
-      (gloas = false → u.fork < .glamsterdam) → u.fork < .izar →
+      (gloas = false → u.fork < .glamsterdam) → u.fork < .pq →
       -- The epoch of `u` is less than the epoch of `y`.
       (getCurrentEpoch u.state).toNat < (getCurrentEpoch y.state).toNat → ∀ total,
         -- Then `T_minus` at the epoch of `u` is at most its total active balance.
@@ -927,7 +927,7 @@ theorem activeStake_prefix_witness {g x y : ForkedBeaconState preset}
     -- The flag `gloas` makes the deposit cap cover the Gloas churn cap; unset, `y` is before Gloas.
     (gloas : Bool) (flag : gloas = false → y.fork < .glamsterdam)
     -- The state `y` is before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- The epoch of `y` is at most `high + 1`.
     (high : Nat) (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
     -- The guard of the branch, read at `x` with the flag `gloas`, holds through `high + 1`.
@@ -939,7 +939,7 @@ theorem activeStake_prefix_witness {g x y : ForkedBeaconState preset}
     -- The credits other than rewards and sync credits fit the whistleblower allowance `Omega`.
     (others : ∀ {u : ForkedBeaconState preset} (head : Run config checks x u),
       -- It applies when `u` is before Gloas unless `gloas` is set, at an epoch at most `high + 1`.
-      (gloas = false → u.fork < .glamsterdam) → u.fork < .izar →
+      (gloas = false → u.fork < .glamsterdam) → u.fork < .pq →
       (getCurrentEpoch u.state).toNat ≤ high + 1 →
         -- The funding credits of `head` other than rewards and sync credits sum to at most `Omega`.
         ∀ found, head.balanceEvents high = .ok found → (found.map otherCredit).sum ≤
@@ -950,7 +950,7 @@ theorem activeStake_prefix_witness {g x y : ForkedBeaconState preset}
     -- The floor `T_minus` is at most the total active balance at each earlier state from `x`.
     (floor : ∀ {u : ForkedBeaconState preset}, Run config checks x u →
       -- The state `u` is before Gloas unless `gloas` is set.
-      (gloas = false → u.fork < .glamsterdam) → u.fork < .izar →
+      (gloas = false → u.fork < .glamsterdam) → u.fork < .pq →
       -- The epoch of `u` is less than the epoch of `y`.
       (getCurrentEpoch u.state).toNat < (getCurrentEpoch y.state).toNat → ∀ total,
         -- Then `T_minus` at the epoch of `u` is at most its total active balance.
@@ -993,7 +993,7 @@ theorem activeStake_le_ceilingOn {g x y : ForkedBeaconState preset}
     -- Without the Gloas flag, the branch ends before Gloas.
     (gloas : Bool) (flag : gloas = false → y.fork < .glamsterdam)
     -- The state `y` is before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- The branch ends at an epoch of at most `high + 1`.
     (high : Nat) (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
     -- The guard of the branch holds, read at `x`.
@@ -1004,7 +1004,7 @@ theorem activeStake_le_ceilingOn {g x y : ForkedBeaconState preset}
     (unit : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ stakeCeilingAtWith config gloas x high 0)
     -- The credits other than rewards and sync credits fit the whistleblower allowance `Omega`.
     (others : ∀ {u : ForkedBeaconState preset} (head : Run config checks x u),
-      (gloas = false → u.fork < .glamsterdam) → u.fork < .izar →
+      (gloas = false → u.fork < .glamsterdam) → u.fork < .pq →
       (getCurrentEpoch u.state).toNat ≤ high + 1 →
         ∀ found, head.balanceEvents high = .ok found → (found.map otherCredit).sum ≤
           whistleblowerAllowanceWith preset config gloas (referenceCount x)
@@ -1013,7 +1013,7 @@ theorem activeStake_le_ceilingOn {g x y : ForkedBeaconState preset}
             (driftHorizon x high) (preElectraEpochs config x high))
     -- The floor `T_minus` bounds the total active balance below, read at earlier branch states.
     (floor : ∀ {u : ForkedBeaconState preset}, Run config checks x u → Run config checks u y →
-      (gloas = false → u.fork < .glamsterdam) → u.fork < .izar →
+      (gloas = false → u.fork < .glamsterdam) → u.fork < .pq →
       (getCurrentEpoch u.state).toNat < (getCurrentEpoch y.state).toNat → ∀ total,
         getTotalActiveBalance u.state = .ok total →
         stakeFloorAtWith config gloas x high
@@ -1033,7 +1033,7 @@ theorem activeStake_le_ceilingOn {g x y : ForkedBeaconState preset}
       guard maxAligned unit others floor
   have rElectra : .pectra ≤ r.fork := Nat.le_trans electra (fork_le_of_chainSteps pre.chainSteps)
   have rBefore : r.fork < .pq :=
-    Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps inner.chainSteps) early) (by decide)
+    (Nat.lt_of_le_of_lt (fork_le_of_chainSteps inner.chainSteps) early)
   simpa only [same] using
     activeStake_same_epoch inner rElectra same (.of_lt rBefore _) current previous
 
@@ -1050,7 +1050,7 @@ theorem activeStake_le_ceiling {g x y : ForkedBeaconState preset}
     -- Without the Gloas flag, the branch ends before Gloas.
     (gloas : Bool) (flag : gloas = false → y.fork < .glamsterdam)
     -- The state `y` is before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- The branch ends at an epoch of at most `high + 1`.
     (high : Nat) (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
     -- The guard of the branch holds, read at `x`.
@@ -1061,7 +1061,7 @@ theorem activeStake_le_ceiling {g x y : ForkedBeaconState preset}
     (unit : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ stakeCeilingAtWith config gloas x high 0)
     -- The credits other than rewards and sync credits fit the whistleblower allowance `Omega`.
     (others : ∀ {u : ForkedBeaconState preset} (head : Run config checks x u),
-      (gloas = false → u.fork < .glamsterdam) → u.fork < .izar →
+      (gloas = false → u.fork < .glamsterdam) → u.fork < .pq →
       (getCurrentEpoch u.state).toNat ≤ high + 1 →
         ∀ found, head.balanceEvents high = .ok found → (found.map otherCredit).sum ≤
           whistleblowerAllowanceWith preset config gloas (referenceCount x)
@@ -1070,7 +1070,7 @@ theorem activeStake_le_ceiling {g x y : ForkedBeaconState preset}
             (driftHorizon x high) (preElectraEpochs config x high))
     -- The floor `T_minus` bounds the total active balance below, at each earlier epoch.
     (floor : ∀ {u : ForkedBeaconState preset}, Run config checks x u →
-      (gloas = false → u.fork < .glamsterdam) → u.fork < .izar →
+      (gloas = false → u.fork < .glamsterdam) → u.fork < .pq →
       (getCurrentEpoch u.state).toNat < (getCurrentEpoch y.state).toNat → ∀ total,
         getTotalActiveBalance u.state = .ok total →
         stakeFloorAtWith config gloas x high
@@ -1095,7 +1095,7 @@ private theorem unassigned_resources_eq_pre {g x : ForkedBeaconState preset}
     -- The state `g` is a genesis state built from deposits.
     (genesis : Genesis (config := config) (checks := checks) g)
     -- The current epoch of `x` is before the sentinel `FAR_FUTURE_EPOCH`.
-    (finite : getCurrentEpoch x.state < FAR_FUTURE_EPOCH) (beforeIzar : x.fork < .izar) :
+    (finite : getCurrentEpoch x.state < FAR_FUTURE_EPOCH) (beforeIzar : x.fork < .pq) :
     -- Each validator with no activation epoch adds its effective or capped balance, the larger.
     (∑ i ∈ Finset.range x.state.validators.data.size,
       if (x.state.validators.data[i]?.map (·.activationEpoch)).getD FAR_FUTURE_EPOCH =
@@ -1158,7 +1158,7 @@ private theorem unassigned_assignment_budget {g x u : ForkedBeaconState preset}
     -- Without the Gloas flag, `u` is before Gloas.
     (gloas : Bool) (flag : gloas = false → u.fork < .glamsterdam)
     -- The state `u` is before Izar.
-    (early : u.fork < .izar)
+    (early : u.fork < .pq)
     -- The current epoch of `x` is before the sentinel `FAR_FUTURE_EPOCH`.
     (finite : getCurrentEpoch x.state < FAR_FUTURE_EPOCH) :
     -- Take the largest effective balance times the keys assigned at `u` but not at `x`.
@@ -1200,7 +1200,7 @@ private theorem unassigned_assignment_count {g x u : ForkedBeaconState preset}
     -- Without the Gloas flag, `u` is before Gloas.
     (gloas : Bool) (flag : gloas = false → u.fork < .glamsterdam)
     -- The state `u` is before Izar.
-    (early : u.fork < .izar)
+    (early : u.fork < .pq)
     -- The current epoch of `x` is before the sentinel `FAR_FUTURE_EPOCH`.
     (finite : getCurrentEpoch x.state < FAR_FUTURE_EPOCH)
     -- The largest effective balance before Electra is positive.
@@ -1238,7 +1238,7 @@ theorem windowAssignments_le_budget {g x u : ForkedBeaconState preset}
     -- Set when the window reaches Gloas, the flag makes the deposit cap cover its activation cap.
     (gloas : Bool) (flag : gloas = false → u.fork < .glamsterdam)
     -- The state `u` is before Izar.
-    (early : u.fork < .izar)
+    (early : u.fork < .pq)
     -- The current epoch of `x` is before the sentinel `FAR_FUTURE_EPOCH`.
     (finite : getCurrentEpoch x.state < FAR_FUTURE_EPOCH)
     -- The largest effective balance before Electra is positive.
@@ -1254,9 +1254,9 @@ theorem windowAssignments_le_budget {g x u : ForkedBeaconState preset}
           depositCapFor config gloas *
             ((getCurrentEpoch u.state).toNat - (getCurrentEpoch x.state).toNat + 1)) /
           preset.MAX_EFFECTIVE_BALANCE.toNat := by
-  have xIzar : x.fork < .izar :=
+  have xIzar : x.fork < .pq :=
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps head.chainSteps) early
-  have xEarly : x.fork < .pq := Nat.lt_trans xIzar (by decide)
+  have xEarly : x.fork < .pq := xIzar
   have inside : ∀ i ∈ getActiveValidatorIndices x.state (getCurrentEpoch x.state),
       i.toNat < x.state.validators.data.size := fun i member => by
     obtain ⟨_, found, _⟩ := (mem_getActiveValidatorIndices_of_indexable
@@ -1286,7 +1286,7 @@ private theorem newly_slashed_initial_classification {g x y : ForkedBeaconState 
     -- The effective-balance caps of the preset are in order.
     (caps : CapOrder preset)
     -- The state `y` is before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- Position `i` of `y` holds the validator `w`.
     (i : Nat) (w : Validator) (after : y.state.validators.data[i]? = some w)
     -- The key is not slashed at `x`, or absent there.
@@ -1354,7 +1354,7 @@ theorem newly_slashed_count_le {g x y : ForkedBeaconState preset}
     -- The effective-balance caps of the preset are in order.
     (caps : CapOrder preset)
     -- The state `y` is before Izar.
-    (early : y.fork < .izar) :
+    (early : y.fork < .pq) :
     -- Count the keys slashed at `y` that are not slashed at `x`, or absent there.
     ((Finset.range y.state.validators.data.size).filter fun i =>
       !(x.state.validators.data[i]?.map (·.slashed)).getD false &&
@@ -2063,7 +2063,7 @@ theorem FloorTrace.excess {x y : ForkedBeaconState preset}
     -- The effective-balance caps of the preset are in order.
     (caps : CapOrder preset)
     -- The state `x` is before Izar.
-    (early : x.fork < .izar)
+    (early : x.fork < .pq)
     -- The invariant holds at `x`.
     (holds : Invariant x.state)
     -- The step records `events`.
@@ -2105,7 +2105,7 @@ theorem withdrawal_site_floor {x y : ForkedBeaconState preset}
     -- The effective-balance caps of the preset are in order.
     (caps : CapOrder preset)
     -- The step ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- From Gloas the registry holds at most `2 ^ 40` validators, so that none names a builder.
     (small : .glamsterdam ≤ y.fork → y.state.validators.data.size ≤ 2 ^ 40)
     -- The invariant holds at `x`.
@@ -2145,7 +2145,7 @@ theorem withdrawal_site_floor {x y : ForkedBeaconState preset}
     obtain ⟨_, _, same⟩ := processBlockHeader_eq computed
     rw [same]
     exact ⟨rfl, rfl⟩
-  have xEarly : x.fork < .izar := Nat.lt_of_le_of_lt step.chainStep.fork_le early
+  have xEarly : x.fork < .pq := Nat.lt_of_le_of_lt step.chainStep.fork_le early
   -- From Gloas the payload of the parent runs first; it raises no cap.
   have parentCap {a b : BeaconState preset x.fork} {gloas : .glamsterdam ≤ x.fork}
       (computed : processParentExecutionPayload config checks a gloas block.body = .ok b) :
@@ -2259,7 +2259,7 @@ private theorem FloorTrace.withdrawal_site {x y : ForkedBeaconState preset}
     -- The effective-balance caps of the preset are in order.
     (caps : CapOrder preset)
     -- The step ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- From Gloas the registry of `y` holds at most `2 ^ 40` validators.
     (small : .glamsterdam ≤ y.fork → y.state.validators.data.size ≤ 2 ^ 40)
     -- The invariant holds at `x`.
@@ -2305,7 +2305,7 @@ theorem FloorTrace.event_any_fork {x y : ForkedBeaconState preset}
     -- The effective-balance caps of the preset are in order.
     (caps : CapOrder preset)
     -- The step ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- From Gloas `y` holds at most `2 ^ 40` validators, as EIP-6110 deposits number below `2 ^ 32`.
     (small : .glamsterdam ≤ y.fork → y.state.validators.data.size ≤ 2 ^ 40)
     -- The invariant holds at `x`.
@@ -2455,7 +2455,7 @@ private theorem FloorTrace.step_events_general {x y : ForkedBeaconState preset}
     -- The effective-balance caps of the preset are in order.
     (caps : CapOrder preset)
     -- The step ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- From Gloas the registry of `y` holds at most `2 ^ 40` validators.
     (small : .glamsterdam ≤ y.fork → y.state.validators.data.size ≤ 2 ^ 40)
     -- The invariant holds at `x`.
@@ -2538,7 +2538,7 @@ theorem FloorTrace.step_events {x y : ForkedBeaconState preset}
     -- The effective-balance caps of the preset are in order.
     (caps : CapOrder preset)
     -- The step ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- From Gloas `y` holds at most `2 ^ 40` validators, as EIP-6110 deposits number below `2 ^ 32`.
     (small : .glamsterdam ≤ y.fork → y.state.validators.data.size ≤ 2 ^ 40)
     -- The invariant holds at `x`.
@@ -2609,7 +2609,7 @@ private theorem FloorTrace.block_slashing {fork : Fork} {s t : BeaconState prese
     -- The signed block applies to `s` and gives `t`.
     {ok : applySignedBlock config checks engine s signed true = .ok t}
     -- The fork is before Izar.
-    (early : fork < .izar)
+    (early : fork < .pq)
     -- The invariant holds at `s`.
     (holds : Invariant s)
     {events : List (BalanceEvent preset)}
@@ -2701,7 +2701,7 @@ private theorem FloorTrace.block_event {fork : Fork} {s t : BeaconState preset f
     -- The signed block applies to `s` and gives `t`.
     {ok : applySignedBlock config checks engine s signed true = .ok t}
     -- The fork is before Izar.
-    (early : fork < .izar)
+    (early : fork < .pq)
     -- The invariant holds at `s`.
     (holds : Invariant s)
     -- The effective-balance caps of the preset are in order.
@@ -2762,7 +2762,7 @@ private theorem FloorTrace.block_step {fork : Fork} {s t : BeaconState preset fo
     -- The signed block applies to `s` and gives `t`.
     {ok : applySignedBlock config checks engine s signed true = .ok t}
     -- The fork is before Izar.
-    (early : fork < .izar)
+    (early : fork < .pq)
     -- From Gloas the registry of `t` holds at most `2 ^ 40` validators.
     (small : .glamsterdam ≤ fork → t.validators.data.size ≤ 2 ^ 40)
     -- The invariant holds at `s`.
@@ -2856,7 +2856,7 @@ private theorem FloorTrace.block_step {fork : Fork} {s t : BeaconState preset fo
       dsimp only at bound
       rcases bound with ⟨before, after⟩ | pq
       · exact Nat.not_le_of_lt before after
-      · exact Nat.not_le_of_lt (Nat.lt_trans early (by decide)) pq)
+      · exact Nat.not_le_of_lt early pq)
     (List.Sublist.refl events) chain begins budget capped
     (fun e member source c prior balance kept first =>
       prior.block_event early holds caps replayed e member source i v initial balance first
@@ -2913,7 +2913,7 @@ private theorem FloorTrace.slot_transport {g x y : ForkedBeaconState preset}
     -- The upgrades then lead to `y`.
     (upgrades : processUpgrades config checks ⟨x.fork, advanced⟩ = .ok y)
     -- The slot ends before Izar.
-    (early : x.fork < .pq) (endIzar : y.fork < .izar)
+    (early : x.fork < .pq) (endIzar : y.fork < .pq)
     -- At `x` position `i` holds `v`.
     (i : Nat) (v w : Validator) (initial : x.state.validators.data[i]? = some v)
     -- At `y` it holds `w`.
@@ -2942,7 +2942,7 @@ private theorem FloorTrace.slot_transport {g x y : ForkedBeaconState preset}
       -- That mark is the larger of that of `b` and the effective balance at `y`.
       last.high = max b.high (effectiveAt y i) := by
   obtain ⟨u, found, life⟩ := (registryLifecycle_advanceSlot early advanceOk).validators i v initial
-  have endEarly : y.fork < .pq := Nat.lt_trans endIzar (by decide)
+  have endEarly : y.fork < .pq := endIzar
   have kept : effectiveAt y i = effectiveAt ⟨x.fork, advanced⟩ i := by
     rcases route with (activated | electra) | fixed
     · -- The slot ends before PQ, so no upgrade to PQ runs.
@@ -2987,7 +2987,7 @@ private theorem FloorTrace.slot_step {g x m y : ForkedBeaconState preset}
     -- From Gloas the registry of `y` holds at most `2 ^ 40` validators.
     (small : .glamsterdam ≤ y.fork → y.state.validators.data.size ≤ 2 ^ 40)
     -- The branch ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- The withdrawability delay of the config is positive.
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- The slot records `events`.
@@ -3106,7 +3106,7 @@ private theorem FloorTrace.slot_step {g x m y : ForkedBeaconState preset}
       exact (finish _ found).trans (ends _ found i.toNat)
   obtain ⟨last, done, atLast, lastDebt, flag, effective, cap, lastHigh⟩ := folded.slot_transport
     (shared.append pre) genesis ok caps advanceOk upgrades
-    (Nat.lt_trans (Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le early) (by decide))
+    (Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le early)
     early i.toNat u w middle final
       route atBefore (by simpa only [kept] using effective)
       (by simpa only [kept] using capped)
@@ -3138,7 +3138,7 @@ theorem FloorTrace.step_general_of_route {g x m y : ForkedBeaconState preset}
     -- From Gloas `y` holds at most `2 ^ 40` validators, as EIP-6110 deposits number below `2 ^ 32`.
     (small : .glamsterdam ≤ y.fork → y.state.validators.data.size ≤ 2 ^ 40)
     -- The branch ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- The withdrawability delay of the config is positive.
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- The step records `events`.
@@ -3238,7 +3238,7 @@ theorem FloorTrace.step_general_of_route {g x m y : ForkedBeaconState preset}
       i.toNat u middle
     have same := Option.some.inj (located.symm.trans final)
     subst z
-    have pqEarly : fork < .pq := Nat.lt_trans early (by decide)
+    have pqEarly : fork < .pq := early
     dsimp only at mono
     rw [capBoundAt_of_lt_izar early,
       capBoundAt_of_lt_izar early] at mono
@@ -3295,7 +3295,7 @@ private theorem FloorTrace.step_general {g x m y : ForkedBeaconState preset}
     -- From Gloas the registry of `y` holds at most `2 ^ 40` validators.
     (small : .glamsterdam ≤ y.fork → y.state.validators.data.size ≤ 2 ^ 40)
     -- The branch ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- The withdrawability delay of the config is positive.
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- The step records `events`.
@@ -3391,7 +3391,7 @@ theorem FloorTrace.step {g x m y : ForkedBeaconState preset}
     -- From Gloas `y` holds at most `2 ^ 40` validators, as EIP-6110 deposits number below `2 ^ 32`.
     (small : .glamsterdam ≤ y.fork → y.state.validators.data.size ≤ 2 ^ 40)
     -- The branch ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- The withdrawability delay of the config is positive.
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- The step records `events`.

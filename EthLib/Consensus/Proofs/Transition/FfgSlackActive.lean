@@ -310,7 +310,7 @@ theorem izarSide_of_onSchedule (ordered : config.ForkEpochsOrdered)
         obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
         rw [(frame_processBlock blockRun.processedOk).slot]
         exact ih
-  by_cases izar : .izar ≤ forked.fork
+  by_cases izar : .pq ≤ forked.fork
   · exact .inr (.inr izar)
   · refine .inl (UInt64.not_le.mp fun late => izar ?_)
     unfold OnForkSchedule at scheduled
@@ -403,7 +403,7 @@ theorem slackJustifiedCheckpoints_activeSetAt_of_chainSteps
     -- From PQ the last state no longer reads the attesting sets of old epochs.
     --
     -- The upgrade to Izar lowers exits, which changes the active sets of later epochs.
-    (beforePq : last.fork < .izar)
+    (beforePq : last.fork < .pq)
     -- Each step on any run from genesis to the last state must meet the bounds on stake and blocks.
     (meets : ∀ forked after,
       Relation.ReflTransGen (ChainStep config checks) ⟨fork, state⟩ forked →
@@ -435,7 +435,7 @@ theorem slackJustifiedCheckpoints_activeSetAt_of_chainSteps
   --
   -- Each step then asks only the stake, the order of the blocks and the preset.
   slackJustifiedCheckpoints_of_chainSteps positive window apart computed steps
-    (SlackStepHypotheses.of_activeSetAt_of_chainSteps (Nat.lt_trans beforePq (by decide))
+    (SlackStepHypotheses.of_activeSetAt_of_chainSteps beforePq
       (.inl beforePq) meets)
 
 /-- Along a run of steps of a chain from genesis, both justified checkpoints are slack-justified. -/
@@ -458,7 +458,7 @@ theorem slackJustifiedCheckpoints_chainRoot_of_chainSteps
     -- Steps of the chain take the genesis state to `last`.
     (steps : Relation.ReflTransGen (ChainStep config checks) ⟨fork, state⟩ last)
     -- The run ends before Izar, as above.
-    (beforePq : last.fork < .izar)
+    (beforePq : last.fork < .pq)
     -- Each step on any run between genesis and the last state must meet the bound on the stake.
     (large : ∀ forked after,
       Relation.ReflTransGen (ChainStep config checks) ⟨fork, state⟩ forked →
@@ -914,7 +914,7 @@ theorem JustifyingSetsAgreeOnAt.of_ne_upgrade {block : Root → β}
     (away : e + 1 ≠ config.IZAR_FORK_EPOCH.toNat) : JustifyingSetsAgreeOnAt block tail e := by
   -- A state of the run is at Izar or later exactly from the Izar fork epoch.
   have izarOf : ∀ {u v} (step : Step config checks u v), tail.Contains step →
-      (.izar ≤ u.fork ↔ config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch u.state).toNat) := by
+      (.pq ≤ u.fork ↔ config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch u.state).toNat) := by
     intro u v step member
     obtain ⟨pre, -, -⟩ := tail.contains_split step member
     have on : u.fork = config.consensusForkAtEpoch (getCurrentEpoch u.state) :=
@@ -1510,7 +1510,7 @@ theorem JustifyingSetsCoverOn.of_genesis {block : Root → β} {fork : Fork}
     have below : ∀ f : Fork, ¬ .pq ≤ f → f < .pq := fun _ late => Nat.lt_of_not_le late
     -- A state of the run is at Izar or later exactly from the Izar fork epoch.
     have izarOf : ∀ {u v} (step : Step config checks u v), tail.Contains step →
-        (.izar ≤ u.fork ↔ config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch u.state).toNat) := by
+        (.pq ≤ u.fork ↔ config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch u.state).toNat) := by
       intro u v step member
       obtain ⟨pre, -, -⟩ := tail.contains_split step member
       have onU : u.fork = config.consensusForkAtEpoch (getCurrentEpoch u.state) :=

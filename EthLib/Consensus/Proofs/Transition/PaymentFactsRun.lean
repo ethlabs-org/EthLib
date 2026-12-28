@@ -53,7 +53,7 @@ private theorem upgradeNext_builders_size {pre : ForkedBeaconState preset}
     obtain ⟨_, -, builders, -, -⟩ := buildersAndPayments_ok paid
     rw [builders, Array.size_map]
   -- No upgrade starts at Izar's own tag or after the complete Izar state.
-  case izar | pq =>
+  case pq =>
     simp only [upgradeNext] at computed
     cases computed
   all_goals

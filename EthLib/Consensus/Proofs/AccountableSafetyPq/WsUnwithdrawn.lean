@@ -98,7 +98,8 @@ theorem accountable_unwithdrawn_share {g x a b : ForkedBeaconState preset}
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
     (possessed : shared.RegistrationsPossessed)
     (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
@@ -489,7 +490,8 @@ It needs no collision among the legacy keys of the shared run, and `E` below the
 theorem exitedAccountable_le {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (delays : config.UpgradeDelayFits)
@@ -616,7 +618,8 @@ theorem accountable_unwithdrawn_share_exited {g x a b : ForkedBeaconState preset
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
     (possessed : shared.RegistrationsPossessed)
     (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)

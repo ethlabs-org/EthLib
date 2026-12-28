@@ -51,7 +51,7 @@ structure ValidAttestation (config : Config) (checks : SignatureChecks)
 
   Before Izar one aggregate signature covers them, and from PQ each has its own signature. -/
   signed : ∃ attesters, getAttestingIndices state attestation = .ok attesters ∧ attesters ≠ [] ∧
-    (∀ before : fork < .izar, BlsAggregateSigned config checks state
+    (∀ before : fork < .pq, BlsAggregateSigned config checks state
       (attesters.filterMap fun index =>
         (state.validators.data[index.toNat]?).map (·.pubkey)).toArray
       DOMAIN_BEACON_ATTESTER (some attestation.data.target.epoch) attestation.data
@@ -88,7 +88,7 @@ structure AttestationRoom (budget scoreBound scale signers : Nat)
   /-- The balances are within the budget. -/
   holds : WithinBudget budget scoreBound state
   /-- From Izar each stored maximum is at most the largest one. -/
-  storedBound : .izar ≤ fork → ∀ v ∈ state.validators.data,
+  storedBound : .pq ≤ fork → ∀ v ∈ state.validators.data,
     v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR
   /-- The members of the attesting sets are in the registry. -/
   inRange : AttestingSetsInRange state

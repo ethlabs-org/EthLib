@@ -155,7 +155,8 @@ theorem PtcDrawsEnd.of_eq {fork' : Fork}
     {state : BeaconState preset fork} {other : BeaconState preset fork'} {epoch : Epoch}
     (validators : other.validators.data = state.validators.data)
     (mixes : other.randaoMixes.elements = state.randaoMixes.elements)
-    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (izar : .izar ≤ fork' ↔ .izar ≤ fork)
+    -- Both forks use the same attestation format across the Electra and Izar changes.
+    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (izar : .pq ≤ fork' ↔ .pq ≤ fork)
     (pq : .pq ≤ fork' ↔ .pq ≤ fork)
     (ends : PtcDrawsEnd state epoch)
     (records : ∀ (late : .pq ≤ fork) (late' : .pq ≤ fork'),
@@ -177,7 +178,8 @@ theorem PtcDrawable.of_eq {fork' : Fork}
     {state : BeaconState preset fork} {other : BeaconState preset fork'} {epoch : Epoch}
     (validators : other.validators.data = state.validators.data)
     (mixes : other.randaoMixes.elements = state.randaoMixes.elements)
-    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (izar : .izar ≤ fork' ↔ .izar ≤ fork)
+    -- Both forks use the same attestation format across the Electra and Izar changes.
+    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (izar : .pq ≤ fork' ↔ .pq ≤ fork)
     (pq : .pq ≤ fork' ↔ .pq ≤ fork)
     (drawable : PtcDrawable state epoch)
     (records : ∀ (late : .pq ≤ fork) (late' : .pq ≤ fork'),

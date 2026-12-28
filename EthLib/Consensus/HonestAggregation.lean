@@ -130,7 +130,7 @@ A validator does not broadcast an aggregate without a signature.
 It fails on an empty list, and on a signature that does not decode.
 
 Only before Izar, since an Izar attestation has no signature and XMSS ones do not aggregate. -/
-def getAggregateSignature (before : fork < .izar) (attestations : List (Attestation preset fork)) :
+def getAggregateSignature (before : fork < .pq) (attestations : List (Attestation preset fork)) :
     Except BlsError (Option BLSSignature) :=
   -- The aggregate of their signatures, in order, or none at the point at infinity.
   blsAggregateSignatures (attestations.map (·.signature.bls before)).toArray
@@ -208,7 +208,7 @@ def constructAggregate (state : BeaconState preset fork) (before : fork < .pectr
       -- The signature is the aggregate of the signatures of `A`, in order.
       --
       -- At the point at infinity there is no aggregate.
-      have beforeIzar : fork < .izar := Nat.lt_trans before (by decide)
+      have beforeIzar : fork < .pq := Nat.lt_trans before (by decide)
       let some signature ← (getAggregateSignature beforeIzar (first :: rest)).mapError .bls
         | throw .aggregateAtInfinity
       return {
@@ -233,7 +233,7 @@ It fails when the aggregate signature is the point at infinity.
 
 Only before Izar, since an Izar attestation has no signature and XMSS ones do not aggregate. -/
 def constructAggregateOfSingleAttestations (state : BeaconState preset fork)
-    (before : fork < .izar)
+    (before : fork < .pq)
     (data : AttestationData) (committeeIndex : CommitteeIndex)
     (singles : List SingleAttestation) : Except ValidatorDutyError (Attestation preset fork) := do
   -- The committee index `i` is below `MAX_COMMITTEES_PER_SLOT`.

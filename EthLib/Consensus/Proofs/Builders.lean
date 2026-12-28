@@ -367,9 +367,9 @@ theorem getBuilder_initiateBuilderExit {config : Config} {state after : BeaconSt
 /-- From Izar, removing a PQ registration of a builder leaves the state unchanged.
 
 The state has no registrations from Izar. -/
-theorem removeBuilderPqRegistration_of_pq (izar : .izar ≤ fork) (state : BeaconState preset fork)
+theorem removeBuilderPqRegistration_of_pq (izar : .pq ≤ fork) (state : BeaconState preset fork)
     (pubkey : Cryptography.Bls.BLSPubkey) : removeBuilderPqRegistration state pubkey = state := by
-  -- No proof of `fork < .izar` exists, so the two registration fields agree.
+  -- No proof of `fork < .pq` exists, so the two registration fields agree.
   have none : (fun heze => (⟨swapRemoveRegistration (state.builderPqRegistrations heze).data
       (·.builderPubkey == pubkey)⟩ : BuilderPQRegistrations)) = state.builderPqRegistrations :=
     funext fun heze => absurd izar (Nat.not_le_of_lt heze.2)

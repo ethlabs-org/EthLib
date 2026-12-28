@@ -378,7 +378,7 @@ structure ValidBlock (config : Config) (checks : SignatureChecks)
   payloadVotes : ∀ attestation ∈ block.body.payloadVotes,
     ValidPayloadAttestation config checks state gloas block.parentRoot attestation
   /-- Before Izar the sync aggregate is valid. -/
-  sync : ∀ during : .altair ≤ fork ∧ fork < .izar,
+  sync : ∀ during : .altair ≤ fork ∧ fork < .pq,
     ValidSyncAggregate config checks state during (block.body.syncAggregate during)
 
 /-- What the checked arithmetic of a block needs of the state, beyond the block. -/
@@ -400,12 +400,12 @@ structure BlockRoom (config : Config) (checks : SignatureChecks)
       block.body.attesterSlashings.data.size first →
     AttestationRoom budget scoreBound scale (attesterCap preset fork) first
   /-- Before Izar the members of the payload timeliness committees are in the registry. -/
-  committees : fork < .izar → PtcMembersInside state
+  committees : fork < .pq → PtcMembersInside state
   /-- Before Izar the rewards of the sync aggregate have room. -/
-  sync : ∀ during : .altair ≤ fork ∧ fork < .izar,
+  sync : ∀ during : .altair ≤ fork ∧ fork < .pq,
     SyncAggregateRoom budget scoreBound state during
   /-- Before Izar they fit above the rewards of the attestations. -/
-  rewards : fork < .izar → budget + attesterCap preset fork *
+  rewards : fork < .pq → budget + attesterCap preset fork *
     (64 * (preset.baseRewardCeilingAt fork * max 1 scale)) / 448 + 2 ^ 59 ≤ 2 ^ 64
 
 /-- **The operations of a valid block succeed** where they start.
@@ -451,7 +451,7 @@ theorem operationsGloasRun_exists_of_valid {engine : ExecutionEngine preset fork
       proposedOk slashedOk attestedOk exitedOk) valid.changesApart
   have payloadAttestedOk : block.body.payloadVotes.toList.foldlM
       (processPayloadAttestation config checks · gloas ·) changed = .ok changed := by
-    by_cases before : fork < .izar
+    by_cases before : fork < .pq
     · have votes := fun attestation (member : attestation ∈ block.body.payloadVotes.toList) =>
         (valid.payloadVotes attestation (Array.mem_toList_iff.mp member)).changed
           (room.committees before) started proposedOk slashedOk attestedOk exitedOk changedOk
@@ -499,10 +499,10 @@ theorem processBlock_exists_ok_of_valid [LawfulSszType (BeaconBlockBody preset f
     simp only [processOperations, gloas, ↓reduceDIte]
     exact processOperationsGloas_eq_result run
   -- Before Izar the sync aggregate comes last.
-  obtain ⟨after, synced⟩ : ∃ after, (if before : fork < .izar then
+  obtain ⟨after, synced⟩ : ∃ after, (if before : fork < .pq then
       processSyncAggregate config checks run.result ⟨altair, before⟩
         (block.body.syncAggregate ⟨altair, before⟩) else pure run.result) = .ok after := by
-    by_cases before : fork < .izar
+    by_cases before : fork < .pq
     · simp only [before, ↓reduceDIte]
       exact run.processSyncAggregate_exists_ok_of_valid started (room.sync ⟨altair, before⟩)
         (fun balance member => by
@@ -520,12 +520,12 @@ theorem processBlock_exists_ok_of_valid [LawfulSszType (BeaconBlockBody preset f
 structure ValidBlockSignature (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (signed : SignedBeaconBlock preset fork) : Prop where
   /-- Before Izar the BLS signature verifies under the key of the proposer. -/
-  bls : ∀ (before : fork < .izar) (validator : Validator),
+  bls : ∀ (before : fork < .pq) (validator : Validator),
     getValidator state signed.message.proposerIndex = .ok validator →
       BlsSigned config checks state validator.pubkey DOMAIN_BEACON_PROPOSER none signed.message
         (signed.signature before)
   /-- From Izar the leanXMSS signature does. -/
-  xmss : ∀ izar : .izar ≤ fork, XmssSigned config checks state
+  xmss : ∀ izar : .pq ≤ fork, XmssSigned config checks state
     (getValidatorXmssPubkey state (Nat.le_trans (by decide) izar) signed.message.proposerIndex)
     DOMAIN_BEACON_PROPOSER none signed.message (signed.xmssSignature izar)
 
@@ -563,7 +563,7 @@ theorem applySignedBlock_exists_ok_of_valid [LawfulSszType (BeaconBlockBody pres
   have verified : validateResult = true →
       verifyBlockSignature config checks state signed = .ok true := fun validate => by
     obtain ⟨proposer, found, -⟩ := valid.header.unslashed
-    by_cases izar : .izar ≤ fork
+    by_cases izar : .pq ≤ fork
     · obtain ⟨domain, root, domainOk, rootOk, verifies⟩ := (signature validate).xmss izar
       simp only [getValidatorXmssPubkey, getValidator_eq_ok_iff.mp found] at verifies
       simp only [verifyBlockSignature, izar, ↓reduceDIte, found, domainOk, rootOk, verifies,

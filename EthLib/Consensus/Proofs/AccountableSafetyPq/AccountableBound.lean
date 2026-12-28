@@ -29,7 +29,7 @@ def CoreMembershipLawPqWith (budget : ForkedBeaconState preset → Nat → Nat) 
   ∀ {g x u : ForkedBeaconState preset}
   (shared : Run config checks g x) (tail : Run config checks x u) (high : Nat),
   Genesis (config := config) (checks := checks) g → CapOrder preset →
-  (.izar ≤ x.fork →
+  (.pq ≤ x.fork →
     preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) →
   RingWindow preset →
   ExitChurnOrder config → RingStakeFits config preset → 2 ≤ preset.SLOTS_PER_EPOCH.toNat →
@@ -55,7 +55,7 @@ def AccountableDriftBoundPqWith (budget balance : ForkedBeaconState preset → N
   shared.RegistrationsPossessed →
   -- The preset orders its caps, and from PQ its ring window holds.
   CapOrder preset →
-  (.izar ≤ x.fork →
+  (.pq ≤ x.fork →
     preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) →
   RingWindow preset →
   -- The departure queues obey their churn order, and the stake fits.
@@ -114,7 +114,7 @@ def AccountableDriftBoundPq (balance : ForkedBeaconState preset → Nat → Nat)
   shared.RegistrationsPossessed →
   -- The preset orders its caps, and from PQ its ring window holds.
   CapOrder preset →
-  (.izar ≤ x.fork →
+  (.pq ≤ x.fork →
     preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) →
   RingWindow preset →
   -- The departure queues obey their churn order, and the stake fits.
@@ -160,7 +160,8 @@ theorem derivedDrift_le_coreDriftWith {budget balance : ForkedBeaconState preset
     {g x y : ForkedBeaconState preset} (shared : Run config checks g x)
     (tail : Run config checks x y) (high : Nat)
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (ring : RingWindow preset) (order : ExitChurnOrder config) (fits : RingStakeFits config preset)
     (bands : preset.IncrementWithinUpwardBand) (delays : config.UpgradeDelayFits)
@@ -242,7 +243,8 @@ theorem derivedDrift_le_coreDrift {balance : ForkedBeaconState preset → Nat �
     {g x y : ForkedBeaconState preset} (shared : Run config checks g x)
     (tail : Run config checks x y) (high : Nat)
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (ring : RingWindow preset) (order : ExitChurnOrder config) (fits : RingStakeFits config preset)
     (bands : preset.IncrementWithinUpwardBand) (delays : config.UpgradeDelayFits)
@@ -327,7 +329,7 @@ def CoreMembershipLawPqAtWith (budget : ForkedBeaconState preset → Nat → Gwe
   ∀ {g x u : ForkedBeaconState preset}
   (shared : Run config checks g x) (tail : Run config checks x u) (high : Nat) (A : Gwei),
   Genesis (config := config) (checks := checks) g → CapOrder preset →
-  (.izar ≤ x.fork →
+  (.pq ≤ x.fork →
     preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) →
   RingWindow preset →
   ExitChurnOrder config → RingStakeFits config preset → 2 ≤ preset.SLOTS_PER_EPOCH.toNat →
@@ -355,7 +357,8 @@ theorem derivedDrift_le_coreDriftAtWith {budget : ForkedBeaconState preset → N
     {g x y : ForkedBeaconState preset}
     (shared : Run config checks g x) (tail : Run config checks x y) (high : Nat) (A : Gwei)
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (ring : RingWindow preset) (order : ExitChurnOrder config) (fits : RingStakeFits config preset)
     (bands : preset.IncrementWithinUpwardBand) (delays : config.UpgradeDelayFits)
@@ -399,7 +402,7 @@ def AccountableDriftBoundPqAtWith (budget : ForkedBeaconState preset → Nat →
   Parameters preset → Genesis (config := config) (checks := checks) g →
   shared.RegistrationsPossessed →
   CapOrder preset →
-  (.izar ≤ x.fork →
+  (.pq ≤ x.fork →
     preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) →
   RingWindow preset → ExitChurnOrder config → RingStakeFits config preset →
   preset.IncrementWithinUpwardBand → config.UpgradeDelayFits →
@@ -513,7 +516,8 @@ It is `coreMembershipDrift_le_of_later_net` with the churns and the carry read a
 
 The booked parts share one window bound to `high + 1`, `leavingBooked_le_open_with` at `A`. -/
 theorem coreMembershipDrift_le_of_later_netAt (window : RingWindow preset) (caps : CapOrder preset)
-    {fork : Fork} (raised : .izar ≤ fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    {fork : Fork} (raised : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (order : ExitChurnOrder config) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
@@ -620,7 +624,8 @@ The carry is read at the churns at `A`. -/
 theorem derivedDrift_le_coreDriftAt {g x y : ForkedBeaconState preset}
     (shared : Run config checks g x) (tail : Run config checks x y) (high : Nat) (A : Gwei)
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (ring : RingWindow preset) (order : ExitChurnOrder config) (fits : RingStakeFits config preset)
     (bands : preset.IncrementWithinUpwardBand) (delays : config.UpgradeDelayFits)
@@ -653,7 +658,8 @@ theorem accountableDriftBoundPqAt {g x a b : ForkedBeaconState preset}
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
     (possessed : shared.RegistrationsPossessed)
     (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)

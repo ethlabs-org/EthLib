@@ -61,7 +61,7 @@ structure RunHolds (config : Config) (start : RunStart) (budget startEpoch : Nat
   /-- Each validator with a participation flag set is active at the epoch of the flag. -/
   flagged : FlagsActive state
   /-- At Heze each registration has execution credentials and each owner occurs once. -/
-  registrations : ∀ (heze : .hegota ≤ fork) (before : fork < .izar),
+  registrations : ∀ (heze : .hegota ≤ fork) (before : fork < .pq),
     RegistrationsReachable state ⟨heze, before⟩
   /-- From PQ the attesting sets are well formed. -/
   sets : AttestingSetsWellFormed state
@@ -69,15 +69,6 @@ structure RunHolds (config : Config) (start : RunStart) (budget startEpoch : Nat
   orbitSizes : OrbitSizes config state
   /-- From PQ the ring holds exactly the sets of the window around the current epoch. -/
   ring : RingHolds state (getCurrentEpoch state).toNat
-  /-- No run reaches the tag `.izar`, since Heze upgrades straight to the tag `.pq`. -/
-  scheduled : fork ≠ .izar
-
-/-- Before the tag `.pq`, a run is before Izar, since it never reaches the tag `.izar`. -/
-private theorem RunHolds.lt_izar {start : RunStart} {budget startEpoch : Nat} {fork : Fork}
-    {state : BeaconState preset fork} (holds : RunHolds config start budget startEpoch state)
-    (early : fork < .pq) : fork < .izar := by
-  have scheduled := holds.scheduled
-  cases fork <;> first | exact absurd rfl scheduled | exact absurd early (by decide) | decide
 
 /-- Each stored candidate count fits the registry. -/
 theorem RunHolds.setsCounted (holds : RunHolds config start budget startEpoch state) :
@@ -92,7 +83,7 @@ theorem RunHolds.toChainHolds {start : RunStart} {budget startEpoch : Nat} {fork
   refine ⟨holds.started, holds.invariant, holds.shaped, holds.wellFormed, holds.resolved,
     holds.early, holds.voted, Nat.zero_le _, ?_, ⟨0, 0, ?_⟩, holds.exiting, holds.queued,
     holds.flagged, holds.registrations, holds.sets, holds.orbitSizes,
-    holds.ring, holds.scheduled⟩
+    holds.ring⟩
   · rw [RunStart.afterChain_zero]
     exact holds.bounded
   · -- Before any block, the chain has charged nothing.
@@ -121,8 +112,7 @@ theorem RunHolds.toChainHolds_step {start : RunStart} {step : BlockStep} {budget
     simp [RunStart.afterChain, RunStart.afterBlocks]
   refine ⟨chain.started, chain.invariant, chain.shaped, chain.wellFormed, chain.resolved,
     chain.early, chain.voted, chain.counted, ?_, ⟨0, 0, ?_⟩, chain.exiting, chain.queued,
-    chain.flagged, chain.registrations, chain.sets, chain.orbitSizes, chain.ring,
-    chain.scheduled⟩
+    chain.flagged, chain.registrations, chain.sets, chain.orbitSizes, chain.ring⟩
   · rw [raised]
     exact holds.bounded.raise (by omega) (Nat.le_add_right _ _)
   · exact ChainCharge.zero holds.bounded.supply holds.bounded.slashed
@@ -156,7 +146,7 @@ private theorem RunHolds.of_chainHolds {start : RunStart} {budget startEpoch blo
   exact ⟨holds.started, holds.invariant, holds.shaped, holds.wellFormed, holds.resolved,
     holds.early, holds.voted, bounded, quietCurrent, quiet, holds.exiting, holds.queued,
     holds.flagged, holds.registrations, holds.sets, holds.orbitSizes,
-    holds.ring, holds.scheduled⟩
+    holds.ring⟩
 
 /-- At the end of each epoch of a run, the signers hold at most the active balance.
 
@@ -254,17 +244,14 @@ private theorem RunHolds.pqEpoch {start : RunStart} {budget epochs startEpoch : 
     obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
     exact holds.quiet (by omega)
 
-/-- An epoch end of a run from Izar is from PQ, where the run's arithmetic aligns Izar's cap. -/
+/-- The arithmetic at an Izar epoch end aligns the cap. -/
 private theorem RunHolds.izarAligned {start : RunStart} {budget epochs startEpoch : Nat}
     {fork : Fork} {state : BeaconState preset fork}
-    (holds : RunHolds config start budget startEpoch state)
+    (_holds : RunHolds config start budget startEpoch state)
     (pqRun : (state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 → .pq ≤ fork →
       PqRunConditions preset config start budget epochs) :
     (state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 → IzarAlignment preset fork :=
-  fun boundary izar => by
-    by_cases pq : .pq ≤ fork
-    · exact (pqRun boundary pq).aligned (by decide)
-    · exact absurd izar (Nat.not_le_of_lt (holds.lt_izar (Nat.lt_of_not_le pq)))
+  fun boundary pq => (pqRun boundary pq).aligned (by decide)
 
 /-- One slot of a bounded run succeeds, with the upgrades due at the slot it reaches.
 
@@ -314,7 +301,7 @@ theorem RunHolds.advanceSlotAcross_exists_ok_pq
     (upgradeDraws : ∀ advanced, advanceSlot config checks forked.state = .ok advanced →
       ∀ upgrading, UpgradesPass config checks ⟨forked.fork, advanced⟩ upgrading →
         upgradeDue config upgrading = true → upgrading.fork ≠ .hegota →
-          upgrading.fork ≠ .izar →
+          upgrading.fork ≠ .pq →
           UpgradeDrawsEnd upgrading)
     -- At a due upgrade from Heze, each stored index names an entry.
     --
@@ -371,7 +358,7 @@ theorem RunHolds.advanceSlotAcross_exists_ok
     (upgradeDraws : ∀ advanced, advanceSlot config checks forked.state = .ok advanced →
       ∀ upgrading, UpgradesPass config checks ⟨forked.fork, advanced⟩ upgrading →
         upgradeDue config upgrading = true → upgrading.fork ≠ .hegota →
-          upgrading.fork ≠ .izar →
+          upgrading.fork ≠ .pq →
           UpgradeDrawsEnd upgrading)
     -- At a due upgrade from Heze, each stored index names an entry.
     --
@@ -420,7 +407,7 @@ theorem RunHolds.of_advanceSlotAcross_pq {start : RunStart}
     -- From PQ, the consolidation charge of an epoch fits one step of the exit ceiling.
     (consolidation : epochConsolidationChargeAt preset config budget ≤ start.exitStep preset budget)
     -- An upgrade to Izar needs Electra's largest effective balance to be at most Izar's.
-    (order : forked.fork < .izar → .izar ≤ next.fork →
+    (order : forked.fork < .pq → .pq ≤ next.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (computed : advanceSlotAcross config checks forked = .ok next) :
     RunHolds config start budget startEpoch next.state := by
@@ -457,7 +444,7 @@ theorem RunHolds.of_advanceSlotAcross
     -- From PQ, the consolidation charge of an epoch fits one step of the exit ceiling.
     (consolidation : epochConsolidationChargeAt preset config budget ≤ start.exitStep preset budget)
     -- An upgrade to Izar needs Electra's largest effective balance to be at most Izar's.
-    (order : forked.fork < .izar → .izar ≤ next.fork →
+    (order : forked.fork < .pq → .pq ≤ next.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- The slot and its upgrades take `forked` to `next`.
     (computed : advanceSlotAcross config checks forked = .ok next) :
@@ -473,18 +460,18 @@ theorem RunHolds.of_advanceSlotAcross
 theorem IzarUpgradeIndicesAt.order {forked next : ForkedBeaconState preset}
     (indices : IzarUpgradeIndicesAt config checks forked)
     (computed : advanceSlotAcross config checks forked = .ok next)
-    (early : forked.fork < .izar) (late : .izar ≤ next.fork) :
+    (early : forked.fork < .pq) (late : .pq ≤ next.fork) :
     preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR := by
   obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed
   have bounds := indices advanced advancedOk
   -- Each upgrade before the crossing leaves the facts of the upgrades after it.
-  replace early : (⟨forked.fork, advanced⟩ : ForkedBeaconState preset).fork < .izar := early
+  replace early : (⟨forked.fork, advanced⟩ : ForkedBeaconState preset).fork < .pq := early
   generalize (⟨forked.fork, advanced⟩ : ForkedBeaconState preset) = upgrading
     at bounds upgraded early
   fun_induction processUpgrades config checks upgrading with
   | case1 upgrading due more =>
     obtain ⟨post, postOk, rest⟩ := bind_ok_iff.mp upgraded
-    by_cases crossed : .izar ≤ post.val.fork
+    by_cases crossed : .pq ≤ post.val.fork
     · have heze := (upgradeNext_eq_pq_of_crossing postOk early crossed).1
       clear more rest crossed postOk post
       obtain ⟨fork, pre⟩ := upgrading
@@ -654,7 +641,7 @@ private theorem advanceSlotsAcross_run
       (∀ advanced, advanceSlot config checks f.state = .ok advanced →
         ∀ upgrading, UpgradesPass config checks ⟨f.fork, advanced⟩ upgrading →
           upgradeDue config upgrading = true → upgrading.fork ≠ .hegota →
-            upgrading.fork ≠ .izar →
+            upgrading.fork ≠ .pq →
             UpgradeDrawsEnd upgrading) ∧
       (.glamsterdam ≤ f.fork → Serialization.Ssz.SszType.Sized f.state) ∧
       IzarUpgradeIndicesAt config checks f ∧ IzarUpgradeInputsAt config checks f ∧
@@ -1141,7 +1128,7 @@ private theorem RunHolds.of_chainHoldsEarly {start : RunStart} {r budget startEp
   exact ⟨holds.started, holds.invariant, holds.shaped, holds.wellFormed, holds.resolved,
     holds.early, holds.voted, raised, quietCurrent, quiet, holds.exiting, holds.queued,
     holds.flagged, holds.registrations, holds.sets, holds.orbitSizes,
-    holds.ring, holds.scheduled⟩
+    holds.ring⟩
 
 /-- The next slot is in the current epoch or the next one. -/
 private theorem nextSlotEpoch_le (state : BeaconState preset fork) :
@@ -1244,7 +1231,7 @@ theorem RunHolds.advanceSlotAcross_exists_ok_pqReserved
     (upgradeDraws : ∀ advanced, advanceSlot config checks forked.state = .ok advanced →
       ∀ upgrading, UpgradesPass config checks ⟨forked.fork, advanced⟩ upgrading →
         upgradeDue config upgrading = true → upgrading.fork ≠ .hegota →
-          upgrading.fork ≠ .izar →
+          upgrading.fork ≠ .pq →
           UpgradeDrawsEnd upgrading)
     -- At a due upgrade from Heze, each stored index names an entry (`IzarUpgradeIndicesAt`).
     (indices : IzarUpgradeIndicesAt config checks forked)
@@ -1314,7 +1301,7 @@ theorem RunHolds.of_advanceSlotAcross_pqReserved {start : RunStart}
     -- From PQ, the consolidation charge of an epoch fits one step of the exit ceiling.
     (consolidation : epochConsolidationChargeAt preset config budget ≤ start.exitStep preset budget)
     -- An upgrade to Izar needs Electra's largest effective balance to be at most Izar's.
-    (order : forked.fork < .izar → .izar ≤ next.fork →
+    (order : forked.fork < .pq → .pq ≤ next.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (computed : advanceSlotAcross config checks forked = .ok next) :
     RunHolds config (start.reserved (start.earlyOrbitReserve preset config budget)) budget
@@ -1411,7 +1398,7 @@ private theorem advanceSlotsAcross_runReserved
       (∀ advanced, advanceSlot config checks f.state = .ok advanced →
         ∀ upgrading, UpgradesPass config checks ⟨f.fork, advanced⟩ upgrading →
           upgradeDue config upgrading = true → upgrading.fork ≠ .hegota →
-            upgrading.fork ≠ .izar →
+            upgrading.fork ≠ .pq →
             UpgradeDrawsEnd upgrading) ∧
       (.glamsterdam ≤ f.fork → Serialization.Ssz.SszType.Sized f.state) ∧
       IzarUpgradeIndicesAt config checks f ∧ IzarUpgradeInputsAt config checks f ∧
@@ -1584,8 +1571,10 @@ private theorem RunConditions.withSupplyScores {start : RunStart}
       budget * (preset.HYSTERESIS_QUOTIENT.toNat - preset.HYSTERESIS_DOWNWARD_MULTIPLIER.toNat))
     (supplyRoom : supply + epochs * preset.epochIssuanceBeforeAltair budget +
       preset.epochIssuance budget < 2 ^ 63)
-    (fit : ∀ f, f < .izar → RewardsFit preset config (capMaxAt preset f).toNat budget scores)
-    (horizon : ∀ f, f < .izar → epochs ≤ preset.horizon config scores (capMaxAt preset f).toNat) :
+    -- Before Izar the reward budget covers every applicable balance cap.
+    (fit : ∀ f, f < .pq → RewardsFit preset config (capMaxAt preset f).toNat budget scores)
+    -- The run fits the reward horizon at each of those forks.
+    (horizon : ∀ f, f < .pq → epochs ≤ preset.horizon config scores (capMaxAt preset f).toNat) :
     RunConditions preset config { start with supply := supply, scores := scores } budget epochs
       lastEpoch :=
   { conditions with supplyRatio, supplyRoom, fit, horizon }
@@ -1777,8 +1766,7 @@ theorem runHolds_emptyGenesisState {fork : Fork} (before : fork < .altair) (star
       registrations := fun heze => (notAltair (Nat.le_trans (by decide) heze)).elim
       sets := .of_lt (Nat.lt_trans before (by decide)) _
       orbitSizes := fun late => (Nat.not_le_of_lt (Nat.lt_trans before (by decide)) late).elim
-      ring := .of_lt (Nat.lt_trans before (by decide)) _ _
-      scheduled := fun same => absurd (same ▸ before) (by decide) }
+      ring := .of_lt (Nat.lt_trans before (by decide)) _ _ }
   · exact ⟨rfl, fun altair => (notAltair altair).elim, fun altair => (notAltair altair).elim,
       fun _ member => by simp [emptyGenesisState] at member,
       fun _ _ member => by simp [emptyGenesisState] at member,

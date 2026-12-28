@@ -840,7 +840,7 @@ theorem hezeAggregate_not_late {signed : SignedAggregateAndProof preset fork}
 /-- **The BLS form of a vote is rejected on an Izar topic**, without any other check. -/
 theorem blsVote_rejected_at_izar {setup : Cryptography.Kzg.TrustedSetup}
     {blockHashOf : BlockHashOf preset fork} {electra : .pectra ≤ fork} {vote : SingleAttestation}
-    (izar : .izar ≤ fork) :
+    (izar : .pq ≤ fork) :
     (GossipMessage.singleAttestation electra vote subnetId).validate config checks setup blockHashOf
         seen store statuses currentTimeMs =
       .ok (.reject "single attestation must carry an XMSS signature from Izar") := by
@@ -875,7 +875,7 @@ theorem izarPayloadVote_before_switch_rejected (pq : .pq ≤ fork)
     (before : computeEpochAtSlot preset message.data.slot < config.IZAR_FORK_EPOCH) :
     validatePayloadAttestationMessage config checks seen store gloas message currentTimeMs =
       .ok (.reject "payload attestation's slot is pre-izar") := by
-  have izar : Fork.izar ≤ fork := Nat.le_trans (by decide) pq
+  have izar : Fork.pq ≤ fork := Nat.le_trans (by decide) pq
   rw [validatePayloadAttestationMessage_of_before_floor
     (by simpa [payloadAttestationEpochFloor, izar] using before)]
   simp [payloadAttestationEpochReason, izar]
@@ -887,7 +887,7 @@ theorem izarPayloadVote_not_early (pq : .pq ≤ fork)
     switchMs preset config store.genesisTimeMs ≤
       currentTimeMs.toNat + config.MAXIMUM_GOSSIP_CLOCK_DISPARITY.toNat := by
   obtain ⟨floor, current⟩ := payloadVote_accept accepted
-  have izar : Fork.izar ≤ fork := Nat.le_trans (by decide) pq
+  have izar : Fork.pq ≤ fork := Nat.le_trans (by decide) pq
   rw [payloadAttestationEpochFloor, ite_eq_left izar, UInt64.le_iff_toNat_le, computeEpochAtSlot,
     UInt64.toNat_div] at floor
   exact Nat.le_trans (slotStartMs_mono (Nat.le_trans (Nat.mul_le_mul_right _ floor)
@@ -955,7 +955,7 @@ theorem izarPreferences_for_switch_not_accepted (pq : .pq ≤ fork)
   obtain ⟨-, accepted⟩ := andThenM_eq_ok_accept.mp accepted
   obtain ⟨-, accepted⟩ := andThenM_eq_ok_accept.mp accepted
   obtain ⟨other, -⟩ := andThenM_eq_ok_accept.mp accepted
-  have izar : Fork.izar ≤ fork := Nat.le_trans (by decide) pq
+  have izar : Fork.pq ≤ fork := Nat.le_trans (by decide) pq
   simp [proposalAtUpgrade, preferencesUpgradeEpoch, izar, atSwitch, late] at other
 
 /-- **PREF-2: the first preferences for `F` are ignored on an Izar topic**, at any time. -/
@@ -972,7 +972,7 @@ theorem izarPreferences_for_switch_ignored (pq : .pq ≤ fork)
     -- The store ignores the preferences.
     validateProposerPreferences config checks seen store gloas signed currentTimeMs =
       .ok (.ignore "proposal epoch is the upgrade epoch") := by
-  have izar : Fork.izar ≤ fork := Nat.le_trans (by decide) pq
+  have izar : Fork.pq ≤ fork := Nat.le_trans (by decide) pq
   simp [validateProposerPreferences, fresh, atSwitch, ordered, proposalAtUpgrade,
     preferencesUpgradeEpoch, izar, late, pure, Except.pure]
 
@@ -1090,7 +1090,7 @@ end Preferences
 /-- **ASL: the pause of attester slashings on the Izar topic, in clock time.**
 
 It runs from the disable epoch until `S`, and the disparity moves both ends earlier. -/
-theorem attesterSlashingsOpen_eq_false_iff {opened : Bool} (izar : .izar ≤ fork)
+theorem attesterSlashingsOpen_eq_false_iff {opened : Bool} (izar : .pq ≤ fork)
     -- An epoch has at least one slot.
     (epochs : 0 < preset.SLOTS_PER_EPOCH)
     -- The check of the clock gives `opened`.
@@ -1123,7 +1123,7 @@ theorem attesterSlashingsOpen_eq_false_iff {opened : Bool} (izar : .izar ≤ for
 /-- **ASL: a disable epoch at `F` or later gives no pause**, as on the minimal configuration.
 
 So an attester slashing just before `S` goes on to the other checks of the Izar topic. -/
-theorem attesterSlashings_never_paused {opened : Bool} (izar : .izar ≤ fork)
+theorem attesterSlashings_never_paused {opened : Bool} (izar : .pq ≤ fork)
     (epochs : 0 < preset.SLOTS_PER_EPOCH)
     (none : config.IZAR_FORK_EPOCH ≤ config.ATTESTER_SLASHINGS_DISABLED_EPOCH)
     (clock : attesterSlashingsOpen config store currentTimeMs = .ok opened) : opened = true := by

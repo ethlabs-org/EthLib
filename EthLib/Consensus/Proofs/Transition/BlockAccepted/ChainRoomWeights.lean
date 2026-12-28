@@ -252,8 +252,6 @@ private theorem Shifted.upgradeNext {pre : ForkedBeaconState preset}
   all_goals first
     | exact absurd gloas (by decide)
     | exact absurd early (by decide)
-    | (exact absurd computed (by simp [Consensus.upgradeNext, throw, throwThe,
-        MonadExceptOf.throw]))
 
 /-- At the start of an epoch, a budget on the effective balances bounds the reach. -/
 private theorem Shifted.within {forked : ForkedBeaconState preset} (holds : Shifted budget forked)

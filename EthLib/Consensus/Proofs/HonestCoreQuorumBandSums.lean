@@ -715,7 +715,7 @@ theorem heldCore_exit_late {checks : SignatureChecks}
       omega
     have activeT : isActiveAt t (getCurrentEpoch x + 1) v.toNat = true := by
       have kept := activeKept_of_chainSteps_of_pq run.chainSteps
-        (show Fork.izar ≤ Fork.pq by decide) _ fixed v.toNat
+        (show Fork.pq ≤ Fork.pq by decide) _ fixed v.toNat
       exact kept.trans activeX
     obtain ⟨w, foundT, active⟩ := isActiveAt_eq_true_iff.mp activeT
     simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active

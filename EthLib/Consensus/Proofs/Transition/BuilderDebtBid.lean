@@ -49,7 +49,7 @@ structure BuilderDebtSettled (state : BeaconState preset fork) (gloas : .glamste
     preset.SLOTS_PER_EPOCH.toNat + state.slot.toNat % preset.SLOTS_PER_EPOCH.toNat ≤ position →
       paymentAt state gloas position = .empty
   -- Before Izar, a builder that has started exiting owes nothing at all.
-  exitedClearBeforePq : fork < .izar → ∀ index builder,
+  exitedClearBeforePq : fork < .pq → ∀ index builder,
     (state.builders gloas).data[index.toNat]? = some builder →
       builder.withdrawableEpoch ≠ FAR_FUTURE_EPOCH → pendingBuilderTotal state gloas index = 0
 

@@ -269,7 +269,7 @@ theorem duties_agree_of_last_heze_root
           getPtc config two (by decide) slot = .ok members := by
   have fulu : Base.Fork.fusaka ≤ Base.Fork.pq := by decide
   have glamsterdam : Base.Fork.glamsterdam ≤ Base.Fork.pq := by decide
-  have izar : Base.Fork.izar ≤ Base.Fork.pq := by decide
+  have izar : Base.Fork.pq ≤ Base.Fork.pq := by decide
   -- One root is one Heze state, and so one upgraded state.
   have postSame : left.post = right.post := by
     have sameRoot := (left.root_eq reachable before oneRoot).trans

@@ -240,8 +240,8 @@ theorem runKept_processBlock {block : BeaconBlock preset fork}
 /-- No upgrade starts at Izar or later, so a chain from there keeps its fork. -/
 theorem fork_eq_of_chainSteps_of_izar {first last : ForkedBeaconState preset}
     (steps : Relation.ReflTransGen (ChainStep config checks) first last)
-    (izar : .izar ≤ first.fork) : last.fork = first.fork := by
-  have none : ∀ f : Fork, .izar ≤ f → config.nextConsensusFork f = none := fun f late => by
+    (izar : .pq ≤ first.fork) : last.fork = first.fork := by
+  have none : ∀ f : Fork, .pq ≤ f → config.nextConsensusFork f = none := fun f late => by
     cases f <;> first | rfl | exact absurd late (by decide)
   induction steps with
   | refl => rfl
@@ -601,7 +601,7 @@ private theorem getActiveValidatorIndices_of_chainSteps {first last : ForkedBeac
     (ring : .pq ≤ first.fork → RingApart first.state last.state epoch) :
     getActiveValidatorIndices last.state epoch = getActiveValidatorIndices first.state epoch := by
   rcases uncrossed with early | izar
-  · have lastPq : last.fork < .pq := Nat.lt_trans early (by decide)
+  · have lastPq : last.fork < .pq := early
     have firstPq := Nat.lt_of_le_of_lt (fork_le_of_chainSteps steps) lastPq
     exact (activeKept_of_chainSteps_of_beforePq steps early).getActiveValidatorIndices_eq
       (fixed firstPq) firstPq lastPq

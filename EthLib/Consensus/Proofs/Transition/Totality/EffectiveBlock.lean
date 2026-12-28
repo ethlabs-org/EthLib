@@ -94,7 +94,7 @@ private theorem validatorOfDeposit_effectiveBalance_le_max
   unfold validatorOfDeposit validatorOfRounded
   rcases early with early | rfl
   · -- Before Electra the cap of every validator is `MAX_EFFECTIVE_BALANCE`.
-    have notIzar : ¬ Fork.izar ≤ fork := fun izar =>
+    have notIzar : ¬ Fork.pq ≤ fork := fun izar =>
       absurd (Nat.lt_of_le_of_lt izar early) (by decide)
     have notElectra : ¬ Fork.pectra ≤ fork := Nat.not_le.mpr early
     simp only [maxEffectiveBalanceAtFork, notIzar, notElectra,

@@ -240,7 +240,7 @@ Each sync committee member earns at most the participant reward, and the propose
 
 It is zero outside the sync forks, and when the total or the reward cannot be computed. -/
 def syncRewardCap (preset : Preset) (state : BeaconState preset fork) : Nat :=
-  if .altair ≤ fork ∧ fork < .izar then
+  if .altair ≤ fork ∧ fork < .pq then
     match getTotalActiveBalance state with
     | .ok total =>
       match getBaseRewardPerIncrement preset total with
@@ -2299,7 +2299,7 @@ private def participantReward (preset : Preset) (total perIncrement : Gwei) : Na
 /-- The sync aggregate pays each seat at most the participant reward and the proposer share. -/
 private theorem rise_syncAggregate
     -- From Altair, a sync aggregate, and the states before and after.
-    {altair : .altair ≤ fork ∧ fork < .izar}
+    {altair : .altair ≤ fork ∧ fork < .pq}
     {aggregate : SyncAggregate preset}
     {last after : BeaconState preset fork}
     -- The sync aggregate takes `last` to `after`.
@@ -2320,7 +2320,7 @@ private theorem rise_syncAggregate
   rw [Uint64.mulChecked_ok_iff] at scaledOk
   rw [Uint64.divChecked_ok_iff] at proposerRewardOk
   obtain ⟨total, perIncrement, totalOk, perIncrementOk, -, rewardValue⟩ :=
-    syncParticipantReward_ok (Nat.lt_trans altair.2 (by decide)) run.rewardOk
+    syncParticipantReward_ok altair.2 run.rewardOk
   refine ⟨total, perIncrement, totalOk, perIncrementOk, ?_⟩
   have folded := run.nextOk
   rw [← Array.foldlM_toList] at folded
@@ -2432,11 +2432,11 @@ private theorem attestationsStart_same
 theorem syncStart_same {engine : ExecutionEngine preset fork}
     {state last after : BeaconState preset fork} {block : BeaconBlock preset fork}
     (computed : processBlock config checks engine state block = .ok after)
-    (altair : .altair ≤ fork ∧ fork < .izar)
+    (altair : .altair ≤ fork ∧ fork < .pq)
     (synced : processSyncAggregate config checks last altair (block.body.syncAggregate altair) =
       .ok after) :
     getTotalActiveBalance last = getTotalActiveBalance state := by
-  have whole := total_congr_of_lt (Nat.lt_trans altair.2 (by decide))
+  have whole := total_congr_of_lt altair.2
     (frame_processBlock computed).slot
     (activeKept_processBlock computed) (effectiveKept_processBlock computed)
   obtain ⟨_, rfl⟩ := processSyncAggregate_eq synced
@@ -2716,7 +2716,7 @@ theorem attestations_supply_le
   cases attestedOk'.symm.trans attestedOk
   by_cases altair : .altair ≤ fork
   · -- From Altair through Heze the sync aggregate runs, and gives the state after the block.
-    have synced : (if during : .altair ≤ fork ∧ fork < .izar then
+    have synced : (if during : .altair ≤ fork ∧ fork < .pq then
         processSyncAggregate config checks run.operated during (block.body.syncAggregate during)
         else pure run.operated) = .ok after := processed ▸ run.syncAggregate_ok
     -- The weight reads the effective balances, which the steps before the attestations keep.
@@ -2797,7 +2797,7 @@ private theorem processBlock_rise
   rw [blockDepositAmount_eq]
   by_cases altair : .altair ≤ fork
   · -- From Altair through Heze the sync aggregate runs, and gives the state after the block.
-    have synced : (if during : .altair ≤ fork ∧ fork < .izar then
+    have synced : (if during : .altair ≤ fork ∧ fork < .pq then
         processSyncAggregate config checks run.operated during (block.body.syncAggregate during)
         else pure run.operated) = .ok after := processed ▸ run.syncAggregate_ok
     -- The sync committee members that sign earn a fixed reward, and the proposer a share of it.
@@ -3006,7 +3006,7 @@ theorem processBlock_flagRewardWeight_le {engine : ExecutionEngine preset fork}
   by_cases altair : .altair ≤ fork
   · obtain ⟨run, processed⟩ := processBlock_ok computed
     have started := OperationsInput.of_run run.input
-    have synced : (if during : .altair ≤ fork ∧ fork < .izar then
+    have synced : (if during : .altair ≤ fork ∧ fork < .pq then
         processSyncAggregate config checks run.operated during (block.body.syncAggregate during)
         else pure run.operated) = .ok after := processed ▸ run.syncAggregate_ok
     obtain ⟨proposersDone, first, attested, proposersOk, slashingsOk, attestedOk, -, -,
@@ -3178,7 +3178,7 @@ theorem processBlock_participationKept_of_gloas {engine : ExecutionEngine preset
   obtain ⟨blockRun, processed⟩ := processBlock_ok computed
   have started := OperationsInput.of_run blockRun.input
   have operated := blockRun.operatedOk
-  have synced : (if during : .altair ≤ fork ∧ fork < .izar then
+  have synced : (if during : .altair ≤ fork ∧ fork < .pq then
       processSyncAggregate config checks blockRun.operated during
         (block.body.syncAggregate during)
       else pure blockRun.operated) = .ok after := processed ▸ blockRun.syncAggregate_ok
@@ -3292,7 +3292,7 @@ private theorem slashed_requestsStart {input last changed : BeaconState preset f
     subst depositedOk
     unfold processBlsToExecutionChanges at changesOk
     have capella : .shapella ≤ fork := Nat.le_trans (by decide) gloas
-    have early : fork < .izar := Nat.lt_trans before (by decide)
+    have early : fork < .pq := Nat.lt_trans before (by decide)
     -- Before Izar the exits and the changes are those that the body holds.
     have runExits := run.exitedOk
     have runChanges := run.changedOk
@@ -3366,7 +3366,7 @@ theorem processBlock_supply_le_cap_of_requestsStart
       first attested ∧ slashedBalanceSum run.operated ≤ slashedBalanceSum after := by
     by_cases altair : .altair ≤ fork
     · -- The sync aggregate, when the block has one, only raises the slashed balances.
-      have synced : (if during : .altair ≤ fork ∧ fork < .izar then
+      have synced : (if during : .altair ≤ fork ∧ fork < .pq then
           processSyncAggregate config checks run.operated during (block.body.syncAggregate during)
           else pure run.operated) = .ok after := processed ▸ run.syncAggregate_ok
       have syncSlashed : slashedBalanceSum run.operated ≤ slashedBalanceSum after := by
@@ -3530,7 +3530,7 @@ theorem syncRewardCap_le {state : BeaconState preset fork} {budget : Nat}
   have incLe : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ budget :=
     le_trans (le_max_left _ _) budgeted
   unfold syncRewardCap syncRewardBound
-  by_cases altair : .altair ≤ fork ∧ fork < .izar
+  by_cases altair : .altair ≤ fork ∧ fork < .pq
   · simp only [ite_eq_left altair]
     cases totalState : getTotalActiveBalance state with
     | error => simp

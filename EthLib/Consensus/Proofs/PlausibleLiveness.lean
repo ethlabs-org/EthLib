@@ -63,7 +63,7 @@ structure ForkContinuationConditions (config : Config) (honest : Finset Validato
     (key : ValidatorIndex → Signatures.SecretKey) (proposals : Set Slot) (gap : Nat)
     (w : ForkedBeaconState preset) : Prop where
   /-- The state is before Izar, since the bounds on the drift of the stake stop before Izar. -/
-  beforeIzar : w.fork < .izar
+  beforeIzar : w.fork < .pq
   /-- Assume that from Gloas the registry has at most `2^40` keys.
 
   Then no index carries the flag of a builder index. -/
@@ -243,7 +243,7 @@ structure ForkContinuationSteps (config : Config) (honest : Finset ValidatorInde
     (key : ValidatorIndex → Signatures.SecretKey) (proposals : Set Slot) (gap : Nat)
     (w : ForkedBeaconState preset) : Prop where
   /-- The state is before Izar, since the bounds on the drift of the stake stop before Izar. -/
-  beforeIzar : w.fork < .izar
+  beforeIzar : w.fork < .pq
   /-- Assume that from Gloas the registry has at most `2^40` keys.
 
   Then no index carries the flag of a builder index. -/
@@ -289,7 +289,7 @@ theorem ForkContinuationSteps.toConditions {honest : Finset ValidatorIndex}
     · exact steps.room gloas
     · exact Nat.le_trans
         (BeaconState.registryWithinLimit_of_lt (Nat.lt_of_not_le gloas) w.state) fit.registry
-  have beforePq : w.fork < .pq := Nat.lt_trans steps.beforeIzar (by decide)
+  have beforePq : w.fork < .pq := steps.beforeIzar
   exact ⟨steps.beforeIzar, steps.room, steps.slot,
     shuffleRoom_of_size_le w.state fit beforePq few,
     committees_of_size_le w.state parameters fit beforePq few, steps.propose⟩
@@ -641,9 +641,9 @@ theorem plausible_liveness_beaconWith
   --
   -- The continuation ends both epochs before Izar, hence before the PQ core filter.
   have pre1 : ¬ .pq ≤ z1.fork := Nat.not_le_of_lt
-    (Nat.lt_trans conditions1.beforeIzar (by decide : Fork.izar < .pq))
+    conditions1.beforeIzar
   have pre2 : ¬ .pq ≤ z2.fork := Nat.not_le_of_lt
-    (Nat.lt_trans conditions2.beforeIzar (by decide : Fork.izar < .pq))
+    conditions2.beforeIzar
   obtain ⟨-, finalizedEpoch, -⟩ := advanceSlotAcross_finalizesTwoEpochs altairZ1 altairZ2 ok1
     lastZ1 lateZ1 (by simpa [justificationTargetIndices, pre1] using counted1Ok)
     (by simpa [justificationVoters, pre1] using quorum1)

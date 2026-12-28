@@ -97,13 +97,13 @@ private theorem topicPayloadBound_of_maxSize {shape other : Desc}
 
 Those are the bounds of their types at Electra, which have the same largest sizes until Izar.
 
-From Izar an attester slashing carries no signature, and from PQ XMSS ones, so its bound changes.
+From Izar an attester slashing carries XMSS signatures, so its bound changes.
 
 From Izar a subnet carries the XMSS single attestation.
 
 This holds for the mainnet and minimal presets. -/
 theorem topicPayloadBound_eq_pectra (named : preset = .mainnet ∨ preset = .minimal)
-    (electra : .pectra ≤ fork) (before : fork < .izar)
+    (electra : .pectra ≤ fork) (before : fork < .pq)
     (attesting : topic = .beaconAggregateAndProof ∨ (∃ subnet, topic = .beaconAttestation subnet) ∨
       topic = .attesterSlashing) :
     topicPayloadBound preset config fork topic =
@@ -111,11 +111,9 @@ theorem topicPayloadBound_eq_pectra (named : preset = .mainnet ∨ preset = .min
         (payloadBounds config.MAX_PAYLOAD_SIZE shape).maxLength := by
   -- The topic lists before Izar use the same attestation subnets.
   have listed : topic ∈ config.gossipTopics fork ↔ topic ∈ config.gossipTopics .pectra := by
-    have prePq : ¬ .pq ≤ fork := Nat.not_le_of_lt (Nat.lt_trans before (by decide))
-    have preIzar : ¬ .izar ≤ fork := Nat.not_le_of_lt before
-    simp only [Config.gossipTopics, ite_eq_right prePq, ite_eq_right preIzar,
-      ite_eq_right (show ¬ .pq ≤ Base.Fork.pectra by decide),
-      ite_eq_right (show ¬ .izar ≤ Base.Fork.pectra by decide)]
+    have prePq : ¬ .pq ≤ fork := Nat.not_le_of_lt before
+    simp only [Config.gossipTopics, ite_eq_right prePq,
+      ite_eq_right (show ¬ .pq ≤ Base.Fork.pectra by decide)]
     rcases attesting with rfl | ⟨subnet, rfl⟩ | rfl <;>
       simp [subnetTopics, GossipTopic.gloasTopics]
   -- Their size limits do not read the configuration.
@@ -140,11 +138,11 @@ theorem topicPayloadBound_eq_pectra (named : preset = .mainnet ∨ preset = .min
         first | exact absurd electra (by decide) | exact absurd before (by decide) |
           decide +kernel
     · -- From Electra until Izar, a subnet carries a BLS single attestation, with no size limit.
-      have single : ∀ fork, .pectra ≤ fork → fork < .izar →
+      have single : ∀ fork, .pectra ≤ fork → fork < .pq →
           (GossipTopic.beaconAttestation subnet).messageDesc preset fork =
             SszType.desc SingleAttestation := fun f later early => by
         simp only [GossipTopic.messageDesc,
-          show ¬ Base.Fork.izar ≤ f from Nat.not_le_of_lt early, later, ↓reduceIte]
+          show ¬ Base.Fork.pq ≤ f from Nat.not_le_of_lt early, later, ↓reduceIte]
       rw [single fork electra before, single .pectra (by decide) (by decide),
         show (GossipTopic.beaconAttestation subnet).sizeLimit preset Config.mainnet fork = none
           from rfl]
@@ -167,13 +165,13 @@ theorem topicPayloadBound_beaconAttestation_of_electra {subnet : Networking.Goss
     (electra : .pectra ≤ fork) :
     topicPayloadBound preset config fork (.beaconAttestation subnet) =
       if (if .pq ≤ fork then subnet = 0 else subnet < config.ATTESTATION_SUBNET_COUNT) then
-        some (min (if .izar ≤ fork then 2408 else 240) config.MAX_PAYLOAD_SIZE)
+        some (min (if .pq ≤ fork then 2408 else 240) config.MAX_PAYLOAD_SIZE)
       else none := by
   have listed := Topics.beaconAttestation_mem_gossipTopics_iff (config := config) (fork := fork)
     (subnet := subnet)
   by_cases below : if .pq ≤ fork then subnet = 0 else subnet < config.ATTESTATION_SUBNET_COUNT
   · have single : topicMessageDesc preset config fork (.beaconAttestation subnet) =
-        some (if .izar ≤ fork then SszType.desc SingleAttestationPq
+        some (if .pq ≤ fork then SszType.desc SingleAttestationPq
           else SszType.desc SingleAttestation) := by
       simp [topicMessageDesc, listed.mpr below, GossipTopic.messageDesc, electra]
     -- The topic has no further size limit, even from Gloas.

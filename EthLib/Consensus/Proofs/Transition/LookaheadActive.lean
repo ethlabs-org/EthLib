@@ -157,7 +157,7 @@ private theorem LookaheadActive.upgradeNext {pre : ForkedBeaconState preset}
     (h : LookaheadActive pre.state) (ok : upgradeNext config checks pre = .ok post) :
     LookaheadActive post.val.state := by
   by_cases early : .fusaka ≤ pre.fork
-  · by_cases reached : .izar ≤ post.val.fork
+  · by_cases reached : .pq ≤ post.val.fork
     · -- The upgrades to Izar and PQ draw the lookahead from their registry, which starts it.
       intro late k inside e he
       obtain ⟨epoch, proposers, epochNat, computed, member⟩ :=
@@ -171,7 +171,7 @@ private theorem LookaheadActive.upgradeNext {pre : ForkedBeaconState preset}
     have held := h early k inside e (by
       rw [he]
       simp only [getCurrentEpoch, (upgradeFrame_upgradeNext ok).slot])
-    have below : post.val.fork < .izar := Nat.lt_of_not_le reached
+    have below : post.val.fork < .pq := Nat.lt_of_not_le reached
     rw [upgradeNext_proposerLookahead ok early below]
     unfold isActiveAt at held ⊢
     rw [upgradeNext_validators_of_electra (Nat.le_trans (by decide) early) ok below]

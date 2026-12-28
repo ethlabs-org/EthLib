@@ -49,16 +49,16 @@ theorem block_floor_of_later {fork : Fork} (pq : .pq ≤ fork)
     min (actualBalanceAt ⟨fork, s⟩ v.toNat) L ≤
       min (actualBalanceAt ⟨fork, t⟩ v.toNat) (capAt ⟨fork, t⟩ v.toNat) +
         charged v.toNat events := by
-  have izar : .izar ≤ fork := Nat.le_trans (by decide) pq
+  have izar : .pq ≤ fork := Nat.le_trans (by decide) pq
   have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) pq
   have bellatrix : .bellatrix ≤ fork := Nat.le_trans (by decide) pq
   have heze : .hegota ≤ fork := Nat.le_trans (by decide) pq
   have notHeze : ¬ fork < .hegota := Nat.not_lt_of_le heze
-  have notBefore : ¬ fork < .izar := Nat.not_lt_of_le (Nat.le_trans (by decide) pq)
+  have notBefore : ¬ fork < .pq := Nat.not_lt_of_le (Nat.le_trans (by decide) pq)
   -- The steps of the block, from PQ: no sync aggregate follows the operations.
   obtain ⟨_, last, started, operatedOk, -, synced⟩ := processBlock_operationsInput computed
   obtain ⟨run, rfl⟩ := started.exists_run
-  have notDuring : ¬(.altair ≤ fork ∧ fork < .izar) := fun during =>
+  have notDuring : ¬(.altair ≤ fork ∧ fork < .pq) := fun during =>
     absurd during.2 (Nat.not_lt_of_le (Nat.le_trans (by decide) pq))
   simp only [notDuring, ↓reduceDIte, pure, Except.pure, Except.ok.injEq] at synced
   subst synced

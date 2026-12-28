@@ -133,10 +133,10 @@ def applyBuilderDepositRequest (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)
     (request : BuilderDepositRequest) : Except TransitionError (BeaconState preset fork) := do
   let key := computeValidatorDepositPubkey request.pubkey.bytes request.withdrawalCredentials
-  let recordKey := if .izar ≤ fork then requestPubkey key else request.pubkey
+  let recordKey := if .pq ≤ fork then requestPubkey key else request.pubkey
   match findBuilderByPubkey state gloas recordKey with
   | none =>
-    if .izar ≤ fork then do
+    if .pq ≤ fork then do
       let index ← liftAccessor (liftArith (ofNatChecked (getIndexForNewBuilder state gloas)))
       let added ← addBuilderToRegistry state gloas recordKey
         PAYLOAD_BUILDER_VERSION (credentialAddress request.withdrawalCredentials) request.amount
@@ -155,7 +155,7 @@ def applyBuilderDepositRequest (config : Config) (checks : SignatureChecks)
     let _ ← liftAccessor (liftArith (ofNatChecked index.val))
     let builder := (state.builders gloas).data[index]
     -- A legacy top-up must name the address held by the builder (1880af939, lines 3881–3883).
-    if .izar ≤ fork && isLegacyPubkey request.pubkey.bytes &&
+    if .pq ≤ fork && isLegacyPubkey request.pubkey.bytes &&
         builder.executionAddress != credentialAddress request.withdrawalCredentials then
       return state
     -- Let `e` be the current epoch.
@@ -199,7 +199,7 @@ def processBuilderExitRequest (config : Config) (state : BeaconState preset fork
     (gloas : .glamsterdam ≤ fork) (request : BuilderExitRequest) :
     Except TransitionError (BeaconState preset fork) := do
   -- The registry stores the request form of each XMSS key, including its prefix.
-  if .izar ≤ fork && isLegacyPubkey request.pubkey.bytes then return state
+  if .pq ≤ fork && isLegacyPubkey request.pubkey.bytes then return state
   let some index := findBuilderByPubkey state gloas request.pubkey
     | return state
   let builderIndex ← liftAccessor (liftArith (ofNatChecked index.val))

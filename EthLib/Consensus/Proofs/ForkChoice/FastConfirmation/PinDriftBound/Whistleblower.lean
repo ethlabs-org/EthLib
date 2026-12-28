@@ -2499,10 +2499,9 @@ private theorem created_credC_le
     aElectra h.beforeIzar highC replayedS v.toNat insideA w
     foundB exited held.le
   have cleanPre := Internal.prefix_deposits_clean h electra pre
-      (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps
-        ((Run.nil.snoc step).append post).chainSteps) h.beforeIzar) (by decide)) highC replayed1 v
-      (by simp [foundA,
-      cleanA])
+    (Nat.lt_of_le_of_lt (fork_le_of_chainSteps
+      ((Run.nil.snoc step).append post).chainSteps) h.beforeIzar) highC replayed1 v
+    (by simp [foundA, cleanA])
   have depFirst := Internal.deposits_le_depPre e1 v.toNat cleanPre
   have scanPre := Internal.scan_le_events (fun _ => false) (fun s => decide (s = .deposits))
     (· = .deposits) (by intro s; simp) pre highC v replayed1
@@ -2853,7 +2852,7 @@ private theorem charge_due
     selected
   have stopAltair : .altair ≤ stop.state.fork :=
     Nat.le_trans h.altair (fork_le_of_chainSteps stop.pre.chainSteps)
-  have nextEarly : next.fork < .izar :=
+  have nextEarly : next.fork < .pq :=
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps remaining.chainSteps) h.beforeIzar
   -- Before Izar only the first of the three ways to assign an exit applies.
   have activated : v.activationEpoch ≤ getCurrentEpoch stop.state.state := by

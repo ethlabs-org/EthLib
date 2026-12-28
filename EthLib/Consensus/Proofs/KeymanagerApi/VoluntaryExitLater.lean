@@ -121,7 +121,7 @@ theorem processVoluntaryExit_ok_iff_of_signVoluntaryExit
     -- Each local key of the client holds the public key of its secret key.
     (keyed : keys.Keyed)
     -- The block is before Izar, whose blocks carry no voluntary exits.
-    (early : fork < .izar)
+    (early : fork < .pq)
     -- The client signs the exit `signed` for the key in the state `signer`.
     (call : signVoluntaryExit config signer.state keys pubkey epoch = .ok signed)
     -- The fork of `signer` is Deneb or later.

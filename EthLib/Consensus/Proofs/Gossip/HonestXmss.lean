@@ -32,11 +32,7 @@ variable {preset : Preset} {fork : Fork} {config : Config} {seen : Seen}
 
 /-- An honest attester's single attestation is valid exactly when every other check passes.
 
-The schedule selects `Fork.pq` from `IZAR_FORK_EPOCH` on, and the topic runs this check there.
-
-The check of the intermediate `Fork.izar`, `validateSingleAttestationIzar`, has no such theorem yet.
-
-The fork schedule never names that fork (`Config.forkAtEpoch_ne_izar`). -/
+The schedule selects `Fork.pq` from `IZAR_FORK_EPOCH` on, and the topic runs this check there. -/
 theorem validateSingleAttestationPq_eq_accept_of_xmssSign
     -- The fork is the last one, from `IZAR_FORK_EPOCH` on.
     {statuses : PayloadStatuses} {subnetId : UInt64} {pq : .pq ≤ fork}
@@ -117,7 +113,7 @@ theorem validatePayloadAttestationMessage_eq_accept_of_xmssSign
     {block : BeaconBlock preset fork} {blockState signer state : BeaconState preset fork}
     {validator : Validator} {committee : PayloadTimelinessCommittee preset fork}
     -- The fork is Izar or later.
-    (izar : .izar ≤ fork)
+    (izar : .pq ≤ fork)
     -- The clock gives `current`: whether it is in the slot of the vote, up to the disparity.
     (clock : store.isCurrentSlot config message.data.slot currentTimeMs = .ok current)
     -- The store holds `block` for the block root of the vote.
@@ -167,7 +163,7 @@ theorem validateProposerPreferences_eq_accept_of_xmssSign
     {dependentState state : BeaconState preset fork} {proposer : ValidatorIndex}
     {validator : Validator} {signerFork : Fork} {signer : BeaconState preset signerFork}
     -- The fork is Izar or later.
-    (izar : .izar ≤ fork)
+    (izar : .pq ≤ fork)
     -- The clock gives `past`: whether the proposal slot started more than the disparity ago.
     (clockPast : store.isPastSlot config signed.message.proposalSlot currentTimeMs = .ok past)
     -- The first slot of the lookahead of the epoch of the proposal slot is `start`.
@@ -235,7 +231,7 @@ theorem validateExecutionPayloadEnvelope_eq_accept_of_xmssSign
     {withdrawalsRoot expectedRoot : Root} {maxGasLimit maxTransactions : UInt64}
     {key : XMSSPubkey}
     -- The fork is Izar or later.
-    (izar : .izar ≤ fork)
+    (izar : .pq ≤ fork)
     -- The store holds `block` for the block root of the envelope.
     (known : store.blocks[signed.message.beaconBlockRoot]? = some block)
     -- The store holds `state` as the state after that block.
@@ -327,7 +323,7 @@ theorem validateExecutionPayloadBid_eq_accept_of_xmssSign
     {builder : Builder} {limit : UInt64} {signerFork : Fork}
     {signer : BeaconState preset signerFork}
     -- The fork is Izar or later.
-    (izar : .izar ≤ fork)
+    (izar : .pq ≤ fork)
     -- The test whether the clock is in the slot of the bid or the slot before gives `timely`.
     (clock : store.isCurrentOrNextSlot config signed.message.slot currentTimeMs = .ok timely)
     -- The payload votes of the slot before the slot of the bid are due at `due` ms.
@@ -433,7 +429,7 @@ theorem validateGloasBeaconBlock_eq_accept_of_xmssSign
     {parentState signer state advanced : BeaconState preset fork} {proposer : Validator}
     {finalizedBlock : Root} {expected : ValidatorIndex} {bid : ExecutionPayloadBid preset fork}
     -- The fork is Izar or later.
-    (izar : .izar ≤ fork)
+    (izar : .pq ≤ fork)
     -- The test whether the slot of the block is in the future gives `future`.
     (clock : store.isFutureSlot config signed.message.slot currentTimeMs = .ok future)
     -- The first slot of the finalized epoch is `finalizedSlot`.

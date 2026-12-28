@@ -211,7 +211,7 @@ theorem Step.deposit_input {u w : ForkedBeaconState preset}
     -- The slot starts at or after Electra.
     (electra : .pectra ≤ u.fork)
     -- It ends before Izar.
-    (early : w.fork < .izar)
+    (early : w.fork < .pq)
     -- The balance events recorded by that slot.
     {events : List (BalanceEvent preset)}
     -- Replaying the slot records the list `events`.
@@ -249,7 +249,7 @@ theorem Step.deposit_input {u w : ForkedBeaconState preset}
     .slashings, .eth1Reset] ++ [.pendingDeposits, .pendingConsolidations]) _ _ at trace
   obtain ⟨six, head, rest⟩ := EpochTrace.append_iff.mp trace
   have beforePq : u.fork < .pq :=
-    Nat.lt_trans (Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le early) (by decide)
+    (Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le early)
   have grew : Grew (cached, []) six := head.transport (fun p q => Grew p q) Grew.refl Grew.trans
     (fun _ member _ _ computed => replay_stage member computed)
   cases rest with
@@ -312,7 +312,7 @@ theorem Run.events_kept {x y : ForkedBeaconState preset}
     -- The run starts at or after Electra.
     (electra : .pectra ≤ x.fork)
     -- The run ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- A slot step goes from `u` to `w`.
     {u w : ForkedBeaconState preset} (ok : advanceSlotAcross config checks u = .ok w)
     -- That slot step is a step of the run.
@@ -338,7 +338,7 @@ theorem Run.events_kept {x y : ForkedBeaconState preset}
   obtain ⟨pre, post, rfl⟩ := Run.contains_split tail (Step.slot ok) contained
   have electraU : .pectra ≤ u.fork := Nat.le_trans electra (fork_le_of_chainSteps pre.chainSteps)
   -- The slot ends before Izar too.
-  have earlyW : w.fork < .izar := Nat.lt_of_le_of_lt (fork_le_of_chainSteps post.chainSteps) early
+  have earlyW : w.fork < .pq := Nat.lt_of_le_of_lt (fork_le_of_chainSteps post.chainSteps) early
   -- The steps of the run before the slot keep the registry.
   have run : RegistryKept x.state u.state :=
     Run.registryKept holds pre (.inl (Nat.lt_of_le_of_lt (ChainStep.slot ok).fork_le

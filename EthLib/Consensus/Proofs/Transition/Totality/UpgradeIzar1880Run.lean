@@ -43,7 +43,7 @@ structure UpgradeIndicesInside (state : BeaconState preset fork) : Prop where
     ∀ payment ∈ (state.builderPendingPayments gloas).elements.toArray,
       payment.withdrawal.amount ≠ 0 →
         payment.withdrawal.builderIndex.toNat < (state.builders gloas).data.size
-  registrations : ∀ heze : .hegota ≤ fork ∧ fork < .izar,
+  registrations : ∀ heze : .hegota ≤ fork ∧ fork < .pq,
     ∀ registration ∈ (state.validatorPqRegistrations heze).data,
       registration.validatorIndex.toNat < state.validators.data.size ∧
         registration.targetIndex.toNat < state.validators.data.size
@@ -321,12 +321,12 @@ private theorem queueConsolidation {electra : .pectra ≤ fork} {source target :
   · exact after.consolidations electra entry old
   · exact ⟨size.symm ▸ sender, size.symm ▸ inside⟩
 
-private theorem processConsolidationRequest (early : fork < .izar) {electra : .pectra ≤ fork}
+private theorem processConsolidationRequest (early : fork < .pq) {electra : .pectra ≤ fork}
     {request : ConsolidationRequest} (held : UpgradeIndicesInside state)
     (computed : processConsolidationRequest config state electra request = .ok after) :
     UpgradeIndicesInside after := by
   unfold Consensus.processConsolidationRequest at computed
-  simp only [show ¬ Fork.izar ≤ fork from Nat.not_le_of_lt early, decide_false, Bool.false_and,
+  simp only [show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt early, decide_false, Bool.false_and,
     Bool.false_or, Bool.false_eq_true, ↓reduceIte, pure, Except.pure] at computed
   have named : ∀ {position : Fin state.validators.data.size} {index : ValidatorIndex},
       liftAccessor (liftArith (Uint64.ofNatChecked position.val)) = .ok index →
@@ -374,12 +374,12 @@ private theorem addBuilderToRegistry {gloas : .glamsterdam ≤ fork}
   · exact held.putBuilder
   · exact held.of_kept (builders := fun _ => by simp)
 
-private theorem processBuilderDepositRequest (early : fork < .izar)
+private theorem processBuilderDepositRequest (early : fork < .pq)
     {gloas : .glamsterdam ≤ fork} {request : BuilderDepositRequest}
     (held : UpgradeIndicesInside state)
     (computed : processBuilderDepositRequest config checks state gloas request = .ok after) :
     UpgradeIndicesInside after := by
-  have before : ¬ Fork.izar ≤ fork := Nat.not_le_of_lt early
+  have before : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt early
   unfold Consensus.processBuilderDepositRequest applyBuilderDepositRequest at computed
   simp only [before, ↓reduceIte, decide_false, Bool.false_and, Bool.false_eq_true] at computed
   split at computed
@@ -414,7 +414,7 @@ private theorem processBuilderExitRequest {gloas : .glamsterdam ≤ fork}
   exact held.setBuilder set
 
 /-- A registration names the validator that sent it, and a target that the request found. -/
-private theorem processValidatorPqRegistrationRequest {heze : .hegota ≤ fork ∧ fork < .izar}
+private theorem processValidatorPqRegistrationRequest {heze : .hegota ≤ fork ∧ fork < .pq}
     {request : ValidatorPQRegistrationRequest} (held : UpgradeIndicesInside state)
     (computed : processValidatorPqRegistrationRequest state heze request = .ok after) :
     UpgradeIndicesInside after := by
@@ -471,7 +471,7 @@ private theorem processParentPqRegistrations {requests : ExecutionRequests prese
   · cases computed
     exact held
 
-private theorem processParentExecutionPayload (early : fork < .izar)
+private theorem processParentExecutionPayload (early : fork < .pq)
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     (held : UpgradeIndicesInside state)
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
@@ -751,12 +751,12 @@ private theorem addValidatorToRegistry (altair : .altair ≤ fork)
   · simp [Serialization.Ssz.RootedForkList.data_push]
   · simp [Serialization.Ssz.RootedForkList.data_set]
 
-private theorem applyPendingDeposit (altair : .altair ≤ fork) (early : fork < .izar)
+private theorem applyPendingDeposit (altair : .altair ≤ fork) (early : fork < .pq)
     {deposit : PendingDeposit} (held : UpgradeIndicesInside state)
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     UpgradeIndicesInside after := by
   unfold Consensus.applyPendingDeposit at computed
-  simp only [show ¬ Fork.izar ≤ fork from Nat.not_le_of_lt early, ↓reduceIte] at computed
+  simp only [show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt early, ↓reduceIte] at computed
   split at computed
   · split at computed
     · cases computed
@@ -807,7 +807,7 @@ private theorem processBlsToExecutionChange {signed : SignedBLSToExecutionChange
   iterate 6 obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
   exact held.setValidator (mapError_ok_iff.mp computed)
 
-private theorem processOperations (electra : .pectra ≤ fork) (early : fork < .izar)
+private theorem processOperations (electra : .pectra ≤ fork) (early : fork < .pq)
     {body : BeaconBlockBody preset fork} {parentSlot : Slot} (held : UpgradeIndicesInside state)
     (computed : processOperations config checks state body parentSlot = .ok after) :
     UpgradeIndicesInside after := by
@@ -829,7 +829,7 @@ private theorem processOperations (electra : .pectra ≤ fork) (early : fork < .
   · obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
     obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
     simp only [bind_ok_iff, processBlsToExecutionChanges, processExecutionRequests,
-      show Fork.shapella ≤ fork ∧ fork < .izar from
+      show Fork.shapella ≤ fork ∧ fork < .pq from
         ⟨Nat.le_trans (by decide) electra, early⟩] at computed
     obtain ⟨_, proposers, _, attesters, _, attestations, _, deposits, _, exits, _, changes,
       _, requested, _, withdrawals, consolidations⟩ := computed
@@ -843,7 +843,7 @@ private theorem processOperations (electra : .pectra ≤ fork) (early : fork < .
       |>.foldlM (fun _ _ _ h ok => h.processWithdrawalRequest ok) withdrawals
       |>.foldlM (fun _ _ _ h ok => h.processConsolidationRequest early ok) consolidations
 
-private theorem processSyncAggregate {during : .altair ≤ fork ∧ fork < .izar}
+private theorem processSyncAggregate {during : .altair ≤ fork ∧ fork < .pq}
     {aggregate : SyncAggregate preset} (held : UpgradeIndicesInside state)
     (computed : processSyncAggregate config checks state during aggregate = .ok after) :
     UpgradeIndicesInside after := by
@@ -858,7 +858,7 @@ private theorem processSyncAggregate {during : .altair ≤ fork ∧ fork < .izar
   · exact h.decreaseBalance (mapError_ok_iff.mp ok)
 
 /-- Before Izar a block keeps the indices inside. -/
-theorem processBlock (early : fork < .izar) {engine : ExecutionEngine preset fork}
+theorem processBlock (early : fork < .pq) {engine : ExecutionEngine preset fork}
     {block : BeaconBlock preset fork} (held : UpgradeIndicesInside state)
     (computed : processBlock config checks engine state block = .ok after) :
     UpgradeIndicesInside after := by
@@ -902,7 +902,7 @@ private theorem weighJustificationAndFinalization {total previous current : Gwei
   exact held.of_kept
 
 private theorem processJustificationAndFinalization (altair : .altair ≤ fork)
-    (early : fork < .izar) (held : UpgradeIndicesInside state)
+    (early : fork < .pq) (held : UpgradeIndicesInside state)
     (computed : processJustificationAndFinalization state = .ok after) :
     UpgradeIndicesInside after := by
   unfold Consensus.processJustificationAndFinalization at computed
@@ -916,7 +916,7 @@ private theorem processJustificationAndFinalization (altair : .altair ≤ fork)
   iterate 5 obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
   exact held.weighJustificationAndFinalization computed
 
-private theorem processRewardsAndPenalties (altair : .altair ≤ fork) (early : fork < .izar)
+private theorem processRewardsAndPenalties (altair : .altair ≤ fork) (early : fork < .pq)
     (held : UpgradeIndicesInside state)
     (computed : processRewardsAndPenalties config state = .ok after) :
     UpgradeIndicesInside after := by
@@ -978,7 +978,7 @@ private theorem processSlashings (electra : .pectra ≤ fork) (held : UpgradeInd
   · cases ok
     exact h
 
-private theorem passPendingDeposits (altair : .altair ≤ fork) (early : fork < .izar)
+private theorem passPendingDeposits (altair : .altair ≤ fork) (early : fork < .pq)
     {stop : PendingDeposit → Bool} {nextEpoch : Epoch} {available : Gwei}
     {deposits : List PendingDeposit} :
     ∀ {state : BeaconState preset fork} {processed : Gwei} {count : Nat}
@@ -1050,7 +1050,7 @@ private theorem passPendingConsolidations {nextEpoch : Epoch}
     exact ⟨kept.1, kept.2.trans ((increaseBalance_validators (mapError_ok_iff.mp raised)).trans
       (decreaseBalance_validators (mapError_ok_iff.mp lowered)))⟩
 
-private theorem processPendingBalances (electra : .pectra ≤ fork) (early : fork < .izar)
+private theorem processPendingBalances (electra : .pectra ≤ fork) (early : fork < .pq)
     (held : UpgradeIndicesInside state)
     (computed : processPendingBalances config checks state = .ok after) :
     UpgradeIndicesInside after := by
@@ -1108,7 +1108,7 @@ private theorem processEffectiveBalanceUpdates (held : UpgradeIndicesInside stat
   iterate 3 obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
   exact h.setValidatorAt (mapError_ok_iff.mp ok)
 
-private theorem processEpoch (electra : .pectra ≤ fork) (early : fork < .izar)
+private theorem processEpoch (electra : .pectra ≤ fork) (early : fork < .pq)
     (held : UpgradeIndicesInside state)
     (computed : processEpoch config checks state = .ok after) : UpgradeIndicesInside after := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) electra
@@ -1179,7 +1179,7 @@ private theorem processEpoch (electra : .pectra ≤ fork) (early : fork < .izar)
     exact h13
 
 /-- Before Izar a slot keeps the indices inside, with the epoch transition that it may end. -/
-theorem advanceSlot (early : fork < .izar) (held : UpgradeIndicesInside state)
+theorem advanceSlot (early : fork < .pq) (held : UpgradeIndicesInside state)
     (computed : advanceSlot config checks state = .ok after) : UpgradeIndicesInside after := by
   by_cases electra : .pectra ≤ fork
   case neg => exact of_lt_electra (Nat.lt_of_not_le electra)
@@ -1319,7 +1319,7 @@ private theorem upgradeToHeze {pre : BeaconState preset .glamsterdam}
 /-- Each upgrade to a fork before Izar keeps the indices inside. -/
 theorem upgradeNext {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
-    (early : post.val.fork < .izar) (held : UpgradeIndicesInside pre.state)
+    (early : post.val.fork < .pq) (held : UpgradeIndicesInside pre.state)
     (computed : upgradeNext config checks pre = .ok post) :
     UpgradeIndicesInside post.val.state := by
   obtain ⟨fork, state⟩ := pre
@@ -1352,12 +1352,12 @@ theorem upgradeNext {pre : ForkedBeaconState preset}
     exact upgradeToHeze held upgraded
   case hegota =>
     obtain ⟨_, -, rfl⟩ := computed
-    exact absurd early (show ¬ Fork.pq < .izar by decide)
+    exact absurd early (show ¬ Fork.pq < .pq by decide)
 
 /-- The upgrades due at a slot keep the indices inside, when they end before Izar. -/
 theorem processUpgrades {forked reached : ForkedBeaconState preset}
-    (held : forked.fork < .izar → UpgradeIndicesInside forked.state)
-    (computed : processUpgrades config checks forked = .ok reached) (early : reached.fork < .izar) :
+    (held : forked.fork < .pq → UpgradeIndicesInside forked.state)
+    (computed : processUpgrades config checks forked = .ok reached) (early : reached.fork < .pq) :
     UpgradeIndicesInside reached.state := by
   fun_induction Consensus.processUpgrades config checks forked with
   | case1 forked _ more =>
@@ -1370,15 +1370,15 @@ theorem processUpgrades {forked reached : ForkedBeaconState preset}
 
 /-- One slot keeps the indices inside, with its upgrades, when it ends before Izar. -/
 theorem advanceSlotAcross {forked reached : ForkedBeaconState preset}
-    (held : forked.fork < .izar → UpgradeIndicesInside forked.state)
+    (held : forked.fork < .pq → UpgradeIndicesInside forked.state)
     (computed : advanceSlotAcross config checks forked = .ok reached)
-    (early : reached.fork < .izar) : UpgradeIndicesInside reached.state := by
+    (early : reached.fork < .pq) : UpgradeIndicesInside reached.state := by
   obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed
   exact processUpgrades (forked := ⟨forked.fork, advanced⟩)
     (fun before => advanceSlot before (held before) advancedOk) upgraded early
 
 /-- Before Izar a signed block keeps the indices inside. -/
-theorem applySignedBlock (early : fork < .izar) {engine : ExecutionEngine preset fork}
+theorem applySignedBlock (early : fork < .pq) {engine : ExecutionEngine preset fork}
     {signed : SignedBeaconBlock preset fork} {validateResult : Bool}
     (held : UpgradeIndicesInside state)
     (computed : applySignedBlock config checks engine state signed validateResult = .ok after) :
@@ -1416,7 +1416,7 @@ theorem upgradeIndicesInside_of_steps {g x : ForkedBeaconState preset}
       upgradeDue config y = true ∧ ∃ next, upgradeNext config checks y = .ok next ∧ next.val = z)
       ⟨x.fork, advanced⟩ ⟨.hegota, pre⟩) :
     UpgradeIndicesInside pre := by
-  have reached : x.fork < .izar → UpgradeIndicesInside x.state := by
+  have reached : x.fork < .pq → UpgradeIndicesInside x.state := by
     clear passed advancedOk advanced
     induction run with
     | refl => exact fun _ => .of_lt_electra (by rw [phase0]; decide)
@@ -1425,7 +1425,7 @@ theorem upgradeIndicesInside_of_steps {g x : ForkedBeaconState preset}
       · exact .advanceSlotAcross more slot
       · exact fun early => (more early).applySignedBlock early block
   generalize last : (⟨.hegota, pre⟩ : ForkedBeaconState preset) = z at passed
-  have upgraded : z.fork < .izar → UpgradeIndicesInside z.state := by
+  have upgraded : z.fork < .pq → UpgradeIndicesInside z.state := by
     clear last
     induction passed with
     | refl => exact fun early => (reached early).advanceSlot early advancedOk
@@ -1433,6 +1433,6 @@ theorem upgradeIndicesInside_of_steps {g x : ForkedBeaconState preset}
       obtain ⟨-, next, computed, rfl⟩ := step
       exact fun early => .upgradeNext early (more (Nat.lt_trans next.property early)) computed
   subst last
-  exact upgraded (show Fork.hegota < .izar by decide)
+  exact upgraded (show Fork.hegota < .pq by decide)
 
 end EthLib.Consensus

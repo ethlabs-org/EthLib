@@ -46,8 +46,8 @@ variable {preset : Preset} {limits : BlockLimits} {least count : Nat} {spent : C
 /-- Before Izar, a chain keeps the indices of its state inside their registries. -/
 theorem UpgradeIndicesInside.of_chainSteps {first last : ForkedBeaconState preset}
     (steps : Relation.ReflTransGen (ChainStep config checks) first last)
-    (held : first.fork < .izar → UpgradeIndicesInside first.state) :
-    last.fork < .izar → UpgradeIndicesInside last.state := by
+    (held : first.fork < .pq → UpgradeIndicesInside first.state) :
+    last.fork < .pq → UpgradeIndicesInside last.state := by
   induction steps with
   | refl => exact held
   | tail _ step ih =>
@@ -470,7 +470,7 @@ private theorem processSlotsAcross_exists_ok_of_scenarioEmpty {count first : Nat
       (∀ advanced, advanceSlot config checks f.state = .ok advanced →
         ∀ upgrading, UpgradesPass config checks ⟨f.fork, advanced⟩ upgrading →
           upgradeDue config upgrading = true → upgrading.fork ≠ .hegota →
-            upgrading.fork ≠ .izar → UpgradeDrawsEnd upgrading) ∧
+            upgrading.fork ≠ .pq → UpgradeDrawsEnd upgrading) ∧
       IzarUpgradeIndicesAt config checks f ∧ IzarUpgradeInputsAt config checks f)
     (lastEpoch := startEpoch + epochs)
     (fun {f} run stepWithin ahead limit => by
@@ -593,14 +593,14 @@ structure IzarUpgradeStart {preset : Preset} {fork : Fork} (state : BeaconState 
       payment.withdrawal.amount ≠ 0 →
         payment.withdrawal.builderIndex.toNat < (state.builders gloas).data.size
   /-- At Heze, the target of each validator registration is in the registry. -/
-  targets : ∀ heze : .hegota ≤ fork ∧ fork < .izar,
+  targets : ∀ heze : .hegota ≤ fork ∧ fork < .pq,
     ∀ registration ∈ (state.validatorPqRegistrations heze).data,
       registration.targetIndex.toNat < state.validators.data.size
   /-- From Electra, no validator has `2^64` Gwei or more queued in partial withdrawals. -/
   queued : ∀ (electra : .pectra ≤ fork) (index : ValidatorIndex),
     queuedPartialSum state electra index < 2 ^ 64
   /-- At Heze, there are at most `2^64` builder registrations. -/
-  registrations : ∀ heze : .hegota ≤ fork ∧ fork < .izar,
+  registrations : ∀ heze : .hegota ≤ fork ∧ fork < .pq,
     (state.builderPqRegistrations heze).data.size ≤ 2 ^ 64
 
 /-- The facts of a chain and `IzarUpgradeStart` give every index that the upgrade reads. -/
@@ -667,7 +667,7 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnetWideScheduled_of_start
     (holds : ChainHolds config (RunStart.mainnetWide startEpoch)
       BlockStep.pqMainnetWide (171 * 10 ^ 15) startEpoch blocks forked.state)
     -- Before Izar, four facts of the start state, each of which a reader can check.
-    (facts : forked.fork < .izar → IzarUpgradeStart forked.state)
+    (facts : forked.fork < .pq → IzarUpgradeStart forked.state)
     (chain : ScenarioChainAboveFloor config BlockLimits.mainnetWide (16 * 10 ^ 9) checks forked
       count spent reached)
     -- The chain spent no more than its allowance.
@@ -722,7 +722,7 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnetWide_of_start
     (holds : ChainHolds Config.mainnet (RunStart.mainnetWide startEpoch)
       BlockStep.pqMainnetWide (171 * 10 ^ 15) startEpoch blocks forked.state)
     -- At Heze, the start state has at most `2^64` builder registrations.
-    (registrations : ∀ heze : .hegota ≤ forked.fork ∧ forked.fork < .izar,
+    (registrations : ∀ heze : .hegota ≤ forked.fork ∧ forked.fork < .pq,
       (forked.state.builderPqRegistrations heze).data.size ≤ 2 ^ 64)
     (chain : ScenarioChainAboveFloor Config.mainnet BlockLimits.mainnetWide (16 * 10 ^ 9) checks
       forked count spent reached)

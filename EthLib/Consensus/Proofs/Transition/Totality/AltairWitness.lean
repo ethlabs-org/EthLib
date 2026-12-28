@@ -195,8 +195,7 @@ theorem runHolds_altairWitnessState :
       registrations := fun heze => absurd heze (by decide)
       sets := .of_lt (by decide) _
       orbitSizes := fun late => absurd late (by decide)
-      ring := .of_lt (by decide) _ _
-      scheduled := by decide }
+      ring := .of_lt (by decide) _ _ }
   · refine ⟨?_, ?_, ?_, ?_, ?_, fun capella => (notCapella capella).elim,
       fun gloas => absurd gloas (by decide), fun electra => (notElectra electra).elim,
       by unfold BeaconState.RegistryIndexable; rw [witness_validators]; decide⟩

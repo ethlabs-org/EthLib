@@ -281,7 +281,7 @@ private theorem encodeUpdateChunk_ok {config : Config} {genesisValidatorsRoot : 
     -- The encoder turns the update into the chunk.
     (encoded : encodeUpdateChunk config genesisValidatorsRoot update = .ok chunk) :
     -- The fork of the update is Altair or later, and before Izar.
-    ∃ digest payload, (.altair ≤ fork ∧ ¬ .izar ≤ fork) ∧
+    ∃ digest payload, (.altair ≤ fork ∧ ¬ .pq ≤ fork) ∧
       -- It is the consensus fork of the context epoch of the update.
       fork = config.consensusForkAtEpoch (contextEpoch update) ∧
       -- The fork digest of that epoch is `digest`.
@@ -290,7 +290,7 @@ private theorem encodeUpdateChunk_ok {config : Config} {genesisValidatorsRoot : 
       SszType.serialize update = .ok payload ∧ 4 + payload.size < 2 ^ 64 ∧
       -- The chunk is that size in 8 little-endian bytes, then the digest, then the payload.
       chunk = ⟨(ByteOrder.toLE 8 (4 + payload.size)).toArray⟩ ++ ⟨digest.toArray⟩ ++ payload := by
-  by_cases altair : .altair ≤ fork ∧ ¬ .izar ≤ fork
+  by_cases altair : .altair ≤ fork ∧ ¬ .pq ≤ fork
   · by_cases same : fork = config.consensusForkAtEpoch (contextEpoch update)
     · cases digested : computeForkDigest config genesisValidatorsRoot (contextEpoch update) with
       | error fault =>
@@ -322,7 +322,7 @@ theorem checkUpdateFork_fork {config : Config} {fork : Fork}
     fork = config.consensusForkAtEpoch (contextEpoch update) := by
   by_cases same : fork = config.consensusForkAtEpoch (contextEpoch update)
   · exact same
-  · by_cases altair : .altair ≤ fork ∧ ¬ .izar ≤ fork <;>
+  · by_cases altair : .altair ≤ fork ∧ ¬ .pq ≤ fork <;>
       simp [checkUpdateFork, altair, same, bind, Except.bind] at checked
 
 /-- An update that passes the check of its fork is of a consensus fork, so never of BPO1 to BPO5.
@@ -499,7 +499,7 @@ private theorem encodeUpdateChunk_of_read [NeZero preset.BYTES_PER_LOGS_BLOOM.to
       (Vector.ofFn fun i : Fin 4 => data[start + 8 + i]'(bound4 i)) = some epoch)
     -- The fork of that epoch is Altair or later, and before Izar.
     (altair : .altair ≤ config.consensusForkAtEpoch epoch ∧
-      ¬ .izar ≤ config.consensusForkAtEpoch epoch)
+      ¬ .pq ≤ config.consensusForkAtEpoch epoch)
     -- The rest of the chunk holds at least its digest.
     (long : 4 ≤ length)
     -- The chunk ends inside the data.
@@ -598,7 +598,7 @@ private theorem foldlM_of_decodeUpdateChunksFrom [NeZero preset.BYTES_PER_LOGS_B
     obtain ⟨epoch, found, -, rfl⟩ := Proofs.ReqResp.Bounds.forkOfScheduledDigest_eq_ok named
     simp only [named, Except.mapError, bind, Except.bind] at decoded
     by_cases altair : .altair ≤ config.consensusForkAtEpoch epoch ∧
-      ¬ .izar ≤ config.consensusForkAtEpoch epoch
+      ¬ .pq ≤ config.consensusForkAtEpoch epoch
     swap
     · rw [ite_eq_right altair] at decoded
       cases decoded

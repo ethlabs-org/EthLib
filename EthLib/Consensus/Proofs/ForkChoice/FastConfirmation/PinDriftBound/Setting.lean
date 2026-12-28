@@ -193,7 +193,7 @@ structure Setting (config : Config) (checks : SignatureChecks) (g : ForkedBeacon
   toCounted : Nonempty (Run config checks ⟨fork, split⟩ ⟨fork, counted⟩)
   altair : .altair ≤ fork
   -- From Izar the caps, the churn and the sync rewards change, so the bound stops before it.
-  beforeIzar : fork < .izar
+  beforeIzar : fork < .pq
   -- An assumption from Gloas: the finalized registry has room for a full deposit pass each epoch.
   --
   -- With those keys it stays within `2^40` through the epoch after the call.
@@ -220,13 +220,13 @@ structure Setting (config : Config) (checks : SignatureChecks) (g : ForkedBeacon
 theorem Setting.beforePq {g : ForkedBeaconState preset}
     {split fin pulled anc counted : BeaconState preset fork} {V : Finset ValidatorIndex}
     (h : Setting config checks g split fin pulled anc counted V) : fork < .pq :=
-  Nat.lt_trans h.beforeIzar (by decide)
+  h.beforeIzar
 
 /-- The setting is at a fork with sync committees, from Altair to Heze. -/
 theorem Setting.syncForks {g : ForkedBeaconState preset}
     {split fin pulled anc counted : BeaconState preset fork} {V : Finset ValidatorIndex}
     (h : Setting config checks g split fin pulled anc counted V) :
-    .altair ≤ fork ∧ fork < .izar :=
+    .altair ≤ fork ∧ fork < .pq :=
   ⟨h.altair, h.beforeIzar⟩
 
 /-- The setting ends before Izar, so alignment needs no Izar preset facts. -/
@@ -353,7 +353,7 @@ theorem total_band_of_setting (h : Setting config checks g split fin pulled anc 
   have mFlag : fork < .glamsterdam → m.fork < .glamsterdam := fun early =>
     Nat.lt_of_not_le fun gloas => absurd (Nat.lt_of_le_of_lt (back gloas) early)
       (Nat.not_lt_of_le gloas)
-  have mEarly : m.fork < .izar := by
+  have mEarly : m.fork < .pq := by
     by_cases gloas : .glamsterdam ≤ m.fork
     · exact Nat.lt_of_le_of_lt (back gloas) h.beforeIzar
     · exact Nat.lt_trans (Nat.lt_of_not_le gloas) (by decide)
@@ -1049,7 +1049,7 @@ private theorem block_event_credit {g : ForkedBeaconState preset} {fork : Fork}
     -- The state `g` is a genesis state.
     (genesis : Genesis config checks g)
     -- The fork is before Izar, since the upgrade to PQ credits balances too.
-    (early : fork < .izar)
+    (early : fork < .pq)
     -- A registry position and a list of events.
     (i : ℕ)
     {events : List (BalanceEvent preset)}
@@ -1089,7 +1089,7 @@ private theorem block_event_credit {g : ForkedBeaconState preset} {fork : Fork}
     · exact sl h
     · exact dp h
     · exact rc (.inr h)
-    · exact absurd pq (Nat.not_le_of_lt (Nat.lt_trans early (by decide)))
+    · exact absurd pq (Nat.not_le_of_lt early)
   simp only [rc, sl, dp, ↓reduceIte]
   omega
 
@@ -1102,7 +1102,7 @@ private theorem slot_event_credit {g m n : ForkedBeaconState preset}
     -- The state `g` is a genesis state.
     (genesis : Genesis config checks g)
     -- The step ends before Izar, since the upgrade to PQ credits balances too.
-    (early : n.fork < .izar)
+    (early : n.fork < .pq)
     -- A registry position and a list of events.
     (i : ℕ) {events : List (BalanceEvent preset)}
     -- The replay of the slot step records those events.
@@ -1131,7 +1131,7 @@ private theorem slot_event_credit {g m n : ForkedBeaconState preset}
     · exact pos (slot_slashing_credit replayed e member h)
     · exact cd (.inr h)
     · exact cd (.inl h)
-    · exact absurd pq (Nat.not_le_of_lt (Nat.lt_trans early (by decide)))
+    · exact absurd pq (Nat.not_le_of_lt early)
   simp only [cd, ↓reduceIte]
   omega
 
@@ -1169,7 +1169,7 @@ private theorem block_credit_split {g : ForkedBeaconState preset} {fork : Fork}
     -- The state `g` is a genesis state.
     (genesis : Genesis config checks g)
     -- The fork is before Izar, since the upgrade to PQ credits balances too.
-    (early : fork < .izar)
+    (early : fork < .pq)
     -- A registry position and a list of events.
     (i : ℕ)
     {events : List (BalanceEvent preset)}
@@ -1215,7 +1215,7 @@ private theorem slot_credit_split {g m n : ForkedBeaconState preset}
     -- The state `g` is a genesis state.
     (genesis : Genesis config checks g)
     -- The step ends before Izar, since the upgrade to PQ credits balances too.
-    (early : n.fork < .izar)
+    (early : n.fork < .pq)
     -- A registry position and a list of events.
     (i : ℕ) {events : List (BalanceEvent preset)}
     -- The replay of the slot step records those events.
@@ -1257,7 +1257,7 @@ private theorem block_credit_le_sources {g m n : ForkedBeaconState preset}
     -- A step from `m` to `n`.
     (step : Step config checks m n)
     -- The step ends before Izar, since the upgrade to PQ credits balances too.
-    (early : n.fork < .izar)
+    (early : n.fork < .pq)
     -- The step is not a slot step.
     (notSlot : ∀ ok, step ≠ Step.slot ok)
     -- A registry position and a list of events.
@@ -1299,7 +1299,7 @@ theorem block_credit_le_gross {g : ForkedBeaconState preset} {f : Fork}
     -- The state `g` is a genesis state.
     (genesis : Genesis config checks g)
     -- The fork is before Izar, since the upgrade to PQ credits balances too.
-    (early : f < .izar)
+    (early : f < .pq)
     -- A registry position.
     (i : ℕ) :
     -- All credits of the block step to the key are at most the sum of two terms.
@@ -1347,7 +1347,7 @@ theorem block_balance_le_gross {g : ForkedBeaconState preset} {f : Fork}
     -- The state `g` is a genesis state.
     (genesis : Genesis config checks g)
     -- The fork is before Izar, since the upgrade to PQ credits balances too.
-    (early : f < .izar)
+    (early : f < .pq)
     -- A registry position.
     (i : ℕ) :
     -- The key's balance after the block is at most the sum of three terms.
@@ -1377,7 +1377,7 @@ theorem step_credit_le_sources {g m n : ForkedBeaconState preset}
     -- A step from `m` to `n`.
     (step : Step config checks m n)
     -- The step ends before Izar, since the upgrade to PQ credits balances too.
-    (early : n.fork < .izar)
+    (early : n.fork < .pq)
     -- A registry position and a list of events.
     (i : ℕ) {events : List (BalanceEvent preset)}
     -- The replay of the step records those events.
@@ -1418,7 +1418,7 @@ private theorem step_gross_le_sources {g m n : ForkedBeaconState preset}
     -- A step from `m` to `n`.
     (step : Step config checks m n)
     -- The step ends before Izar, since the upgrade to PQ credits balances too.
-    (early : n.fork < .izar)
+    (early : n.fork < .pq)
     -- A registry position and a list of events.
     (i : ℕ) {events : List (BalanceEvent preset)}
     -- The replay of the step records those events.
@@ -1473,7 +1473,7 @@ private theorem credits_le_scans {g x y : ForkedBeaconState preset}
     -- A run from `x` to `y`.
     (tail : Run config checks x y)
     -- The run ends before Izar, since the upgrade to PQ credits balances too.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- A registry position, an epoch `high` and a list of events.
     (i high : ℕ) {events : List (BalanceEvent preset)}
     -- The replay of the run's steps that start by epoch `high + 1` records those events.
@@ -1526,7 +1526,7 @@ theorem credits_le_sources {g x y : ForkedBeaconState preset}
     -- A run from `x` to `y`.
     (tail : Run config checks x y)
     -- The run ends before Izar, since the upgrade to PQ credits balances too.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- A registry position, an epoch `high` and a list of events.
     (i high : ℕ) {events : List (BalanceEvent preset)}
     -- The replay of the run's steps that start by epoch `high + 1` records those events.
@@ -1562,7 +1562,7 @@ theorem flip_credits_le_sources {g x s s' y : ForkedBeaconState preset}
     -- The step is not a slot step.
     (notSlot : ∀ ok, step ≠ Step.slot ok)
     -- The run ends before Izar, since the upgrade to PQ credits balances too.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- The run starts at Electra or later.
     (electra : .pectra ≤ x.fork)
     -- A registry position and an epoch `high`.
@@ -1607,7 +1607,7 @@ theorem flip_credits_le_sources {g x s s' y : ForkedBeaconState preset}
     replayed2
   rw [whole] at replayed
   obtain rfl := Except.ok.inj replayed
-  have stepEarly : s'.fork < .izar :=
+  have stepEarly : s'.fork < .pq :=
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps post.chainSteps) early
   have first := Internal.credits_le_sources shared genesis pre
     (Nat.lt_of_le_of_lt step.chainStep.fork_le stepEarly) i high replayed1
@@ -1720,7 +1720,7 @@ private theorem key_persists {x y : ForkedBeaconState preset} (run : Run config 
 /-- A sync aggregate changes a position's balance only for a committee member or the proposer. -/
 private theorem sync_moved_seat {f : Fork} {c t : BeaconState preset f}
     -- The fork is Altair or later, and before Izar, which drops the sync aggregate.
-    (altair : .altair ≤ f ∧ f < .izar)
+    (altair : .altair ≤ f ∧ f < .pq)
     -- A sync aggregate.
     {aggregate : SyncAggregate preset}
     -- The sync aggregate applies to `c` and gives `t`.
@@ -1794,7 +1794,7 @@ private theorem sync_moved_seat {f : Fork} {c t : BeaconState preset f}
 /-- A sync aggregate lowers the balance of a position only if its key is in the committee. -/
 private theorem sync_debit_seat {f : Fork} {c t : BeaconState preset f}
     -- The fork is Altair or later, and before Izar, which drops the sync aggregate.
-    (altair : .altair ≤ f ∧ f < .izar)
+    (altair : .altair ≤ f ∧ f < .pq)
     -- A sync aggregate.
     {aggregate : SyncAggregate preset}
     -- The sync aggregate applies to `c` and gives `t`.
@@ -1894,7 +1894,7 @@ private theorem blockReplay_proposer_credits {fork : Fork} {a t : BeaconState pr
       .ok (t, events)) :
     -- There are a state `c` before the sync pass, earlier events, an aggregate and two limits.
     ∃ (c : BeaconState preset fork) (rest : List (BalanceEvent preset))
-      (altair : .altair ≤ fork ∧ fork < .izar)
+      (altair : .altair ≤ fork ∧ fork < .pq)
       (aggregate : SyncAggregate preset) (credit debit : ℕ),
       -- The events are the earlier ones, then the sync event from `c` to `t`.
       events = rest ++ [{ source := .sync
@@ -1911,7 +1911,7 @@ private theorem blockReplay_proposer_credits {fork : Fork} {a t : BeaconState pr
       -- The proposer that `a` reads is the block's proposer too.
       getBeaconProposerIndex a = .ok block.proposerIndex := by
   have before : fork < .hegota := Nat.lt_trans early (by decide)
-  have beforeIzar : fork < .izar := Nat.lt_trans early (by decide)
+  have beforeIzar : fork < .pq := Nat.lt_trans early (by decide)
   have notGloas : ¬ .glamsterdam ≤ fork := Nat.not_le_of_lt early
   have normalized := replay
   unfold blockBalanceReplay at normalized
@@ -2061,7 +2061,7 @@ private theorem gloasBlockReplay_proposer_credits {fork : Fork} {a t : BeaconSta
     -- The fork is Gloas or later.
     (gloas : .glamsterdam ≤ fork)
     -- The fork is before Izar, which drops the sync aggregate.
-    (before : fork < .izar)
+    (before : fork < .pq)
     -- An execution engine, a block and a list of events.
     {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
     {events : List (BalanceEvent preset)}
@@ -2070,7 +2070,7 @@ private theorem gloasBlockReplay_proposer_credits {fork : Fork} {a t : BeaconSta
       .ok (t, events)) :
     -- There are a state `c` before the sync pass, earlier events, an aggregate and two limits.
     ∃ (c : BeaconState preset fork) (rest : List (BalanceEvent preset))
-      (altair : .altair ≤ fork ∧ fork < .izar)
+      (altair : .altair ≤ fork ∧ fork < .pq)
       (aggregate : SyncAggregate preset) (credit debit : ℕ),
       -- The events are the earlier ones, then the sync event from `c` to `t`.
       events = rest ++ [{ source := .sync
@@ -2223,14 +2223,14 @@ private theorem blockStep_proposer_credits {fork : Fork} {a t : BeaconState pres
     -- The fork is Altair or later, Gloas included.
     (altair : .altair ≤ fork)
     -- The fork is before Izar, which drops the sync aggregate.
-    (before : fork < .izar)
+    (before : fork < .pq)
     -- A list of events.
     {events : List (BalanceEvent preset)}
     -- The replay of the block step records those events.
     (replayed : (Step.block engine signed due ok).balanceEvents = .ok events) :
     -- There are a state `c` before the sync pass, earlier events, an aggregate and two limits.
     ∃ (c : BeaconState preset fork) (rest : List (BalanceEvent preset))
-      (altair : .altair ≤ fork ∧ fork < .izar)
+      (altair : .altair ≤ fork ∧ fork < .pq)
       (aggregate : SyncAggregate preset) (credit debit : ℕ),
       -- The events are the earlier ones, then the sync event from `c` to `t`.
       events = rest ++ [{ source := .sync
@@ -2269,7 +2269,7 @@ theorem block_gross_keys {g : ForkedBeaconState preset}
     -- The fork is Altair or later.
     (altair : .altair ≤ f)
     -- The fork is before Izar, which drops the sync aggregate.
-    (early : f < .izar)
+    (early : f < .pq)
     -- A list of events.
     {events : List (BalanceEvent preset)}
     -- The replay of the block step records those events.
@@ -2281,7 +2281,7 @@ theorem block_gross_keys {g : ForkedBeaconState preset}
       -- Take a positive credit of a key in an event outside deposits.
       ∀ e ∈ events, e.source ≠ .deposits → ∀ i, 0 < Internal.keyCredit i e →
       -- The key is in `K`, or the event is sync and the key holds a seat of the committee in `t`.
-      i ∈ K ∨ (e.source = .sync ∧ ∃ altair : .altair ≤ f ∧ f < .izar, ∃ w,
+      i ∈ K ∨ (e.source = .sync ∧ ∃ altair : .altair ≤ f ∧ f < .pq, ∃ w,
         t.validators.data[i]? = some w ∧
         w.pubkey ∈ (t.currentSyncCommittee altair).value.pubkeys.toList) := by
   -- Deposits are left out, since before Electra they credit their key at once.
@@ -2339,7 +2339,7 @@ theorem block_step_gross_keys {g : ForkedBeaconState preset}
     -- The fork is Altair or later.
     (altair : .altair ≤ f)
     -- The fork is before Izar, which drops the sync aggregate.
-    (early : f < .izar) :
+    (early : f < .pq) :
     -- There is a set `K` of at most one key.
     ∃ K : Finset ℕ, K.card ≤ 1 ∧
       -- Each key of `K` is the proposer that `s` reads.
@@ -2349,7 +2349,7 @@ theorem block_step_gross_keys {g : ForkedBeaconState preset}
         (fun s => decide (s = .rewards ∨ s = .slashings ∨ s = .sync)) (fun _ => false) i
         (Step.block engine signed due ok) →
       -- The key is in `K`, or it holds a seat of the current sync committee in `t`.
-      i ∈ K ∨ ∃ altair : .altair ≤ f ∧ f < .izar, ∃ w, t.validators.data[i]? = some w ∧
+      i ∈ K ∨ ∃ altair : .altair ≤ f ∧ f < .pq, ∃ w, t.validators.data[i]? = some w ∧
         w.pubkey ∈ (t.currentSyncCommittee altair).value.pubkeys.toList := by
   cases replayed : (Step.block engine signed due ok).balanceEvents with
   | error _ =>
@@ -2453,7 +2453,7 @@ private theorem processDeposit_one_key {f : Fork} {before : f < .hegota}
     · -- Before Electra the added validator is the whole result.
       obtain ⟨added, addedOk, result⟩ := added
       have after : t = added := by
-        have notPq : ¬ .izar ≤ f := Nat.not_le_of_lt (Nat.lt_trans early (by decide))
+        have notPq : ¬ .pq ≤ f := Nat.not_le_of_lt (Nat.lt_trans early (by decide))
         rcases result with rfl | ⟨_, _, _, pq, _⟩
         · rfl
         · exact absurd pq notPq
@@ -2850,9 +2850,9 @@ theorem credited_piece {g : ForkedBeaconState preset}
     -- A run `shared` leads from `g` to `x`, and the run `r` from `x` to `y`.
     (shared : Run config checks g x) (r : Run config checks x y)
     -- The run `r` starts at or after Altair, and before Izar.
-    (altair : .altair ≤ x.fork ∧ x.fork < .izar)
+    (altair : .altair ≤ x.fork ∧ x.fork < .pq)
     -- The run `r` ends before Izar, which drops the sync committees.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- The count of deposit keys reads a positive withdrawal delay.
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- The scans and the replay include only steps whose input epoch is at most `high + 1`.
@@ -2909,7 +2909,7 @@ theorem credited_piece {g : ForkedBeaconState preset}
     obtain ⟨B, D, cardB, cardD, hB, hDep, hS, hP⟩ :=
       ih (Nat.lt_of_le_of_lt step.chainStep.fork_le early) uSame
     obtain ⟨Ds, cardDs, hDs⟩ := step_deposit_keys genesis (shared.append pre) step
-      (Nat.lt_trans early (by decide)) delay
+      early delay
     have cardUnion : (D ∪ Ds).card ≤ preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
         ((getCurrentEpoch l.state).toNat - (getCurrentEpoch x.state).toNat) := by
       have joined := Nat.mul_le_mul_left preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat
@@ -3049,7 +3049,7 @@ private theorem listed_positions_card (state : BeaconState preset fork)
 private theorem seat_positions {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g) {x y : ForkedBeaconState preset}
     (shared : Run config checks g x) (r : Run config checks x y)
-    (altair : .altair ≤ x.fork ∧ x.fork < .izar) (early : y.fork < .izar) :
+    (altair : .altair ≤ x.fork ∧ x.fork < .pq) (early : y.fork < .pq) :
     ∃ S : Finset ℕ, S.card ≤ preset.SYNC_COMMITTEE_SIZE.toNat ∧ ∀ (i : ℕ) (w : Validator),
       y.state.validators.data[i]? = some w →
         w.pubkey ∈ (x.state.currentSyncCommittee altair).value.pubkeys.toList → i ∈ S := by
@@ -3076,7 +3076,7 @@ theorem credited_pieces_seated {g : ForkedBeaconState preset}
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     {y : ForkedBeaconState preset}
     -- The runs end before Izar, which drops the sync committees.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- The count of deposit keys reads a positive withdrawal delay.
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- The scans and the replay include only steps whose input epoch is at most `high + 1`.
@@ -3125,7 +3125,7 @@ theorem credited_pieces_seated {g : ForkedBeaconState preset}
           j ≤ n ∧ w.pubkey ∈ Ls j) ∧
       -- For each period `j` up to `n`, the run `r` passes through a state `z` from Altair on.
       ∀ j ≤ n, ∃ (z : ForkedBeaconState preset) (r1 : Run config checks x z)
-        (r2 : Run config checks z y) (alt : .altair ≤ z.fork ∧ z.fork < .izar),
+        (r2 : Run config checks z y) (alt : .altair ≤ z.fork ∧ z.fork < .pq),
         -- The runs `r1` and `r2` make up `r`.
         r1.append r2 = r ∧
         -- The state `z` is `j` sync committee periods after `x`.
@@ -3139,7 +3139,7 @@ theorem credited_pieces_seated {g : ForkedBeaconState preset}
   induction n with
   | zero =>
     intro x shared r atLeast count
-    have altair : .altair ≤ x.fork ∧ x.fork < .izar :=
+    have altair : .altair ≤ x.fork ∧ x.fork < .pq :=
       ⟨atLeast, Nat.lt_of_le_of_lt (fork_le_of_chainSteps r.chainSteps) early⟩
     obtain ⟨B, D, cardB, cardD, hB, hDep, hD, hP⟩ := Internal.credited_piece genesis apart shared r
       altair early delay high (by simpa using count)
@@ -3159,7 +3159,7 @@ theorem credited_pieces_seated {g : ForkedBeaconState preset}
       exact ⟨x, Run.nil, r, altair, Run.nil_append r, (Nat.add_zero _).symm, rfl⟩
   | succ n ih =>
     intro x shared r atLeast count
-    have altair : .altair ≤ x.fork ∧ x.fork < .izar :=
+    have altair : .altair ≤ x.fork ∧ x.fork < .pq :=
       ⟨atLeast, Nat.lt_of_le_of_lt (fork_le_of_chainSteps r.chainSteps) early⟩
     obtain ⟨m, v, pre, step, post, split, hm, hv⟩ := Run.split_at_flip r
       (fun z => (getCurrentEpoch x.state).toNat /
@@ -3183,7 +3183,7 @@ theorem credited_pieces_seated {g : ForkedBeaconState preset}
         (c := max 1 preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD.toNat) up
       rw [Nat.succ_div] at above
       split at above <;> omega
-    have mEarly : m.fork < .izar := Nat.lt_of_le_of_lt
+    have mEarly : m.fork < .pq := Nat.lt_of_le_of_lt
       (Nat.le_trans step.chainStep.fork_le (fork_le_of_chainSteps post.chainSteps)) early
     have vAltair : .altair ≤ v.fork :=
       Nat.le_trans altair.1 (fork_le_of_chainSteps (pre.snoc step).chainSteps)
@@ -3217,7 +3217,7 @@ theorem credited_pieces_seated {g : ForkedBeaconState preset}
     obtain ⟨ok, rfl⟩ := slotStep
     subst split
     obtain ⟨Ds, cardDs, hDs⟩ := step_deposit_keys genesis (shared.append pre) (Step.slot ok)
-      (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps post.chainSteps) early) (by decide))
+      (Nat.lt_of_le_of_lt (fork_le_of_chainSteps post.chainSteps) early)
       delay
     have stepUp := UInt64.le_iff_toNat_le.mp
       (Step.slot ok : Step config checks m v).chainStep.currentEpoch_le
@@ -3328,7 +3328,7 @@ theorem credited_pieces {g : ForkedBeaconState preset}
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     {y : ForkedBeaconState preset}
     -- The runs end before Izar, which drops the sync committees.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- The count of deposit keys reads a positive withdrawal delay.
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- The scans and the replay include only steps whose input epoch is at most `high + 1`.
@@ -3511,7 +3511,7 @@ theorem seat_union_card
   have keysSplit := (toFin.append fromFin).syncCommittee_keys h.genesis h.syncForks
   generalize hLcur : (split.currentSyncCommittee h.syncForks).value.pubkeys.toList = Lcur at *
   generalize hLnext : (split.nextSyncCommittee h.syncForks).value.pubkeys.toList = Lnext at *
-  have sizeOf : ∀ {f : Fork} (alt : .altair ≤ f ∧ f < .izar) (b : BeaconState preset f),
+  have sizeOf : ∀ {f : Fork} (alt : .altair ≤ f ∧ f < .pq) (b : BeaconState preset f),
       (b.currentSyncCommittee alt).value.pubkeys.toList.length =
         preset.SYNC_COMMITTEE_SIZE.toNat := fun _ _ => Vector.length_toList
   -- R's first two committees are the current and next ones at the split

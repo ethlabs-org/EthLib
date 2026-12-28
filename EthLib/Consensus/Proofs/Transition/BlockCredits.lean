@@ -1412,7 +1412,7 @@ theorem _root_.EthLib.Consensus.processOperations_floor {fork : Fork}
     have notGloas : ¬ .glamsterdam ≤ fork := fun gloas => by
       simp only [gloas, ↓reduceIte, Nat.le_zero, Finset.card_eq_zero] at converts
       simp [converts] at converted
-    have notIzar : ¬ .izar ≤ fork := fun izar => notGloas (Nat.le_trans (by decide) izar)
+    have notIzar : ¬ .pq ≤ fork := fun izar => notGloas (Nat.le_trans (by decide) izar)
     have lowered := ops.ledger.lowered v converted (Finset.notMem_empty v)
     have fresh := ops.ledger.fresh v converted val found
     have cap := UInt64.le_iff_toNat_le.mp capped
@@ -1458,7 +1458,7 @@ private theorem steady_processBlockExecution {engine : ExecutionEngine preset fo
   refine ⟨stepKeeps_processBlockExecution computed, ?_⟩
   exact effectiveKept_data (congrArg (·.data) (processBlockExecution_validators computed))
 
-private theorem kept_processSyncAggregate {altair : .altair ≤ fork ∧ fork < .izar}
+private theorem kept_processSyncAggregate {altair : .altair ≤ fork ∧ fork < .pq}
     {aggregate : SyncAggregate preset}
     (computed : processSyncAggregate config checks s altair aggregate = .ok t) : Kept s t :=
   ⟨(frame_processSyncAggregate computed).toFrame, payloadInputsLaws.processSyncAggregate computed,
@@ -1522,9 +1522,9 @@ theorem block_balances {engine : ExecutionEngine preset fork}
       -- Before Altair, no sync committee moves a balance and the proposer gets no share or credit.
       (¬.altair ≤ fork → sync = 0 ∧ share = 0 ∧ credit = 0) ∧
       -- From PQ no sync aggregate runs, so it pays no proposer share.
-      (.izar ≤ fork → share = 0) ∧
+      (.pq ≤ fork → share = 0) ∧
       -- From Altair until PQ, the participant reward of the sync committee is read at `s`.
-      (.altair ≤ fork ∧ fork < .izar → SyncRewardRead s) ∧
+      (.altair ≤ fork ∧ fork < .pq → SyncRewardRead s) ∧
       -- From Altair, the statement holds for all weights `base` and each count of at least `2^64`.
       (∀ (altair : .altair ≤ fork) (base : ℕ → ℕ) (count : ℕ), 2 ^ 64 ≤ count →
         -- At `s`, the weight `base` bounds the reward of each validator active in a recent epoch.
@@ -1644,9 +1644,9 @@ theorem block_balances {engine : ExecutionEngine preset fork}
         (∀ v, sync v ≤ syncSeats t altair v.toNat * syncRewardAt s) ∧
         share ≤ preset.SYNC_COMMITTEE_SIZE.toNat * (syncRewardAt s * PROPOSER_WEIGHT.toNat /
           (WEIGHT_DENOMINATOR.toNat - PROPOSER_WEIGHT.toNat)) ∧
-        (fork < .izar → SyncRewardRead s)) ∧
-      (¬.altair ≤ fork ∨ .izar ≤ fork → sync = 0 ∧ share = 0) := by
-    by_cases during : .altair ≤ fork ∧ fork < .izar
+        (fork < .pq → SyncRewardRead s)) ∧
+      (¬.altair ≤ fork ∨ .pq ≤ fork → sync = 0 ∧ share = 0) := by
+    by_cases during : .altair ≤ fork ∧ fork < .pq
     · -- From Altair until PQ the sync aggregate runs, and gives the state after the block.
       have altair := during.1
       have synced : processSyncAggregate config checks run.operated during
@@ -1655,7 +1655,7 @@ theorem block_balances {engine : ExecutionEngine preset fork}
         ledger_processSyncAggregate synced
       have totalSame : activeBalanceTotal run.operated = activeBalanceTotal s :=
         (steadyVoted.trans ops.kept.steady).activeBalanceTotal
-          (Nat.lt_trans during.2 (by decide))
+          during.2
       obtain ⟨rewardValue, syncRead⟩ := syncRewardRead_of_ok rewardOk
       rw [syncRewardAt, totalSame, ← syncRewardAt] at rewardValue
       refine ⟨proposer', share, sync, read', syncLedger, kept_processSyncAggregate synced,
@@ -1666,7 +1666,7 @@ theorem block_balances {engine : ExecutionEngine preset fork}
       refine ⟨fun v => by simpa using seats v, shareBound, fun _ => ?_⟩
       obtain ⟨reward', rewardOk'⟩ := syncRead
       exact ⟨reward', (syncParticipantReward_congr
-        ((steadyVoted.trans ops.kept.steady).total (Nat.lt_trans during.2 (by decide))).symm).trans
+        ((steadyVoted.trans ops.kept.steady).total during.2).symm).trans
         rewardOk'⟩
     -- From PQ no sync aggregate runs, and before Altair none exists.
     --

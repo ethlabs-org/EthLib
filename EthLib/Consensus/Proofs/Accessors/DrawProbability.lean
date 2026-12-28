@@ -136,22 +136,22 @@ theorem prEvent_drawAccepts_uniform_of_pectra (preset : Preset) (fork : Base.For
     -- The number `i` of the draw and the balance `e`.
     (i : Nat) (e : Gwei)
     -- The largest effective balance `M` of the preset is positive.
-    (positive : 0 < (if .izar ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
+    (positive : 0 < (if .pq ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
       else preset.MAX_EFFECTIVE_BALANCE_ELECTRA).toNat)
     -- The balance is at most `M`.
-    (balance : e.toNat ≤ (if .izar ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
+    (balance : e.toNat ≤ (if .pq ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
       else preset.MAX_EFFECTIVE_BALANCE_ELECTRA).toNat)
     -- `M` times `2^16 - 1` fits in 64 bits.
-    (fits : (if .izar ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
+    (fits : (if .pq ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
       else preset.MAX_EFFECTIVE_BALANCE_ELECTRA).toNat * (2 ^ 16 - 1) < 2 ^ 64) :
     -- On a uniform digest, the draw accepts with that chance.
     Pr{let random ← $ᵗ Bytes32}[drawAccepts preset fork random i e = .ok true] =
-      ((e.toNat * (2 ^ 16 - 1) / (if .izar ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
+      ((e.toNat * (2 ^ 16 - 1) / (if .pq ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
           else preset.MAX_EFFECTIVE_BALANCE_ELECTRA).toNat + 1 : Nat) : ℝ≥0∞) /
         2 ^ 16 := by
   have small : i % 16 * 2 + 1 < 32 := by have := Nat.mod_lt i (by decide : 0 < 16); omega
   have same : (fun random : Bytes32 => drawAccepts preset fork random i e = .ok true) =
-      (fun random => (if .izar ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
+      (fun random => (if .pq ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
           else preset.MAX_EFFECTIVE_BALANCE_ELECTRA).toNat *
         ((random[i % 16 * 2]'(by omega)).toNat +
           256 * random[i % 16 * 2 + 1].toNat) ≤ e.toNat * (2 ^ 16 - 1)) := by
@@ -160,7 +160,7 @@ theorem prEvent_drawAccepts_uniform_of_pectra (preset : Preset) (fork : Base.For
       Except.ok.injEq, decide_eq_true_eq]
   rw [same]
   -- From here only the cap's value matters, not which fork it comes from.
-  generalize (if .izar ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
+  generalize (if .pq ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
     else preset.MAX_EFFECTIVE_BALANCE_ELECTRA).toNat = M at positive balance ⊢
   have selected := (evalDist_uniform_bytes32_pair ⟨i % 16 * 2, by omega⟩
     ⟨i % 16 * 2 + 1, small⟩ (by

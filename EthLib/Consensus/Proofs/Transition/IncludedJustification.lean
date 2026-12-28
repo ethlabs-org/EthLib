@@ -22,7 +22,7 @@ With two thirds of the stake that counts, votes included in their own epoch just
 
 Before PQ that is the active stake, and from PQ the stake of the core.
 
-The tag `.pq` holds the complete Izar state, and no run from genesis reaches the tag `.izar`.
+The tag `.pq` holds the complete Izar state.
 
 Two such epochs in a row finalize the first.
 
@@ -426,25 +426,6 @@ theorem Run.hasTargetFlag_of_included {first last : ForkedBeaconState preset}
   exact (run.targetFlag_of_block apart altair recent rootOk contained listed target attestersOk
     attests).2.2
 
-/-- No upgrade ends at the tag `.izar`, so a chain that ends at that tag also starts there. -/
-private theorem fork_eq_of_chainSteps_izar {first last : ForkedBeaconState preset}
-    (steps : Relation.ReflTransGen (ChainStep config checks) first last)
-    (izar : last.fork = .izar) : first.fork = .izar := by
-  induction steps with
-  | refl => exact izar
-  | @tail middle _ _ step more =>
-    refine more ?_
-    cases step with
-    | slot computed =>
-      obtain ⟨advanced, _, upgraded⟩ := bind_ok_iff.mp computed
-      refine processUpgrades_induction (forked := ⟨middle.fork, advanced⟩)
-        (property := fun z => z.fork = .izar → middle.fork = .izar) ?_ (fun same => same)
-        upgraded izar
-      intro _ post _ stepOk last
-      exact absurd (upgradeNext_pq_of_izar_le stepOk (last ▸ Nat.le_refl _))
-        (by rw [last]; decide)
-    | block => exact izar
-
 /-- From Altair and before PQ, an included vote for a recent epoch root gives a voter and flag. -/
 theorem Run.targetFlag_of_included {first last : ForkedBeaconState preset}
     -- The seed lookahead leaves room in the buffer of RANDAO mixes.
@@ -478,16 +459,7 @@ theorem Run.targetFlag_of_included {first last : ForkedBeaconState preset}
   rw [← voteEpoch] at active
   -- Activity in the target epoch persists through the rest of the run.
   have kept : ActiveKept (activityFixedEpoch before) before last.state := by
-    clear flagged contained
-    by_cases beforeIzar : last.fork < .izar
-    · exact activeKept_of_chainSteps_of_beforePq (first := ⟨fork, before⟩) steps beforeIzar
-    -- The only other fork before PQ is the tag `.izar`, and the run never upgrades to it.
-    have only : ∀ f : Fork, f < .pq → ¬f < .izar → f = .izar := by
-      intro f
-      cases f <;> decide
-    have izar := only _ early beforeIzar
-    exact activeKept_of_chainSteps_of_fork_eq (first := ⟨fork, before⟩) steps
-      ((fork_eq_of_chainSteps_izar steps izar).trans izar.symm)
+    exact activeKept_of_chainSteps_of_beforePq (first := ⟨fork, before⟩) steps early
   refine ⟨?_, flagged⟩
   rw [kept.getActiveValidatorIndices_eq
     (UInt64.le_trans started (getCurrentEpoch_le_activityFixedEpoch before)) blockEarly early]

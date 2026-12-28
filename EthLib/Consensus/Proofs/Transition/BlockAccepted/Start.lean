@@ -58,12 +58,12 @@ structure ValidHeader (config : Config) (checks : SignatureChecks)
   /-- The body has a root: its lists have no limit in their type. -/
   sized : Sized block.body
   /-- Before Izar the reveal is the proposer's signature of the current epoch. -/
-  reveal : ∀ (before : fork < .izar) (validator : Validator),
+  reveal : ∀ (before : fork < .pq) (validator : Validator),
     getValidator state block.proposerIndex = .ok validator →
       BlsSigned config checks state validator.pubkey DOMAIN_RANDAO none (getCurrentEpoch state)
         (block.body.randaoReveal before)
   /-- From Izar the reveal opens the leaf of the slot under the VRF root of the proposer. -/
-  vrf : ∀ izar : .izar ≤ fork, isValidVrfProof
+  vrf : ∀ izar : .pq ≤ fork, isValidVrfProof
     (getValidatorVrfRoot state (Nat.le_trans (by decide) izar) block.proposerIndex) state.slot
       (block.body.vrfReveal izar) = true
 
@@ -109,7 +109,7 @@ theorem processRandao_exists_ok [NeZero preset.EPOCHS_PER_HISTORICAL_VECTOR.toNa
     simp only [getCurrentEpoch, frame.slot]
   have reveal : randaoRevealValid config checks current block.body block.proposerIndex validator =
       .ok true := by
-    by_cases before : fork < .izar
+    by_cases before : fork < .pq
     · obtain ⟨domain, root, domainOk, rootOk, verified⟩ := (valid.reveal before old found).of_kept
         frame.slot frame.forkVersions frame.genesisValidatorsRoot
       have key : validator.pubkey = old.pubkey := congrArg (·.1) fields

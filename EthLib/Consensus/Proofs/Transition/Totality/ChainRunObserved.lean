@@ -78,7 +78,7 @@ theorem blockStep_covers_pqMainnetObserved (startEpoch : Nat) (fork : Fork) :
   have largest : Preset.mainnet.largestEffectiveBalance = 2048 * 10 ^ 9 := by decide
   -- From Izar a slashing takes at most Izar's cap, and the upgrade raises the potential once.
   have slashable (fork : Fork) : Preset.mainnet.largestCapAt fork =
-      if .izar ≤ fork then 8192 * 10 ^ 9 else 2048 * 10 ^ 9 := by
+      if .pq ≤ fork then 8192 * 10 ^ 9 else 2048 * 10 ^ 9 := by
     cases fork <;> decide
   have band : izarPotentialRise Preset.mainnet (2700000 + 2 * 350000) = 850000000000000 := by
     decide
@@ -102,7 +102,7 @@ theorem blockStep_covers_pqMainnetObserved (startEpoch : Nat) (fork : Fork) :
     rw [root_wide, perIncrement]
     cases fork <;> decide
   have departure (fork : Fork) : Preset.mainnet.departureReward fork =
-      (if .pq ≤ fork then 2072480768 else if .izar ≤ fork then 1998463598 else 499615900) := by
+      (if .pq ≤ fork then 2072480768 else if .pq ≤ fork then 1998463598 else 499615900) := by
     unfold Preset.departureReward Preset.departureWeight
     rw [largest, slashable, increment, perIncrement]
     cases fork <;> decide
@@ -442,7 +442,7 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnetObservedScheduled_of_star
     (holds : ChainHolds config (RunStart.mainnetObserved startEpoch)
       BlockStep.pqMainnetObserved (171 * 10 ^ 15) startEpoch blocks forked.state)
     -- Before Izar, four facts of the start state, each of which a reader can check.
-    (facts : forked.fork < .izar → IzarUpgradeStart forked.state)
+    (facts : forked.fork < .pq → IzarUpgradeStart forked.state)
     (chain : ScenarioChainAboveFloor config BlockLimits.mainnetObserved (16 * 10 ^ 9) checks forked
       count spent reached)
     -- The blocks of the chain spend at most the allowance of the step.
@@ -491,7 +491,7 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnetObserved_of_start
     (holds : ChainHolds Config.mainnet (RunStart.mainnetObserved startEpoch)
       BlockStep.pqMainnetObserved (171 * 10 ^ 15) startEpoch blocks forked.state)
     -- At Heze, the start state has at most `2^64` builder registrations.
-    (registrations : ∀ heze : .hegota ≤ forked.fork ∧ forked.fork < .izar,
+    (registrations : ∀ heze : .hegota ≤ forked.fork ∧ forked.fork < .pq,
       (forked.state.builderPqRegistrations heze).data.size ≤ 2 ^ 64)
     (chain : ScenarioChainAboveFloor Config.mainnet BlockLimits.mainnetObserved (16 * 10 ^ 9) checks
       forked count spent reached)

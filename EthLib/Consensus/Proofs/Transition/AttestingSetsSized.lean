@@ -309,20 +309,6 @@ theorem upgradeToIzar1880_sized {pre : BeaconState preset .hegota}
   rw [eq]
   exact fun pq epoch attestingSet readOk => sized pq epoch attestingSet readOk
 
-/-- The upgrade to PQ gives sets within the sizes. -/
-theorem upgradeToPq_sized {pre : BeaconState preset .izar}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
-    AttestingSetsSized config post := by
-  obtain ⟨mid, _, midOk, -, rfl⟩ := upgradeToPq_redraw ok
-  unfold upgradeToPqLookahead at midOk
-  obtain ⟨sets, setsOk, midOk⟩ := bind_ok_iff.mp midOk
-  obtain ⟨lookahead, -, midOk⟩ := bind_ok_iff.mp midOk
-  simp only [pure, Except.pure, Except.ok.injEq] at midOk
-  subst midOk
-  rw [liftAccessor, mapError_ok_iff] at setsOk
-  have held := upgradeAttestingSets_sized setsOk (fun _ => rfl)
-  exact held
-
 /-! ## A run -/
 
 /-- From PQ, an epoch keeps the sets within the sizes. -/

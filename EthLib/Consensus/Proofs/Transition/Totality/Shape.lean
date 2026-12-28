@@ -58,7 +58,7 @@ structure Shaped (state : BeaconState preset fork) : Prop where
   participationMatches : ParticipationMatches state
   inactivityScoresMatch : InactivityScoresMatch state
   capped : EffectiveBalancesCapped state
-  storedBound : .izar ≤ fork → ∀ v ∈ state.validators.data,
+  storedBound : .pq ≤ fork → ∀ v ∈ state.validators.data,
     v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR
   -- From Electra, each queued consolidation names two validators of the registry.
   inside : ConsolidationsInside state
@@ -77,7 +77,7 @@ private theorem Shaped.sized {s : BeaconState preset fork} (shaped : Shaped s) :
 /-- The facts other than the caps and the caps give the shape. -/
 private theorem Sized.shaped {s : BeaconState preset fork} (sized : Sized s)
     (capped : EffectiveBalancesCapped s)
-    (stored : .izar ≤ fork → ∀ v ∈ s.validators.data,
+    (stored : .pq ≤ fork → ∀ v ∈ s.validators.data,
       v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) : Shaped s :=
   ⟨sized.balancesMatch, sized.participationMatches, sized.inactivityScoresMatch, capped,
     stored, sized.inside⟩
@@ -410,7 +410,7 @@ private theorem Shaped.of_carried_inside
     -- Each effective balance after is within its cap.
     (capped : EffectiveBalancesCapped t)
     -- From Izar, each stored maximum after is within Izar's largest effective balance.
-    (stored : .izar ≤ h → ∀ v ∈ t.validators.data,
+    (stored : .pq ≤ h → ∀ v ∈ t.validators.data,
       v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- The balances after have one entry for each validator.
     (matched : BalancesMatch t)
@@ -455,7 +455,7 @@ private theorem Shaped.of_carried
     -- Each effective balance after is within its cap.
     (capped : EffectiveBalancesCapped t)
     -- The fork after is before Izar.
-    (early : h < .izar)
+    (early : h < .pq)
     -- The balances after have one entry for each validator.
     (matched : BalancesMatch t)
     -- The fork before is Altair or later.
@@ -580,7 +580,7 @@ On entry to Izar its cap must cover the Electra cap for compounding credentials.
 theorem upgradeNext_shaped {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (caps : CapOrder preset)
-    (order : pre.fork < .izar → .izar ≤ post.val.fork →
+    (order : pre.fork < .pq → .pq ≤ post.val.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (computed : upgradeNext config checks pre = .ok post) (shaped : Shaped pre.state) :
     Shaped post.val.state := by
@@ -661,7 +661,7 @@ theorem upgradeNext_shaped {pre : ForkedBeaconState preset}
 /-- The upgrades due at a slot keep the shape of the state, under the same conditions. -/
 theorem processUpgrades_shaped {forked upgraded : ForkedBeaconState preset}
     (caps : CapOrder preset)
-    (order : forked.fork < .izar → .izar ≤ upgraded.fork →
+    (order : forked.fork < .pq → .pq ≤ upgraded.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (computed : processUpgrades config checks forked = .ok upgraded)
     (shaped : Shaped forked.state) : Shaped upgraded.state := by

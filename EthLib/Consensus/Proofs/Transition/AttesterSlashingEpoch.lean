@@ -121,6 +121,6 @@ theorem isValidIndexedAttestation_total {attestation : IndexedAttestation preset
         simp only [Fin.getElem_fin, getValidator, Array.getElem?_eq_getElem lt]
         exact ⟨_, rfl⟩
       · exact ⟨_, rfl⟩
-    · split <;> exact ⟨_, rfl⟩
+    · exact ⟨_, rfl⟩
 
 end EthLib.Consensus

@@ -69,7 +69,7 @@ private theorem block_proposer_credit_zero {g : ForkedBeaconState preset}
     -- The fork `f` is Altair or later.
     (altair : .altair ≤ f)
     -- The fork `f` is before Izar.
-    (early : f < .izar)
+    (early : f < .pq)
     (v : ℕ)
     -- Every proposer index that `s` reads is another key than `v`.
     (notProposer : ∀ p, getBeaconProposerIndex s = .ok p → p.toNat ≠ v)
@@ -103,7 +103,7 @@ Its slashings and rewards credit only the proposer. -/
 private theorem exited_proposer_credits_zero
     (h : Setting config checks g split fin pulled anc counted V)
     {u : ForkedBeaconState preset}
-    (run : Run config checks ⟨fork, fin⟩ u) (early : u.fork < .izar) (high i : ℕ)
+    (run : Run config checks ⟨fork, fin⟩ u) (early : u.fork < .pq) (high i : ℕ)
     {w : Validator} (foundPulled : pulled.validators.data[i]? = some w)
     (exited : w.exitEpoch.toNat ≤ (getCurrentEpoch fin).toNat) :
     Internal.propN run high i = 0 ∧ Internal.whistC run high i = 0 := by
@@ -1190,8 +1190,8 @@ private theorem prefix_prologue
   rw [Run.snoc_append_eq] at replayedC
   obtain ⟨e1, replayed1, t, rfl⟩ := Run.balanceEvents_prefix pre _ highC _ replayedC
   exact ⟨v, rfl, e1, t, replayed1, rfl, fun electra => Internal.prefix_deposits_clean h electra pre
-    (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps
-      ((Run.nil.snoc step).append post).chainSteps) h.beforeIzar) (by decide))
+    (Nat.lt_of_le_of_lt (fork_le_of_chainSteps
+      ((Run.nil.snoc step).append post).chainSteps) h.beforeIzar)
     highC replayed1 v (by simpa using (Bool.and_eq_true_iff.mp flag).1)⟩
 
 /-- The credits of a key over the run before a step are at most those over the whole run. -/
@@ -2599,7 +2599,7 @@ theorem registry_headroom (h : Setting config checks g split fin pulled anc coun
   obtain ⟨fromFin⟩ := h.fromFin
   obtain ⟨pre, post, -, -⟩ :=
     DirectSafety.Apriori.Internal.Run.contains_step_split_epoch member
-  have aEarly : a.fork < .izar := Nat.lt_of_le_of_lt
+  have aEarly : a.fork < .pq := Nat.lt_of_le_of_lt
     (fork_le_of_chainSteps ((Run.nil.snoc step).append post).chainSteps) h.beforeIzar
   have capped := Internal.effectiveAt_le_electra ((shared.append fromFin).append pre) h.genesis
     h.caps aEarly i

@@ -79,8 +79,8 @@ theorem Setup.indexable (setup : Setup history state) {y : ForkedBeaconState pre
 theorem Setup.effective_le_cap (setup : Setup history state) {y : ForkedBeaconState preset}
     (run : Run config checks ⟨.pq, fin⟩ y) {i : ℕ} (inside : i < fin.validators.data.size) :
     effectiveAt y i ≤ capAt ⟨.pq, fin⟩ i := by
-  have izar : .izar ≤ y.fork := Nat.le_trans (by decide) (Setup.pq run)
-  rw [← run.capAt_eq_of_izar (show Fork.izar ≤ Fork.pq by decide) inside]
+  have izar : .pq ≤ y.fork := Nat.le_trans (by decide) (Setup.pq run)
+  rw [← run.capAt_eq_of_izar (show Fork.pq ≤ Fork.pq by decide) inside]
   cases found : y.state.validators.data[i]? with
   | none => simp [effectiveAt, found]
   | some v =>

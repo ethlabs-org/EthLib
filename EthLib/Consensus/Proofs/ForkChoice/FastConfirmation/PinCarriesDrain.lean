@@ -38,7 +38,7 @@ The total reads the attesting set, of at most `CORE_SIZE + ORBIT_SIZE` members a
 theorem pinCoreTotal_bounds {g x : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (caps : CapOrder preset)
     -- From Izar the cap of Izar is at least that of Electra.
-    (izarCap : .izar ≤ x.fork →
+    (izarCap : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (fits : (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
       preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat ≤ 2 * 10 ^ 17)
@@ -92,7 +92,7 @@ A queue whose epoch the run kept carries at most what it carried at `x`. -/
 theorem Run.pinCarries_drain {g x y : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (caps : CapOrder preset) (order : ExitChurnOrder config)
     -- From Izar the cap of Izar is at least that of Electra.
-    (izarCap : .izar ≤ x.fork →
+    (izarCap : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (fits : (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
       preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat ≤ 2 * 10 ^ 17)
@@ -158,7 +158,7 @@ theorem Run.pinCarries_past_horizon {g x : ForkedBeaconState preset}
     {split : BeaconState preset fork} (genesis : Genesis config checks g) (caps : CapOrder preset)
     (order : ExitChurnOrder config)
     -- From Izar the cap of Izar is at least that of Electra.
-    (izarCap : .izar ≤ x.fork →
+    (izarCap : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (fits : (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
       preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat ≤ 2 * 10 ^ 17)
@@ -194,7 +194,7 @@ A queue that kept it carries no more than at `fin`, where the same guard holds. 
 theorem Run.pinCarries_within {g : ForkedBeaconState preset} {fin split : BeaconState preset fork}
     (genesis : Genesis config checks g) (caps : CapOrder preset) (order : ExitChurnOrder config)
     -- From Izar the cap of Izar is at least that of Electra.
-    (izarCap : .izar ≤ fork →
+    (izarCap : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (fits : (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
       preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat ≤ 2 * 10 ^ 17)
@@ -266,7 +266,7 @@ theorem pinCarryExcess_eq_zero_of_moved {g x : ForkedBeaconState preset}
     {fin : BeaconState preset fork} (genesis : Genesis config checks g) (caps : CapOrder preset)
     (order : ExitChurnOrder config)
     -- From Izar the cap of Izar is at least that of Electra.
-    (izarCap : .izar ≤ x.fork →
+    (izarCap : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (fits : (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
       preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat ≤ 2 * 10 ^ 17)
@@ -375,7 +375,7 @@ theorem Run.upgradeCarryExcess_le_of_run {checks : SignatureChecks}
         (consolidationCapAt config preset T - consolidationCap) :=
   Run.upgradeCarryExcess_le genesis order separate toX
     (Nat.le_of_not_lt fun before => Nat.lt_irrefl _ (Nat.lt_of_lt_of_le
-      (Nat.lt_trans (crossing_before_izar step before separate) (by decide)) pq))
+      (crossing_before_izar step before separate) pq))
     early step pq totals exitCap consolidationCap
 
 /-- The mainnet preset has 32 slots an epoch, so it meets `twoSlots`. -/

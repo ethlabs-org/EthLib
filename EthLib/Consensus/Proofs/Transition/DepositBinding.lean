@@ -74,7 +74,7 @@ theorem computeValidatorDepositPubkey_legacy_eq {key other : Vector UInt8 48}
 /-- From Izar, two legacy deposits with one record key name one BLS key and one set of credentials.
 
 Otherwise their two hash inputs collide in Keccak-256. -/
-theorem validatorDepositRecordPubkey_legacy_eq (pq : .izar ≤ fork) {one other : PendingDeposit}
+theorem validatorDepositRecordPubkey_legacy_eq (pq : .pq ≤ fork) {one other : PendingDeposit}
     -- The deposit `one` names a legacy key.
     (legacy : isLegacyPubkey one.pubkey.bytes = true)
     -- The deposit `other` names a legacy key.
@@ -362,7 +362,9 @@ They are `Run.carriedLegacyDeposit_cases` and `Run.carriedLegacyDeposit_refund`.
 They assume instead that no registration kept by the upgrade registers the bound key.
 
 They hold up to a collision of Keccak-256. -/
-theorem applyPendingDeposit_legacy_refund {deposit : PendingDeposit} (pq : .izar ≤ fork)
+theorem applyPendingDeposit_legacy_refund
+    -- The Izar rules apply at this fork.
+    {deposit : PendingDeposit} (pq : .pq ≤ fork)
     (legacy : isLegacyPubkey deposit.pubkey.bytes = true)
     (credentials : deposit.withdrawalCredentials[0] ≠ BLS_WITHDRAWAL_PREFIX[0])
     (new : depositTargetPosition state deposit.pubkey deposit.withdrawalCredentials = none)
@@ -423,7 +425,7 @@ The only exception is a collision of Keccak-256 (`validatorDepositRecordPubkey_l
 
 That no validator holds its record key is the premise `notCreated`, not a fact of the hash.
 -/
-theorem applyPendingDeposit_zeroFilled_lost {deposit : PendingDeposit} (pq : .izar ≤ fork)
+theorem applyPendingDeposit_zeroFilled_lost {deposit : PendingDeposit} (pq : .pq ≤ fork)
     (zeroFilled : deposit.withdrawalCredentials = Vector.replicate 32 0)
     (notCreated : depositTargetPosition state deposit.pubkey deposit.withdrawalCredentials = none) :
     applyPendingDeposit config checks state deposit = .ok state :=
@@ -439,7 +441,9 @@ Each validator it adds holds the address in its credentials.
 It exits at once if the deposit names a BLS key.
 
 Otherwise it reaches no validator, has BLS credentials, and changes nothing. -/
-theorem applyPendingDeposit_pq_accounting {deposit : PendingDeposit} (pq : .izar ≤ fork)
+theorem applyPendingDeposit_pq_accounting
+    -- The Izar rules apply at this fork.
+    {deposit : PendingDeposit} (pq : .pq ≤ fork)
     (matched : BalancesMatch state)
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     (balanceSum after = balanceSum state + deposit.amount.toNat ∧
@@ -507,7 +511,7 @@ Otherwise the two deposits' hash inputs collide in Keccak-256 (a hash collision)
 A record is not a payout: an actual withdrawal needs an address other than zero. -/
 theorem depositTargetPosition_refund_credentials {first deposit : PendingDeposit}
     -- The fork is Izar or later.
-    (pq : .izar ≤ fork) {position : Nat} {refund : Validator}
+    (pq : .pq ≤ fork) {position : Nat} {refund : Validator}
     -- The validator at `position` is `refund`.
     (found : state.validators.data[position]? = some refund)
     -- The deposit `first` names a legacy key.

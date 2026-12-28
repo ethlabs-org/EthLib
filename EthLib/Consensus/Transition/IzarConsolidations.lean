@@ -86,7 +86,7 @@ The finalized slot is the first slot of the finalized epoch, taken in `Nat`.
 
 This matches the specification only below 2^64: there `compute_start_slot_at_epoch` fails.
 
-The upgrade must check that overflow before it collects the consolidations, as `upgradeToIzar` does for the selection. -/
+`upgradeToIzar1880` must check for overflow before it collects the consolidations. -/
 def pqConsolidationPairs (pre : BeaconState preset .hegota) :
     Except AccessorError (List (ValidatorIndex × ValidatorIndex)) :=
   pqConsolidationPairsOf (pre.validatorPqRegistrations (by decide)).data.toList

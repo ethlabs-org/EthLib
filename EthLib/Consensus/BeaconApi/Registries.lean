@@ -165,7 +165,7 @@ namespace ValidatorIdentityResponse
 
 /-- The layout of an identity at a fork: the PQ one from Izar. -/
 @[instance_reducible] def sszAt (fork : Fork) : SszType ValidatorIdentityResponse :=
-  if .izar ≤ fork then sszPq else sszPhase0
+  if .pq ≤ fork then sszPq else sszPhase0
 
 end ValidatorIdentityResponse
 

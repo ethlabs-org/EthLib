@@ -115,7 +115,7 @@ theorem bootstrapFor_ok_iff_of_reachableWithInvalidPayloads
       -- The store holds the block of the root.
       ∃ block : BeaconBlock preset fork, store.blocks[root]? = some block ∧
         -- The fork is before Izar, since a later state holds no sync committee.
-        fork < .izar ∧
+        fork < .pq ∧
         -- The block is from the Altair fork epoch on.
         config.ALTAIR_FORK_EPOCH ≤ computeEpochAtSlot preset block.slot ∧
         -- The fork schedule gives the fork of the store at the slot of the block.
@@ -135,7 +135,7 @@ theorem bootstrapFor_ok_iff_of_reachableWithInvalidPayloads
     have fromAltair := createLightClientBootstrap_fromAltair created
     have indexed := createLightClientBootstrap_currentSyncCommitteeGindex created
     -- The index exists only at a fork with a light client, so the fork is before Izar.
-    have before : fork < .izar := by
+    have before : fork < .pq := by
       have layout := indexed
       unfold currentSyncCommitteeGindexAtSlot stateForkAtSlot at layout
       by_contra izar
@@ -203,7 +203,7 @@ theorem bootstrapFor_eq_noBootstrap_iff_of_reachableWithInvalidPayloads
       -- That holds exactly when no block of the root meets the conditions of a bootstrap.
       ¬∃ block : BeaconBlock preset fork, store.blocks[root]? = some block ∧
         -- The fork is before Izar, since a later state holds no sync committee.
-        fork < .izar ∧
+        fork < .pq ∧
         -- The block is from the Altair fork epoch on.
         config.ALTAIR_FORK_EPOCH ≤ computeEpochAtSlot preset block.slot ∧
         -- The fork schedule gives the fork of the store at the slot of the block.
@@ -250,7 +250,7 @@ theorem bootstrapFor_ok_iff_of_reachable
       ∃ block state, store.blocks[root]? = some block ∧
         store.blockStates[root]? = some state ∧
         -- The fork is before Izar, since a later state holds no sync committee.
-        fork < .izar ∧
+        fork < .pq ∧
         -- The block is from the Altair fork epoch on.
         config.ALTAIR_FORK_EPOCH ≤ computeEpochAtSlot preset block.slot ∧
         -- The fork schedule gives the fork of the store at the slot of the block.
@@ -293,7 +293,7 @@ theorem bootstrapFor_ok_of_reachable
     -- It puts Gloas at or before Heze.
     (gloasHeze : config.GLOAS_FORK_EPOCH ≤ config.HEZE_FORK_EPOCH)
     -- The store is of a fork before Izar, whose states hold the sync committees.
-    (before : fork < .izar)
+    (before : fork < .pq)
     {root : Root} {block : BeaconBlock preset fork} {state : BeaconState preset fork}
     -- The store holds the block of the root.
     (held : store.blocks[root]? = some block)
@@ -343,7 +343,7 @@ theorem bootstrapFor_error_iff_of_reachable
     -- It puts Gloas at or before Heze.
     (gloasHeze : config.GLOAS_FORK_EPOCH ≤ config.HEZE_FORK_EPOCH)
     -- The store is of a fork before Izar, whose states hold the sync committees.
-    (before : fork < .izar)
+    (before : fork < .pq)
     {root : Root} {block : BeaconBlock preset fork} {state : BeaconState preset fork}
     -- The store holds the block of the root.
     (held : store.blocks[root]? = some block)

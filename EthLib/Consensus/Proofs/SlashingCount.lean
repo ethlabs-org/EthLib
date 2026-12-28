@@ -217,7 +217,7 @@ theorem Run.slashedBalance_le_max {g x y : ForkedBeaconState preset}
   | @snoc middle last pre step ih =>
     unfold Run.slashedBalance
     split
-    · have late : .izar ≤ middle.fork := Nat.le_trans (Nat.le_trans (by decide) pq)
+    · have late : .pq ≤ middle.fork := Nat.le_trans (Nat.le_trans (by decide) pq)
         (fork_le_of_chainSteps pre.chainSteps)
       cases found : middle.state.validators.data[i]? with
       | none => simp [effectiveAt, found]

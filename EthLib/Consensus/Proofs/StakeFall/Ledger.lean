@@ -163,7 +163,7 @@ theorem block_level {fork : Fork} (pq : .pq ≤ fork) (i : Nat) {s t : BeaconSta
   have heze : .hegota ≤ fork := Nat.le_trans (by decide) pq
   have notHeze : ¬ fork < .hegota := Nat.not_lt_of_le heze
   have notBefore : ¬ fork < .pq := Nat.not_lt_of_le pq
-  have notIzar : ¬ fork < .izar := fun izar => notBefore (Nat.lt_trans izar (by decide))
+  have notIzar : ¬ fork < .pq := notBefore
   unfold gloasBlockBalanceReplay at replayed
   simp only [bind_ok_iff, notHeze, notIzar, ↓reduceDIte] at replayed
   obtain ⟨p1, p1ok, p2, p2ok, p3, p3ok, p4, p4ok, p5, p5ok, p6, p6ok, p7, p7ok, p8, p8ok,

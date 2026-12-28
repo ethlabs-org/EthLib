@@ -97,7 +97,7 @@ theorem blockStep_covers_pqMainnetWide (startEpoch : Nat) (fork : Fork) :
   have largest : Preset.mainnet.largestEffectiveBalance = 2048 * 10 ^ 9 := by decide
   -- From Izar a slashing takes at most Izar's cap, and the upgrade raises the potential once.
   have slashable (fork : Fork) : Preset.mainnet.largestCapAt fork =
-      if .izar ≤ fork then 8192 * 10 ^ 9 else 2048 * 10 ^ 9 := by
+      if .pq ≤ fork then 8192 * 10 ^ 9 else 2048 * 10 ^ 9 := by
     cases fork <;> decide
   have band : izarPotentialRise Preset.mainnet (2700000 + 2 * 350000) = 850000000000000 := by
     decide
@@ -121,7 +121,7 @@ theorem blockStep_covers_pqMainnetWide (startEpoch : Nat) (fork : Fork) :
     rw [root_wide, perIncrement]
     cases fork <;> decide
   have departure (fork : Fork) : Preset.mainnet.departureReward fork =
-      (if .pq ≤ fork then 2072480768 else if .izar ≤ fork then 1998463598 else 499615900) := by
+      (if .pq ≤ fork then 2072480768 else if .pq ≤ fork then 1998463598 else 499615900) := by
     unfold Preset.departureReward Preset.departureWeight
     rw [largest, slashable, increment, perIncrement]
     cases fork <;> decide

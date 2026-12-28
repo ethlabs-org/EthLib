@@ -181,7 +181,7 @@ private theorem processAttestation {parentSlot : Slot} {attestation : Attestatio
     split <;> exact ⟨rfl, rfl⟩
   exact (participation _ _).trans ((increaseBalance raisedOk).trans ⟨rfl, rfl⟩)
 
-private theorem processSyncAggregate {during : .altair ≤ fork ∧ fork < .izar}
+private theorem processSyncAggregate {during : .altair ≤ fork ∧ fork < .pq}
     {aggregate : SyncAggregate preset}
     (computed : processSyncAggregate config checks state during aggregate = .ok after) :
     QueuesKept state after := by
@@ -531,7 +531,7 @@ private theorem QueuesWithin.upgradeNext {most : Nat} {pre : ForkedBeaconState p
       rw [sameIndex]
       exact index
   -- No upgrade starts at Izar's own tag or after the complete Izar state.
-  case izar | pq =>
+  case pq =>
     simp only [Consensus.upgradeNext] at computed
     cases computed
   all_goals exact absurd gloas (by dsimp only; decide)

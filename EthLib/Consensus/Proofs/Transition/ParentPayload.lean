@@ -92,7 +92,7 @@ theorem processParentExecutionPayload_counts {body : BeaconBlockBody preset fork
 
 /-- From Izar, the requests take their own root, whichever fork their parent is from. -/
 theorem parentRequestsRoot_of_pq {parentBid : ExecutionPayloadBid preset fork}
-    {requests : ExecutionRequests preset fork} (pq : .izar ≤ fork) :
+    {requests : ExecutionRequests preset fork} (pq : .pq ≤ fork) :
     parentRequestsRoot config parentBid gloas requests =
       liftSsz (Serialization.Ssz.SszType.hashTreeRoot requests) := by
   exact ite_eq_right fun ⟨⟨_, early⟩, _⟩ => Nat.not_lt_of_le pq early
@@ -101,7 +101,7 @@ theorem parentRequestsRoot_of_pq {parentBid : ExecutionPayloadBid preset fork}
 
 They must hold no PQ registration, or the step fails with their number. -/
 theorem parentRequestsRoot_of_before {parentBid : ExecutionPayloadBid preset fork}
-    {requests : ExecutionRequests preset fork} (heze : .hegota ≤ fork) (early : fork < .izar)
+    {requests : ExecutionRequests preset fork} (heze : .hegota ≤ fork) (early : fork < .pq)
     (before : computeEpochAtSlot preset parentBid.slot < config.HEZE_FORK_EPOCH) :
     parentRequestsRoot config parentBid gloas requests =
       if requests.pqCount = 0 then

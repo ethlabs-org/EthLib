@@ -89,7 +89,7 @@ def processParticipationFlagUpdates (state : BeaconState preset fork) (altair : 
 
 /-- From Altair: the state after the sync committee update. -/
 def processSyncCommitteeUpdates (state : BeaconState preset fork)
-    (during : .altair ≤ fork ∧ fork < .izar) :
+    (during : .altair ≤ fork ∧ fork < .pq) :
     Except TransitionError (BeaconState preset fork) := do
   -- The next epoch `e + 1`, an error for `e = 2^64 - 1` as for any 64-bit overflow.
   let nextEpoch ← liftAccessor (liftArith (addChecked (getCurrentEpoch state) 1))

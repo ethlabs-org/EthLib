@@ -43,7 +43,7 @@ Izar checks no signature on a deposit, so anyone can deposit a key that they kno
 If someone else's deposit of the key adds a validator first, the depositor's own tops it up.
 
 The holder may also have received the same key through legacy-key derivation. -/
-theorem honestDepositRequest_registers (pq : .izar ≤ fork) (electra : .pectra ≤ fork)
+theorem honestDepositRequest_registers (pq : .pq ≤ fork) (electra : .pectra ≤ fork)
     {key : XMSSPubkey} {vrfSeed withdrawalCredentials : Bytes32} {amount : Gwei} {index : UInt64}
     -- The prefix is not `0x00`, with which a deposit adds no validator.
     (creates : withdrawalCredentials[0] ≠ BLS_WITHDRAWAL_PREFIX[0])
@@ -133,7 +133,7 @@ The first 40 bytes of the signature field are then the VRF root of the seed.
 The transition does not verify a deposit signature on this path.
 
 The last 56 bytes have no effect. -/
-theorem applyPendingDeposit_vrf_iff (pq : .izar ≤ fork) {key : XMSSPubkey} {vrfSeed : Bytes32}
+theorem applyPendingDeposit_vrf_iff (pq : .pq ≤ fork) {key : XMSSPubkey} {vrfSeed : Bytes32}
     -- The deposit names an XMSS key, with any other fields.
     {deposit : PendingDeposit} (named : deposit.pubkey = requestPubkey key)
     {before after : BeaconState preset fork} {validator : Validator}

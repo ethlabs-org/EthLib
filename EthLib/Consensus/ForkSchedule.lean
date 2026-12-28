@@ -37,7 +37,8 @@ def consensus (fork : Fork) : Fork :=
   -- A fork of only the execution layer keeps the consensus fork before it.
   --
   -- So does a fork of only the blob schedule: BPO1 to BPO5 are Fusaka on the consensus layer.
-  -- The complete Izar state uses `pq`; the old intermediate tag has no scheduled fork.
+  --
+  -- The Izar state has the tag `pq`.
   if pq ≤ fork then pq
   else if hegota ≤ fork then hegota
   else if glamsterdam ≤ fork then glamsterdam

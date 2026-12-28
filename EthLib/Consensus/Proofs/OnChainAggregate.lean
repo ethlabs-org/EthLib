@@ -164,7 +164,7 @@ private theorem mem_getAttestingIndices_of_single
 /-- From Electra, the committees of an on-chain aggregate are those of its sorted aggregates. -/
 private theorem committees_of_ordered
     -- The fork is from Electra to Heze, where attestations carry BLS signatures.
-    {electra : .pectra ≤ fork ∧ fork < .izar}
+    {electra : .pectra ≤ fork ∧ fork < .pq}
     {networkAggregates : List (Attestation preset fork)} {attestation : Attestation preset fork}
     {ordered : List (CommitteeIndex × Attestation preset fork)}
     -- Each network aggregate names one committee.
@@ -233,7 +233,7 @@ private theorem committees_of_ordered
 /-- From Electra, joining network aggregates preserves exactly their attesters. -/
 theorem mem_getAttestingIndices_computeOnChainAggregate
     -- The fork is from Electra to Heze, where attestations carry BLS signatures.
-    {electra : .pectra ≤ fork ∧ fork < .izar} {networkAggregates : List (Attestation preset fork)}
+    {electra : .pectra ≤ fork ∧ fork < .pq} {networkAggregates : List (Attestation preset fork)}
     {data : AttestationData}
     {attestation : Attestation preset fork}
     -- The network aggregates share one data.
@@ -303,7 +303,7 @@ theorem mem_getAttestingIndices_computeOnChainAggregate
 /-- From Electra, the on-chain aggregate of network aggregates passes the indexed check. -/
 theorem isValidIndexedAttestation_of_computeOnChainAggregate {config : Config}
     -- The fork is from Electra to Heze, where attestations carry BLS signatures.
-    {electra : .pectra ≤ fork ∧ fork < .izar} {networkAggregates : List (Attestation preset fork)}
+    {electra : .pectra ≤ fork ∧ fork < .pq} {networkAggregates : List (Attestation preset fork)}
     {signers : List (List ValidatorIndex)} {data : AttestationData}
     {attestation : Attestation preset fork}
     -- The network aggregates share one data.
@@ -493,7 +493,7 @@ theorem nodup_flatten_of_distinct_committees
 /-- From Electra, the on-chain aggregate of network aggregates passes the committee check. -/
 theorem checkAttestationCommittees_of_computeOnChainAggregate
     -- The fork is from Electra to Heze, where attestations carry BLS signatures.
-    {electra : .pectra ≤ fork ∧ fork < .izar}
+    {electra : .pectra ≤ fork ∧ fork < .pq}
     {networkAggregates : List (Attestation preset fork)} {data : AttestationData}
     {attestation : Attestation preset fork}
     -- The network aggregates share one data.
@@ -617,7 +617,7 @@ theorem AggregateChecksPass.length_mul_lt {config : Config} {checks : SignatureC
 /-- From Electra, the on-chain aggregate of accepted aggregates of one data passes two checks. -/
 theorem onChainAggregate_checks_of_gossip
     -- The fork is from Electra to Heze, where attestations carry BLS signatures.
-    (electra : .pectra ≤ fork ∧ fork < .izar)
+    (electra : .pectra ≤ fork ∧ fork < .pq)
     {config : Config} {signedAggregates : List (SignedAggregateAndProof preset fork)}
     {data : AttestationData} {attestation : Attestation preset fork}
     -- The signed aggregates share one data.
@@ -697,7 +697,7 @@ theorem onChainAggregate_checks_of_gossip
     firstData ▸ firstPass.slotEpoch
   have fits := firstData ▸ firstPass.length_mul_lt small shuffles
   have disjoint := nodup_flatten_of_distinct_committees
-    (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans electra.2 (by decide)))) fits
+    (fun pq => absurd pq (Nat.not_le_of_lt electra.2)) fits
     aggregatesData slotEpoch checked distinct attesters
   refine ⟨checkAttestationCommittees_of_computeOnChainAggregate aggregatesData
     (fun aggregate member => by
@@ -730,7 +730,7 @@ theorem slotEpoch_of_gossip {config : Config} {checks : SignatureChecks}
 /-- From Electra, within one fork, the on-chain aggregate passes two checks at a later state. -/
 theorem onChainAggregate_checks_of_gossip_of_runKept
     -- The fork is from Electra to Heze, where attestations carry BLS signatures.
-    (electra : .pectra ≤ fork ∧ fork < .izar)
+    (electra : .pectra ≤ fork ∧ fork < .pq)
     {config : Config} {signedAggregates : List (SignedAggregateAndProof preset fork)}
     {data : AttestationData} {attestation : Attestation preset fork}
     -- The later state `block` can be the one at which a block runs the attestation.
@@ -799,15 +799,14 @@ theorem onChainAggregate_checks_of_gossip_of_runKept
     have := (computeEpochAtSlot preset data.slot).toNat_lt
     omega
   rw [← attestationData] at final fixed voteInRing blockInRing
-  have before : fork < .pq := Nat.lt_trans electra.2 (by decide)
   exact voteRun.attestationChecks electra.1 blockRun voteContext blockContext final fixed
-    voteInRing blockInRing (fun pq => absurd pq (Nat.not_le_of_lt before)) (.of_lt before _)
+    voteInRing blockInRing (fun pq => absurd pq (Nat.not_le_of_lt electra.2)) (.of_lt electra.2 _)
     slotEpoch checked valid
 
 /-- **In one fork from Electra, the step accepts the on-chain aggregate of accepted aggregates.** -/
 theorem processAttestation_onChainAggregate_of_gossip
     -- The fork is from Electra to Heze, where attestations carry BLS signatures.
-    (electra : .pectra ≤ fork ∧ fork < .izar)
+    (electra : .pectra ≤ fork ∧ fork < .pq)
     -- Below are the premises of the checks after gossip and of the step, less those proved here.
     {config : Config} {signedAggregates : List (SignedAggregateAndProof preset fork)}
     {data : AttestationData} {attestation : Attestation preset fork}
@@ -919,9 +918,9 @@ theorem processAttestation_onChainAggregate_of_gossip
     (fun empty => by simp [empty, computeOnChainAggregate] at joined)
   subst aggregateData
   exact processAttestation_exists_ok_of_lt (Nat.le_trans (by decide) electra.1)
-    (Nat.lt_trans electra.2 (by decide)) parentSlot roots gloasRoots slotRoom increment scaled holds
+    electra.2 parentSlot roots gloasRoots slotRoom increment scaled holds
     (fun late => absurd late (Nat.not_le_of_lt electra.2)) participation room
-    (fun late => absurd late (Nat.not_le_of_lt (Nat.lt_trans electra.2 (by decide)))) recent
+    (fun late => absurd late (Nat.not_le_of_lt electra.2)) recent
     slotEpoch past early deadline
     committees source payloadIndex paid valid proposer
 

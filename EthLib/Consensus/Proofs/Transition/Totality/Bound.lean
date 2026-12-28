@@ -269,14 +269,14 @@ It is `MAX_EFFECTIVE_BALANCE` before Electra and `MAX_EFFECTIVE_BALANCE_ELECTRA`
 
 It is `MAX_EFFECTIVE_BALANCE_IZAR` from Izar. -/
 def capMaxAt (preset : Preset) (fork : Base.Fork) : Gwei :=
-  if .izar ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
+  if .pq ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
   else if .pectra ≤ fork then preset.MAX_EFFECTIVE_BALANCE_ELECTRA
   else preset.MAX_EFFECTIVE_BALANCE
 
 /-- From PQ the largest cap is `MAX_EFFECTIVE_BALANCE_IZAR`, since PQ comes after Izar. -/
 theorem capMaxAt_of_pq {preset : Preset} {fork : Base.Fork} (pq : .pq ≤ fork) :
     capMaxAt preset fork = preset.MAX_EFFECTIVE_BALANCE_IZAR := by
-  have izar : Fork.izar ≤ fork := Nat.le_trans (by decide) pq
+  have izar : Fork.pq ≤ fork := Nat.le_trans (by decide) pq
   simp only [capMaxAt, izar, ↓reduceIte]
 
 /-- The cap of the draw of a fork is the largest cap of that fork. -/
@@ -289,9 +289,9 @@ theorem drawCap_eq_capMaxAt (preset : Preset) (fork : Base.Fork) :
 
 /-- Before Izar, the cap of a validator at a fork is at most the largest cap of that fork. -/
 theorem maxEffectiveBalanceAtFork_le_capMaxAt {preset : Preset} (caps : CapOrder preset)
-    {fork : Base.Fork} (early : fork < .izar) (validator : Validator) :
+    {fork : Base.Fork} (early : fork < .pq) (validator : Validator) :
     maxEffectiveBalanceAtFork preset fork validator ≤ capMaxAt preset fork := by
-  have before : ¬ Fork.izar ≤ fork := Nat.not_le_of_lt early
+  have before : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt early
   have activation := UInt64.le_iff_toNat_le.mp caps.compounding
   unfold maxEffectiveBalanceAtFork getMaxEffectiveBalance capMaxAt
   simp only [before, ↓reduceIte]
@@ -302,7 +302,7 @@ theorem maxEffectiveBalanceAtFork_le_capMaxAt {preset : Preset} (caps : CapOrder
 
 /-- From Izar, a stored cap of at most `MAX_EFFECTIVE_BALANCE_IZAR` is within the largest cap. -/
 theorem maxEffectiveBalanceAtFork_le_capMaxAt_of_izar {preset : Preset} {fork : Base.Fork}
-    (izar : .izar ≤ fork) {validator : Validator}
+    (izar : .pq ≤ fork) {validator : Validator}
     (stored : validator.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) :
     maxEffectiveBalanceAtFork preset fork validator ≤ capMaxAt preset fork := by
   simpa only [maxEffectiveBalanceAtFork, capMaxAt, izar, ↓reduceIte] using stored
@@ -313,24 +313,24 @@ Before Izar it is the cap of the validator.
 
 From Izar it is `MAX_EFFECTIVE_BALANCE_IZAR`, the largest cap of the fork, for every validator. -/
 def capBoundAt (preset : Preset) (fork : Base.Fork) (validator : Validator) : Gwei :=
-  if .izar ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
+  if .pq ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
   else maxEffectiveBalanceAtFork preset fork validator
 
 /-- Before Izar the bound is the cap. -/
-theorem capBoundAt_of_lt_izar {preset : Preset} {fork : Base.Fork} (early : fork < .izar)
+theorem capBoundAt_of_lt_izar {preset : Preset} {fork : Base.Fork} (early : fork < .pq)
     (validator : Validator) :
     capBoundAt preset fork validator = maxEffectiveBalanceAtFork preset fork validator := by
-  have before : ¬Fork.izar ≤ fork := Nat.not_le_of_lt early
+  have before : ¬Fork.pq ≤ fork := Nat.not_le_of_lt early
   simp only [capBoundAt, before, ↓reduceIte]
 
 /-- Before Izar, without compounding credentials, the bound is the cap. -/
 theorem capBoundAt_of_not_compounding {preset : Preset} {fork : Base.Fork} {validator : Validator}
-    (early : fork < .izar) (_other : hasCompoundingWithdrawalCredential validator = false) :
+    (early : fork < .pq) (_other : hasCompoundingWithdrawalCredential validator = false) :
     capBoundAt preset fork validator = maxEffectiveBalanceAtFork preset fork validator :=
   capBoundAt_of_lt_izar early validator
 
 /-- From Izar the bound is `MAX_EFFECTIVE_BALANCE_IZAR`, whatever the validator. -/
-theorem capBoundAt_of_izar {preset : Preset} {fork : Base.Fork} (izar : .izar ≤ fork)
+theorem capBoundAt_of_izar {preset : Preset} {fork : Base.Fork} (izar : .pq ≤ fork)
     (validator : Validator) :
     capBoundAt preset fork validator = preset.MAX_EFFECTIVE_BALANCE_IZAR := by
   simp only [capBoundAt, izar, ↓reduceIte]
@@ -340,9 +340,9 @@ theorem capBoundAt_of_izar {preset : Preset} {fork : Base.Fork} (izar : .izar �
 From Izar this needs the validator's stored cap to be at most `MAX_EFFECTIVE_BALANCE_IZAR`. -/
 theorem maxEffectiveBalanceAtFork_le_capBoundAt {preset : Preset} {fork : Base.Fork}
     {validator : Validator}
-    (stored : .izar ≤ fork → validator.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) :
+    (stored : .pq ≤ fork → validator.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) :
     maxEffectiveBalanceAtFork preset fork validator ≤ capBoundAt preset fork validator := by
-  by_cases izar : Fork.izar ≤ fork
+  by_cases izar : Fork.pq ≤ fork
   · simpa only [maxEffectiveBalanceAtFork, capBoundAt, izar, ↓reduceIte] using stored izar
   · simp only [capBoundAt, izar, ↓reduceIte]
     exact UInt64.le_refl _
@@ -363,7 +363,7 @@ theorem capBoundAt_mono {preset : Preset} {fork : Base.Fork} {v w : Validator}
 
 /-- Before Izar a validator's bound is its own cap. -/
 theorem capBoundAt_eq_maxEffectiveBalanceAtFork {preset : Preset} {fork : Base.Fork}
-    (early : fork < .izar) (v : Validator) :
+    (early : fork < .pq) (v : Validator) :
     capBoundAt preset fork v = maxEffectiveBalanceAtFork preset fork v :=
   capBoundAt_of_lt_izar early v
 
@@ -378,7 +378,7 @@ theorem capBoundAt_congr {preset : Preset} {fork : Base.Fork} {v w : Validator}
 /-- The bound of a validator at a fork is at most the largest cap of that fork. -/
 theorem capBoundAt_le_capMaxAt {preset : Preset} (caps : CapOrder preset) (fork : Base.Fork)
     (validator : Validator) : capBoundAt preset fork validator ≤ capMaxAt preset fork := by
-  by_cases izar : Fork.izar ≤ fork
+  by_cases izar : Fork.pq ≤ fork
   · simp only [capBoundAt, capMaxAt, izar, ↓reduceIte]
     exact UInt64.le_refl _
   · rw [capBoundAt_of_lt_izar (Nat.lt_of_not_le izar)]

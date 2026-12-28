@@ -158,8 +158,6 @@ structure Config extends Networking.Gossip.SubnetParameters where
   IZAR_FORK_VERSION : Version
   /-- The first epoch of Izar. -/
   IZAR_FORK_EPOCH : Epoch
-  /-- The version of PQ. -/
-  PQ_FORK_VERSION : Version
   /-- The withdrawal delay for an unregistered validator exited at the PQ upgrade. -/
   UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY : Epoch
   /-- From PQ: the size of the core of the attesting set. -/
@@ -503,7 +501,6 @@ def mainnet : Config where
   HEZE_FORK_EPOCH := FAR_FUTURE_EPOCH
   IZAR_FORK_VERSION := #v[0x09, 0x00, 0x00, 0x00]
   IZAR_FORK_EPOCH := FAR_FUTURE_EPOCH
-  PQ_FORK_VERSION := #v[0xef, 0x00, 0x00, 0x00]
   UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY := 2 ^ 14
   CORE_SIZE := 7168
   ORBIT_SIZE := 2 ^ 10
@@ -603,7 +600,6 @@ def minimal : Config :=
     GLOAS_FORK_EPOCH := FAR_FUTURE_EPOCH
     HEZE_FORK_VERSION := #v[0x08, 0x00, 0x00, 0x01]
     IZAR_FORK_VERSION := #v[0x09, 0x00, 0x00, 0x01]
-    PQ_FORK_VERSION := #v[0xef, 0x00, 0x00, 0x01]
     SLOT_DURATION_MS := 6000
     ATTESTER_SLASHINGS_DISABLED_EPOCH := FAR_FUTURE_EPOCH
     MIN_BUILDER_WITHDRAWABILITY_DELAY := 2

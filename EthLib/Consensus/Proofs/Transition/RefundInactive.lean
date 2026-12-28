@@ -266,8 +266,7 @@ This is eligibility for a full withdrawal at a fixed record, not an executed swe
 theorem isFullyWithdrawableValidator_of_not_execution {validator : Validator} {balance : Gwei}
     (notExecution : hasExecutionAddress validator = false) (epoch : Epoch) :
     isFullyWithdrawableValidator .pq validator balance epoch = false := by
-  have izar : Fork.izar ≤ Fork.pq := by decide
-  simp [isFullyWithdrawableValidator, hasWithdrawalAddress, izar, notExecution]
+  simp [isFullyWithdrawableValidator, hasWithdrawalAddress, notExecution]
 
 /-- **A refund record with an execution address is fully withdrawable after the delay.**
 
@@ -280,8 +279,7 @@ theorem isFullyWithdrawableValidator_of_execution {validator : Validator} {balan
     {epoch : Epoch} (execution : hasExecutionAddress validator = true)
     (due : validator.withdrawableEpoch ≤ epoch) (positive : 0 < balance) :
     isFullyWithdrawableValidator .pq validator balance epoch = true := by
-  have izar : Fork.izar ≤ Fork.pq := by decide
-  simp [isFullyWithdrawableValidator, hasWithdrawalAddress, izar, execution, due, positive]
+  simp [isFullyWithdrawableValidator, hasWithdrawalAddress, execution, due, positive]
 
 /-- **A later deposit to an exited validator waits until it is withdrawable, then is credited.**
 

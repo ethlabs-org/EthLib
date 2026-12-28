@@ -361,7 +361,7 @@ private theorem syncRewards_proposer
 /-- The sync aggregate pays a proposer without a seat its share once per signature. -/
 theorem processSyncAggregate_proposer
     -- From Altair, a sync aggregate, the proposer, its validator and its balance.
-    {altair : .altair ≤ fork ∧ fork < .izar}
+    {altair : .altair ≤ fork ∧ fork < .pq}
     {aggregate : SyncAggregate preset} {proposer : ValidatorIndex} {validator : Validator}
     {balance : Gwei}
     -- The sync aggregate takes `state` to `after`.

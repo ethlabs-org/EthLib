@@ -93,7 +93,7 @@ theorem quorumDrift_le_quorumReserve
     -- The run is before PQ; `quorumDrift_le_quorumReserve_of_pq` covers PQ.
     (early : fork < .pq)
     -- From Izar the upgrade delays fit.
-    (delays : .izar ≤ fork → config.UpgradeDelayFits)
+    (delays : .pq ≤ fork → config.UpgradeDelayFits)
     -- The increment is positive and at most the upward band of hysteresis.
     (bands : preset.IncrementWithinUpwardBand)
     -- The withdrawal delay is at least one epoch.
@@ -192,12 +192,7 @@ theorem quorumDrift_le_quorumReserve
   have invG : Invariant g.state := genesis.invariant
   have invR := Run.invariant invG history
   have invM := Run.invariant invG (history.append edge)
-  -- No run from genesis is at Izar before PQ, so no request moves a stored maximum.
-  have beforeIzar : fork < .izar := by
-    have other : fork ≠ .izar := history.fork_ne_izar genesis
-    clear * - other early
-    revert other early
-    cases fork <;> decide
+  have beforeIzar : fork < .pq := early
   -- Inside the epoch, the balances at the call differ from those at its start.
   --
   -- Bounded corrections cover the difference.
@@ -222,7 +217,7 @@ theorem quorumDrift_le_quorumReserve
   unfold quorumReserve
   -- Before PQ the cap is Electra's or earlier, no core joins and no delta is scaled.
   simp (config := { zeta := false }) only [show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt early,
-    show ¬ Fork.izar ≤ fork from Nat.not_le_of_lt beforeIzar, ↓reduceIte,
+    ↓reduceIte,
     coreJoining_of_lt_pq early, orbitScaleAt_of_lt_pq early, attesterScaleAt_of_lt_pq early,
     Nat.mul_one, Nat.zero_add]
   extract_lets epoch inc slots p positions validator effective actual cap capMax current upcoming
@@ -338,7 +333,7 @@ theorem quorumDrift_le_quorumReserve
       -- Before PQ the base rewards read the total active balance.
       simp only [getBaseRewardTotal_of_lt_pq early,
         show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt early,
-        show ¬ Fork.izar ≤ fork from Nat.not_le_of_lt beforeIzar, capMaxAt, ↓reduceIte] at fallLe
+        capMaxAt, ↓reduceIte] at fallLe
       obtain ⟨below, owed, belowOff, belowSum, falls⟩ := fallLe
       refine ⟨below, owed, belowOff, belowSum.trans ?_, falls⟩
       -- From Electra the largest cap before Izar is Electra's.
@@ -570,7 +565,7 @@ theorem quorumDrift_le_quorumReserve_of_pq
     -- The preset has the ring window, an epoch has two slots, and a full set fits 64 bits.
     (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     -- From Izar the cap of Izar is at least that of Electra.
-    (izarCap : .izar ≤ fork →
+    (izarCap : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (fits : preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat < 2 ^ 64)
     -- The withdrawability delays fit the upgrade to PQ.
@@ -597,7 +592,7 @@ theorem quorumDrift_le_quorumReserve_of_pq
       2 * pulledTotal.toNat + 3 * stake (fun v => balanceAt state v.toNat) voters +
         quorumReserve config pulled anc := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
-  have izar : .izar ≤ fork := Nat.le_trans (by decide) pq
+  have izar : .pq ≤ fork := Nat.le_trans (by decide) pq
   have sameQueue : quorumReserve config pulled anc = quorumReserve config pulled middle := by
     unfold quorumReserve
     simp only [queue]
@@ -739,7 +734,7 @@ theorem quorumDrift_le_quorumReserve_of_pq
   have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
   have capella : .shapella ≤ fork := Nat.le_trans (by decide) pq
   have notEarly : ¬ fork < .pq := Nat.not_lt.mpr pq
-  have notIzar : ¬ fork < .izar := fun izar => notEarly (Nat.lt_trans izar (by decide))
+  have notIzar : ¬ fork < .pq := notEarly
   have notHeze : ¬ fork < .hegota := Nat.not_lt.mpr (Nat.le_trans (by decide) pq)
   have maxOrbit : ∀ i, max 1 (orbitScaleAt pulled i) = orbitScaleAt pulled i :=
     fun i => Nat.max_eq_right (one_le_orbitScaleAt pulled i)
@@ -795,9 +790,9 @@ theorem quorumDrift_le_quorumReserve_of_pq
         exact gain)
       capsKept
     simp only [Nat.add_zero, pq, altair, electra, capella, notIzar, and_false,
-      izar, ↓reduceIte, ↓reduceDIte, maxOrbit, maxAttester, capMaxAt, Nat.zero_mul, Nat.mul_zero]
+      ↓reduceIte, ↓reduceDIte, maxOrbit, maxAttester, capMaxAt, Nat.zero_mul, Nat.mul_zero]
       at bound
-    simp (config := { zetaDelta := true }) only [pq, izar, altair, electra, capella, notIzar,
+    simp (config := { zetaDelta := true }) only [pq, altair, electra, capella, notIzar,
       and_false, ↓reduceIte, ↓reduceDIte, Nat.zero_mul, Nat.mul_zero, Nat.add_zero]
     exact bound
   -- Across one epoch transition the total rises by at most the reserve's gain.

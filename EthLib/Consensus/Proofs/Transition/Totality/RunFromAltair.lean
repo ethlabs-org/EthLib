@@ -583,7 +583,7 @@ theorem runHypotheses_of_quiet_altair
         rw [show FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 from rfl]
         omega
       · rw [holds.atCap.capped]
-        have beforeIzar : ¬Fork.izar ≤ reached.fork :=
+        have beforeIzar : ¬Fork.pq ≤ reached.fork :=
           Nat.not_le_of_lt (Nat.lt_trans holds.before (by decide))
         simp only [drawCap, beforeIzar,
           show ¬Fork.pectra ≤ reached.fork from Nat.not_le_of_lt holds.before, ↓reduceIte]

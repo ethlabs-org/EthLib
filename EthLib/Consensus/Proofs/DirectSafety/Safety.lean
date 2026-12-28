@@ -671,7 +671,7 @@ theorem accountable_safety {g x a b : ForkedBeaconState preset}
     -- The runs start at a genesis built from deposits.
     (genesis : Genesis config checks g)
     -- A run that reaches PQ has the PQ upgrade in the shared prefix.
-    (upgraded : .izar ≤ a.fork ∨ .izar ≤ b.fork → PqInSharedPrefix x)
+    (upgraded : .pq ≤ a.fork ∨ .pq ≤ b.fork → PqInSharedPrefix x)
     -- The registrations of the shared prefix are held by their owners.
     (possessed : shared.RegistrationsPossessed)
     -- The left run has FFG stake above 1.5 increments to the finalized epoch of `b` plus one.
@@ -936,7 +936,8 @@ The registrations of the shared prefix are held by their owners, as for `account
 theorem accountable_safety_credited {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis config checks g)
-    (upgraded : .izar ≤ a.fork ∨ .izar ≤ b.fork → PqInSharedPrefix x)
+    -- If either branch reaches Izar, the common prefix already includes the upgrade.
+    (upgraded : .pq ≤ a.fork ∨ .pq ≤ b.fork → PqInSharedPrefix x)
     (possessed : shared.RegistrationsPossessed)
     (enoughA : EnoughStake (shared.append left) b.state.finalizedCheckpoint.epoch.toNat)
     (enoughB : EnoughStake (shared.append right) b.state.finalizedCheckpoint.epoch.toNat)
@@ -970,14 +971,15 @@ theorem accountable_safety_of_lt_pq {g x a b : ForkedBeaconState preset}
     -- The hypotheses are those of direct accountable safety, with both runs before Izar.
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis config checks g)
-    (earlyA : a.fork < .izar) (earlyB : b.fork < .izar)
+    -- Both branches end before the Izar upgrade.
+    (earlyA : a.fork < .pq) (earlyB : b.fork < .pq)
     (enoughA : EnoughStake (shared.append left) b.state.finalizedCheckpoint.epoch.toNat)
     (enoughB : EnoughStake (shared.append right) b.state.finalizedCheckpoint.epoch.toNat)
     (ordered : a.state.finalizedCheckpoint.epoch ≤ b.state.finalizedCheckpoint.epoch)
     (conflict : Conflict (shared.append left) (shared.append right)
       a.state.finalizedCheckpoint b.state.finalizedCheckpoint) :
     AccountableOrHashEvidence shared left right b.state.finalizedCheckpoint.epoch.toNat :=
-  have sharedEarly : x.fork < .izar :=
+  have sharedEarly : x.fork < .pq :=
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps left.chainSteps) earlyA
   (accountable_safety shared left right parameters genesis
     (pqInSharedPrefix_of_lt_izar earlyA earlyB)
@@ -1016,7 +1018,7 @@ theorem accountable_safety_third {g x a b : ForkedBeaconState preset}
     -- The runs start at a genesis built from deposits.
     (genesis : Genesis config checks g)
     -- A run that reaches PQ has the PQ upgrade in the shared prefix.
-    (upgraded : .izar ≤ a.fork ∨ .izar ≤ b.fork → PqInSharedPrefix x)
+    (upgraded : .pq ≤ a.fork ∨ .pq ≤ b.fork → PqInSharedPrefix x)
     -- The registrations of the shared prefix are held by their owners.
     (possessed : shared.RegistrationsPossessed)
     -- The left run has FFG stake above 1.5 increments to the finalized epoch of `b` plus one.
@@ -1075,7 +1077,8 @@ theorem accountable_safety_third_of_lt_pq {g x a b : ForkedBeaconState preset}
     -- The hypotheses are those of the one-third form, with both runs before Izar.
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis config checks g)
-    (earlyA : a.fork < .izar) (earlyB : b.fork < .izar)
+    -- Both branches end before the Izar upgrade.
+    (earlyA : a.fork < .pq) (earlyB : b.fork < .pq)
     (enoughA : EnoughStake (shared.append left) b.state.finalizedCheckpoint.epoch.toNat)
     (enoughB : EnoughStake (shared.append right) b.state.finalizedCheckpoint.epoch.toNat)
     (ordered : a.state.finalizedCheckpoint.epoch ≤ b.state.finalizedCheckpoint.epoch)
@@ -1092,7 +1095,7 @@ theorem accountable_safety_third_of_lt_pq {g x a b : ForkedBeaconState preset}
     Models.stake (effectiveWeight x.state) (refKeys x.state) ≤
         3 * Models.stake (effectiveWeight x.state) (accountableKeys shared left right) ∨
       HashEvidence ((shared.append left).hashObjects ++ (shared.append right).hashObjects) :=
-  have sharedEarly : x.fork < .izar :=
+  have sharedEarly : x.fork < .pq :=
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps left.chainSteps) earlyA
   (accountable_safety_third shared left right parameters genesis
     (pqInSharedPrefix_of_lt_izar earlyA earlyB)
@@ -1187,7 +1190,7 @@ theorem accountable_safety_justified {g x a b : ForkedBeaconState preset}
     -- The runs start at a genesis built from deposits.
     (genesis : Genesis config checks g)
     -- A run that reaches PQ has the PQ upgrade in the shared prefix.
-    (upgraded : .izar ≤ a.fork ∨ .izar ≤ b.fork → PqInSharedPrefix x)
+    (upgraded : .pq ≤ a.fork ∨ .pq ≤ b.fork → PqInSharedPrefix x)
     -- The registrations of the shared prefix are held by their owners.
     (possessed : shared.RegistrationsPossessed)
     (j : Checkpoint)
@@ -1312,7 +1315,7 @@ theorem accountable_justified_unique {g x a b : ForkedBeaconState preset}
     -- The runs start at a genesis built from deposits.
     (genesis : Genesis config checks g)
     -- A run that reaches PQ has the PQ upgrade in the shared prefix.
-    (upgraded : .izar ≤ a.fork ∨ .izar ≤ b.fork → PqInSharedPrefix x)
+    (upgraded : .pq ≤ a.fork ∨ .pq ≤ b.fork → PqInSharedPrefix x)
     -- The registrations of the shared prefix are held by their owners.
     (possessed : shared.RegistrationsPossessed)
     (j k : Checkpoint)
@@ -1618,7 +1621,8 @@ The registrations of the shared prefix are held by their owners, as for `account
 theorem accountable_safety_voting {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis config checks g)
-    (upgraded : .izar ≤ a.fork ∨ .izar ≤ b.fork → PqInSharedPrefix x)
+    -- If either branch reaches Izar, the common prefix already includes the upgrade.
+    (upgraded : .pq ≤ a.fork ∨ .pq ≤ b.fork → PqInSharedPrefix x)
     (possessed : shared.RegistrationsPossessed)
     (enoughA : EnoughStake (shared.append left) b.state.finalizedCheckpoint.epoch.toNat)
     (enoughB : EnoughStake (shared.append right) b.state.finalizedCheckpoint.epoch.toNat)

@@ -202,9 +202,9 @@ theorem windowActivations_le_countPath {g x z : ForkedBeaconState preset}
       activeCountPath config (referenceCount x + scheduledActivationCount x)
         -- Here `t` is the number of epochs from `x` to `z`.
         ((getCurrentEpoch z.state).toNat - (getCurrentEpoch x.state).toNat) :=
-  have xIzar : x.fork < .izar := Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps)
+  have xIzar : x.fork < .pq := Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps)
     (Nat.lt_trans early (by decide))
-  have xEarly : x.fork < .pq := Nat.lt_trans xIzar (by decide)
+  have xEarly : x.fork < .pq := xIzar
   windowActivations_le tail early _
     (Nat.add_le_add_right (activeCount_le_refCount shared genesis
       (AttestingSetsWellFormed.of_lt xEarly _).nodup

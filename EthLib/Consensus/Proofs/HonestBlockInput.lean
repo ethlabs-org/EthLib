@@ -73,12 +73,12 @@ structure HonestBlock (config : Config) (state : BeaconState preset fork)
   /-- Its parent is the latest block header of the state. -/
   parent : hashTreeRoot state.latestBlockHeader = .ok block.parentRoot
   /-- Before Izar its RANDAO reveal is the signature of the epoch of its slot by the key. -/
-  reveal : ∀ before : fork < .izar,
+  reveal : ∀ before : fork < .pq,
     getEpochSignature config state block key = .ok (block.body.randaoReveal before)
   /-- From Izar its reveal is the honest VRF reveal of its slot, from a seed.
 
   The proposer's registration commits to the VRF root of that seed. -/
-  vrfReveal : ∀ pq : .izar ≤ fork, ∃ seed,
+  vrfReveal : ∀ pq : .pq ≤ fork, ∃ seed,
     getValidatorVrfRoot state (Nat.le_trans (by decide) pq) block.proposerIndex =
         computeVrfRoot seed ∧
       block.body.vrfReveal pq = computeVrfProof seed block.slot
@@ -101,10 +101,10 @@ structure HonestBlock (config : Config) (state : BeaconState preset fork)
       (block.body.executionRequests electra).withdrawals.data = #[] ∧
       (block.body.executionRequests electra).consolidations.data = #[]
   /-- From Altair to Heze its sync aggregate sets no bit. -/
-  syncBits : ∀ altair : .altair ≤ fork ∧ fork < .izar,
+  syncBits : ∀ altair : .altair ≤ fork ∧ fork < .pq,
     ∀ bit ∈ (block.body.syncAggregate altair).syncCommitteeBits.bits.toList, bit = false
   /-- From Altair to Heze its sync aggregate carries the signature of the point at infinity. -/
-  syncSignature : ∀ altair : .altair ≤ fork ∧ fork < .izar,
+  syncSignature : ∀ altair : .altair ≤ fork ∧ fork < .pq,
     (block.body.syncAggregate altair).syncCommitteeSignature = Signatures.G2_POINT_AT_INFINITY
   /-- From Gloas the proposer builds its own payload: its bid names the reserved builder index.
 
@@ -469,7 +469,7 @@ private theorem processRandao_honest {state : BeaconState preset fork}
 /-- Before Izar the reveal of an honest proposer is valid: its BLS signature of the epoch. -/
 private theorem randaoRevealValid_honest_bls
     -- The fork is before Izar, where the reveal is a BLS signature.
-    (before : fork < .izar)
+    (before : fork < .pq)
     -- A state, a block, a secret key, and a proposer with its index.
     {state : BeaconState preset fork} {block : BeaconBlock preset fork}
     {key : Signatures.SecretKey} {proposerIndex : ValidatorIndex} {proposer : Validator}
@@ -495,7 +495,9 @@ private theorem randaoRevealValid_honest_bls
 The registration of the proposer must commit to the VRF root of the seed.
 
 The slot must be a leaf of the tree, below `2 ^ VRF_TREE_DEPTH`. -/
-private theorem randaoRevealValid_honest_vrf (pq : .izar ≤ fork)
+private theorem randaoRevealValid_honest_vrf
+    -- The Izar rules apply at this fork.
+    (pq : .pq ≤ fork)
     {state : BeaconState preset fork} {body : BeaconBlockBody preset fork}
     {proposerIndex : ValidatorIndex} {proposer : Validator} {seed : Bytes32}
     (root : getValidatorVrfRoot state (Nat.le_trans (by decide) pq) proposerIndex =
@@ -588,11 +590,11 @@ theorem stateBeforeOperations_honestBlock_deposits
     (honest : HonestBlock config state key block)
     -- The proposer, before Izar with the public key of the secret key, is not slashed.
     (owned : ∃ validator, getValidator state block.proposerIndex = .ok validator ∧
-      (fork < .izar → validator.pubkey = Signatures.skToPk key) ∧ validator.slashed = false)
+      (fork < .pq → validator.pubkey = Signatures.skToPk key) ∧ validator.slashed = false)
     -- The state holds no block at its slot yet.
     (fresh : state.latestBlockHeader.slot < state.slot)
     -- From Izar the slot is below 2 ^ `VRF_TREE_DEPTH`, so the tree of the proposer has its leaf.
-    (inTree : .izar ≤ fork → state.slot.toNat < 2 ^ VRF_TREE_DEPTH.toNat)
+    (inTree : .pq ≤ fork → state.slot.toNat < 2 ^ VRF_TREE_DEPTH.toNat)
     -- Before Heze, the votes on the deposit contract leave room for one more in the period.
     (votesRoom : ∀ before : fork < .hegota, (state.eth1DataVotes before).data.size <
       preset.EPOCHS_PER_ETH1_VOTING_PERIOD.toNat * preset.SLOTS_PER_EPOCH.toNat)
@@ -754,14 +756,14 @@ theorem stateBeforeOperations_honestBlock_deposits
   -- Before Izar the reveal is the BLS signature of the epoch, from Izar the VRF reveal of the slot.
   have valid : randaoRevealValid config .bls executed block.body block.proposerIndex validator =
       .ok true := by
-    by_cases before : fork < .izar
+    by_cases before : fork < .pq
     · have signed : getEpochSignature config executed block key =
           .ok (block.body.randaoReveal before) := by
         rw [← honest.reveal before]
         unfold getEpochSignature signAtEpoch getDomain
         rw [versionsE, rootE, epochE]
       exact randaoRevealValid_honest_bls before (pubkey before) current signed
-    · have pq : .izar ≤ fork := Nat.le_of_not_lt before
+    · have pq : .pq ≤ fork := Nat.le_of_not_lt before
       obtain ⟨seed, root, reveal⟩ := honest.vrfReveal pq
       refine randaoRevealValid_honest_vrf pq (seed := seed) ?_ ?_ ?_
       · unfold getValidatorVrfRoot at root ⊢
@@ -880,11 +882,11 @@ theorem stateBeforeOperations_honestBlock
     (honest : HonestBlock config state key block)
     -- The proposer, before Izar with the public key of the secret key, is not slashed.
     (owned : ∃ validator, getValidator state block.proposerIndex = .ok validator ∧
-      (fork < .izar → validator.pubkey = Signatures.skToPk key) ∧ validator.slashed = false)
+      (fork < .pq → validator.pubkey = Signatures.skToPk key) ∧ validator.slashed = false)
     -- The state holds no block at its slot yet.
     (fresh : state.latestBlockHeader.slot < state.slot)
     -- From Izar the slot is below 2 ^ `VRF_TREE_DEPTH`, so the tree of the proposer has its leaf.
-    (inTree : .izar ≤ fork → state.slot.toNat < 2 ^ VRF_TREE_DEPTH.toNat)
+    (inTree : .pq ≤ fork → state.slot.toNat < 2 ^ VRF_TREE_DEPTH.toNat)
     -- Before Heze, the votes on the deposit contract leave room for one more in the period.
     (votesRoom : ∀ before : fork < .hegota, (state.eth1DataVotes before).data.size <
       preset.EPOCHS_PER_ETH1_VOTING_PERIOD.toNat * preset.SLOTS_PER_EPOCH.toNat)

@@ -54,7 +54,7 @@ def honestSlotAggregate (electra : .pectra ≤ fork) (config : Config)
     (key : ValidatorIndex → Signatures.SecretKey) (data : AttestationData) :
     Except ProposerError (Attestation preset fork) :=
   -- From Izar no message is aggregated.
-  if pq : .izar ≤ fork then throw (.duty (.noMessages data.slot data.beaconBlockRoot))
+  if pq : .pq ≤ fork then throw (.duty (.noMessages data.slot data.beaconBlockRoot))
   else do
   -- It covers each committee of the slot of the data that has an honest member.
   let committees ← (honestCommittees state honest data.slot).mapError .accessor
@@ -244,7 +244,7 @@ private theorem map_zip_snd {β : Type} {keys : List CommitteeIndex}
 /-- From Electra, the on-chain aggregate of aggregates whose committees are in order. -/
 private theorem computeOnChainAggregate_of_ordered
     -- The fork is Electra or later.
-    {electra : .pectra ≤ fork ∧ fork < .izar}
+    {electra : .pectra ≤ fork ∧ fork < .pq}
     {keys : List CommitteeIndex} {aggregates : List (Attestation preset fork)}
     {attestation : Attestation preset fork}
     -- Each aggregate names exactly one committee, its entry of `keys`.
@@ -291,7 +291,7 @@ private theorem computeOnChainAggregate_of_ordered
 /-- From Electra to Heze, aggregates whose committees are in order join on chain. -/
 private theorem computeOnChainAggregate_exists_ok
     -- The fork is from Electra to Heze.
-    {electra : .pectra ≤ fork ∧ fork < .izar}
+    {electra : .pectra ≤ fork ∧ fork < .pq}
     {keys : List CommitteeIndex} {aggregates : List (Attestation preset fork)}
     -- Each aggregate names exactly one committee, its entry of `keys`.
     (named : List.Forall₂ (fun key aggregate =>
@@ -405,7 +405,7 @@ private theorem flatMap_honestSigners_sublist (honest : Finset ValidatorIndex)
 /-- From Electra, the honest attestations of committees read at their positions. -/
 private theorem honestAttestations_spec
     -- The fork is Electra or later.
-    (electra : .pectra ≤ fork) (before : fork < .izar)
+    (electra : .pectra ≤ fork) (before : fork < .pq)
     -- The honest validators, the secret key of each validator, and the data.
     {honest : Finset ValidatorIndex} {key : ValidatorIndex → Signatures.SecretKey}
     {data : AttestationData} {domain : Domain} {root : Root}
@@ -569,9 +569,9 @@ theorem lt_pq_of_honestSlotAggregate {electra : .pectra ≤ fork}
     {honest : Finset ValidatorIndex} {key : ValidatorIndex → Signatures.SecretKey}
     {data : AttestationData} {attestation : Attestation preset fork}
     (built : honestSlotAggregate electra config state honest key data = .ok attestation) :
-    fork < .izar := by
+    fork < .pq := by
   unfold honestSlotAggregate at built
-  by_cases pq : .izar ≤ fork
+  by_cases pq : .pq ≤ fork
   · simp [pq, throw, throwThe, MonadExceptOf.throw] at built
   · exact Nat.lt_of_not_le pq
 
@@ -585,7 +585,7 @@ theorem committees_of_honestSlotAggregate (electra : .pectra ≤ fork)
       (fun position => getBeaconCommittee state data.slot position.toUInt64) = .ok committees := by
   have before := lt_pq_of_honestSlotAggregate built
   unfold honestSlotAggregate at built
-  rw [dite_eq_right (show ¬Fork.izar ≤ fork from Nat.not_le_of_lt before)] at built
+  rw [dite_eq_right (show ¬Fork.pq ≤ fork from Nat.not_le_of_lt before)] at built
   obtain ⟨keys, keysOk, -⟩ := bind_ok_iff.mp built
   unfold honestCommittees at keysOk
   obtain ⟨committees, committeesOk, -⟩ := bind_ok_iff.mp (mapError_ok_iff.mp keysOk)
@@ -597,7 +597,7 @@ Only the committees with an honest member contribute bits to the aggregate, as E
 -/
 theorem honestSlotAggregate_exists_ok
     -- The fork is from Electra to Heze.
-    (electra : .pectra ≤ fork) (beforePq : fork < .izar)
+    (electra : .pectra ≤ fork) (beforePq : fork < .pq)
     -- The largest number of committees of a slot is positive.
     (positive : 0 < preset.MAX_COMMITTEES_PER_SLOT)
     {honest : Finset ValidatorIndex} {key : ValidatorIndex → Signatures.SecretKey}
@@ -702,7 +702,7 @@ theorem honestSlotAggregate_exists_ok
     bitsFit ⟨signature, aggregated, fun infinity => apart (infinity ▸ aggregated)⟩
   refine ⟨attestation, ?_⟩
   unfold honestSlotAggregate
-  rw [dite_eq_right (show ¬Fork.izar ≤ fork from Nat.not_le_of_lt beforePq), covered,
+  rw [dite_eq_right (show ¬Fork.pq ≤ fork from Nat.not_le_of_lt beforePq), covered,
     mapError_ok_bind, aggregatesOk, mapError_ok_bind, joinedOk]
   rfl
 
@@ -711,7 +711,7 @@ theorem honestSlotAggregate_exists_ok
 The committees with an honest member are some of them, so they fit too. -/
 theorem honestSlotAggregate_exists_ok_of_slot_fits (electra : .pectra ≤ fork)
     -- The fork is before Izar, and a slot can have a committee.
-    (beforePq : fork < .izar) (positive : 0 < preset.MAX_COMMITTEES_PER_SLOT)
+    (beforePq : fork < .pq) (positive : 0 < preset.MAX_COMMITTEES_PER_SLOT)
     {honest : Finset ValidatorIndex} {key : ValidatorIndex → Signatures.SecretKey}
     {data : AttestationData} {committees : List (Array ValidatorIndex)}
     -- The committees of the slot, read at each position below the count, are `committees`.
@@ -794,7 +794,7 @@ theorem honestSlotAggregate_spec
     selected_exists (honest := honest) committeesOk
   -- The aggregate joins the honest attestations of those committees.
   unfold honestSlotAggregate at built
-  rw [dite_eq_right (show ¬Fork.izar ≤ fork from Nat.not_le_of_lt before)] at built
+  rw [dite_eq_right (show ¬Fork.pq ≤ fork from Nat.not_le_of_lt before)] at built
   obtain ⟨keys, keysOk, built⟩ := bind_ok_iff.mp built
   rw [mapError_ok_iff, covered, Except.ok.injEq] at keysOk
   subst keysOk
@@ -923,7 +923,7 @@ theorem processAttestation_honestSlotAggregate {budget scoreBound : Nat}
     -- The registry holds each honest validator, before Izar with the key of its secret key.
     (registered : ∀ index ∈ honest, ∃ validator,
       getValidator state index = .ok validator ∧
-        (fork < .izar → validator.pubkey = Signatures.skToPk (key index)))
+        (fork < .pq → validator.pubkey = Signatures.skToPk (key index)))
     -- The secret keys of the honest members of the committees of the slot do not sum to zero.
     (sum : (((committees.flatMap (honestSigners honest)).map key).map (·.val)).sum ≠ 0)
     -- The proposer is a validator of the registry.
@@ -969,7 +969,7 @@ theorem processAttestation_honestSlotAggregate {budget scoreBound : Nat}
   have distinct : (committees.flatMap (honestSigners honest)).Nodup :=
     (getBeaconCommittees_nodup
       (fun pq => absurd pq (Nat.not_le_of_lt
-        (Nat.lt_trans (lt_pq_of_honestSlotAggregate built) (by decide : Fork.izar < .pq))))
+        (lt_pq_of_honestSlotAggregate built)))
       shuffleRoom committeesOk).sublist
       (flatMap_honestSigners_sublist honest committees)
   have permuted : found.Perm (committees.flatMap (honestSigners honest)) :=
@@ -1003,14 +1003,14 @@ theorem processAttestation_honestSlotAggregate {budget scoreBound : Nat}
   subst sameData
   obtain ⟨after, processed, flags⟩ := processAttestation_exists_ok_of_lt
     (Nat.le_trans (by decide) electra)
-    (Nat.lt_trans (lt_pq_of_honestSlotAggregate built) (by decide : Fork.izar < .pq))
+    (lt_pq_of_honestSlotAggregate built)
     parentSlot roots
     gloasRoots slotRoom increment scaled
     holds (fun izar => absurd izar (Nat.not_le_of_lt (lt_pq_of_honestSlotAggregate built)))
     participation
     (by rw [preset.baseRewardCeilingAt_of_lt_izar (lt_pq_of_honestSlotAggregate built)]; exact room)
     (fun pq => absurd (lt_pq_of_honestSlotAggregate built)
-      (Nat.not_lt_of_le (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq))) recent
+      (Nat.not_lt_of_le (Nat.le_trans (by decide : Fork.pq ≤ .pq) pq))) recent
     slotEpoch past early deadline committeesChecked source payloadIndex paid valid proposer
   refine ⟨after, processed, fun rooted committee member index seated honestMember =>
     flags _ computed rooted index ((membersAll index).mpr ?_)⟩

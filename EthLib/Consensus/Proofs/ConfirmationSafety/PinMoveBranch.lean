@@ -180,7 +180,7 @@ theorem debit_le (setup : Setup history state) {y last : BeaconState preset .pq}
     have largest := Nat.div_le_div_right
       (c := (parameters preset .pq).MIN_SLASHING_PENALTY_QUOTIENT.toNat)
       (capAt_le_izar setup.genesis history setup.caps setup.order
-        (show Fork.izar ≤ Fork.pq by decide) v.toNat)
+        (show Fork.pq ≤ Fork.pq by decide) v.toNat)
     by_cases marked : (slashedFlagAt y v.toNat).getD false = true
     · have late : (slashedFlagAt last v.toNat).getD false = true := flag_kept tail marked
       dsimp only at debits fines

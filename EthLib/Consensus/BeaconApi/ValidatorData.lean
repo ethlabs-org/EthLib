@@ -186,7 +186,7 @@ def aggregateAttestation (config : Config) (state : BeaconState preset fork)
     -- The source: the aggregate of all the attestations with the data of that match.
     (constructAggregate state before first.data attestations).mapError constructionError
   -- From Izar: an attestation has no aggregate signature, so none answers the request: code 404.
-  else if izar : .izar ≤ fork then .error (noMatchError "attestation")
+  else if izar : .pq ≤ fork then .error (noMatchError "attestation")
   -- From Electra: the single attestations.
   else do
     -- As above: the first match, else code 404; then code 503 when its node is optimistic.

@@ -47,7 +47,7 @@ def GossipTopic.messageDesc (preset : Preset) (fork : Fork) : GossipTopic → De
   | .beaconAggregateAndProof => SszType.desc (SignedAggregateAndProof preset fork)
   -- From Izar a subnet vote carries one XMSS signature (izar beacon-chain.md, `SingleAttestation`).
   | .beaconAttestation _ =>
-    if .izar ≤ fork then SszType.desc SingleAttestationPq
+    if .pq ≤ fork then SszType.desc SingleAttestationPq
     else if .pectra ≤ fork then SszType.desc SingleAttestation
     else SszType.desc (Attestation preset fork)
   | .voluntaryExit => SszType.desc SignedVoluntaryExit

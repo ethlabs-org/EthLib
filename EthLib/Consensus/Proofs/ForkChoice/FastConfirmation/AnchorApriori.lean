@@ -250,7 +250,7 @@ theorem CrossStoreDirectSafetyEvidence.apriori {anchor : Store preset fork}
     -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     -- The fork is before Izar.
-    (beforeIzar : fork < .izar)
+    (beforeIzar : fork < .pq)
     -- From Gloas, the anchor's registry leaves room for the deposits through the horizon.
     (room : .glamsterdam ≤ fork → AnchorRegistryRoom preset anchorState horizon)
     -- From Gloas, the registry limit of the preset is at most `2^40`, as on mainnet and minimal.
@@ -304,7 +304,7 @@ theorem CrossStoreJustifiedEvidence.apriori {anchor : Store preset fork}
     -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     -- The fork is before Izar.
-    (beforeIzar : fork < .izar)
+    (beforeIzar : fork < .pq)
     -- From Gloas, the anchor's registry leaves room for the deposits through the horizon.
     (room : .glamsterdam ≤ fork → AnchorRegistryRoom preset anchorState horizon)
     -- From Gloas, the registry limit of the preset is at most `2^40`, as on mainnet and minimal.
@@ -358,7 +358,7 @@ theorem HistoricalDirectSafetyEvidence.apriori {anchor : Store preset fork}
     -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     -- The fork is before Izar.
-    (beforeIzar : fork < .izar)
+    (beforeIzar : fork < .pq)
     -- From Gloas, the anchor's registry leaves room for the deposits through the horizon.
     (room : .glamsterdam ≤ fork → AnchorRegistryRoom preset anchorState horizon)
     -- From Gloas, the registry limit of the preset is at most `2^40`, as on mainnet and minimal.
@@ -409,7 +409,7 @@ theorem HeldStateFinalityEvidence.apriori {anchor : Store preset fork}
     -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     -- The fork is before Izar.
-    (beforeIzar : fork < .izar)
+    (beforeIzar : fork < .pq)
     -- From Gloas, the anchor's registry leaves room for the deposits through the horizon.
     (room : .glamsterdam ≤ fork → AnchorRegistryRoom preset anchorState horizon)
     -- From Gloas, the registry limit of the preset is at most `2^40`, as on mainnet and minimal.
@@ -450,7 +450,7 @@ theorem Execution.finalized_ancestor_of_heads_or_apriori
     -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     -- The fork is before Izar.
-    (beforeIzar : fork < .izar)
+    (beforeIzar : fork < .pq)
     -- From Gloas, the anchor's registry leaves room for the deposits through the horizon.
     (room : .glamsterdam ≤ fork → AnchorRegistryRoom preset anchorState horizon)
     -- From Gloas, the registry limit of the preset is at most `2^40`, as on mainnet and minimal.
@@ -542,7 +542,7 @@ theorem Execution.finalized_ancestor_of_heads_or_apriori_of_genesisRoom
     -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     -- The fork is before Izar.
-    (beforeIzar : fork < .izar)
+    (beforeIzar : fork < .pq)
     -- From Gloas, the registry of genesis leaves room for the deposits through the horizon.
     (genesisRoom : .glamsterdam ≤ fork → GenesisRegistryRoom preset g.state horizon.toNat)
     -- From Gloas, the registry limit of the preset is at most `2^40`, as on mainnet and minimal.
@@ -632,7 +632,7 @@ theorem Execution.observedRestart_covers_or_apriori
     -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     -- The fork is before Izar.
-    (beforeIzar : fork < .izar)
+    (beforeIzar : fork < .pq)
     -- From Gloas, the anchor's registry leaves room for the deposits through the horizon.
     (room : .glamsterdam ≤ fork → AnchorRegistryRoom preset anchorState horizon)
     -- From Gloas, the registry limit of the preset is at most `2^40`, as on mainnet and minimal.
@@ -724,7 +724,7 @@ theorem Execution.observedRestart_covers_or_apriori_of_genesisRoom
     -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     -- The fork is before Izar.
-    (beforeIzar : fork < .izar)
+    (beforeIzar : fork < .pq)
     -- From Gloas, the registry of genesis leaves room for the deposits through the horizon.
     (genesisRoom : .glamsterdam ≤ fork → GenesisRegistryRoom preset g.state horizon.toNat)
     -- From Gloas, the registry limit of the preset is at most `2^40`, as on mainnet and minimal.

@@ -225,7 +225,7 @@ private theorem marksKept_processBuilderExitRequest {gloas : .glamsterdam ≤ fo
     exact MarksKept.of_data
 
 private theorem marksKept_processValidatorPqRegistrationRequest
-    {heze : .hegota ≤ fork ∧ fork < .izar}
+    {heze : .hegota ≤ fork ∧ fork < .pq}
     {request : ValidatorPQRegistrationRequest}
     (computed : processValidatorPqRegistrationRequest state heze request = .ok after) :
     MarksKept state after := by
@@ -236,7 +236,7 @@ private theorem marksKept_processValidatorPqRegistrationRequest
     | (cases computed; done)
     | (cases computed; exact MarksKept.of_data)
 
-private theorem marksKept_processBuilderPqRegistrationRequest {heze : .hegota ≤ fork ∧ fork < .izar}
+private theorem marksKept_processBuilderPqRegistrationRequest {heze : .hegota ≤ fork ∧ fork < .pq}
     {request : BuilderPQRegistrationRequest}
     (computed : processBuilderPqRegistrationRequest state heze request = .ok after) :
     MarksKept state after := by

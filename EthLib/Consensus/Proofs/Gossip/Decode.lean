@@ -207,14 +207,14 @@ theorem decodeGossipAtTopic_beaconAttestation_eq_ok_iff
       -- The payload has at most the size of one vote and fits the cap.
       --
       -- It may be too short to be read.
-      payload.size ≤ min (if .izar ≤ selected then 2408 else 240)
+      payload.size ≤ min (if .pq ≤ selected then 2408 else 240)
         config.MAX_PAYLOAD_SIZE.toNat := by
   rw [decodeGossipAtTopic_topicString_eq_ok_iff found,
     Bounds.topicPayloadBound_beaconAttestation_of_electra electra]
   by_cases below : if .pq ≤ selected then subnet = 0 else subnet < config.ATTESTATION_SUBNET_COUNT
   · -- The payload decoder applies the cap again, which leaves the subnet bound unchanged.
-    have size : (if .izar ≤ selected then 2408 else 240 : UInt64).toNat =
-        if .izar ≤ selected then 2408 else 240 := by split <;> rfl
+    have size : (if .pq ≤ selected then 2408 else 240 : UInt64).toNat =
+        if .pq ≤ selected then 2408 else 240 := by split <;> rfl
     simp [below, size, Networking.Proofs.Gossip.Payload.decodePayload_eq_ok_iff hcap,
       UInt64.toNat_min]
   · simp [below]

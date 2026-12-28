@@ -305,7 +305,7 @@ def getUpcomingProposalSlots (state : BeaconState preset fork) (gloas : .glamste
 
 It fails for a period other than the current one or the next. -/
 def isAssignedToSyncCommittee (state : BeaconState preset fork)
-    (altair : .altair ≤ fork ∧ fork < .izar)
+    (altair : .altair ≤ fork ∧ fork < .pq)
     (epoch : Epoch) (validatorIndex : ValidatorIndex) : Except ValidatorDutyError Bool := do
   -- The period `p = floor(e / EPOCHS_PER_SYNC_COMMITTEE_PERIOD)` of the epoch `e`.
   let period := computeSyncCommitteePeriod preset epoch
@@ -433,7 +433,7 @@ def getBlockSignature (config : Config) (state : BeaconState preset fork)
     (block : BeaconBlock preset fork) (key : Signatures.SecretKey) :
     Except ValidatorDutyError BLSSignature :=
   -- From Izar a BLS key cannot sign the block.
-  if .izar ≤ fork then throw .noXmssSigner else
+  if .pq ≤ fork then throw .noXmssSigner else
   -- The signature of the block under the proposer domain at the epoch of its slot.
   signAtEpoch config state DOMAIN_BEACON_PROPOSER (computeEpochAtSlot preset block.slot) block key
 
@@ -448,7 +448,7 @@ def getAttestationSignature (config : Config) (state : BeaconState preset fork)
     (attestationData : AttestationData) (key : Signatures.SecretKey) :
     Except ValidatorDutyError BLSSignature :=
   -- From Izar a BLS key cannot sign the data.
-  if .izar ≤ fork then throw .noXmssSigner else
+  if .pq ≤ fork then throw .noXmssSigner else
   -- The signature of the data under the attester domain at its target epoch.
   signAtEpoch config state DOMAIN_BEACON_ATTESTER attestationData.target.epoch attestationData key
 
@@ -531,7 +531,7 @@ def getPayloadAttestationMessageSignature (config : Config) (state : BeaconState
     (message : PayloadAttestationMessage fork) (key : Signatures.SecretKey) :
     Except ValidatorDutyError BLSSignature :=
   -- From Izar a BLS key cannot sign the data.
-  if .izar ≤ fork then throw .noXmssSigner else
+  if .pq ≤ fork then throw .noXmssSigner else
   -- The signature of the data alone under the PTC attester domain at the epoch of its slot.
   signAtEpoch config state DOMAIN_PTC_ATTESTER (computeEpochAtSlot preset message.data.slot)
     message.data key
@@ -565,7 +565,7 @@ def getSignedProposerPreferences (config : Config) (store : Store preset fork)
     (validatorIndex : ValidatorIndex) (feeRecipient : ExecutionAddress) (targetGasLimit : UInt64)
     (key : Signatures.SecretKey) : Except ValidatorDutyError (SignedProposerPreferences fork) := do
   -- From Izar a BLS key cannot sign the preferences.
-  if izar : .izar ≤ fork then throw .noXmssSigner else
+  if izar : .pq ≤ fork then throw .noXmssSigner else
   -- The dependent root of the epoch of the proposal slot, on the chain of the head.
   let dependentRoot ← (store.getShufflingDependentRoot headRoot
     (computeEpochAtSlot preset proposalSlot)).mapError .forkChoice
@@ -597,7 +597,7 @@ def xmssSignAtEpoch {α : Type} [SszType α] (config : Config) (state : BeaconSt
 It signs in the epoch of the block's slot (validator.md:630–641 at `196f71028`).
 
 `verifyBlockSignature` checks it under the proposer's XMSS key. -/
-def getBlockXmssSignature (config : Config) (state : BeaconState preset fork) (_izar : .izar ≤ fork)
+def getBlockXmssSignature (config : Config) (state : BeaconState preset fork) (_izar : .pq ≤ fork)
     (block : BeaconBlock preset fork) (leaves : Cryptography.Xmss.SingleTree.KeyLeaves)
     (privkey : Bytes32) (leafIndex : UInt64) : Except ValidatorDutyError XMSSSignature :=
   -- The signature of the block under the proposer domain at the epoch of its slot.
@@ -610,7 +610,7 @@ Source: validator.md:656–667 at `196f71028`.
 
 The validator broadcasts it in a `SingleAttestation`. -/
 def getAttestationXmssSignature (config : Config) (state : BeaconState preset fork)
-    (_izar : .izar ≤ fork) (attestationData : AttestationData)
+    (_izar : .pq ≤ fork) (attestationData : AttestationData)
     (leaves : Cryptography.Xmss.SingleTree.KeyLeaves) (privkey : Bytes32) (leafIndex : UInt64) :
     Except ValidatorDutyError XMSSSignature :=
   -- The signature of the data under the attester domain at its target epoch.
@@ -623,7 +623,7 @@ It signs at the epoch of the data's slot (validator.md:714–725 at `196f71028`)
 
 The message names its validator, but the signature covers only the data. -/
 def getPayloadAttestationMessageXmssSignature (config : Config) (state : BeaconState preset fork)
-    (_izar : .izar ≤ fork) (message : PayloadAttestationMessage fork)
+    (_izar : .pq ≤ fork) (message : PayloadAttestationMessage fork)
     (leaves : Cryptography.Xmss.SingleTree.KeyLeaves) (privkey : Bytes32) (leafIndex : UInt64) :
     Except ValidatorDutyError XMSSSignature :=
   -- The signature of the data alone under the PTC attester domain at the epoch of its slot.
@@ -650,7 +650,7 @@ They are on the chain of a head (validator.md:269–300 at `196f71028`).
 The dependent root is the block that fixes the proposers of the epoch of the slot, on that chain.
 -/
 def getSignedProposerPreferencesXmss (config : Config) (store : Store preset fork)
-    (state : BeaconState preset fork) (izar : .izar ≤ fork) (headRoot : Root) (proposalSlot : Slot)
+    (state : BeaconState preset fork) (izar : .pq ≤ fork) (headRoot : Root) (proposalSlot : Slot)
     (validatorIndex : ValidatorIndex) (feeRecipient : ExecutionAddress) (targetGasLimit : UInt64)
     (leaves : Cryptography.Xmss.SingleTree.KeyLeaves) (privkey : Bytes32) (leafIndex : UInt64) :
     Except ValidatorDutyError (SignedProposerPreferences fork) := do

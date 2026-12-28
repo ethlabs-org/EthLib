@@ -79,14 +79,14 @@ theorem getDepositMaxEffectiveBalance_aligned
 variable {pubkey : BLSPubkey} {amount : Gwei} {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
 
 /-- From Izar on, the new validator stores a bounded maximum. -/
-theorem getValidatorFromDeposit_maxEffectiveBalance_le_izar (izar : .izar ≤ fork) :
+theorem getValidatorFromDeposit_maxEffectiveBalance_le_izar (izar : .pq ≤ fork) :
     (validatorOfDeposit preset fork pubkey credentials amount xmssPubkey
       vrfRoot).maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR := by
   simp only [validatorOfDeposit, validatorOfRounded, izar, ↓reduceIte]
   exact getDepositMaxEffectiveBalance_le_izar
 
 /-- From Izar on, the new validator stores an aligned maximum if the preset cap is aligned. -/
-theorem getValidatorFromDeposit_maxEffectiveBalance_aligned (izar : .izar ≤ fork)
+theorem getValidatorFromDeposit_maxEffectiveBalance_aligned (izar : .pq ≤ fork)
     (aligned : preset.MAX_EFFECTIVE_BALANCE_IZAR % preset.EFFECTIVE_BALANCE_INCREMENT = 0) :
     (validatorOfDeposit preset fork pubkey credentials amount xmssPubkey
       vrfRoot).maxEffectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0 := by
@@ -99,7 +99,8 @@ private theorem mapError_ok_iff {α ε δ : Type} {result : Except ε α} {f : �
 
 /-- A successful Izar insertion preserves the bound and alignment of every stored maximum. -/
 theorem addValidatorToRegistry_maxEffectiveBalance_izar {state after : BeaconState preset fork}
-    (izar : .izar ≤ fork)
+    -- The Izar rules apply at this fork.
+    (izar : .pq ≤ fork)
     (aligned : preset.MAX_EFFECTIVE_BALANCE_IZAR % preset.EFFECTIVE_BALANCE_INCREMENT = 0)
     (before : ∀ v ∈ state.validators.data,
       v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR ∧

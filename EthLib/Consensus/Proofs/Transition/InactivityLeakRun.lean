@@ -33,7 +33,7 @@ open Base
 variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : SignatureChecks}
 
 /-- From Izar, steps that credit nothing to a validator keep its stored maximum. -/
-private theorem quietSteps_maxEffectiveBalance (izar : .izar ≤ fork) {index : Nat}
+private theorem quietSteps_maxEffectiveBalance (izar : .pq ≤ fork) {index : Nat}
     {key : Cryptography.Bls.BLSPubkey} {state after : BeaconState preset fork}
     (steps : Relation.ReflTransGen (QuietStep config checks index key) state after)
     {validator : Validator} (found : state.validators.data[index]? = some validator) :
@@ -114,7 +114,7 @@ theorem effectiveBalance_le_of_leakRun
     -- At the start its effective balance is a whole number of increments.
     (startAligned : validator.effectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0)
     -- From Izar its stored maximum is a whole number of increments too, and no step changes it.
-    (maxAligned : .izar ≤ fork →
+    (maxAligned : .pq ≤ fork →
       validator.maxEffectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0)
     -- The threshold is a whole number of increments.
     (thresholdAligned : threshold % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0)
@@ -170,7 +170,7 @@ theorem effectiveBalance_le_of_leakRun
   let scoreAt : Nat → Nat := fun t =>
     ((((states t).inactivityScores altair).data[index]?).map (·.toNat)).getD 0
   -- From Izar the validator keeps its stored maximum.
-  have stored : .izar ≤ fork → ∀ t ≤ epochs, ∀ current,
+  have stored : .pq ≤ fork → ∀ t ≤ epochs, ∀ current,
       (states t).validators.data[index]? = some current →
         current.maxEffectiveBalance = validator.maxEffectiveBalance := by
     intro izar t
@@ -269,7 +269,7 @@ theorem effectiveBalance_le_of_leakRun
       -- Before Izar, a switch to compounding may have raised it above the cap at the start.
       --
       -- The balance is then at most the activation balance, so neither cap stops it.
-      by_cases izar : .izar ≤ fork
+      by_cases izar : .pq ≤ fork
       · -- From Izar the cap is the stored maximum, which the run keeps.
         have same : maxEffectiveBalanceAtFork preset fork current =
             maxEffectiveBalanceAtFork preset fork validator := by
@@ -379,7 +379,7 @@ structure AbsentLeakRun (config : Config) (checks : SignatureChecks) (altair : .
       maxEffectiveBalanceAtFork preset fork validator ≤ validator.effectiveBalance) ∧
     balance.toNat ≤ start
   /-- From Izar the stored maximum of each one is a whole number of increments at the start. -/
-  maxAligned : .izar ≤ fork → ∀ j ∈ absents, ∀ validator,
+  maxAligned : .pq ≤ fork → ∀ j ∈ absents, ∀ validator,
     (states 0).validators.data[j]? = some validator →
       validator.maxEffectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0
   /-- The threshold is a whole number of increments. -/
@@ -571,7 +571,7 @@ theorem twoThirds_of_leakRun
       -- Its balance at the start is at most the common limit `start`.
       balance.toNat ≤ start)
     -- From Izar the stored maximum of each one is a whole number of increments at the start.
-    (maxAligned : .izar ≤ fork → ∀ j ∈ absents, ∀ validator,
+    (maxAligned : .pq ≤ fork → ∀ j ∈ absents, ∀ validator,
       (states 0).validators.data[j]? = some validator →
         validator.maxEffectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0)
     -- The threshold is a whole number of increments.

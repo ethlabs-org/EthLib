@@ -66,11 +66,11 @@ structure UpgradeFrame (config : Config) {fork post : Fork} (pre : BeaconState p
   -- Before Izar, the public keys of the validators before it are a prefix of the keys after it.
   --
   -- The upgrade to Izar rewrites every key field, so it keeps no prefix.
-  pubkeysPrefix : post < .izar → validatorKeys pre <+: validatorKeys after
+  pubkeysPrefix : post < .pq → validatorKeys pre <+: validatorKeys after
   -- Before Izar, when no two validators share a key before it, none share a key after it.
   --
   -- After the upgrade to Izar two keys meet only on a collision of derived keys.
-  pubkeysDistinct : post < .izar → PubkeysDistinct pre → PubkeysDistinct after
+  pubkeysDistinct : post < .pq → PubkeysDistinct pre → PubkeysDistinct after
   -- When each validator has one balance before it, each has one after it.
   balancesMatch : BalancesMatch pre → BalancesMatch after
   -- When each validator may withdraw no earlier than it exits before it, the same holds after it.
@@ -105,7 +105,7 @@ theorem UpgradeFrame.of_carried
     -- The fork after is no earlier than the fork before.
     (forward : fork ≤ post)
     -- It does not cross into Izar, as equal validators say nothing about maxima stored there first.
-    (uncrossed : .izar ≤ post → .izar ≤ fork)
+    (uncrossed : .pq ≤ post → .pq ≤ fork)
     -- The slot stays.
     (slot : after.slot = pre.slot)
     -- The finalized checkpoint stays.
@@ -1369,7 +1369,7 @@ theorem upgradeToHeze_invariant {pre : BeaconState preset .glamsterdam}
 
 /-- The bands of hysteresis together with the largest effective balances before Izar. -/
 private def Banded (forked : ForkedBeaconState preset) : Prop :=
-  Hysteresis forked.state ∧ (forked.fork < .izar → ∀ validator ∈ forked.state.validators.data,
+  Hysteresis forked.state ∧ (forked.fork < .pq → ∀ validator ∈ forked.state.validators.data,
     validator.effectiveBalance ≤ maxEffectiveBalanceAtFork preset forked.fork validator)
 
 /-- The bands and the caps carry over an upgrade before Izar that keeps validators and balances.
@@ -1380,10 +1380,10 @@ Both must be before Izar, since from Izar each validator stores its own maximum.
 private theorem banded_carry {fork other : Fork} {state : BeaconState preset fork}
     {next : BeaconState preset other} (validators : next.validators.data = state.validators.data)
     (balances : next.balances.data = state.balances.data)
-    (side : Fork.pectra ≤ other ↔ Fork.pectra ≤ fork) (before : fork < .izar)
-    (after : other < .izar) (holds : Banded ⟨fork, state⟩) : Banded ⟨other, next⟩ := by
-  have early : ¬Fork.izar ≤ fork := Nat.not_le_of_lt before
-  have late : ¬Fork.izar ≤ other := Nat.not_le_of_lt after
+    (side : Fork.pectra ≤ other ↔ Fork.pectra ≤ fork) (before : fork < .pq)
+    (after : other < .pq) (holds : Banded ⟨fork, state⟩) : Banded ⟨other, next⟩ := by
+  have early : ¬Fork.pq ≤ fork := Nat.not_le_of_lt before
+  have late : ¬Fork.pq ≤ other := Nat.not_le_of_lt after
   have largest (validator : Validator) : maxEffectiveBalanceAtFork preset other validator =
       maxEffectiveBalanceAtFork preset fork validator := by
     simp only [maxEffectiveBalanceAtFork, early, late, ↓reduceIte, side]
@@ -1569,9 +1569,9 @@ private theorem upgradeToElectra_banded {pre : BeaconState preset .dencun}
     (holds : Banded ⟨.dencun, pre⟩) (computed : upgradeToElectra config pre = .ok after) :
     Banded ⟨.pectra, after⟩ := by
   have early : ¬Fork.pectra ≤ Fork.dencun := by decide
-  have dencunEarly : Fork.dencun < Fork.izar := by decide
-  have dencunCaps : ¬Fork.izar ≤ Fork.dencun := by decide
-  have pectraCaps : ¬Fork.izar ≤ Fork.pectra := by decide
+  have dencunEarly : Fork.dencun < Fork.pq := by decide
+  have dencunCaps : ¬Fork.pq ≤ Fork.dencun := by decide
+  have pectraCaps : ¬Fork.pq ≤ Fork.pectra := by decide
   have floor (validator : Validator) :
       maxEffectiveBalanceAtFork preset .dencun validator = preset.MIN_ACTIVATION_BALANCE := by
     simp only [maxEffectiveBalanceAtFork, dencunCaps, early, ↓reduceIte, electraFloor]
@@ -1668,7 +1668,7 @@ private theorem banded_upgradeNext {forked : ForkedBeaconState preset}
     (electraFloor : preset.MAX_EFFECTIVE_BALANCE = preset.MIN_ACTIVATION_BALANCE)
     (electraCap : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
     (holds : Banded forked) (computed : upgradeNext config checks forked = .ok next)
-    (bands : .izar ≤ next.val.fork → preset.IncrementWithinUpwardBand) :
+    (bands : .pq ≤ next.val.fork → preset.IncrementWithinUpwardBand) :
     Banded next.val := by
   obtain ⟨fork, state⟩ := forked
   cases fork <;>
@@ -1696,15 +1696,15 @@ private theorem banded_upgradeNext {forked : ForkedBeaconState preset}
     obtain ⟨validators, balances, -⟩ := upgradeHezeFields_lists (config := config) state
     exact banded_carry validators balances (by decide) (by decide) (by decide) holds
   · obtain ⟨_, upgraded, rfl⟩ := computed
-    exact ⟨hysteresis_upgradeToIzar1880 (bands (by decide : Fork.izar ≤ Fork.pq)) upgraded,
-      fun early => absurd early (by decide : ¬Fork.pq < Fork.izar)⟩
+    exact ⟨hysteresis_upgradeToIzar1880 (bands (by decide : Fork.pq ≤ Fork.pq)) upgraded,
+      fun early => absurd early (by decide : ¬Fork.pq < Fork.pq)⟩
 
 private theorem banded_processUpgrades {forked after : ForkedBeaconState preset}
     (electraFloor : preset.MAX_EFFECTIVE_BALANCE = preset.MIN_ACTIVATION_BALANCE)
     (electraCap : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
-    (holds : (.izar ≤ forked.fork → preset.IncrementWithinUpwardBand) → Banded forked)
+    (holds : (.pq ≤ forked.fork → preset.IncrementWithinUpwardBand) → Banded forked)
     (computed : processUpgrades config checks forked = .ok after)
-    (bands : .izar ≤ after.fork → preset.IncrementWithinUpwardBand) : Banded after := by
+    (bands : .pq ≤ after.fork → preset.IncrementWithinUpwardBand) : Banded after := by
   fun_induction processUpgrades config checks forked generalizing after with
   | case1 forked due ih =>
     obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp computed
@@ -1738,7 +1738,7 @@ theorem Hysteresis.upgrade
     -- Upgrades that end at Izar need the increment to be positive and within the upward band.
     --
     -- Otherwise an effective balance that the upgrade rounds down can fall below the band.
-    (bands : .izar ≤ after.fork → preset.IncrementWithinUpwardBand) :
+    (bands : .pq ≤ after.fork → preset.IncrementWithinUpwardBand) :
     -- The bands hold after.
     Hysteresis after.state :=
   -- The upgrades before Izar keep the balances, effective balances and credentials.

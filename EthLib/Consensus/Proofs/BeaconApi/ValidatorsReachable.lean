@@ -32,7 +32,7 @@ From Izar an exit outside the queue may come before the activation, which the pr
 theorem validatorStatus_unique_of_run {g x : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (run : Run config checks g x) {validator : Validator}
     (member : validator ∈ x.state.validators.data)
-    (pqOrder : .izar ≤ x.fork ∧ PqUnqueuedExit config validator →
+    (pqOrder : .pq ≤ x.fork ∧ PqUnqueuedExit config validator →
       validator.activationEpoch ≤ validator.exitEpoch)
     (balance : Gwei) (epoch : Epoch) (status : ValidatorStatus) :
     status.Holds validator balance epoch ↔ validatorStatus validator balance epoch = status :=
@@ -51,7 +51,8 @@ theorem stateValidators_status_unique_of_run {g x : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (run : Run config checks g x)
     {ids : List ValidatorId} {filter : StatusFilter} {entry : ValidatorResponse}
     (answered : entry ∈ stateValidators x.state ids filter)
-    (pqOrder : .izar ≤ x.fork ∧ PqUnqueuedExit config entry.validator →
+    -- Izar can set an exit epoch without using the exit queue.
+    (pqOrder : .pq ≤ x.fork ∧ PqUnqueuedExit config entry.validator →
       entry.validator.activationEpoch ≤ entry.validator.exitEpoch)
     (status : ValidatorStatus) :
     status.Holds entry.validator entry.balance (getCurrentEpoch x.state) ↔

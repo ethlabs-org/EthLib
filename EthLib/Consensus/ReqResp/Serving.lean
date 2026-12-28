@@ -209,12 +209,12 @@ def backfillBlock {blockFork : Base.Fork} (config : Config) (checks : SignatureC
     anchorState.genesisValidatorsRoot).mapError .ssz
   let signingRoot ← (computeSigningRoot signed.message domain).mapError .ssz
   -- The signature is BLS before Izar, and leanXMSS from Izar.
-  let valid ← if izar : .izar ≤ blockFork then
+  let valid ← if izar : .pq ≤ blockFork then
     if heze : .hegota ≤ fork then
       pure (checks.xmssVerify (getValidatorXmssPubkey anchorState heze signed.message.proposerIndex)
         (pqSigningMessage signingRoot) (signed.xmssSignature izar))
     else throw (.noKeyForScheme block.root)
-    else if .izar ≤ fork then throw (.noKeyForScheme block.root)
+    else if .pq ≤ fork then throw (.noKeyForScheme block.root)
     else pure (checks.verify proposer.pubkey (bytesOfVector signingRoot)
       (signed.signature (Nat.lt_of_not_le izar)))
   unless valid do
@@ -299,7 +299,7 @@ def verifyBackfilledExecutionPayloadEnvelopeSignature {blockFork : Base.Fork} (c
   let domain : Except BackfillEnvelopeError Domain := (computeDomain config DOMAIN_BEACON_BUILDER
     (config.computeForkVersion (computeEpochAtSlot preset block.slot))
     state.genesisValidatorsRoot).mapError .ssz
-  if izar : .izar ≤ fork then
+  if izar : .pq ≤ fork then
     -- [New in Izar:EIP8530] A block before the fork has a BLS signature.
     --
     -- The state holds no BLS key.
@@ -316,7 +316,7 @@ def verifyBackfilledExecutionPayloadEnvelopeSignature {blockFork : Base.Fork} (c
     let some key := key? | return
     let signingRoot ← (computeSigningRoot envelope (← domain)).mapError .ssz
     -- A block from the fork has an XMSS signature, so one of an earlier fork has none to check.
-    let valid := if xmss : .izar ≤ blockFork then
+    let valid := if xmss : .pq ≤ blockFork then
       checks.xmssVerify key (pqSigningMessage signingRoot) (signed.xmssSignature xmss)
       else false
     unless valid do throw invalid
@@ -330,7 +330,7 @@ def verifyBackfilledExecutionPayloadEnvelopeSignature {blockFork : Base.Fork} (c
       else pure none
     let some key := key? | return
     let signingRoot ← (computeSigningRoot envelope (← domain)).mapError .ssz
-    let before : blockFork < .izar := Nat.lt_of_le_of_lt later (Nat.lt_of_not_le izar)
+    let before : blockFork < .pq := Nat.lt_of_le_of_lt later (Nat.lt_of_not_le izar)
     unless checks.verify key (bytesOfVector signingRoot) (signed.signature before) = true do
       throw invalid
 

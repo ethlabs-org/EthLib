@@ -48,7 +48,7 @@ def hasExecutionAddress (validator : Validator) : Bool :=
 
 From Izar it is the execution address, and before it the last 20 bytes of the credentials. -/
 def withdrawalAddress (fork : Base.Fork) (validator : Validator) : ExecutionAddress :=
-  if .izar ≤ fork then validator.executionAddress
+  if .pq ≤ fork then validator.executionAddress
   else credentialAddress validator.withdrawalCredentials
 
 /-- Whether an execution-layer request from `source` may act for a validator at a fork.
@@ -58,7 +58,7 @@ From Izar the source must be its execution address (beacon-chain.md:4041, :4205,
 Before it, from Electra, its credentials must have the prefix `0x01` or `0x02` and name the source. -/
 def isAuthorizedRequestSource (fork : Base.Fork) (validator : Validator)
     (source : ExecutionAddress) : Bool :=
-  if .izar ≤ fork then validator.executionAddress == source
+  if .pq ≤ fork then validator.executionAddress == source
   else hasExecutionWithdrawalCredential validator &&
     credentialAddress validator.withdrawalCredentials == source
 

@@ -38,15 +38,13 @@ private theorem forkUpTo_name {last fork : Fork} {name : String}
       simpa using fromUTF8?_toByteArray name
     simp only [EthLib.Exports.forkOfName, decodedName] at byName
     cases found : Fork.ofName? name with
-    | none => simp [found, rejectArgument, toResult, Except.mapError] at byName
+    | none =>
+      simp only [found] at byName
+      split at byName <;> simp [rejectArgument, toResult, Except.mapError] at byName
     | some f =>
-      -- The name `izar` is refused, and every other name gives its fork.
-      cases f
-      case izar => simp [found, rejectArgument, toResult, Except.mapError] at byName
-      all_goals
-        simp only [found, pure, Except.pure, Except.ok.injEq] at byName
-        subst byName
-        exact Fork.name_of_ofName? found
+      simp only [found, pure, Except.pure, Except.ok.injEq] at byName
+      subst byName
+      exact Fork.name_of_ofName? found
   · simp [rejectArgument, toResult, Except.mapError] at read
 
 /-- A state root returned by the state root export is the bytes of a hash. -/

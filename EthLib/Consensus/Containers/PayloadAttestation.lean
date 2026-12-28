@@ -52,9 +52,9 @@ structure PayloadAttestationMessage (fork : Fork) where
   /-- The vote. -/
   data : PayloadAttestationData
   /-- Before Izar: the BLS signature of the member on the vote. -/
-  signature : Until .izar fork BLSSignature
+  signature : Until .pq fork BLSSignature
   /-- From Izar: the leanXMSS signature of the member on the vote. -/
-  xmssSignature : Since .izar fork XMSSSignature
+  xmssSignature : Since .pq fork XMSSSignature
   deriving DecidableEq
 
 instance {fork : Fork} : SszType (PayloadAttestationMessage fork) :=
@@ -65,7 +65,7 @@ instance {fork : Fork} : SszType (PayloadAttestationMessage fork) :=
 
 /-- The size of one slot's payload committee at the fork. -/
 def ptcSize (preset : Preset) (fork : Fork) : UInt64 :=
-  if .izar ≤ fork then preset.PTC_SIZE_PQ else preset.PTC_SIZE
+  if .pq ≤ fork then preset.PTC_SIZE_PQ else preset.PTC_SIZE
 
 /-- The payload timeliness committee of one slot, in committee order. -/
 abbrev PayloadTimelinessCommittee (preset : Preset) (fork : Fork) :=

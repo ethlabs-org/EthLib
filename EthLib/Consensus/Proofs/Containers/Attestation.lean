@@ -71,7 +71,7 @@ instance {β : Type} [SszFields β] [LawfulSszFields β] :
     LawfulSszFields (AttestationSignature preset fork × β) :=
   lawful_presentFieldsProd (AttestationSigned fork) (AttestationSignatureValue preset fork) β
 
--- The signature is a field only where it is present, as the last field.
+-- The signature is the last field of an indexed attestation.
 instance : LawfulSszFields (AttestationSignature preset fork) :=
   lawful_presentFields (AttestationSigned fork) (AttestationSignatureValue preset fork)
 
@@ -178,7 +178,7 @@ Both forks are before Izar, where the signature is one aggregate BLS signature.
 
 Its indices must fit the bound of the other fork. -/
 def IndexedAttestation.atFork {post : Fork} (indexed : IndexedAttestation preset fork)
-    (before : fork < .izar) (after : post < .izar)
+    (before : fork < .pq) (after : post < .pq)
     (fits : indexed.attestingIndices.data.size ≤ maxAttesters preset post) :
     IndexedAttestation preset post where
   attestingIndices := ⟨indexed.attestingIndices.data, withinBound_forkLimit_same fits⟩

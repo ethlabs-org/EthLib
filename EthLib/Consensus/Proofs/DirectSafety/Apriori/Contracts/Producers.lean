@@ -213,14 +213,14 @@ theorem floor_le_ceilingWith
 theorem floor_le_ceilingWith_of_lt_izar
     (shared : Run config checks g x)
     (genesis : Genesis (config := config) (checks := checks) g) (electra : .pectra ≤ x.fork)
-    (before : x.fork < .izar) (gloas : Bool) (t : Nat) :
+    (before : x.fork < .pq) (gloas : Bool) (t : Nat) :
     stakeFloorAtWith config gloas x high t ≤ stakeCeilingAtWith config gloas x high t :=
   floor_le_ceilingWith shared genesis (shared.registrationsPossessed_of_uncrossed (.inl before))
-    (.of_lt_pq shared before) electra (.of_lt (Nat.lt_trans before (by decide)) _) gloas t
+    (.of_lt_pq shared before) electra (.of_lt before _) gloas t
 theorem floor_le_ceiling
     (shared : Run config checks g x)
     (genesis : Genesis (config := config) (checks := checks) g) (electra : .pectra ≤ x.fork)
-    (before : x.fork < .izar) (t : Nat) :
+    (before : x.fork < .pq) (t : Nat) :
     stakeFloorAt config x high t ≤ stakeCeilingAt config x high t :=
   floor_le_ceilingWith_of_lt_izar shared genesis electra before false t
 /-- `floor_le_ceiling` at every fork, when the seed lookahead keeps the attesting sets well formed.
@@ -315,20 +315,20 @@ theorem ceiling_unit_of_guardWith
     (shared : Run config checks g x)
     (genesis : Genesis (config := config) (checks := checks) g)
     (aligned : MaxEffectiveBalancesAligned preset) (electra : .pectra ≤ x.fork)
-    (before : x.fork < .izar) {gloas : Bool} (guard : aprioriGuardAtWith config gloas x high) :
+    (before : x.fork < .pq) {gloas : Bool} (guard : aprioriGuardAtWith config gloas x high) :
     preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ stakeCeilingAtWith config gloas x high 0 :=
   (increment_le_referenceWith shared genesis
     (shared.registrationsPossessed_of_uncrossed (.inl before)) (.of_lt_pq shared before) aligned
-    (izarAlignment_of_run_of_lt_pq shared genesis (Nat.lt_trans before (by decide))) guard).trans
+    (izarAlignment_of_run_of_lt_pq shared genesis before) guard).trans
     (reference_le_ceiling_initial shared genesis
       (shared.registrationsPossessed_of_uncrossed (.inl before)) (.of_lt_pq shared before) electra
-      (.of_lt (Nat.lt_trans before (by decide)) _) gloas)
+      (.of_lt before _) gloas)
 
 theorem ceiling_unit_of_guard
     (shared : Run config checks g x)
     (genesis : Genesis (config := config) (checks := checks) g)
     (aligned : MaxEffectiveBalancesAligned preset) (electra : .pectra ≤ x.fork)
-    (before : x.fork < .izar) (guard : aprioriGuardAt config x high) :
+    (before : x.fork < .pq) (guard : aprioriGuardAt config x high) :
     preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ stakeCeilingAt config x high 0 :=
   ceiling_unit_of_guardWith shared genesis aligned electra before guard
 /-- `ceiling_unit_of_guard` at every fork, when the seed lookahead keeps the attesting sets sound.
@@ -653,8 +653,8 @@ theorem NewCohortCuts.debit_budget_of_penaltiesWith {gloas : Bool}
   have bounds := cohort.slack_penalty_bounds
     (run_justified_separated shared supported.1).1.registryIndexable
     (shared.attestingSetsInRange (.of_lt (by rw [supported.1.phase0]; decide) _))
-    (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans (Nat.lt_of_le_of_lt
-      (fork_le_of_chainSteps tail.chainSteps) supported.2.2.2.2.2.2.2.2) (by decide))))
+    (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_of_le_of_lt
+      (fork_le_of_chainSteps tail.chainSteps) supported.2.2.2.2.2.2.2.2)))
     parts events (fun i _ => included i)
   have horizon : ix x y + 1 ≤ driftHorizon x high + 1 := by
     have endpoint := supported.2.2.2.2.2.1
@@ -774,8 +774,8 @@ private theorem NewCohortCuts.allocation_of_replay {gloas : Bool}
   have bounds := cohort.slack_penalty_bounds
     (run_justified_separated shared supported.1).1.registryIndexable
     (shared.attestingSetsInRange (.of_lt (by rw [supported.1.phase0]; decide) _))
-    (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans (Nat.lt_of_le_of_lt
-      (fork_le_of_chainSteps tail.chainSteps) supported.2.2.2.2.2.2.2.2) (by decide))))
+    (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_of_le_of_lt
+      (fork_le_of_chainSteps tail.chainSteps) supported.2.2.2.2.2.2.2.2)))
     parts events (fun i _ => included i)
   have horizon : ix x y + 1 ≤ driftHorizon x high + 1 := by
     have endpoint := supported.2.2.2.2.2.1
@@ -884,7 +884,7 @@ theorem NewCohortCuts.allocation_electra_of_ceilingWith {gloas : Bool}
     -- Rewards and sync aside, a run from `x` that ends by epoch `high + 1` credits at most `Omega`.
     (others : ∀ {u : ForkedBeaconState preset} (head : Run config checks x u),
       -- With the flag off, the run ends before Gloas.
-      (gloas = false → u.fork < .glamsterdam) → u.fork < .izar →
+      (gloas = false → u.fork < .glamsterdam) → u.fork < .pq →
       (getCurrentEpoch u.state).toNat ≤ high + 1 →
         ∀ found, head.balanceEvents high = .ok found → (found.map otherCredit).sum ≤
           whistleblowerAllowanceWith preset config gloas (referenceCount x)
@@ -893,7 +893,7 @@ theorem NewCohortCuts.allocation_electra_of_ceilingWith {gloas : Bool}
     -- A state between `x` and `y`, before the epoch of `y`, has active balance at least `T_minus`.
     (floor : ∀ {u : ForkedBeaconState preset}, Run config checks x u → Run config checks u y →
       -- With the flag off, the state is before Gloas.
-      (gloas = false → u.fork < .glamsterdam) → u.fork < .izar →
+      (gloas = false → u.fork < .glamsterdam) → u.fork < .pq →
       (getCurrentEpoch u.state).toNat < (getCurrentEpoch y.state).toNat → ∀ total,
         getTotalActiveBalance u.state = .ok total →
         stakeFloorAtWith config gloas x high
@@ -1059,7 +1059,7 @@ def DerivedProducerWith (gloas : Bool) : Prop :=
   Genesis (config := config) (checks := checks) g → Parameters preset → CapOrder preset →
   MaxEffectiveBalancesAligned preset → 2 ≤ preset.SLOTS_PER_EPOCH.toNat →
   (gloas = false → y.fork < .glamsterdam) →
-  (.glamsterdam ≤ y.fork → y.state.validators.data.size ≤ 2 ^ 40) → y.fork < .izar → ∀ high,
+  (.glamsterdam ≤ y.fork → y.state.validators.data.size ≤ 2 ^ 40) → y.fork < .pq → ∀ high,
     (getCurrentEpoch x.state).toNat ≤ high + 1 → aprioriGuardAtWith config gloas x high →
     derivedDrift high tail ≤ driftWith (config := config) gloas x high
 /-- The common ledger of a supported branch, at every cutoff that its end does not reach.
@@ -1091,7 +1091,7 @@ The only reader runs before Gloas. -/
 def CachedAbsenceProducer : Prop := ∀ {g x a b : ForkedBeaconState preset}
   (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b),
   Genesis (config := config) (checks := checks) g → Parameters preset →
-  a.fork < .izar → b.fork < .izar →
+  a.fork < .pq → b.fork < .pq →
   ∀ one two : EitherCall (shared.append left) (shared.append right),
   (getCurrentEpoch x.state).toNat < min one.targetEpoch two.targetEpoch →
   exitedBefore x (min one.targetEpoch two.targetEpoch) ∩ recentKeys one.state.state = ∅ ∧
@@ -1100,7 +1100,7 @@ def CachedAbsenceProducer : Prop := ∀ {g x a b : ForkedBeaconState preset}
 def ReducedTransferProducer : Prop := ∀ {g x a b : ForkedBeaconState preset}
   (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b),
   Parameters preset → Genesis (config := config) (checks := checks) g →
-  a.fork < .izar → b.fork < .izar →
+  a.fork < .pq → b.fork < .pq →
   EnoughStake (shared.append left) b.state.finalizedCheckpoint.epoch.toNat →
   EnoughStake (shared.append right) b.state.finalizedCheckpoint.epoch.toNat →
   a.state.finalizedCheckpoint.epoch ≤ b.state.finalizedCheckpoint.epoch →

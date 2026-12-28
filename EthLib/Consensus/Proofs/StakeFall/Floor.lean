@@ -53,7 +53,7 @@ theorem slot_cap_le {s t : ForkedBeaconState preset} (pq : .pq ≤ s.fork)
     simp [capAt, found, read, same]
 
 /-- From Izar the parent keeps the balance and every stored maximum, so it preserves their floor. -/
-theorem parent_floor {fork : Fork} (izar : .izar ≤ fork) {s t : BeaconState preset fork}
+theorem parent_floor {fork : Fork} (izar : .pq ≤ fork) {s t : BeaconState preset fork}
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     (paid : processParentExecutionPayload config checks s gloas body = .ok t) (i : Nat) :
     t.balances = s.balances ∧
@@ -197,16 +197,16 @@ theorem block_floor_of_withdrawable {fork : Fork} (pq : .pq ≤ fork)
     min (actualBalanceAt ⟨fork, s⟩ v.toNat) L ≤
       min (actualBalanceAt ⟨fork, t⟩ v.toNat) (capAt ⟨fork, t⟩ v.toNat) +
         charged v.toNat events := by
-  have izar : .izar ≤ fork := Nat.le_trans (by decide) pq
+  have izar : .pq ≤ fork := Nat.le_trans (by decide) pq
   have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) pq
   have bellatrix : .bellatrix ≤ fork := Nat.le_trans (by decide) pq
   have heze : .hegota ≤ fork := Nat.le_trans (by decide) pq
   have notHeze : ¬ fork < .hegota := Nat.not_lt_of_le heze
-  have notBefore : ¬ fork < .izar := Nat.not_lt_of_le (Nat.le_trans (by decide) pq)
+  have notBefore : ¬ fork < .pq := Nat.not_lt_of_le (Nat.le_trans (by decide) pq)
   -- The steps of the block, from PQ: no sync aggregate follows the operations.
   obtain ⟨_, last, started, operatedOk, -, synced⟩ := processBlock_operationsInput computed
   obtain ⟨run, rfl⟩ := started.exists_run
-  have notDuring : ¬(.altair ≤ fork ∧ fork < .izar) := fun during =>
+  have notDuring : ¬(.altair ≤ fork ∧ fork < .pq) := fun during =>
     absurd during.2 (Nat.not_lt_of_le (Nat.le_trans (by decide) pq))
   simp only [notDuring, ↓reduceDIte, pure, Except.pure, Except.ok.injEq] at synced
   subst synced
@@ -532,7 +532,7 @@ private theorem boundary_step {z y : ForkedBeaconState preset}
     processEffectiveBalanceUpdates_effectiveBalance_eq_sweepCap updateOk foundMid ownedMid
   have capY : capAt ⟨z.fork, advanced⟩ i =
       (maxEffectiveBalanceAtFork preset z.fork vm).toNat := by
-    have izar : .izar ≤ z.fork := Nat.le_trans (by decide) pq
+    have izar : .pq ≤ z.fork := Nat.le_trans (by decide) pq
     simp [capAt, yValidators, atUpdated, maxEffectiveBalanceAtFork, izar]
   have effY : effectiveAt ⟨z.fork, advanced⟩ i = eff'.toNat := by
     simp [effectiveAt, yValidators, atUpdated]

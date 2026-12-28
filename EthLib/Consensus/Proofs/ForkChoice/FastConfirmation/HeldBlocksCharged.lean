@@ -66,11 +66,11 @@ theorem Run.pqBlocksCharged_of_floored {start : RunStart} {step : BlockStep}
       step.orbit) :
     ∀ {y : ForkedBeaconState preset} (run : Run config checks x y),
       (∀ fork, fork ≤ y.fork → step.Covers preset limits start budget epochs fork) →
-      (.izar ≤ y.fork → config.UpgradeDelayFits) →
+      (.pq ≤ y.fork → config.UpgradeDelayFits) →
       -- From Izar the stored maximum is a whole number of increments, and the increment is small.
       IzarAlignment preset y.fork →
       -- A run that crosses Izar needs Electra's largest effective balance to be at most Izar's.
-      (x.fork < .izar → .izar ≤ y.fork →
+      (x.fork < .pq → .pq ≤ y.fork →
         preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) →
       y.state.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs →
       run.DepositBudget limits step.allowance → run.SignersAtEnds →

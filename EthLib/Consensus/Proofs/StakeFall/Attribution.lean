@@ -632,7 +632,7 @@ theorem activeStakeSum_fall_attributed {g x m R y : ForkedBeaconState preset}
 theorem rise_le_cap {g R : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g) (history : Run config checks g R)
     (caps : CapOrder preset)
-    (raised : .izar ≤ R.fork →
+    (raised : .pq ≤ R.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (i price : Nat) :
     effectiveAt R i - price ≤ (capMaxAt preset R.fork).toNat - price := by

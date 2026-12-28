@@ -731,7 +731,7 @@ private theorem block_partial_sum_gloas
     -- The fork is Gloas or later.
     (gloas : .glamsterdam ≤ fork)
     -- The fork is before Izar.
-    (early : fork < .izar)
+    (early : fork < .pq)
     -- Each position of the registry of `s` fits a 64-bit validator index.
     (indexable : s.RegistryIndexable)
     {events : List (BalanceEvent preset)}
@@ -843,7 +843,7 @@ private theorem block_partial_sum_any_fork
     -- The fork is Electra or later.
     (electra : .pectra ≤ fork)
     -- The fork is before Izar.
-    (early : fork < .izar)
+    (early : fork < .pq)
     -- Each position of the registry of `s` fits a 64-bit validator index.
     (indexable : s.RegistryIndexable)
     {events : List (BalanceEvent preset)}
@@ -871,7 +871,7 @@ private theorem step_partial_sum
     -- It starts at Electra or later.
     (electra : .pectra ≤ x.fork)
     -- It ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- Each position of the registry of `x` fits a 64-bit validator index.
     (indexable : x.state.RegistryIndexable)
     {events : List (BalanceEvent preset)}
@@ -904,7 +904,7 @@ private theorem run_partial_sum
     -- It starts at Electra or later.
     (electra : .pectra ≤ x.fork)
     -- It ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- Each step of the branch starts with 64-bit registry positions.
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → u.state.RegistryIndexable)
@@ -966,7 +966,7 @@ private theorem run_partial_queue_due_of
     -- It starts at Electra or later.
     (electra : .pectra ≤ x.fork)
     -- It ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- Each step of the branch starts with 64-bit registry positions.
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → u.state.RegistryIndexable)
@@ -1022,7 +1022,7 @@ private theorem run_partial_queue_due {x y : ForkedBeaconState preset}
     -- It starts at Electra or later.
     (electra : .pectra ≤ x.fork)
     -- It ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- Each step of the branch starts with 64-bit registry positions.
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → u.state.RegistryIndexable)
@@ -1141,7 +1141,7 @@ theorem run_joint_partial_window_cap {x y : ForkedBeaconState preset}
     -- It starts at Electra or later.
     (electra : .pectra ≤ x.fork)
     -- It ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     {events : List (BalanceEvent preset)}
     -- The balance events of the steps that start by epoch `high + 1` are `events`.
     (replayed : tail.balanceEvents high = .ok events)
@@ -1288,7 +1288,7 @@ private theorem registry_fold_exit_rates
     -- Unless the flag is set, the fork is before Gloas.
     (flag : gloas = false → fork < .glamsterdam)
     -- The fork is before Izar.
-    (early : fork < .izar)
+    (early : fork < .pq)
     -- Each position of the registry of `s` fits a 64-bit validator index.
     (indexable : s.RegistryIndexable)
     -- An activation epoch and the registry positions to update.
@@ -1327,7 +1327,7 @@ private theorem registry_fold_exit_rates
   obtain ⟨site, kept, slot, rate, first⟩ := sites called member
   obtain ⟨total, totalRead⟩ := exitChurnLimitAtFork_total_any_fork rate
   have read : getTotalActiveBalance s = .ok total :=
-    (exit_site_total_eq (Nat.lt_trans early (by decide)) kept).symm.trans totalRead
+    (exit_site_total_eq early kept).symm.trans totalRead
   have siteCeiling : total.toNat ≤ ceilingValue
       ((getCurrentEpoch site).toNat - (getCurrentEpoch x.state).toNat) := by
     simpa only [getCurrentEpoch, slot] using ceiling total read
@@ -1339,7 +1339,7 @@ private theorem block_exit_rates
     -- Unless the flag is set, the fork is before Gloas.
     (flag : gloas = false → fork < .glamsterdam)
     -- The fork is before Izar.
-    (early : fork < .izar)
+    (early : fork < .pq)
     -- The engine, the states before and after the block, and the block.
     {engine : ExecutionEngine preset fork}
     {s t : BeaconState preset fork} {block : BeaconBlock preset fork}
@@ -1393,7 +1393,7 @@ private theorem block_exit_rates
     obtain ⟨site, kept, _, rate, _⟩ := consSites called member
     obtain ⟨total, totalRead⟩ := consolidationChurnLimit_total_any_fork rate
     have read : getTotalActiveBalance s = .ok total :=
-      (exit_site_total_eq (Nat.lt_trans early (by decide)) kept).symm.trans totalRead
+      (exit_site_total_eq early kept).symm.trans totalRead
     exact consRate flag totalRead rate (ceiling total read)
   · exact (callsFrom_of_sites (s := s) (calls := calls) fun called member => by
       obtain ⟨site, _, slot, _, first⟩ := sites called member
@@ -1402,7 +1402,7 @@ private theorem block_exit_rates
   obtain ⟨site, kept, slot, rate, first⟩ := sites called member
   obtain ⟨total, totalRead⟩ := exitChurnLimitAtFork_total_any_fork rate
   have read : getTotalActiveBalance s = .ok total :=
-    (exit_site_total_eq (Nat.lt_trans early (by decide)) kept).symm.trans totalRead
+    (exit_site_total_eq early kept).symm.trans totalRead
   have siteCeiling : total.toNat ≤ ceilingValue
       ((getCurrentEpoch site).toNat - (getCurrentEpoch x.state).toNat) := by
     simpa only [getCurrentEpoch, slot] using ceiling total read
@@ -1414,7 +1414,7 @@ private theorem registry_updates_exit_rates
     -- Unless the flag is set, the fork is before Gloas.
     (flag : gloas = false → fork < .glamsterdam)
     -- The fork is before Izar.
-    (early : fork < .izar)
+    (early : fork < .pq)
     -- The states before and after.
     {s t : BeaconState preset fork}
     -- Each position of the registry of `s` fits a 64-bit validator index.
@@ -1453,7 +1453,7 @@ private theorem epoch_exit_rates
     -- Unless the flag is set, the fork is before Gloas.
     (flag : gloas = false → fork < .glamsterdam)
     -- The fork is before Izar.
-    (early : fork < .izar)
+    (early : fork < .pq)
     -- The states before and after.
     {s t : BeaconState preset fork}
     -- Each position of the registry of `s` fits a 64-bit validator index.
@@ -1480,9 +1480,9 @@ private theorem epoch_exit_rates
         n ≤ called.call.epoch.toNat → called.call.rate.toNat ≤
           exitEnvelope (n - (getCurrentEpoch x.state).toNat) := by
   obtain ⟨rewarded, registered, entriesOk, slot, validators, cut⟩ :=
-    epoch_registry_cut electra (Nat.lt_trans early (by decide)) ok
+    epoch_registry_cut electra early ok
   -- Before PQ the total reads only the registry and the slot.
-  have notPq : ¬Fork.pq ≤ fork := Nat.not_le_of_lt (Nat.lt_trans early (by decide))
+  have notPq : ¬Fork.pq ≤ fork := Nat.not_le_of_lt early
   have totalEq : getTotalActiveBalance rewarded = getTotalActiveBalance s := by
     simp only [getTotalActiveBalance, getActiveValidatorIndicesChecked, getCurrentEpoch,
       slot, validators, getTotalBalance, notPq]
@@ -1509,7 +1509,7 @@ private theorem slot_exit_rates
     -- Unless the flag is set, the fork is before Gloas.
     (flag : gloas = false → fork < .glamsterdam)
     -- The fork is before Izar.
-    (early : fork < .izar)
+    (early : fork < .pq)
     -- The states before and after.
     {s t : BeaconState preset fork}
     -- Each position of the registry of `s` fits a 64-bit validator index.
@@ -1561,7 +1561,7 @@ private theorem step_exit_rates
     -- Unless the flag is set, it ends before Gloas.
     (flag : gloas = false → v.fork < .glamsterdam)
     -- It ends before Izar.
-    (early : v.fork < .izar)
+    (early : v.fork < .pq)
     -- It ends at Electra or later.
     (targetElectra : .pectra ≤ v.fork)
     -- Each position of the registry of `u` fits a 64-bit validator index.
@@ -1603,7 +1603,7 @@ private theorem step_exit_rates
           exitEnvelope (n - (getCurrentEpoch x.state).toNat) := by
   have sourceFlag : gloas = false → u.fork < .glamsterdam :=
     fun unset => Nat.lt_of_le_of_lt step.chainStep.fork_le (flag unset)
-  have sourceEarly : u.fork < .izar := Nat.lt_of_le_of_lt step.chainStep.fork_le early
+  have sourceEarly : u.fork < .pq := Nat.lt_of_le_of_lt step.chainStep.fork_le early
   cases step with
   | slot ok =>
     obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
@@ -1630,7 +1630,7 @@ private theorem step_exit_rates
     · rw [queue, appended]
       rfl
     · have both := (congrArg (fun q => q.2.2) frame).trans
-        (slot_consolidationFrame electra (Nat.lt_trans sourceEarly (by decide)) advancedOk)
+        (slot_consolidationFrame electra sourceEarly advancedOk)
       have epoch := congrArg Prod.fst both
       have balance := congrArg (fun q => q.2.1) both
       change v.state.earliestConsolidationEpoch targetElectra =
@@ -1652,7 +1652,7 @@ private theorem run_exit_rates
     -- Unless the flag is set, it ends before Gloas.
     (flag : gloas = false → y.fork < .glamsterdam)
     -- The branch ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- It ends at Electra or later.
     (targetElectra : .pectra ≤ y.fork)
     -- Each step of the branch starts with 64-bit registry positions.
@@ -1763,7 +1763,7 @@ theorem run_partial_queue_trace_any_fork (high horizon : Nat)
     -- Unless the flag is set, the branch ends before Gloas.
     (flag : gloas = false → y.fork < .glamsterdam)
     -- The branch ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- Each step starts with 64-bit registry positions.
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → u.state.RegistryIndexable)
@@ -1826,7 +1826,7 @@ theorem run_partial_queue_net_any_fork {cost : BalanceEvent preset → Nat}
     -- From Gloas the cost must also fit the withdrawals that follow a full parent.
     (atGloas : .glamsterdam ≤ y.fork → PartialCostGloas cost keep)
     -- The branch ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- Each step starts with 64-bit registry positions, which lets the bound hold until Izar.
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → u.state.RegistryIndexable)
@@ -2127,7 +2127,7 @@ private theorem block_partial_paid {fork : Fork} {s finish : BeaconState preset 
     -- The fork is Electra or later.
     (electra : .pectra ≤ fork)
     -- The fork is before Izar.
-    (early : fork < .izar)
+    (early : fork < .pq)
     -- Each position of the registry of `s` fits a 64-bit validator index.
     (indexable : s.RegistryIndexable)
     {events : List (BalanceEvent preset)}
@@ -2193,7 +2193,7 @@ private theorem run_partial_paid_split
     -- A branch of steps from `x` to `y`.
     (tail : Run config checks x y)
     -- It ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- Each step starts with 64-bit registry positions.
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → u.state.RegistryIndexable)
@@ -2308,7 +2308,7 @@ theorem run_partial_paid_card_le_any_fork
     -- The branch `tail` from `x` to `y` starts at Electra or later.
     (electra : .pectra ≤ x.fork) (tail : Run config checks x y)
     -- It ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- Each step starts with 64-bit registry positions, which lets the bound hold until Izar.
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → u.state.RegistryIndexable)

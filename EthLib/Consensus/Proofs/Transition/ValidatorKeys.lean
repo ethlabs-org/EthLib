@@ -119,7 +119,7 @@ theorem isValidIndexedAttestation_atFork_of_signerKeys
     {one : BeaconState preset fork} {other : BeaconState preset post}
     {indexed : IndexedAttestation preset fork}
     -- Both forks are before Izar, where the signature is one aggregate BLS signature.
-    (before : fork < .izar) (after : post < .izar)
+    (before : fork < .pq) (after : post < .pq)
     -- The indices fit the bound of the fork of the other state.
     (fits : indexed.attestingIndices.data.size ≤ maxAttesters preset post)
     -- The attestation is valid in the first state.
@@ -140,18 +140,16 @@ theorem isValidIndexedAttestation_atFork_of_signerKeys
   have domain : getDomain config other DOMAIN_BEACON_ATTESTER (some indexed.data.target.epoch) =
       getDomain config one DOMAIN_BEACON_ATTESTER (some indexed.data.target.epoch) := by
     simp only [getDomain, Option.getD_some, version, genesisValidatorsRoot]
-  have notPq : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt (Nat.lt_trans before (by decide))
-  have notIzar : ¬ Fork.izar ≤ fork := Nat.not_le_of_lt before
-  have notPqAfter : ¬ Fork.pq ≤ post := Nat.not_le_of_lt (Nat.lt_trans after (by decide))
-  have notIzarAfter : ¬ Fork.izar ≤ post := Nat.not_le_of_lt after
+  have notIzar : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt before
+  have notIzarAfter : ¬ Fork.pq ≤ post := Nat.not_le_of_lt after
   -- The form at the other fork carries the aggregate signature.
   have signature : (indexed.atFork before after fits).signature.bls after =
       indexed.signature.bls before := by
     simp only [IndexedAttestation.atFork, AttestationSignature.bls, AttestationSignature.ofBls]
     exact (cast_cast _ _ _).trans (cast_cast _ _ _)
   unfold isValidIndexedAttestation at valid ⊢
-  simp only [notPqAfter, notIzarAfter, ↓reduceDIte, signature]
-  simp only [notPq, notIzar, ↓reduceDIte] at valid
+  simp only [notIzarAfter, ↓reduceDIte, signature]
+  simp only [notIzar, ↓reduceDIte] at valid
   simp only [IndexedAttestation.atFork, bind_pure_comp, Array.mapM_eq_mapM_toList] at valid ⊢
   -- The two reads of the keys agree on every signer, so the two maps agree.
   rw [mapM_congr read, domain]
@@ -159,9 +157,7 @@ theorem isValidIndexedAttestation_atFork_of_signerKeys
 
 /-- An indexed attestation stays valid where each signer keeps the key the check reads.
 
-Izar `is_valid_indexed_attestation` checks leanXMSS at the complete fork tag `.pq`.
-
-The intermediate tag `.izar` checks only that each index is in the registry. -/
+Izar `is_valid_indexed_attestation` checks leanXMSS at the fork tag `.pq`. -/
 theorem isValidIndexedAttestation_of_signerKeys
     -- Two states and an indexed attestation.
     {one other : BeaconState preset fork}
@@ -173,22 +169,21 @@ theorem isValidIndexedAttestation_of_signerKeys
       getValidator one index = .ok validator →
         ∃ current, getValidator other index = .ok current ∧
           if .pq ≤ fork then current.xmssPubkey = validator.xmssPubkey
-          else if fork < .izar then current.pubkey = validator.pubkey else True)
+          else if fork < .pq then current.pubkey = validator.pubkey else True)
     -- Only a signature check needs the two inputs to the domain.
-    (version : fork ≠ .izar → other.forkVersions.versionAt indexed.data.target.epoch =
+    (version : other.forkVersions.versionAt indexed.data.target.epoch =
       one.forkVersions.versionAt indexed.data.target.epoch)
     -- The two states have one genesis validators root.
-    (genesisValidatorsRoot : fork ≠ .izar →
+    (genesisValidatorsRoot :
       other.genesisValidatorsRoot = one.genesisValidatorsRoot) :
     -- The attestation is valid in the other state.
     isValidIndexedAttestation config checks other indexed = .ok true := by
-  have domain (signed : fork ≠ .izar) :
+  have domain :
       getDomain config other DOMAIN_BEACON_ATTESTER (some indexed.data.target.epoch) =
       getDomain config one DOMAIN_BEACON_ATTESTER (some indexed.data.target.epoch) := by
-    simp only [getDomain, Option.getD_some, version signed, genesisValidatorsRoot signed]
+    simp only [getDomain, Option.getD_some, version, genesisValidatorsRoot]
   by_cases pq : .pq ≤ fork
-  · have signed : fork ≠ .izar := by rintro rfl; exact (by decide : ¬Fork.pq ≤ .izar) pq
-    simp only [isValidIndexedAttestation, pq, ↓reduceDIte, domain signed] at valid ⊢
+  · simp only [isValidIndexedAttestation, pq, ↓reduceDIte, domain] at valid ⊢
     split at valid
     · simp [pure, Except.pure] at valid
     rw [ite_eq_right ‹_›]
@@ -207,27 +202,13 @@ theorem isValidIndexedAttestation_of_signerKeys
       rw [ite_eq_left pq] at same
       simpa only [liftAccessor, read, Except.mapError, bind, Except.bind, same] using checked
     · simp [pure, Except.pure] at valid
-  -- At the intermediate tag the check reads only the size of the registry.
-  by_cases izar : .izar ≤ fork
-  · have inside := isValidIndexedAttestation_lt_size valid
-    unfold isValidIndexedAttestation at valid ⊢
-    simp only [pq, izar, ↓reduceDIte] at valid ⊢
-    split at valid
-    · cases valid
-    · rw [ite_eq_right ‹_›]
-      simp only [pure, Except.pure, Except.ok.injEq, List.all_eq_true, decide_eq_true_eq]
-      intro index member
-      obtain ⟨_, found, -⟩ := keys index member _ (getValidator_eq_ok_iff.mpr
-        (Array.getElem?_eq_getElem (inside index member)))
-      exact (Array.getElem?_eq_some_iff.mp (getValidator_eq_ok_iff.mp found)).1
-  have before : fork < .izar := Nat.lt_of_not_le izar
-  have signed : fork ≠ .izar := by rintro rfl; exact izar (Nat.le_refl _)
+  have before : fork < .pq := Nat.lt_of_not_le pq
   simp only [pq, before, ↓reduceIte] at keys
   have read := signerPubkeys_eq valid keys
   unfold isValidIndexedAttestation at valid ⊢
-  simp only [pq, izar, ↓reduceDIte, bind_pure_comp, Array.mapM_eq_mapM_toList] at valid ⊢
+  simp only [pq, ↓reduceDIte, bind_pure_comp, Array.mapM_eq_mapM_toList] at valid ⊢
   -- The two reads of the keys agree on every signer, so the two maps agree.
-  rw [mapM_congr read, domain signed]
+  rw [mapM_congr read, domain]
   exact valid
 
 /-- An indexed attestation valid in one state is valid in another state. -/
@@ -261,7 +242,7 @@ theorem isValidIndexedAttestation_of_keys
   --
   -- At PQ the `registered` premise gives leanXMSS key agreement.
   refine isValidIndexedAttestation_of_signerKeys valid (fun index member validator read => ?_)
-    (fun _ => by rw [forkVersions]) (fun _ => genesisValidatorsRoot)
+    (by rw [forkVersions]) genesisValidatorsRoot
   -- Each signer has the key of the common state at its position, in either state.
   have found := getValidator_eq_ok_iff.mp read
   obtain ⟨w, foundOther⟩ : ∃ w, other.validators.data[index.toNat]? = some w :=
@@ -304,7 +285,7 @@ theorem isValidIndexedAttestation_of_common_keys
     -- The attestation is valid in the other state.
     isValidIndexedAttestation config checks other indexed = .ok true := by
   refine isValidIndexedAttestation_of_signerKeys valid (fun index member validator read => ?_)
-    (fun _ => by rw [forkVersions]) (fun _ => genesisValidatorsRoot)
+    (by rw [forkVersions]) genesisValidatorsRoot
   -- Each signer has the key of the common state at its position, in either state.
   obtain ⟨c, foundC⟩ : ∃ c, common.validators.data[index.toNat]? = some c :=
     ⟨_, Array.getElem?_eq_getElem (inside index member)⟩
@@ -382,8 +363,6 @@ theorem keys_chainStep {forked after : ForkedBeaconState preset}
   | slot computed =>
     obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed
     -- Each upgrade before Izar is an upgrade frame that carries the keys.
-    --
-    -- The upgrade from Izar to PQ carries the registry.
     obtain ⟨kept, distinct⟩ :=
       processUpgrades_induction_within_izar (forked := ⟨forked.fork, advanced⟩)
       (property := fun upgraded =>
@@ -473,7 +452,8 @@ theorem validatorKeys_prefix_and_distinct_of_genesis_chainSteps
         .ok genesis)
     -- Steps of a chain take the genesis state to `last`.
     (steps : Relation.ReflTransGen (ChainStep config checks) ⟨fork, genesis⟩ last)
-    (early : last.fork < .izar) :
+    -- The fork precedes the switch to Izar.
+    (early : last.fork < .pq) :
     -- The keys of the genesis registry are a prefix of the keys of `last`.
     validatorKeys genesis <+: validatorKeys last.state ∧
       -- No two validators of `last` share a key.

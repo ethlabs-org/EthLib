@@ -589,7 +589,7 @@ private theorem CountCohortStep.excess {f : Fork} {s t : BeaconState preset f}
 
 private theorem CountCohortStep.upgrade {s : ForkedBeaconState preset}
     {t : {t : ForkedBeaconState preset // s.fork < t.fork}} (bound : Nat)
-    (ok : upgradeNext config checks s = .ok t) (early : t.val.fork < .izar) :
+    (ok : upgradeNext config checks s = .ok t) (early : t.val.fork < .pq) :
     CountCohortStep config bound s.state t.val.state := by
   have epochs : (getCurrentEpoch s.state).toNat ≤ (getCurrentEpoch t.val.state).toNat := by
     simp only [getCurrentEpoch, (upgradeFrame_upgradeNext ok).slot]
@@ -618,7 +618,7 @@ private theorem CountCohortStep.upgrade {s : ForkedBeaconState preset}
   all_goals exact (electra (by dsimp only; decide)).elim
 
 private theorem CountCohortStep.upgrades {s t : ForkedBeaconState preset} (bound : Nat)
-    (ok : processUpgrades config checks s = .ok t) (early : t.fork < .izar) :
+    (ok : processUpgrades config checks s = .ok t) (early : t.fork < .pq) :
     CountCohortStep config bound s.state t.state := by
   fun_induction processUpgrades config checks s generalizing t with
   | case1 s due ih =>
@@ -629,7 +629,7 @@ private theorem CountCohortStep.upgrades {s t : ForkedBeaconState preset} (bound
 
 private theorem CountCohortStep.crossing {s t : ForkedBeaconState preset} (bound : Nat)
     (step : Step config checks s t) (early : s.fork < .pectra)
-    (targetEarly : t.fork < .izar) (counted : activeCount s.state ≤ bound) :
+    (targetEarly : t.fork < .pq) (counted : activeCount s.state ≤ bound) :
     CountCohortStep config bound s.state t.state := by
   cases step with
   | block engine signed due ok =>
@@ -661,7 +661,7 @@ private theorem CountCohortStep.run {s t : ForkedBeaconState preset} (bound : Na
       (CountCohortStep.step bound step early (counted step (.last _ _) middleEarly))
 
 private theorem departureCharges_epoch_ge_beforeElectra {x y : ForkedBeaconState preset}
-    (step : Step config checks x y) (early : x.fork < .pectra) (targetEarly : y.fork < .izar)
+    (step : Step config checks x y) (early : x.fork < .pectra) (targetEarly : y.fork < .pq)
     (charge : DepartureCharge) (member : charge ∈ step.departureCharges) :
     (getCurrentEpoch x.state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤ charge.epoch := by
   obtain ⟨⟨old, i⟩, present, added⟩ := List.mem_filterMap.mp member
@@ -684,7 +684,7 @@ private theorem departureCharges_epoch_ge_beforeElectra {x y : ForkedBeaconState
 private theorem pre_electra_charge_step_bounds {g x y : ForkedBeaconState preset}
     (shared : Run config checks g x) (step : Step config checks x y)
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
-    (early : x.fork < .pectra) (targetEarly : y.fork < .izar)
+    (early : x.fork < .pectra) (targetEarly : y.fork < .pq)
     (charge : DepartureCharge) (member : charge ∈ step.departureCharges) :
     (getCurrentEpoch x.state).toNat ≤ charge.epoch ∧
       charge.amount ≤ preset.MAX_EFFECTIVE_BALANCE.toNat := by
@@ -702,7 +702,7 @@ private theorem pre_electra_charge_step_bounds {g x y : ForkedBeaconState preset
       have capped := shared.effectiveBalance_capped_of_lt_pq genesis caps
         (Nat.lt_trans early (by decide)) old (Array.mem_of_getElem? found)
       have notElectra : ¬ .pectra ≤ x.fork := Nat.not_le_of_lt early
-      have notIzar : ¬ .izar ≤ x.fork := fun izar => notElectra (Nat.le_trans (by decide) izar)
+      have notIzar : ¬ .pq ≤ x.fork := fun izar => notElectra (Nat.le_trans (by decide) izar)
       simp only [maxEffectiveBalanceAtFork, notIzar, notElectra, ↓reduceIte] at capped
       exact ⟨by omega, UInt64.le_iff_toNat_le.mp capped⟩
     · cases added
@@ -731,7 +731,7 @@ A charge names a validator whose exit was unassigned, so it is not in the cohort
 
 The run ends before PQ, whose upgrade and reserve exits can move an assigned exit. -/
 private theorem charge_count_le_cohort {x y : ForkedBeaconState preset}
-    (tail : Run config checks x y) (beforeIzar : y.fork < .izar) (epoch : Nat)
+    (tail : Run config checks x y) (beforeIzar : y.fork < .pq) (epoch : Nat)
     (finite : epoch ≠ FAR_FUTURE_EPOCH.toNat) :
     tail.departureCharges.countP (fun charge => charge.epoch == epoch) +
       x.state.validators.data.toList.countP (fun v => v.exitEpoch.toNat == epoch) ≤
@@ -837,7 +837,7 @@ private theorem charge_window_length_le (charges : List DepartureCharge) (start 
       exact Nat.zero_le _
 
 private theorem charges_count_le_window_of_cohorts {x y : ForkedBeaconState preset}
-    (tail : Run config checks x y) (beforeIzar : y.fork < .izar) (start high cap : Nat)
+    (tail : Run config checks x y) (beforeIzar : y.fork < .pq) (start high cap : Nat)
     (cohorts : ExitCohortsBounded
       (fun epoch => x.state.validators.data.toList.countP (·.exitEpoch == epoch)) cap y.state)
     (firsts : ∀ charge ∈ tail.departureCharges, start ≤ charge.epoch) :
@@ -872,7 +872,7 @@ private theorem charges_le_window_of_cohorts {x y : ForkedBeaconState preset}
     -- A run from `x` to `y`, a window from `start` to `high`, a cap and a largest amount.
     (tail : Run config checks x y)
     -- The fork of `y` is before Izar, whose upgrade can move an assigned exit.
-    (beforeIzar : y.fork < .izar)
+    (beforeIzar : y.fork < .pq)
     (start high cap maxAmount : Nat)
     -- Each finite exit cohort of `y` holds at most the larger of its count in `x` and `cap`.
     (cohorts : ExitCohortsBounded
@@ -959,7 +959,7 @@ private theorem crossing_charges_le_window {g x middle y : ForkedBeaconState pre
     -- The fork of `middle` is before Electra.
     (early : middle.fork < .pectra)
     -- The fork of `y` is before Izar.
-    (targetEarly : y.fork < .izar) (high bound : Nat)
+    (targetEarly : y.fork < .pq) (high bound : Nat)
     -- Before Electra, at most `bound` validators are active where each step after `x` starts.
     (counted : ∀ {u w : ForkedBeaconState preset} (later : Step config checks u w),
       (pre.snoc step).Contains later → u.fork < .pectra → activeCount u.state ≤ bound) :
@@ -1027,7 +1027,8 @@ Those upgrades keep the registry from Electra on.
 The Izar upgrade lowers exits, so it is excluded. -/
 theorem Run.exitCohorts_le_beforeElectra {g y : ForkedBeaconState preset}
     (run : Run config checks g y) (genesis : Genesis (config := config) (checks := checks) g)
-    (bound : Nat) (early : y.fork < .izar)
+    -- The fork precedes the switch to Izar.
+    (bound : Nat) (early : y.fork < .pq)
     (before : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       run.Contains step → u.fork < .pectra)
     (counted : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),

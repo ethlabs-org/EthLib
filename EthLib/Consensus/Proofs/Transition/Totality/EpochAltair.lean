@@ -169,7 +169,7 @@ theorem processEpoch_total_of_altair_of_lt_electra {config : Config} {checks : S
   have notGloas : ¬Fork.glamsterdam ≤ fork := fun gloas =>
     notElectra (Nat.le_trans (by decide) gloas)
   have notFulu : ¬Fork.fusaka ≤ fork := fun fulu => notElectra (Nat.le_trans (by decide) fulu)
-  have notIzar : ¬Fork.izar ≤ fork := fun izar => notElectra (Nat.le_trans (by decide) izar)
+  have notIzar : ¬Fork.pq ≤ fork := fun izar => notElectra (Nat.le_trans (by decide) izar)
   have hegota : fork < .hegota := Nat.lt_trans before (by decide)
   have next : state.slot.toNat + 1 < 2 ^ 64 := by
     have := roots.reach
@@ -413,7 +413,7 @@ theorem processEpoch_total_of_altair_of_lt_electra {config : Config} {checks : S
     exact ends boundary flagged (run_ok_iff.mpr readyTrace) cappedFlagged fewFlagged
       (by rw [size]; exact syncRoom boundary)
   -- Before Electra the fork is also before Izar, so the sync committee step runs.
-  have during : .altair ≤ fork ∧ fork < .izar := ⟨altair, Nat.lt_trans before (by decide)⟩
+  have during : .altair ≤ fork ∧ fork < .pq := ⟨altair, Nat.lt_trans before (by decide)⟩
   obtain ⟨synced, syncedOk⟩ := processSyncCommitteeUpdates_ok during
     (by rw [currentEpochFlagged]; exact epochRoom) lookahead members drawable
   -- Before Fulu, the stages after the update of the sync committees keep the state.

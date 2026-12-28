@@ -189,7 +189,7 @@ theorem HonestBid.validBid {body : BeaconBlockBody preset .pq}
         · omega
       · omega
     · have signed := taken.signed
-      have izar : Fork.izar ≤ Fork.pq := by decide
+      have izar : Fork.pq ≤ Fork.pq := by decide
       simp only [verifyExecutionPayloadBidSignature, builderSigningRoot, izar, ↓reduceDIte,
         getBuilderXmssPubkey, bind_ok_iff, liftAccessor_ok, liftSsz_ok, found, pure, Except.pure,
         Except.ok.injEq] at signed

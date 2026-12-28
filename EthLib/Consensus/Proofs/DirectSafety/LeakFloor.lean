@@ -261,7 +261,7 @@ private theorem step_recent {g x m n : ForkedBeaconState preset}
     -- A step from `m` to `n`.
     (step : Step config checks m n)
     -- The step ends before Izar.
-    (early : n.fork < .izar)
+    (early : n.fork < .pq)
     -- The step does not cross into Electra: it starts from Electra, or ends before it.
     (regime : .pectra ≤ m.fork ∨ n.fork < .pectra)
     -- The step replays to the balance events `events`.
@@ -274,7 +274,7 @@ private theorem step_recent {g x m n : ForkedBeaconState preset}
     ∀ e ∈ events, (Recent i e.before ↔ Recent i m) := by
   intro e member
   have plain := Apriori.Internal.no_crossing_of_regime_any_fork shared pre genesis caps step
-    regime (Nat.lt_trans early (by decide)) replayed e member
+    regime early replayed e member
   have epoch := step_event_epoch (shared.append pre) genesis step replayed e member plain
   have previous : getPreviousEpoch e.before.state = getPreviousEpoch m.state := by
     simp only [getPreviousEpoch, epoch]
@@ -282,7 +282,7 @@ private theorem step_recent {g x m n : ForkedBeaconState preset}
   obtain ⟨toBefore, during, toEnd, -⟩ := replay_event_provenance_any_fork (shared.append pre)
     (Run.nil.snoc step) genesis _ (Nat.le_succ _) events
     (Apriori.Internal.single_balanceEvents step replayed) e member
-  have mEarly : m.fork < .izar := Nat.lt_of_le_of_lt step.chainStep.fork_le early
+  have mEarly : m.fork < .pq := Nat.lt_of_le_of_lt step.chainStep.fork_le early
   obtain ⟨u, atM, vu⟩ := (pre.registryLifecycle mEarly).validators i v found
   obtain ⟨w, atE, uw⟩ := (toBefore early).validators i u atM
   obtain ⟨z, atN, wz⟩ := ((during early).trans (toEnd early)).validators i w atE
@@ -326,7 +326,7 @@ private theorem retained_of_recent {g m : ForkedBeaconState preset}
     -- The withdrawability delay is at least two epochs.
     (delay : 2 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- The state `m` is before Izar.
-    (early : m.fork < .izar)
+    (early : m.fork < .pq)
     -- The index `i` holds the validator `u` at `m`.
     {i : Nat} {u : Validator} (atM : m.state.validators.data[i]? = some u)
     -- That validator is active at the current or the previous epoch of `m`.
@@ -360,7 +360,7 @@ private theorem step_floor {g x m n : ForkedBeaconState preset}
     -- A step from `m` to `n`.
     (step : Step config checks m n)
     -- The step ends before Izar.
-    (early : n.fork < .izar)
+    (early : n.fork < .pq)
     -- From Gloas, the registry at `n` has at most `2^40` entries.
     (small : .glamsterdam ≤ n.fork → n.state.validators.data.size ≤ 2 ^ 40)
     -- The step does not cross into Electra: it starts from Electra, or ends before it.
@@ -383,12 +383,12 @@ private theorem step_floor {g x m n : ForkedBeaconState preset}
   have reached := shared.append pre
   have holds := (run_justified_separated reached genesis).1
   have plain := Apriori.Internal.no_crossing_of_regime_any_fork shared pre genesis caps step
-    regime (Nat.lt_trans early (by decide)) replayed e member
+    regime early replayed e member
   have epoch := step_event_epoch reached genesis step replayed e member plain
   obtain ⟨u', atM', recentM⟩ :=
     (step_recent shared pre genesis caps step early regime replayed i v found active e member).mp
       recent
-  have mEarly : m.fork < .izar := Nat.lt_of_le_of_lt step.chainStep.fork_le early
+  have mEarly : m.fork < .pq := Nat.lt_of_le_of_lt step.chainStep.fork_le early
   obtain ⟨u, atM, capLe⟩ := pre.validatorCap_mono caps
     (fun _ late => (Nat.not_le_of_lt mEarly late).elim) i v found
   rw [capBoundAt_of_lt_izar (Nat.lt_of_le_of_lt (fork_le_of_chainSteps pre.chainSteps) mEarly),
@@ -433,7 +433,7 @@ private theorem step_floor_capped {g x m n : ForkedBeaconState preset}
     -- A step from `m` to `n`.
     (step : Step config checks m n)
     -- The step ends before Izar.
-    (early : n.fork < .izar)
+    (early : n.fork < .pq)
     -- From Gloas, the registry at `n` has at most `2^40` entries.
     (small : .glamsterdam ≤ n.fork → n.state.validators.data.size ≤ 2 ^ 40)
     -- The step does not cross into Electra: it starts from Electra, or ends before it.
@@ -459,12 +459,12 @@ private theorem step_floor_capped {g x m n : ForkedBeaconState preset}
   have reached := shared.append pre
   have holds := (run_justified_separated reached genesis).1
   have plain := Apriori.Internal.no_crossing_of_regime_any_fork shared pre genesis caps step
-    regime (Nat.lt_trans early (by decide)) replayed e member
+    regime early replayed e member
   have epoch := step_event_epoch reached genesis step replayed e member plain
   obtain ⟨u, atM, recentM⟩ :=
     (step_recent shared pre genesis caps step early regime replayed i v found active e member).mp
       recent
-  have mEarly : m.fork < .izar := Nat.lt_of_le_of_lt step.chainStep.fork_le early
+  have mEarly : m.fork < .pq := Nat.lt_of_le_of_lt step.chainStep.fork_le early
   obtain ⟨z, atN, -⟩ := (RegistryLifecycle.chainStep step.chainStep early).validators i u atM
   -- The key is a validator index of the registry.
   have index : (UInt64.ofNat i).toNat = i :=
@@ -495,7 +495,7 @@ private theorem step_floor_capped {g x m n : ForkedBeaconState preset}
     · omega
     · obtain ⟨w, read, -⟩ := recent
       -- The event starts at a fork no later than that of `n`.
-      have eventEarly : e.before.fork < .izar := Nat.lt_of_le_of_lt
+      have eventEarly : e.before.fork < .pq := Nat.lt_of_le_of_lt
         (replay_event_fork_le_any_fork reached (Run.nil.snoc step) genesis
           (getCurrentEpoch n.state).toNat (Nat.le_succ _) events
           (Apriori.Internal.single_balanceEvents step replayed) e member) early
@@ -531,7 +531,7 @@ private theorem step_floor_capped {g x m n : ForkedBeaconState preset}
 
 /-- A key recent at the end of a step was recent at its start. -/
 private theorem run_recent_back {x m n : ForkedBeaconState preset}
-    (pre : Run config checks x m) (step : Step config checks m n) (early : n.fork < .izar)
+    (pre : Run config checks x m) (step : Step config checks m n) (early : n.fork < .pq)
     (i : Nat) (v : Validator) (found : x.state.validators.data[i]? = some v)
     (active : isActiveValidator v (getCurrentEpoch x.state) = true) :
     Recent i n → Recent i m := by
@@ -563,7 +563,7 @@ private theorem run_walk {g x : ForkedBeaconState preset} (shared : Run config c
     -- The facts below hold for every run `tail` from `x` to a state `y`.
     ∀ {y : ForkedBeaconState preset} (tail : Run config checks x y),
       -- The state `y` is before Izar.
-      y.fork < .izar →
+      y.fork < .pq →
       -- From Gloas, the registry at `y` has at most `2^40` entries.
       (.glamsterdam ≤ y.fork → y.state.validators.data.size ≤ 2 ^ 40) →
       -- Either `x` is at Electra or later, or `y` is before Electra.
@@ -684,11 +684,11 @@ private theorem sum_le_runningDrop {debit credit : BalanceEvent preset → Nat} 
 
 /-- Before Izar, each cap of a key is a whole number of increments. -/
 private theorem cap_aligned (aligned : MaxEffectiveBalancesAligned preset) {fork : Fork}
-    (early : fork < .izar) (w : Validator) :
+    (early : fork < .pq) (w : Validator) :
     (maxEffectiveBalanceAtFork preset fork w).toNat %
       preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0 := by
   obtain ⟨one, two, three⟩ := aligned
-  have notIzar : ¬ Fork.izar ≤ fork := Nat.not_le_of_lt early
+  have notIzar : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt early
   simp only [maxEffectiveBalanceAtFork, notIzar, ↓reduceIte, getMaxEffectiveBalance]
   split
   · split
@@ -702,7 +702,7 @@ theorem escapeDrop_le_floorWith {gloas : Bool} {g x y : ForkedBeaconState preset
     -- The branch is supported up to `high`, with the Gloas flag `gloas`.
     (supported : Apriori.Internal.SupportedWith gloas shared tail high)
     -- The tail ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- An epoch has at least two slots, so no epoch of the window reaches the far future.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     {events : List (BalanceEvent preset)}
@@ -740,7 +740,7 @@ theorem increment_lt_debits_of_escapesWith {gloas : Bool} {g x y : ForkedBeaconS
     -- The branch is supported up to `high`, with the Gloas flag `gloas`.
     (supported : Apriori.Internal.SupportedWith gloas shared tail high)
     -- The tail ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- An epoch has at least two slots, so no epoch of the window reaches the far future.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     -- The increment of the preset is positive and at most its upward band.
@@ -773,8 +773,8 @@ theorem increment_lt_debits_of_escapesWith {gloas : Bool} {g x y : ForkedBeaconS
   -- The effective balance at `x` is a whole number of increments.
   have alignedE : effectiveAt x i % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0 := by
     have whole := reachable_effective_alignment shared genesis aligned
-      (izarAlignment_of_run_of_lt_pq shared genesis (Nat.lt_trans
-        (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early) (by decide))) v
+      (izarAlignment_of_run_of_lt_pq shared genesis
+        (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early)) v
       (by simpa using Array.mem_of_getElem? found)
     simpa [effectiveAt, found] using whole
   -- The segment from the peak to the trough.

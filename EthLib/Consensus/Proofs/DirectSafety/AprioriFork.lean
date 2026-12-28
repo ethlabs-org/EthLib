@@ -39,7 +39,7 @@ theorem stateDrift_le_driftWith {g x y : ForkedBeaconState preset}
     -- With the flag off, the branch ends before Gloas.
     (flag : gloas = false → y.fork < .glamsterdam)
     -- The state `y` is before Izar.
-    (beforeIzar : y.fork < .izar)
+    (beforeIzar : y.fork < .pq)
     -- From Gloas, the registry at `y` has at most `2^40` keys, so no index has the builder flag.
     (room : .glamsterdam ≤ y.fork → y.state.validators.data.size ≤ 2 ^ 40) {high : Nat}
     -- The current epoch of `y` is at most `high + 1`.
@@ -66,7 +66,7 @@ theorem stateDrift_le_forkDrift {g x y : ForkedBeaconState preset}
     -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     -- The state `y` is before Izar.
-    (beforeIzar : y.fork < .izar)
+    (beforeIzar : y.fork < .pq)
     -- From Gloas, the registry at `y` has at most `2^40` keys, so no index has the builder flag.
     (room : .glamsterdam ≤ y.fork → y.state.validators.data.size ≤ 2 ^ 40) {high : Nat}
     -- The current epoch of `y` is at most `high + 1`.
@@ -97,7 +97,7 @@ theorem derivedDrift_le_driftWith {g x y : ForkedBeaconState preset}
     -- With the flag off, the branch ends before Gloas.
     (flag : gloas = false → y.fork < .glamsterdam)
     -- The state `y` is before Izar.
-    (beforeIzar : y.fork < .izar)
+    (beforeIzar : y.fork < .pq)
     -- From Gloas, the registry at `y` has at most `2^40` keys, so no index has the builder flag.
     (room : .glamsterdam ≤ y.fork → y.state.validators.data.size ≤ 2 ^ 40) {high : Nat}
     -- The current epoch of `x` is at most `high + 1`.
@@ -124,7 +124,7 @@ theorem derivedDrift_le_forkDrift {g x y : ForkedBeaconState preset}
     -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     -- The state `y` is before Izar.
-    (beforeIzar : y.fork < .izar)
+    (beforeIzar : y.fork < .pq)
     -- From Gloas, the registry at `y` has at most `2^40` keys.
     (room : .glamsterdam ≤ y.fork → y.state.validators.data.size ≤ 2 ^ 40) {high : Nat}
     -- The current epoch of `x` is at most `high + 1`.
@@ -166,9 +166,9 @@ theorem AccountableOrHashEvidence.aprioriWith {g x a b : ForkedBeaconState prese
     -- With the flag off, the right run ends before Gloas.
     (flagB : gloas = false → b.fork < .glamsterdam)
     -- The left run ends before Izar.
-    (earlyA : a.fork < .izar)
+    (earlyA : a.fork < .pq)
     -- The right run ends before Izar.
-    (earlyB : b.fork < .izar)
+    (earlyB : b.fork < .pq)
     -- From Gloas, the registry at the end `a` of the left run has at most `2^40` keys.
     (roomA : .glamsterdam ≤ a.fork → a.state.validators.data.size ≤ 2 ^ 40)
     -- From Gloas, the registry at the end `b` of the right run has at most `2^40` keys.
@@ -191,7 +191,7 @@ theorem AccountableOrHashEvidence.aprioriWith {g x a b : ForkedBeaconState prese
         twoSlots gloas flagB earlyB roomB startEpoch guard
       -- Before PQ the reference voters are the unslashed active keys.
       rw [refKeys_of_lt x.state (Nat.lt_of_le_of_lt (fork_le_of_chainSteps left.chainSteps)
-        (Nat.lt_trans earlyA (by decide)))] at bound
+        earlyA)] at bound
       exact .inl (bound.trans
         (Nat.add_le_add_left (Nat.mul_le_mul_left 2 (max_le driftA driftB)) _))
     · exact .inr hashes
@@ -217,9 +217,9 @@ theorem AccountableOrHashEvidence.aprioriFork {g x a b : ForkedBeaconState prese
     -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     -- The left run ends before Izar.
-    (earlyA : a.fork < .izar)
+    (earlyA : a.fork < .pq)
     -- The right run ends before Izar.
-    (earlyB : b.fork < .izar)
+    (earlyB : b.fork < .pq)
     -- From Gloas, the registry at the end `a` of the left run has at most `2^40` keys.
     (roomA : .glamsterdam ≤ a.fork → a.state.validators.data.size ≤ 2 ^ 40)
     -- From Gloas, the registry at the end `b` of the right run has at most `2^40` keys.
@@ -242,7 +242,7 @@ theorem AccountableOrHashEvidence.aprioriFork {g x a b : ForkedBeaconState prese
         twoSlots earlyB roomB startEpoch guard
       -- Before PQ the reference voters are the unslashed active keys.
       rw [refKeys_of_lt x.state (Nat.lt_of_le_of_lt (fork_le_of_chainSteps left.chainSteps)
-        (Nat.lt_trans earlyA (by decide)))] at bound
+        earlyA)] at bound
       exact .inl (bound.trans
         (Nat.add_le_add_left (Nat.mul_le_mul_left 2 (max_le driftA driftB)) _))
     · exact .inr hashes

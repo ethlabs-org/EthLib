@@ -253,7 +253,7 @@ private theorem computeMerkleProof_append {α : Type} [SszType α] (value : α)
 /-- Before Izar, the Gloas header of a valid Electra header passes the header check too. -/
 theorem LightClientHeader.isValidLightClientHeader_toGloas {config : Config} {post : Fork}
     -- A fork from Gloas to Heze, an Electra header and its upgrade.
-    {gloas : .glamsterdam ≤ post} (before : post < .izar)
+    {gloas : .glamsterdam ≤ post} (before : post < .pq)
     {header : LightClientHeader preset .pectra}
     {upgraded : LightClientHeader preset post}
     -- The Electra header is valid.
@@ -276,7 +276,7 @@ theorem LightClientHeader.isValidLightClientHeader_toGloas {config : Config} {po
   unfold isValidLightClientHeader
   simp only [LightClientError.requireFork,
     show Fork.altair ≤ post from Nat.le_trans (by decide) gloas,
-    show Fork.altair ≤ Fork.pectra by decide, show Fork.pectra < Fork.izar by decide, before,
+    show Fork.altair ≤ Fork.pectra by decide, show Fork.pectra < Fork.pq by decide, before,
     show ¬ Fork.glamsterdam ≤ Fork.pectra by decide,
     show Fork.shapella ≤ Fork.pectra by decide, show Fork.dencun ≤ Fork.pectra by decide,
     ↓reduceIte, ↓reduceDIte, beacon, true_and] at valid ⊢
@@ -441,8 +441,8 @@ private theorem root_upgradeFields {config : Config}
   have altair : Fork.altair ≤ pre := Nat.le_trans (by decide) capella
   have postAltair : Fork.altair ≤ post := Nat.le_trans (by decide) postCapella
   -- Before Gloas both forks are before Izar, so both have a light client.
-  have prePq : pre < .izar := Nat.lt_trans before (by decide)
-  have postPq : post < .izar := Nat.lt_trans postBefore (by decide)
+  have prePq : pre < .pq := Nat.lt_trans before (by decide)
+  have postPq : post < .pq := Nat.lt_trans postBefore (by decide)
   unfold getLcExecutionRoot
   simp only [LightClientError.requireFork, altair, postAltair, prePq, postPq, and_self, beacon,
     early, postEarly, capella, postCapella, ↓reduceIte, ↓reduceDIte, exec]
@@ -483,8 +483,8 @@ theorem LightClientHeader.isValidLightClientHeader_upgradeFields {config : Confi
   have early : ¬ Fork.glamsterdam ≤ pre := Nat.not_le_of_lt before
   have postEarly : ¬ Fork.glamsterdam ≤ post := Nat.not_le_of_lt postBefore
   -- Before Gloas both forks are before Izar, so both have a light client.
-  have prePq : pre < .izar := Nat.lt_trans before (by decide)
-  have postPq : post < .izar := Nat.lt_trans postBefore (by decide)
+  have prePq : pre < .pq := Nat.lt_trans before (by decide)
+  have postPq : post < .pq := Nat.lt_trans postBefore (by decide)
   by_cases altair : Fork.altair ≤ pre
   swap
   · simp [isValidLightClientHeader, LightClientError.requireFork, altair, bind, Except.bind]
@@ -575,7 +575,7 @@ theorem LightClientHeader.isValidLightClientHeader_upgrade {config : Config} {pr
     -- The fork of the header is at most the fork of the upgrade.
     {later : pre ≤ post}
     -- The fork of the upgrade is from Gloas to Heze.
-    (gloas : .glamsterdam ≤ post) (before : post < .izar)
+    (gloas : .glamsterdam ≤ post) (before : post < .pq)
     {header : LightClientHeader preset pre}
     {upgraded : LightClientHeader preset post}
     -- The header is valid.
@@ -604,7 +604,7 @@ theorem LightClientHeader.isValidLightClientHeader_upgrade {config : Config} {pr
     have altair : Fork.altair ≤ pre := Nat.le_trans (by decide) preGloas
     have postAltair : Fork.altair ≤ post := Nat.le_trans (by decide) gloas
     unfold isValidLightClientHeader at valid ⊢
-    have preBefore : pre < .izar := Nat.lt_of_le_of_lt later before
+    have preBefore : pre < .pq := Nat.lt_of_le_of_lt later before
     simp only [LightClientError.requireFork, altair, postAltair, preGloas, gloas, before,
       preBefore, and_self, ↓reduceIte, ↓reduceDIte, cast_toList] at valid ⊢
     exact valid

@@ -33,7 +33,7 @@ theorem Run.syncCommitteeAtSlot_map_pubkeys {common later : ForkedBeaconState pr
     -- A run from `common` to `later`.
     (run : Run config checks common later)
     -- Izar has no sync committee, so the run ends before it.
-    (early : later.fork < .izar)
+    (early : later.fork < .pq)
     -- Both states are at Altair or later.
     {commonAltair : .altair ≤ common.fork} {altair : .altair ≤ later.fork} {slot : Slot}
     {committee : SyncCommittee preset}
@@ -47,7 +47,7 @@ theorem Run.syncCommitteeAtSlot_map_pubkeys {common later : ForkedBeaconState pr
       kept.pubkeys = committee.pubkeys by
     obtain ⟨kept, keptHeld, sameKeys⟩ := this
     simp only [keptHeld, Option.map_some, sameKeys]
-  have commonEarly : common.fork < .izar :=
+  have commonEarly : common.fork < .pq :=
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps run.chainSteps) early
   unfold syncCommitteeAtSlot at held ⊢
   cases next : addChecked slot 1 with
@@ -108,7 +108,7 @@ theorem Run.computeSubnetsForSyncCommittee_eq {common later : ForkedBeaconState 
     -- A run from `common` to `later`.
     (run : Run config checks common later)
     -- Izar has no sync committee, so the run ends before it.
-    (early : later.fork < .izar)
+    (early : later.fork < .pq)
     -- Both states are at Altair or later.
     {commonAltair : .altair ≤ common.fork} {altair : .altair ≤ later.fork} {slot : Slot}
     {index : ValidatorIndex} {validator : Validator}
@@ -182,8 +182,8 @@ theorem validateSyncCommitteeMessage_eq_accept_of_getSyncCommitteeMessage_of_run
         current = true := by
   obtain ⟨committee, held⟩ := Option.isSome_iff_exists.mp known
   -- A state that holds a sync committee is before Izar.
-  have early : fork < .izar := Nat.lt_of_not_le fun late => by
-    have notEarly : ¬ fork < .izar := Nat.not_lt_of_le late
+  have early : fork < .pq := Nat.lt_of_not_le fun late => by
+    have notEarly : ¬ fork < .pq := Nat.not_lt_of_le late
     simp [syncCommitteeAtSlot, syncCommitteeOfPeriod, notEarly] at held
   -- The subnets of the duty are those of the seats of the key in the committee.
   have dutySubnets := toDuty.computeSubnetsForSyncCommittee_eq early (commonAltair := altair)

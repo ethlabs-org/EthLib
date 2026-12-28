@@ -32,7 +32,7 @@ theorem Run.signersWithinActive_of_departureAllowance {preset : Preset} {config 
     -- The run starts at Electra or later.
     (electra : .pectra ≤ first.fork)
     -- The run ends before Izar, whose upgrade can exit validators at once.
-    (beforeIzar : last.fork < .izar)
+    (beforeIzar : last.fork < .pq)
     -- Assume the end of the run has 64-bit registry positions.
     (indexable : last.state.RegistryIndexable)
     -- The exit churn cap, the consolidation churn cap, a charge bound and an inherited stake.

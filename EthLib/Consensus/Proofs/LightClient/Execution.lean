@@ -136,7 +136,7 @@ theorem isValidLightClientHeader_executionBranch {config : Config}
         (EXECUTION_PAYLOAD_GINDEX % 2 ^ Nat.log2 EXECUTION_PAYLOAD_GINDEX)
         header.beacon.bodyRoot = true := by
   have gloas : ¬ Fork.glamsterdam ≤ fork := Nat.not_le_of_lt beforeGloas
-  have pq : fork < .izar := Nat.lt_trans beforeGloas (by decide)
+  have pq : fork < .pq := Nat.lt_trans beforeGloas (by decide)
   have altair : Fork.altair ≤ fork := Nat.le_trans (by decide) capella
   have below : getSubtreeIndex EXECUTION_PAYLOAD_GINDEX =
       .ok (EXECUTION_PAYLOAD_GINDEX % 2 ^ Nat.log2 EXECUTION_PAYLOAD_GINDEX) := by
@@ -309,7 +309,7 @@ theorem getLcExecutionRoot_execution {config : Config} (capella : .shapella ≤ 
     ∃ root, SszType.hashTreeRoot (header.execution ⟨capella, beforeGloas⟩) = .ok root ∧
       getLcExecutionRoot config header = .ok root := by
   have gloas : ¬ Fork.glamsterdam ≤ fork := Nat.not_le_of_lt beforeGloas
-  have pq : fork < .izar := Nat.lt_trans beforeGloas (by decide)
+  have pq : fork < .pq := Nat.lt_trans beforeGloas (by decide)
   have altair : Fork.altair ≤ fork := Nat.le_trans (by decide) capella
   obtain ⟨root, rooted⟩ := SszType.hashTreeRoot_total
     (ExecutionPayloadHeader.sized (header.execution ⟨capella, beforeGloas⟩))
@@ -512,7 +512,7 @@ theorem isValidLightClientHeader_blobGas_zero {config : Config}
     (header.execution ⟨Nat.le_trans (by decide) deneb, beforeGloas⟩).blobGasUsed deneb = 0 ∧
       (header.execution ⟨Nat.le_trans (by decide) deneb, beforeGloas⟩).excessBlobGas deneb = 0 := by
   have gloas : ¬ Fork.glamsterdam ≤ fork := Nat.not_le_of_lt beforeGloas
-  have pq : fork < .izar := Nat.lt_trans beforeGloas (by decide)
+  have pq : fork < .pq := Nat.lt_trans beforeGloas (by decide)
   have altair : Fork.altair ≤ fork := Nat.le_trans (by decide) deneb
   have capella : Fork.shapella ≤ fork := Nat.le_trans (by decide) deneb
   unfold isValidLightClientHeader at valid
@@ -654,7 +654,7 @@ theorem getLcExecutionRoot_toCapella {config : Config} (capella : .shapella ≤ 
         ((header.execution ⟨capella, beforeGloas⟩).toCapella capella) = .ok root ∧
       getLcExecutionRoot config header = .ok root := by
   have gloas : ¬ Fork.glamsterdam ≤ fork := Nat.not_le_of_lt beforeGloas
-  have pq : fork < .izar := Nat.lt_trans beforeGloas (by decide)
+  have pq : fork < .pq := Nat.lt_trans beforeGloas (by decide)
   have altair : Fork.altair ≤ fork := Nat.le_trans (by decide) capella
   have notDeneb := UInt64.not_le.mpr early
   obtain ⟨root, rooted⟩ := SszType.hashTreeRoot_total
@@ -1069,7 +1069,7 @@ theorem isValidLightClientHeader_blockHashBranch {config : Config}
   have altair : Fork.altair ≤ fork := Nat.le_trans (by decide) gloas
   unfold isValidLightClientHeader at valid
   -- A valid header is of a fork before Izar, since the check fails from Izar.
-  by_cases pq : fork < .izar
+  by_cases pq : fork < .pq
   swap
   · simp [LightClientError.requireFork, pq, bind, Except.bind] at valid
   unfold executionBlockHashGindexAtSlot
@@ -1222,7 +1222,7 @@ omit [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat] [NeZero preset.SYNC_COMMITTEE_SI
 /-- From Gloas, the execution root of a header is rebuilt for a slot before Gloas. -/
 theorem getLcExecutionRoot_rebuild {config : Config}
     -- The fork of the header is from Gloas to Heze.
-    (gloas : .glamsterdam ≤ fork) (before : fork < .izar)
+    (gloas : .glamsterdam ≤ fork) (before : fork < .pq)
     {header : LightClientHeader preset fork}
     -- The slot of the header is before the Gloas fork epoch.
     (earlier : computeEpochAtSlot preset header.beacon.slot < config.GLOAS_FORK_EPOCH)
@@ -1298,7 +1298,7 @@ private theorem getLcExecutionRoot_climbs {config : Config}
   have climbs := isValidLightClientHeader_blockHashBranch gloas valid (.inr (.inr started))
   simp only [executionBlockHashGindexAtSlot, notGloas, ↓reduceIte] at climbs
   -- A valid header is of a fork before Izar, since the check fails from Izar.
-  have before : fork < .izar := by
+  have before : fork < .pq := by
     by_contra late
     unfold isValidLightClientHeader at valid
     simp [LightClientError.requireFork, late, bind, Except.bind] at valid

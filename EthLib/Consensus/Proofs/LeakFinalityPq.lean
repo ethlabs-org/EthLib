@@ -37,11 +37,11 @@ variable {preset : Preset} {config : Config}
 An upgrade is due only at the first slot of an epoch, and a slot step leaves slot zero. -/
 private theorem Run.one_le_epoch_of_crossing (slots : 0 < preset.SLOTS_PER_EPOCH.toNat)
     {checks : SignatureChecks} {g y : ForkedBeaconState preset} (run : Run config checks g y)
-    (early : g.fork < .izar) (late : .izar ≤ y.fork) : 1 ≤ (getCurrentEpoch y.state).toNat := by
+    (early : g.fork < .pq) (late : .pq ≤ y.fork) : 1 ≤ (getCurrentEpoch y.state).toNat := by
   induction run with
   | nil => exact absurd late (Nat.not_le_of_lt early)
   | @snoc m y pre step ih =>
-    by_cases h : .izar ≤ m.fork
+    by_cases h : .pq ≤ m.fork
     · exact (ih h).trans (UInt64.le_iff_toNat_le.mp step.chainStep.currentEpoch_le)
     · cases step with
       | block => exact absurd late h
@@ -51,7 +51,7 @@ private theorem Run.one_le_epoch_of_crossing (slots : 0 < preset.SLOTS_PER_EPOCH
         have due : advanced.slot % preset.SLOTS_PER_EPOCH = 0 := by
           obtain ⟨-, crossed⟩ := processUpgrades_induction_due (forked := ⟨m.fork, advanced⟩)
             (property := fun s => s.state.slot = advanced.slot ∧
-              (s.fork < .izar ∨ advanced.slot % preset.SLOTS_PER_EPOCH = 0))
+              (s.fork < .pq ∨ advanced.slot % preset.SLOTS_PER_EPOCH = 0))
             (config := config) (checks := checks) (fun {pre post} due ⟨slot, _⟩ stepOk => by
               refine ⟨(upgradeFrame_upgradeNext stepOk).slot.trans slot, .inr ?_⟩
               simp only [upgradeDue, Bool.and_eq_true, beq_iff_eq] at due
@@ -241,14 +241,14 @@ theorem finalized_of_leakRun_included_pq_of_coreCredits
       rw [Nat.mul_assoc] at strong
       -- The quorum charges the surplus below the maximum only, which is at most the whole.
       have surplus := belowCapSurplus_le_openingSurplus (x := ⟨.pq, x⟩)
-        (show Fork.izar ≤ .pq by decide)
+        (show Fork.pq ≤ .pq by decide)
       unfold stake at strong absentStake others ⊢
       omega)
   have altair : Fork.altair ≤ .pq := by decide
   -- The run from genesis crosses into Izar, so the epoch is past the first two.
   have late : GENESIS_EPOCH + 1 < getCurrentEpoch last := by
     have := shared.one_le_epoch_of_crossing (by omega) (by rw [genesis.phase0]; decide)
-      (show Fork.izar ≤ .pq by decide)
+      (show Fork.pq ≤ .pq by decide)
     refine UInt64.lt_iff_toNat_lt.mpr ?_
     simp only [GENESIS_EPOCH] at this ⊢
     exact Nat.lt_of_lt_of_le (by decide : _ < 2) (by omega)

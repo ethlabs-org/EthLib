@@ -1160,7 +1160,7 @@ theorem Execution.sourceWindowReadsAbove_of_sourceOnParentChain_of_pq
     (pre : Run config checks g ⟨fork, anchorState⟩)
     (pq : .pq ≤ fork) (window : RingWindow preset) (caps : CapOrder preset)
     -- From Izar the cap of Izar is at least that of Electra.
-    (izarCap : .izar ≤ fork →
+    (izarCap : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- An epoch has at least two slots, so each epoch's successor fits 64 bits.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)

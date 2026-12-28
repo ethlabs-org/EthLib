@@ -253,7 +253,7 @@ private theorem processHistoricalSummariesUpdate_withAvailability {capella : .sh
   rfl
 
 private theorem processSyncCommitteeUpdates_withAvailability
-    {during : .altair ≤ fork ∧ fork < .izar} :
+    {during : .altair ≤ fork ∧ fork < .pq} :
     processSyncCommitteeUpdates (withAvailability bits s) during =
       withAvailability bits <$> processSyncCommitteeUpdates s during := by
   simp only [processSyncCommitteeUpdates, map_bind, map_pure, except_map_ite]

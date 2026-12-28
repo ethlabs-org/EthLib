@@ -63,7 +63,7 @@ theorem blockToLightClientHeader_valid
     {config : Config} {block : SignedBeaconBlock preset fork}
     {header : LightClientHeader preset fork}
     -- The fork is Altair or later, and before Izar, which has no light client.
-    (altair : .altair ≤ fork ∧ fork < .izar)
+    (altair : .altair ≤ fork ∧ fork < .pq)
     -- The block gives the header.
     (made : blockToLightClientHeader config block = .ok header)
     -- The fork schedule gives the fork of the block at the epoch of its slot.
@@ -271,7 +271,7 @@ theorem createLightClientBootstrap_exists
     -- The state gives a bootstrap of the block.
     ∃ bootstrap, createLightClientBootstrap config state block = .ok bootstrap := by
   -- The layout has an index only at a fork with a light client, so the fork is before Izar.
-  have before : fork < .izar := by
+  have before : fork < .pq := by
     unfold currentSyncCommitteeGindexAtSlot stateForkAtSlot at layout
     by_contra pq
     simp [LightClientError.requireFork, pq, bind, Except.bind, Functor.map, Except.map] at layout
@@ -508,7 +508,7 @@ theorem bootstrapFor_of_lt_altair {config : Config} {store : Store preset fork}
     have notStarted : ¬config.ALTAIR_FORK_EPOCH ≤ computeEpochAtSlot preset state.slot :=
       UInt64.not_le.mpr early
     by_cases scheduled : config.consensusForkAtEpoch (computeEpochAtSlot preset block.slot) = fork
-    · by_cases altair : .altair ≤ fork ∧ fork < .izar
+    · by_cases altair : .altair ≤ fork ∧ fork < .pq
       · simp [bootstrapFor, held, heldState, scheduled, createLightClientBootstrap,
           LightClientError.specifiedFork, altair, Base.ensure, notStarted, bind,
           Except.bind, Except.mapError]
@@ -574,7 +574,7 @@ theorem bootstrapFor_of_lt_electra {config : Config} {store : Store preset fork}
     have notElectra : ¬config.ELECTRA_FORK_EPOCH ≤ computeEpochAtSlot preset state.slot :=
       UInt64.not_le.mpr early
     have altair : Fork.altair ≤ fork := Nat.le_trans (by decide) electra
-    have before : fork < .izar := Nat.lt_trans (Nat.lt_of_not_le beforeGloas) (by decide)
+    have before : fork < .pq := Nat.lt_trans (Nat.lt_of_not_le beforeGloas) (by decide)
     unfold currentSyncCommitteeGindexAtSlot at indexed
     simp +decide [stateForkAtSlot, LightClientError.requireFork, altair, before,
       beforeGloas, notElectra, bind, Except.bind, pure, Except.pure, Functor.map, Except.map,

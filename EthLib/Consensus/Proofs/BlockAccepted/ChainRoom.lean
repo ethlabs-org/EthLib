@@ -39,9 +39,9 @@ def BlockLimits.slashingTop (limits : BlockLimits) : Nat :=
 /-- At each fork the slashings of one block stay within that bound. -/
 private theorem BlockLimits.slashingsAt_le_slashingTop (limits : BlockLimits) (fork : Base.Fork) :
     limits.slashingsAt fork * Preset.mainnet.largestCapAt fork ≤ limits.slashingTop := by
-  by_cases izar : .izar ≤ fork
+  by_cases izar : .pq ≤ fork
   · rw [BlockLimits.slashingsAt, ite_eq_left izar, Preset.mainnet.largestCapAt_of_izar izar,
-      ← Preset.mainnet.largestCapAt_of_izar (show Fork.izar ≤ Fork.pq by decide)]
+      ← Preset.mainnet.largestCapAt_of_izar (show Fork.pq ≤ Fork.pq by decide)]
     exact Nat.le_max_right _ _
   · rw [BlockLimits.slashingsAt, ite_eq_right izar]
     refine (Nat.mul_le_mul_left _ ?_).trans (Nat.le_max_left _ _)
@@ -105,7 +105,7 @@ theorem ChainHolds.attestationRoom (gloas : .glamsterdam ≤ fork) {scale : Nat}
       attesterCap Preset.mainnet fork *
         (64 * (Preset.mainnet.baseRewardCeilingAt fork * max 1 scale)) < 2 ^ 64)
     -- From Izar each effective balance is at most the maximum that its validator stores.
-    (stored : .izar ≤ fork → ∀ v ∈ state.validators.data,
+    (stored : .pq ≤ fork → ∀ v ∈ state.validators.data,
       v.effectiveBalance ≤ v.maxEffectiveBalance)
     (paid : PaymentRoom state)
     (turned : SlashingTurn config checks engine state block
@@ -201,7 +201,7 @@ theorem ChainHolds.attestationRoom (gloas : .glamsterdam ≤ fork) {scale : Nat}
     fun pq => by
       have cap := Preset.mainnet.largestCapAt_of_izar (Nat.le_trans (by decide) pq)
       rw [Preset.baseRewardCeilingAt, cap,
-        ← Preset.mainnet.largestCapAt_of_izar (show Fork.izar ≤ Fork.pq by decide)]
+        ← Preset.mainnet.largestCapAt_of_izar (show Fork.pq ≤ Fork.pq by decide)]
       change Preset.mainnet.baseRewardCeilingAt .pq * _ < _
       rw [baseRewardCeilingAt_pq_mainnet]
       decide,
@@ -240,7 +240,7 @@ theorem ChainHolds.attestationRoom (gloas : .glamsterdam ≤ fork) {scale : Nat}
     omega
 
 /-- **Before Izar a state of a chain is within the budget of the attestations of a block.** -/
-theorem ChainHolds.withinBudget (early : fork < .izar)
+theorem ChainHolds.withinBudget (early : fork < .pq)
     (conditions : ChainConditions Preset.mainnet config start step budget epochs lastEpoch)
     (holds : ChainHolds config start step budget startEpoch blocks state)
     (raised : blocks + 1 ≤ Preset.mainnet.chainBlocks epochs)
@@ -291,11 +291,11 @@ structure BlockRewardsFit (config : Config) (start : RunStart) (step : BlockStep
     attesterCap Preset.mainnet fork *
       (64 * (Preset.mainnet.baseRewardCeilingAt fork * max 1 (blockScale fork scale))) < 2 ^ 64
   /-- Before Izar the base rewards of the whole registry fit. -/
-  registry : fork < .izar → attestationBudget config start step limits budget epochs +
+  registry : fork < .pq → attestationBudget config start step limits budget epochs +
     (start.load + 2 * step.allowance.load) *
       (64 * Preset.mainnet.baseRewardCeilingAt fork) < 2 ^ 64
   /-- Before Izar the rewards of the sync aggregate fit above those of the attestations. -/
-  aggregate : fork < .izar → attestationBudget config start step limits budget epochs +
+  aggregate : fork < .pq → attestationBudget config start step limits budget epochs +
     attesterCap Preset.mainnet fork *
       (64 * (Preset.mainnet.baseRewardCeilingAt fork * max 1 (blockScale fork scale))) / 448 +
     2 ^ 59 ≤ 2 ^ 64

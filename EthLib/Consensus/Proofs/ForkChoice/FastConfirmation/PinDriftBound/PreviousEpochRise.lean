@@ -220,7 +220,7 @@ private theorem charge_start_at
     -- A step leads from `a` to `b`, and `i` is a key.
     (step : Step config checks a b) (i : ℕ)
     -- The fork of `a` is Altair or later.
-    (aAltair : .altair ≤ a.fork) (bEarly : b.fork < .izar)
+    (aAltair : .altair ≤ a.fork) (bEarly : b.fork < .pq)
     -- The epoch of `a` is less than the far future epoch.
     (below : getCurrentEpoch a.state < FAR_FUTURE_EPOCH)
     -- The states `n` and `a` are in the same epoch.
@@ -289,7 +289,7 @@ private theorem charge_epoch_start
     -- A run `pre` leads from the split to `a`, and a step from `a` to `b`.
     (pre : Run config checks ⟨fork, split⟩ a) (step : Step config checks a b) (i : ℕ)
     -- The state `b` is before Izar.
-    (bEarly : b.fork < .izar)
+    (bEarly : b.fork < .pq)
     -- The epoch of `a` is less than the far future epoch.
     (below : getCurrentEpoch a.state < FAR_FUTURE_EPOCH)
     -- The epoch of the split is before the epoch of `a`.
@@ -495,7 +495,7 @@ private theorem rise_fold (i high : ℕ) {x m : ForkedBeaconState preset}
 Compounding needs an unset exit, so the run cannot switch the key to it. -/
 private theorem capAt_le_of_exit {x z : ForkedBeaconState preset} (r : Run config checks x z)
     (caps : CapOrder preset) (electraX : .pectra ≤ x.fork) (electraZ : .pectra ≤ z.fork)
-    (early : z.fork < .izar) (i : ℕ) {w : Validator}
+    (early : z.fork < .pq) (i : ℕ) {w : Validator}
     (found : x.state.validators.data[i]? = some w) (assigned : w.exitEpoch ≠ FAR_FUTURE_EPOCH) :
     PinTerms.capAt z i ≤ PinTerms.capAt x i := by
   obtain ⟨wz, foundZ, kept⟩ := r.compounding_of_exit_assigned caps
@@ -582,8 +582,8 @@ private theorem charge_rise_fold
   have riseStep : (Internal.riseScan i highC (pre.snoc step)).2 =
       (Internal.riseScan i highC pre).2 + Internal.epochRewards i step := by
     simp [Internal.riseScan, charged, within]
-  have bIzar : b.fork < .izar := by rw [bFork]; exact h.beforeIzar
-  have yIzar : y.fork < .izar := by rw [yFork]; exact h.beforeIzar
+  have bIzar : b.fork < .pq := by rw [bFork]; exact h.beforeIzar
+  have yIzar : y.fork < .pq := by rw [yFork]; exact h.beforeIzar
   have stepBound := Internal.step_balance_le step (.inl bIzar) i
   have netStep : Internal.netScan i highC ((Run.nil.snoc step).append post) =
       Internal.stepNet i step + Internal.netScan i highC post := by
@@ -703,7 +703,7 @@ private theorem charge_credits_to
   subst site
   subst cut
   have yBack : y.fork ≤ fork := by rw [yFork]; exact Nat.le_refl _
-  have yEarly : y.fork < .izar := Nat.lt_of_le_of_lt yBack h.beforeIzar
+  have yEarly : y.fork < .pq := Nat.lt_of_le_of_lt yBack h.beforeIzar
   have cFork : c.fork = fork :=
     Internal.fork_eq_of_run before (r.append ((Run.nil.snoc step).append post)) yBack
   have aFork : a.fork = fork :=
@@ -748,7 +748,7 @@ private theorem charge_credits_to
     have electraU : .pectra ≤ u'.fork :=
       Nat.le_trans (by rw [cFork]; exact electra)
         (fork_le_of_chainSteps pre'.chainSteps)
-    have wEarly : w'.fork < .izar :=
+    have wEarly : w'.fork < .pq :=
       Nat.lt_of_le_of_lt (fork_le_of_chainSteps post'.chainSteps)
         (by rw [aFork]; exact h.beforeIzar)
     have strict :=
@@ -1175,7 +1175,7 @@ private theorem split_epoch_start_data
         (by simpa only [getCurrentEpoch_toNat] using crossing)
   have below : getCurrentEpoch p.state < FAR_FUTURE_EPOCH := UInt64.lt_iff_toNat_lt.mpr (by
     have := getCurrentEpoch_succ_lt_farFuture h.twoSlots p.state; omega)
-  have qEarly : q.fork < .izar := Nat.lt_of_le_of_lt (fork_le_of_chainSteps rest.chainSteps)
+  have qEarly : q.fork < .pq := Nat.lt_of_le_of_lt (fork_le_of_chainSteps rest.chainSteps)
     h.beforeIzar
   obtain ⟨insideT, effEq, floor, up, rise⟩ := charge_start_at highC (pre.append cf) step
     v.toNat (Nat.le_trans (by decide) pElectra) qEarly below sameT hystT pEpoch charged
@@ -1195,7 +1195,8 @@ private theorem charge_site_start {x y p q cp cq : ForkedBeaconState preset}
     (cfront : Run config checks x cp) (cstep : Step config checks cp cq)
     (cpost : Run config checks cq y) (csite : (cfront.snoc cstep).append cpost = tail) {i : ℕ}
     (charges : step.departureCharges.any (·.index == i) = true)
-    (cCharges : cstep.departureCharges.any (·.index == i) = true) (early : y.fork < .izar) :
+    -- The fork precedes the switch to Izar.
+    (cCharges : cstep.departureCharges.any (·.index == i) = true) (early : y.fork < .pq) :
     p = cp := by
   obtain ⟨-, w, -, foundQ, unset, assigned⟩ := Internal.charge_exits step charges
   obtain ⟨-, cw, -, foundCq, cUnset, cAssigned⟩ := Internal.charge_exits cstep cCharges
@@ -2308,7 +2309,7 @@ theorem budget_capSlots (h : Setting config checks g split fin pulled anc counte
                 preset.MAX_DEPOSITS.toNat * preset.MAX_EFFECTIVE_BALANCE.toNat) = _
       rw [ite_eq_right_of_eq_false _ _ (eq_false low), Internal.depositRecipients_eq]
       unfold drawCap
-      rw [ite_eq_right (show ¬ Fork.izar ≤ fork from Nat.not_le_of_lt h.beforeIzar)]
+      rw [ite_eq_right (show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt h.beforeIzar)]
       by_cases electra : .pectra ≤ fork
       · simp only [electra, ↓reduceIte]
       · simp only [electra, ↓reduceIte]
@@ -2772,7 +2773,7 @@ private theorem flow_whist
   have hD0e : D0 = t.depthFin * MPD * M := by
     rw [hD0, hMPD, hM, ht, Internal.depositRecipients_eq]
     unfold drawCap
-    rw [ite_eq_right (show ¬ Fork.izar ≤ fork from Nat.not_le_of_lt h.beforeIzar)]
+    rw [ite_eq_right (show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt h.beforeIzar)]
     by_cases electra : .pectra ≤ fork
     · simp only [electra, ↓reduceIte]
     · simp only [electra, ↓reduceIte]

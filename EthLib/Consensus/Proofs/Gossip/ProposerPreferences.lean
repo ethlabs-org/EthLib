@@ -118,7 +118,8 @@ theorem proposalAtUpgrade_mainnet :
         (computeEpochAtSlot Preset.mainnet 0) = false ∧
       proposalAtUpgrade { Config.mainnet with IZAR_FORK_EPOCH := 1 } .hegota
         (computeEpochAtSlot Preset.mainnet 32) = false ∧
-      proposalAtUpgrade { Config.mainnet with IZAR_FORK_EPOCH := 1 } .izar
+      -- Slot 32 starts the first Izar epoch in this configuration.
+      proposalAtUpgrade { Config.mainnet with IZAR_FORK_EPOCH := 1 } .pq
         (computeEpochAtSlot Preset.mainnet 32) = true := by
   decide
 

@@ -69,7 +69,7 @@ def pinDeepBridgeBound (state finalizedState : BeaconState preset fork) : ℕ :=
     -- From Izar the origin deficit counts twelve times.
     --
     -- The extra counts paid for a maximum lowered to the balance after a payment.
-    if .izar ≤ fork then
+    if .pq ≤ fork then
       4 * ∑ i ∈ pinBridgeEnvelope state finalizedState, pinOriginDeficit finalizedState i
     else 0
 

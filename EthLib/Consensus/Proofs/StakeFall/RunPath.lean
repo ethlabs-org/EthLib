@@ -32,7 +32,7 @@ private theorem block_path (pq : .pq ≤ fork) {engine : ExecutionEngine preset 
     (inside : i < s.validators.data.size) (pre : BalancePath preset x (pointAt ⟨fork, s⟩ i) a) :
     BalancePath preset x (pointAt ⟨fork, t⟩ i)
       (a + (actualBalanceAt ⟨fork, t⟩ i - actualBalanceAt ⟨fork, s⟩ i)) := by
-  have izar : .izar ≤ fork := Nat.le_trans (by decide) pq
+  have izar : .pq ≤ fork := Nat.le_trans (by decide) pq
   have eff := effectiveKept_processBlock ok i inside
   have found := Array.getElem?_eq_getElem inside
   obtain ⟨w, read, same⟩ := maxEffectiveBalance_eq_processBlock ok found
@@ -67,7 +67,7 @@ private theorem slot_update {z y : ForkedBeaconState preset} (pq : .pq ≤ z.for
     refine .inr ⟨_, _, _, _, ?_, ?_, ?_, ?_, scalar⟩
     · simp [actualBalanceAt, balances, owned]
     · rw [← eff]; simp [effectiveAt, found]
-    · have izar : .izar ≤ z.fork := Nat.le_trans (by decide) pq
+    · have izar : .pq ≤ z.fork := Nat.le_trans (by decide) pq
       simp [capAt, validators, atRes, effectiveBalanceUpdateCap,
         maxEffectiveBalanceAtFork, izar]
     · simp [effectiveAt, validators, atRes]
@@ -137,7 +137,7 @@ theorem run_rise {z m y : ForkedBeaconState preset} (pre : Run config checks z m
   by_cases inside : i < z.state.validators.data.size
   · obtain ⟨a, funded, prior⟩ := run_balancePath pre pq covered one i inside
     have rise := rise_from_any_start bands prior path
-    rw [openingSurplusAt, ite_eq_left (show .izar ≤ z.fork from Nat.le_trans (by decide) pq)]
+    rw [openingSurplusAt, ite_eq_left (show .pq ≤ z.fork from Nat.le_trans (by decide) pq)]
     simp only [pointAt] at rise ⊢
     omega
   · have outside : z.state.balances.data.size ≤ i := by rw [matched]; omega

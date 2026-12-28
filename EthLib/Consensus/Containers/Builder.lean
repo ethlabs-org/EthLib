@@ -72,7 +72,7 @@ The 48-byte key field reads back as the request form of the XMSS key. -/
 
 /-- The layout of a builder in the registry: the PQ one from Izar, the Gloas one before. -/
 @[instance_reducible] def sszAt (fork : Fork) : SszType Builder :=
-  if .izar ≤ fork then sszPq else sszGloas
+  if .pq ≤ fork then sszPq else sszGloas
 
 /-- Outside the registry a builder has the layout of Gloas. -/
 instance : SszType Builder := sszGloas
@@ -81,7 +81,7 @@ instance : SszType Builder := sszGloas
 
 From Izar the 48-byte key is the request form of the XMSS key; before Izar, that key is zero. -/
 def KeysAt (fork : Fork) (builder : Builder) : Prop :=
-  if .izar ≤ fork then builder.pubkey = requestPubkey builder.xmssPubkey
+  if .pq ≤ fork then builder.pubkey = requestPubkey builder.xmssPubkey
   else builder.xmssPubkey = Validator.zeroKey
 
 instance {fork : Fork} {builder : Builder} : Decidable (KeysAt fork builder) := by

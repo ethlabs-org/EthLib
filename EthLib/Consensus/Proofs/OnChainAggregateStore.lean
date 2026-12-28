@@ -70,7 +70,7 @@ private theorem kept_inclusion {checks : SignatureChecks} {engine : ExecutionEng
 /-- The target epoch of the shared data of accepted aggregates that join is that of its slot. -/
 private theorem slotEpoch_of_joined
     -- The fork is from Electra to Heze, where attestations carry BLS signatures.
-    (electra : .pectra ≤ fork ∧ fork < .izar)
+    (electra : .pectra ≤ fork ∧ fork < .pq)
     {signedAggregates : List (SignedAggregateAndProof preset fork)} {data : AttestationData}
     {attestation : Attestation preset fork}
     -- Every signed aggregate carries the data `data`.
@@ -95,7 +95,7 @@ private theorem slotEpoch_of_joined
 /-- **From Electra, the on-chain aggregate passes two checks at a state of an including block.** -/
 theorem Store.Reachable.onChainAggregate_checks_of_gossip_of_ancestor
     -- The fork is from Electra to Heze, where attestations carry BLS signatures.
-    (electra : .pectra ≤ fork ∧ fork < .izar)
+    (electra : .pectra ≤ fork ∧ fork < .pq)
     {signedAggregates : List (SignedAggregateAndProof preset fork)}
     {data : AttestationData} {attestation : Attestation preset fork}
     {checks : SignatureChecks} {engine : ExecutionEngine preset fork}
@@ -199,7 +199,7 @@ theorem Store.Reachable.onChainAggregate_checks_of_gossip_of_ancestor
 /-- **From Electra, if two blocks share a target checkpoint, the aggregate passes two checks.** -/
 theorem Store.ForwardReachableWith.onChainAggregate_checks_of_gossip_of_target
     -- The fork is from Electra to Heze, where attestations carry BLS signatures.
-    (electra : .pectra ≤ fork ∧ fork < .izar)
+    (electra : .pectra ≤ fork ∧ fork < .pq)
     {signedAggregates : List (SignedAggregateAndProof preset fork)}
     {data : AttestationData} {attestation : Attestation preset fork}
     {engine : ExecutionEngine preset fork}

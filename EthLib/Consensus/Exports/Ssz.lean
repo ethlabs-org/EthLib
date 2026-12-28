@@ -79,7 +79,7 @@ def containerOf (preset : Preset) (fork : Fork) (name : String) : Option BeaconC
   | "Checkpoint", _, _ => some ⟨Checkpoint⟩
   -- From Izar the registry holds validators of another layout, and this gives the same one.
   | "Validator", _, fork =>
-    if .izar ≤ fork then
+    if .pq ≤ fork then
       some { type := Validator, codec := Validator.sszAt fork, spelling := .unmarked }
     else some ⟨Validator⟩
   | "AttestationData", _, _ => some ⟨AttestationData⟩
@@ -106,7 +106,7 @@ def containerOf (preset : Preset) (fork : Fork) (name : String) : Option BeaconC
   | "SignedAggregateAndProof", preset, fork => some ⟨SignedAggregateAndProof preset fork⟩
   -- From Izar a subnet vote carries one XMSS signature.
   | "SingleAttestation", _, fork =>
-    if .izar ≤ fork then some ⟨SingleAttestationPq⟩
+    if .pq ≤ fork then some ⟨SingleAttestationPq⟩
     else if .pectra ≤ fork then some ⟨SingleAttestation⟩ else none
   | "SyncCommittee", preset, fork => if .altair ≤ fork then some ⟨SyncCommittee preset⟩ else none
   | "SyncAggregate", preset, fork => if .altair ≤ fork then some ⟨SyncAggregate preset⟩ else none
@@ -177,7 +177,7 @@ def containerOf (preset : Preset) (fork : Fork) (name : String) : Option BeaconC
     if .bellatrix ≤ fork ∧ fork < .glamsterdam then some ⟨ExecutionPayloadHeader preset fork⟩
     else none
   | "Builder", _, fork =>
-    if .izar ≤ fork then
+    if .pq ≤ fork then
       some { type := Builder, codec := Builder.sszAt fork, spelling := .unmarked }
     else if .glamsterdam ≤ fork then some ⟨Builder⟩ else none
   | "BuilderPendingPayment", _, fork =>

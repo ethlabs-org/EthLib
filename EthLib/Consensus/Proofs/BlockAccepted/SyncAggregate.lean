@@ -36,7 +36,7 @@ variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : Signat
 
 /-- A sync aggregate that members of the current sync committee signed for the slot before. -/
 structure ValidSyncAggregate (config : Config) (checks : SignatureChecks)
-    (state : BeaconState preset fork) (during : .altair ≤ fork ∧ fork < .izar)
+    (state : BeaconState preset fork) (during : .altair ≤ fork ∧ fork < .pq)
     (aggregate : SyncAggregate preset) : Prop where
   /-- The keys of the members that signed verify the root of the block at that slot. -/
   signed : ∃ pubkeys domain root signingRoot,
@@ -51,7 +51,7 @@ structure ValidSyncAggregate (config : Config) (checks : SignatureChecks)
 
 /-- What the rewards of a sync aggregate need of the state. -/
 structure SyncAggregateRoom (budget scoreBound : Nat) (state : BeaconState preset fork)
-    (during : .altair ≤ fork ∧ fork < .izar) : Prop where
+    (during : .altair ≤ fork ∧ fork < .pq) : Prop where
   /-- The balances are within the budget. -/
   holds : WithinBudget budget scoreBound state
   /-- The increment is positive. -/
@@ -150,7 +150,7 @@ private theorem foldlM_applySyncReward_exists_ok {reward share : Gwei} {proposer
     exact restOk
 
 /-- A valid sync aggregate succeeds when its reward has a value and each balance has room. -/
-private theorem processSyncAggregate_exists_ok {during : .altair ≤ fork ∧ fork < .izar}
+private theorem processSyncAggregate_exists_ok {during : .altair ≤ fork ∧ fork < .pq}
     {aggregate : SyncAggregate preset}
     -- The reward of one participant has a value.
     (rewarded : ∃ reward, syncParticipantReward state = .ok reward)
@@ -302,7 +302,7 @@ theorem OperationsGloasRun.processSyncAggregate_exists_ok_of_valid {budget score
     -- The block is from Gloas or later.
     {gloas : .glamsterdam ≤ fork}
     -- The fork is from Altair and before Izar.
-    {during : .altair ≤ fork ∧ fork < .izar}
+    {during : .altair ≤ fork ∧ fork < .pq}
     -- The steps before the sync aggregate succeed.
     (started : OperationsInput config checks engine state block input)
     (run : OperationsGloasRun config checks input block.body gloas parentSlot)
@@ -316,7 +316,7 @@ theorem OperationsGloasRun.processSyncAggregate_exists_ok_of_valid {budget score
     ∃ after, processSyncAggregate config checks run.result during
       (block.body.syncAggregate during) = .ok after := by
   have fulu : .fusaka ≤ fork := Nat.le_trans (by decide) gloas
-  have beforePq : fork < .pq := Nat.lt_trans during.2 (by decide)
+  have beforePq : fork < .pq := during.2
   have operated : processOperations config checks input block.body parentSlot =
       .ok run.result := by
     rw [processOperations, dite_eq_left gloas]

@@ -51,7 +51,7 @@ private theorem change_add_slack_le {g x u v last : ForkedBeaconState preset}
     -- Chain steps lead from `v` to `last`.
     (toLast : Relation.ReflTransGen (ChainStep config checks) v last)
     -- The state `last` is before Izar.
-    (beforeIzar : last.fork < .izar)
+    (beforeIzar : last.fork < .pq)
     -- A run from genesis reaches `x`, and a run from `x` reaches `u`.
     (shared : Run config checks g x) (pre : Run config checks x u)
     -- The state `g` is a genesis state built from deposits.
@@ -140,7 +140,7 @@ theorem accountable_safety_slack_of_runs {β : Type*} [Preorder β] {block : Roo
       (fun c => activeSetAt last.state (c.epoch + 1))
       (justifyingBalances config checks block first last) genesisBlock votes c₂)
     -- The state `last` is before Izar.
-    (beforeIzar : last.fork < .izar)
+    (beforeIzar : last.fork < .pq)
     -- The blocks of the two checkpoints conflict.
     (hc : Models.Ffg.Conflicting c₁.block c₂.block)
     -- A run from genesis reaches a state `x`.
@@ -323,7 +323,7 @@ private theorem change_add_slack_le_of_run {β : Type*} {block : Root → β}
     -- A run from genesis reaches `x`, and goes on to `last`.
     (shared : Run config checks g x) (tail : Run config checks x last)
     -- The state `last` is before Izar.
-    (beforeIzar : last.fork < .izar)
+    (beforeIzar : last.fork < .pq)
     -- The state `g` is a genesis state built from deposits.
     (genesis : Genesis config checks g)
     -- The fork of `x` is Electra or later.
@@ -415,9 +415,9 @@ theorem accountable_safety_slack_of_forked_runs {β : Type*} [Preorder β] {bloc
     (shared : Run config checks g x) (toLeft : Run config checks x left)
     (toRight : Run config checks x right)
     -- The left run ends before Izar.
-    (leftBefore : left.fork < .izar)
+    (leftBefore : left.fork < .pq)
     -- The right run ends before Izar.
-    (rightBefore : right.fork < .izar)
+    (rightBefore : right.fork < .pq)
     -- The state `g` is a genesis state built from deposits.
     (genesis : Genesis config checks g)
     -- The fork of `x` is Electra or later.
@@ -557,7 +557,7 @@ theorem RunWindowQueueBounds.toRunWindowBounds {g x last : ForkedBeaconState pre
     -- A run from genesis reaches `x`, and goes on to `last`.
     (shared : Run config checks g x) {tail : Run config checks x last}
     -- The state `last` is before Izar.
-    (beforeIzar : last.fork < .izar)
+    (beforeIzar : last.fork < .pq)
     {lo hi exitCap cap big inherited rise : Nat}
     -- The run after `x` meets the caller bounds other than the slashed one.
     (bounds : RunWindowQueueBounds config checks tail lo hi exitCap cap big inherited rise)
@@ -593,9 +593,9 @@ theorem accountable_safety_slack_of_forked_runs_slashingCount {β : Type*} [Preo
     (shared : Run config checks g x) (toLeft : Run config checks x left)
     (toRight : Run config checks x right)
     -- The left run ends before Izar.
-    (leftBefore : left.fork < .izar)
+    (leftBefore : left.fork < .pq)
     -- The right run ends before Izar.
-    (rightBefore : right.fork < .izar)
+    (rightBefore : right.fork < .pq)
     -- The state `g` is a genesis state built from deposits.
     (genesis : Genesis config checks g)
     -- The fork of `x` is Electra or later.
@@ -722,9 +722,9 @@ theorem exists_forkedSets {β : Type*} {block : Root → β}
     (shared : Run config checks g x) (toLeft : Run config checks x left)
     (toRight : Run config checks x right)
     -- The left run ends before Izar.
-    (leftBefore : left.fork < .izar)
+    (leftBefore : left.fork < .pq)
     -- The right run ends before Izar.
-    (rightBefore : right.fork < .izar)
+    (rightBefore : right.fork < .pq)
     -- Assume a checkpoint both branches weigh, past the fixed epoch of `x`, has one active set.
     (agreeNow : ∀ c : Models.Ffg.Checkpoint β,
       ((shared.append toLeft).checkpointWeights block c).Nonempty →
@@ -753,7 +753,7 @@ theorem exists_forkedSets {β : Type*} {block : Root → β}
       UInt64.toNat_ofNat_of_lt' (lt_of_le_of_lt le (UInt64.toNat_lt _))
     have same := activeSetAt_eq_of_chainSteps toLeft.chainSteps toRight.chainSteps
       (epoch := UInt64.ofNat n) (UInt64.le_iff_toNat_le.mpr (by rw [back]; exact le))
-      (Nat.lt_trans leftBefore (by decide)) (Nat.lt_trans rightBefore (by decide))
+      leftBefore rightBefore
       (.inr ⟨.inl leftBefore, .inl rightBefore⟩)
     rwa [back] at same
   -- Each map reads the left branch where it weighs the checkpoint, the right branch elsewhere.

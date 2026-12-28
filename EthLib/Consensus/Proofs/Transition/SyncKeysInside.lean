@@ -26,7 +26,7 @@ variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : Signat
 
 /-- From Altair and before Izar, each key of both sync committees is that of a validator. -/
 def SyncKeysInside (state : BeaconState preset fork) : Prop :=
-  ∀ during : .altair ≤ fork ∧ fork < .izar,
+  ∀ during : .altair ≤ fork ∧ fork < .pq,
     (∀ key ∈ (state.currentSyncCommittee during).value.pubkeys.toList,
       key ∈ validatorKeys state) ∧
     ∀ key ∈ (state.nextSyncCommittee during).value.pubkeys.toList, key ∈ validatorKeys state
@@ -110,7 +110,7 @@ private theorem syncKeysInside_upgradeNext {pre : ForkedBeaconState preset}
     (fun _ _ _ _ => trivial) ok
   by_cases altair : .altair ≤ pre.fork
   · intro during
-    have before : .altair ≤ pre.fork ∧ pre.fork < .izar :=
+    have before : .altair ≤ pre.fork ∧ pre.fork < .pq :=
       ⟨altair, Nat.lt_trans post.property during.2⟩
     have keys := (upgradeFrame_upgradeNext ok).pubkeysPrefix during.2
     obtain ⟨current, next⟩ := same during before

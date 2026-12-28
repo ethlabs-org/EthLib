@@ -925,7 +925,7 @@ private theorem cfloor_endpoint_of
     exact endpointFloor r1 r2 whole
   · intro p member
     obtain ⟨r1, r2, -⟩ := pathEndpoint member
-    have pEarly : p.fork < .izar :=
+    have pEarly : p.fork < .pq :=
       Nat.lt_of_le_of_lt (fork_le_of_chainSteps r2.chainSteps) h.beforeIzar
     -- The run ends before Izar, so the Izar cap is not read.
     obtain ⟨w, found, mono⟩ := r1.validatorCap_mono h.caps
@@ -1396,7 +1396,7 @@ private theorem prevStake_band_of_guard
     -- A run goes from `x` to `z`.
     (toZ : Run config checks x z)
     -- The state `z` is before Izar.
-    (zBeforeIzar : z.fork < .izar)
+    (zBeforeIzar : z.fork < .pq)
     -- The state `z` is before Gloas if `x` is.
     (flag : x.fork < .glamsterdam → z.fork < .glamsterdam)
     -- From Gloas, `z` has at most `2^40` keys.
@@ -1609,7 +1609,7 @@ theorem key_credit_ceiling {n y : ForkedBeaconState preset}
     -- The run goes from `n` to `y`.
     (post : Run config checks n y)
     -- The run ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- Each position of the registry at the end fits a 64-bit index.
     (indexable : y.state.RegistryIndexable)
     -- The run starts at or after Electra.
@@ -1666,7 +1666,7 @@ theorem key_credit_ceiling {n y : ForkedBeaconState preset}
 
 From Izar the cap is the stored maximum, so the fork must be before Izar. -/
 private theorem compounding_of_cap {z : ForkedBeaconState preset} {i : ℕ}
-    (electra : .pectra ≤ z.fork) (early : z.fork < .izar)
+    (electra : .pectra ≤ z.fork) (early : z.fork < .pq)
     (large : preset.MIN_ACTIVATION_BALANCE.toNat < PinTerms.capAt z i) :
     ∃ v, z.state.validators.data[i]? = some v ∧ hasCompoundingWithdrawalCredential v = true := by
   unfold PinTerms.capAt at large
@@ -1676,7 +1676,7 @@ private theorem compounding_of_cap {z : ForkedBeaconState preset} {i : ℕ}
     refine ⟨v, rfl, ?_⟩
     by_contra not
     have plain : hasCompoundingWithdrawalCredential v = false := by simpa using not
-    have before : ¬ Fork.izar ≤ z.fork := Nat.not_le_of_lt early
+    have before : ¬ Fork.pq ≤ z.fork := Nat.not_le_of_lt early
     simp [found, maxEffectiveBalanceAtFork, before, electra, getMaxEffectiveBalance,
       plain] at large
 
@@ -1684,13 +1684,13 @@ private theorem compounding_of_cap {z : ForkedBeaconState preset} {i : ℕ}
 
 Otherwise it is the activation balance. -/
 theorem capAt_of_found {z : ForkedBeaconState preset} {i : ℕ} {v : Validator}
-    (electra : .pectra ≤ z.fork) (early : z.fork < .izar)
+    (electra : .pectra ≤ z.fork) (early : z.fork < .pq)
     (found : z.state.validators.data[i]? = some v) :
     PinTerms.capAt z i = if hasCompoundingWithdrawalCredential v = true then
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat else preset.MIN_ACTIVATION_BALANCE.toNat := by
   unfold PinTerms.capAt
   rw [found]
-  have after : ¬ Fork.izar ≤ z.fork := Nat.not_le_of_lt early
+  have after : ¬ Fork.pq ≤ z.fork := Nat.not_le_of_lt early
   by_cases compounds : hasCompoundingWithdrawalCredential v = true <;>
     simp [maxEffectiveBalanceAtFork, after, electra, getMaxEffectiveBalance, compounds]
 
@@ -1699,7 +1699,7 @@ theorem capAt_of_found_pre {z : ForkedBeaconState preset} {i : ℕ} {v : Validat
     (before : z.fork < .pectra) (found : z.state.validators.data[i]? = some v) :
     PinTerms.capAt z i = preset.MAX_EFFECTIVE_BALANCE.toNat := by
   have notElectra : ¬ Fork.pectra ≤ z.fork := Nat.not_le_of_lt before
-  have notIzar : ¬ Fork.izar ≤ z.fork := Nat.not_le_of_lt (Nat.lt_trans before (by decide))
+  have notIzar : ¬ Fork.pq ≤ z.fork := Nat.not_le_of_lt (Nat.lt_trans before (by decide))
   simp [PinTerms.capAt, found, maxEffectiveBalanceAtFork, notElectra, notIzar]
 
 /-- The activation balance and the largest balance are whole numbers of increments. -/
@@ -1711,7 +1711,7 @@ theorem cap_values_aligned (aligned : MaxEffectiveBalancesAligned preset) :
 
 /-- Before Izar, a key's cap is a whole number of increments. -/
 theorem capAt_aligned (aligned : MaxEffectiveBalancesAligned preset)
-    {z : ForkedBeaconState preset} (early : z.fork < .izar) (i : ℕ) :
+    {z : ForkedBeaconState preset} (early : z.fork < .pq) (i : ℕ) :
     PinTerms.capAt z i % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0 := by
   unfold PinTerms.capAt
   cases z.state.validators.data[i]? with
@@ -1740,8 +1740,7 @@ private theorem processUpgrades_credentials {forked after : ForkedBeaconState pr
     (fun {pre post} ⟨preElectra, w, read, same⟩ stepOk beforePq => ?_) ⟨electra, v, found, rfl⟩
     computed (PqUncrossed.of_lt_pq early)).2
   refine ⟨Nat.le_trans preElectra (Nat.le_of_lt post.2), ?_⟩
-  -- A fork before PQ is before Izar, since no upgrade ends at the tag `.izar`.
-  have beforeIzar : post.val.fork < .izar :=
+  have beforeIzar : post.val.fork < .pq :=
     Nat.lt_of_not_le fun late => absurd (upgradeNext_pq_of_izar_le stepOk late)
       (Nat.not_le_of_lt beforePq)
   rw [upgradeNext_validators_of_electra preElectra stepOk beforeIzar]
@@ -1952,7 +1951,7 @@ A slot step keeps whether each validator of its first state compounds.
 
 The step starts at or after Electra. -/
 theorem step_flip_not_slot {m n : ForkedBeaconState preset} (step : Step config checks m n)
-    (electra : .pectra ≤ m.fork) (early : n.fork < .izar)
+    (electra : .pectra ≤ m.fork) (early : n.fork < .pq)
     (i : ℕ) (inside : i < m.state.validators.data.size)
     (flat : ¬preset.MIN_ACTIVATION_BALANCE.toNat < PinTerms.capAt m i)
     (large : preset.MIN_ACTIVATION_BALANCE.toNat < PinTerms.capAt n i) :
@@ -1977,7 +1976,7 @@ theorem step_flip_not_slot {m n : ForkedBeaconState preset} (step : Step config 
     simp at flat
     omega
   obtain ⟨w', found', same⟩ := slot_compounding_kept ok electra
-    (Nat.lt_trans early (by decide)) found
+    early found
   have equal := Option.some.inj (found'.symm.trans foundN)
   subst equal
   simp [switched, plain] at same
@@ -2078,7 +2077,7 @@ private theorem gloas_block_flip_balance
     -- The fork is Gloas or later.
     (gloas : .glamsterdam ≤ fork)
     -- The fork is before Izar, where a block still holds exits and a sync aggregate.
-    (early : fork < .izar)
+    (early : fork < .pq)
     -- The replay of the block takes `s` to `t` and records `events`.
     (replayed : gloasBlockBalanceReplay (config := config) (checks := checks) gloas engine s block =
       .ok (t, events))
@@ -2236,7 +2235,7 @@ private theorem step_flip_balance {m n : ForkedBeaconState preset} (step : Step 
     -- The registry positions of `m` fit 64-bit indices, and its fork is Electra or later.
     (indexable : m.state.RegistryIndexable) (electra : .pectra ≤ m.fork)
     -- The step ends before Izar.
-    (early : n.fork < .izar)
+    (early : n.fork < .pq)
     -- The registry and the balances of `m` have one entry for each validator.
     (sizes : BalancesMatch m.state)
     -- At `m`, the cap of the position `i` is at most `MIN_ACTIVATION_BALANCE`.
@@ -2302,7 +2301,7 @@ theorem step_flip_min {m n : ForkedBeaconState preset} (step : Step config check
     -- The registry positions of `m` fit 64-bit indices, and its fork is Electra or later.
     (indexable : m.state.RegistryIndexable) (electra : .pectra ≤ m.fork)
     -- The step ends before Izar.
-    (early : n.fork < .izar)
+    (early : n.fork < .pq)
     -- The registry and the balances of `m` have one entry for each validator.
     (sizes : BalancesMatch m.state)
     -- At `m`, the cap of the position `i` is at most `MIN_ACTIVATION_BALANCE`.
@@ -2328,7 +2327,7 @@ It is a block step, and a block keeps the slot.
 
 The step starts at or after Electra. -/
 theorem step_flip_epoch {m n : ForkedBeaconState preset} (step : Step config checks m n)
-    (electra : .pectra ≤ m.fork) (early : n.fork < .izar)
+    (electra : .pectra ≤ m.fork) (early : n.fork < .pq)
     (i : ℕ) (inside : i < m.state.validators.data.size)
     (flat : ¬preset.MIN_ACTIVATION_BALANCE.toNat < PinTerms.capAt m i)
     (large : preset.MIN_ACTIVATION_BALANCE.toNat < PinTerms.capAt n i) :
@@ -2351,7 +2350,7 @@ theorem Run.flip_split
     -- The run starts at or after Electra.
     (electra : .pectra ≤ x.fork)
     -- The run ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- The state `x` has the properties that each valid block keeps.
     (invariant : Invariant x.state)
     -- The key's position.
@@ -2382,7 +2381,7 @@ theorem Run.flip_split
   have before : ¬preset.MIN_ACTIVATION_BALANCE.toNat < PinTerms.capAt m i := notYet
   have after : preset.MIN_ACTIVATION_BALANCE.toNat < PinTerms.capAt n i := arrived
   have electraM : .pectra ≤ m.fork := Nat.le_trans electra (fork_le_of_chainSteps pre.chainSteps)
-  have nEarly : n.fork < .izar :=
+  have nEarly : n.fork < .pq :=
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps post.chainSteps) early
   exact ⟨m, n, pre, step, post, split.symm, Nat.le_of_not_lt before, after,
     step_flip_min step (Run.invariant invariant pre).registryIndexable electraM nEarly
@@ -2417,7 +2416,7 @@ theorem passRate_le_leakAt
   obtain ⟨T, pulledOk⟩ := h.pulledTotal
   obtain ⟨shared⟩ := h.toFin
   have altair : .altair ≤ fork := h.altair
-  have early : fork < .izar := h.beforeIzar
+  have early : fork < .pq := h.beforeIzar
   have aligned : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ∣
       effectiveAt (⟨fork, m⟩ : ForkedBeaconState preset) v :=
     Nat.dvd_of_mod_eq_zero
@@ -4014,7 +4013,7 @@ A key that has not exited has a withdrawable epoch at or after its exit, which i
 theorem newly_slashed_unwithdrawable {g m n : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (caps : CapOrder preset)
     -- From Izar an entrant with a legacy key exits at the current epoch, with this delay.
-    (delay : .izar ≤ n.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (delay : .pq ≤ n.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (toM : Run config checks g m) (step : Step config checks m n) {i : ℕ} {old new : Validator}
     (foundOld : m.state.validators.data[i]? = some old)
     (foundNew : n.state.validators.data[i]? = some new)
@@ -4085,7 +4084,7 @@ private theorem slashed_deposit_held
       rintro ⟨b, read, marked⟩
       obtain rfl := Option.some.inj (foundU.symm.trans read)
       simp [cleanU] at marked) slashedC
-  have earlyN : n.fork < .izar :=
+  have earlyN : n.fork < .pq :=
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps postR.chainSteps) h.beforeIzar
   have toM := toU.append preR
   obtain ⟨bn, foundN, slashedN⟩ := isN
@@ -4326,10 +4325,10 @@ theorem effectiveAt_le_cap_pre {g0 x : ForkedBeaconState preset} (shared : Run c
   cases found : x.state.validators.data[i]? with
   | none => simp [effectiveAt, found]
   | some v =>
-    have beforeIzar : x.fork < .izar := Nat.lt_trans (Nat.lt_of_not_le before) (by decide)
+    have beforeIzar : x.fork < .pq := Nat.lt_trans (Nat.lt_of_not_le before) (by decide)
     have capped := DirectSafety.Apriori.Internal.effectiveAt_le_withdrawalMax shared genesis caps
       beforeIzar found
-    have notIzar : ¬ Fork.izar ≤ x.fork := Nat.not_le_of_lt beforeIzar
+    have notIzar : ¬ Fork.pq ≤ x.fork := Nat.not_le_of_lt beforeIzar
     simpa [maxEffectiveBalanceAtFork, before, notIzar] using capped
 
 open DirectSafety.Apriori DirectSafety.Apriori.Internal in

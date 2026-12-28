@@ -89,7 +89,7 @@ private theorem xmssSignAtEpoch_signs {α : Type} [SszType α] {state : BeaconSt
     signs⟩
 
 /-- The block signature signs the root of the block at the leaf. -/
-theorem getBlockXmssSignature_signs {state : BeaconState preset fork} {izar : .izar ≤ fork}
+theorem getBlockXmssSignature_signs {state : BeaconState preset fork} {izar : .pq ≤ fork}
     {block : BeaconBlock preset fork}
     (signed : getBlockXmssSignature config state izar block leaves privkey leaf = .ok signature) :
     ∃ root, signingRootAtEpoch config state DOMAIN_BEACON_PROPOSER
@@ -98,7 +98,7 @@ theorem getBlockXmssSignature_signs {state : BeaconState preset fork} {izar : .i
   xmssSignAtEpoch_signs signed
 
 /-- The attestation signature signs the root of the vote at the leaf. -/
-theorem getAttestationXmssSignature_signs {state : BeaconState preset fork} {izar : .izar ≤ fork}
+theorem getAttestationXmssSignature_signs {state : BeaconState preset fork} {izar : .pq ≤ fork}
     {data : AttestationData}
     (signed : getAttestationXmssSignature config state izar data leaves privkey leaf =
       .ok signature) :
@@ -109,7 +109,7 @@ theorem getAttestationXmssSignature_signs {state : BeaconState preset fork} {iza
 
 /-- The signature of a payload vote signs the root of its data at the leaf. -/
 theorem getPayloadAttestationMessageXmssSignature_signs {state : BeaconState preset fork}
-    {izar : .izar ≤ fork} {vote : PayloadAttestationMessage fork}
+    {izar : .pq ≤ fork} {vote : PayloadAttestationMessage fork}
     (signed : getPayloadAttestationMessageXmssSignature config state izar vote leaves privkey
       leaf = .ok signature) :
     ∃ root, signingRootAtEpoch config state DOMAIN_PTC_ATTESTER
@@ -131,7 +131,7 @@ theorem getProposerPreferencesXmssSignature_signs {state : BeaconState preset fo
 /-- The signature of a bid signs its root at the leaf, from a state of any fork. -/
 theorem getExecutionPayloadBidXmssSignature_signs {stateFork : Fork}
     {state : BeaconState preset stateFork} {bid : ExecutionPayloadBid preset fork}
-    {izar : .izar ≤ fork}
+    {izar : .pq ≤ fork}
     (signed : getExecutionPayloadBidXmssSignature config state bid izar leaves privkey leaf =
       .ok signature) :
     ∃ root, executionPayloadBidSigningRoot config state bid = .ok root ∧
@@ -142,7 +142,7 @@ theorem getExecutionPayloadBidXmssSignature_signs {stateFork : Fork}
 
 /-- The signature of a payload envelope signs its root at the leaf. -/
 theorem getExecutionPayloadEnvelopeXmssSignature_signs {state : BeaconState preset fork}
-    {izar : .izar ≤ fork} {envelope : ExecutionPayloadEnvelope preset fork}
+    {izar : .pq ≤ fork} {envelope : ExecutionPayloadEnvelope preset fork}
     (signed : getExecutionPayloadEnvelopeXmssSignature config state izar envelope leaves privkey
       leaf = .ok signature) :
     ∃ root, builderSigningRoot config state envelope = .ok root ∧

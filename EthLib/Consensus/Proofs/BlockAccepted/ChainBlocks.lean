@@ -61,16 +61,16 @@ structure AnchorRoom (builders index ether budget : Nat)
   /-- From Gloas the builders hold at most `ether` Gwei. -/
   ether : ∀ gloas : .glamsterdam ≤ forked.fork, builderBalanceSum forked.state gloas ≤ ether
   /-- From Izar each effective balance is at most the maximum that its validator stores. -/
-  stored : .izar ≤ forked.fork → ∀ v ∈ forked.state.validators.data,
+  stored : .pq ≤ forked.fork → ∀ v ∈ forked.state.validators.data,
     v.effectiveBalance ≤ v.maxEffectiveBalance
 
 /-- A run of slots keeps the effective balances within the stored maxima. -/
 private theorem stored_advanceSlotsAcross :
     ∀ (count : Nat) {forked next : ForkedBeaconState Preset.mainnet}, Shaped forked.state →
-      (.izar ≤ forked.fork → ∀ v ∈ forked.state.validators.data,
+      (.pq ≤ forked.fork → ∀ v ∈ forked.state.validators.data,
         v.effectiveBalance ≤ v.maxEffectiveBalance) →
       advanceSlotsAcross config checks count forked = .ok next →
-      .izar ≤ next.fork → ∀ v ∈ next.state.validators.data,
+      .pq ≤ next.fork → ∀ v ∈ next.state.validators.data,
         v.effectiveBalance ≤ v.maxEffectiveBalance
   | 0, forked, next, _, stored, computed => by
     simp only [advanceSlotsAcross, pure, Except.pure, Except.ok.injEq] at computed

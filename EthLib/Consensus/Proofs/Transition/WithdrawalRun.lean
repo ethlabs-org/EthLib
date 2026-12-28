@@ -715,7 +715,7 @@ theorem getBuildersSweepWithdrawals_address_of_processParentExecutionPayload
     {before parented headed : BeaconState preset fork} {gloas : .glamsterdam ≤ fork}
     {block : BeaconBlock preset fork}
     -- The block is before Izar.
-    (early : fork < .izar)
+    (early : fork < .pq)
     -- Processing the parent payload, with any requests and builder top-ups, succeeds.
     (parentOk : processParentExecutionPayload config checks before gloas block.body = .ok parented)
     -- The header gives the state that the withdrawals read.
@@ -757,7 +757,7 @@ theorem getBuildersSweepWithdrawals_address_of_processBlock
     {engine : ExecutionEngine preset fork} {before after : BeaconState preset fork}
     {block : BeaconBlock preset fork}
     -- The fork is Gloas or later, and before Izar.
-    (gloas : .glamsterdam ≤ fork) (early : fork < .izar)
+    (gloas : .glamsterdam ≤ fork) (early : fork < .pq)
     -- The bid builds on the payload of the parent.
     (full : (block.body.signedExecutionPayloadBid gloas).message.parentBlockHash =
       (before.latestExecutionPayloadBid gloas).blockHash)

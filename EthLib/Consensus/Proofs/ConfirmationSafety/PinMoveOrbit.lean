@@ -163,7 +163,7 @@ private theorem drawn_run (setup : Setup history state) {y : ForkedBeaconState p
         have atM : isActiveAt m.state t v.toNat = true := by
           rw [cachedEq] at active
           exact active
-        rw [activeKept_of_chainSteps_of_pq pre.chainSteps (show Fork.izar ≤ Fork.pq by decide) t
+        rw [activeKept_of_chainSteps_of_pq pre.chainSteps (show Fork.pq ≤ Fork.pq by decide) t
           (by rw [UInt64.le_iff_toNat_le, activityFixedEpoch_toNat]; dsimp only; omega) v.toNat]
           at atM
         exact window_of_active setup above below atM

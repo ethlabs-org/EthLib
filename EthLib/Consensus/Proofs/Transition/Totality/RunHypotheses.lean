@@ -67,14 +67,14 @@ structure EpochDraws (config : Config) (checks : SignatureChecks)
   /-- Before PQ, from Altair, at a sync committee period, every key that the draw reads is valid.
 
   PQ draws no sync committee, and its key fields hold XMSS keys, which no BLS check accepts. -/
-  keys : .altair ≤ fork ∧ fork < .izar →
+  keys : .altair ≤ fork ∧ fork < .pq →
     -- When the next epoch starts a sync committee period, a new committee is drawn.
     (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 →
     ∀ ready, run (action config checks) readyStages state = .ok ready →
       ∀ validator ∈ ready.validators.data,
         ∃ point, Cryptography.Bls.G1.keyValidatePoint validator.pubkey.bytes = .ok point
   /-- Before PQ, from Altair, at a sync committee period, a cap validator is active next epoch. -/
-  sync : .altair ≤ fork ∧ fork < .izar →
+  sync : .altair ≤ fork ∧ fork < .pq →
     (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 →
     -- The state that the draw reads must hold that validator.
     ∀ ready, run (action config checks) readyStages state = .ok ready →
@@ -129,20 +129,9 @@ abbrev UpgradeDrawsIzar (pre : BeaconState preset .hegota) : Prop :=
   PqUpgradeReady pre ∧
     ∀ delay out, computeValidators delay pre = .ok out →
       ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
-        ∀ post : BeaconState preset .izar, post.validators.data = out →
+        ∀ post : BeaconState preset .pq, post.validators.data = out →
           post.randaoMixes.elements = pre.randaoMixes.elements →
           ProposersDrawEnd post (getCurrentEpoch pre + offset.toUInt64)
-
-/-- The draws of the upgrade to PQ, on the Izar state that it reads, stop at a validator at the cap.
-
-The upgrade draws again on the PQ state, which has the validators of the Izar state.
-
-The end of those draws is the premise. -/
-abbrev UpgradeDrawsPq (pre : BeaconState preset .izar) : Prop :=
-  ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
-    ∀ post : BeaconState preset .pq, post.validators.data = pre.validators.data →
-      post.randaoMixes.elements = pre.randaoMixes.elements →
-      ProposersDrawEnd post (getCurrentEpoch pre + offset.toUInt64)
 
 /-- The draws of the upgrade from the fork of a state stop at a validator at the cap.
 
@@ -185,8 +174,6 @@ def UpgradeDraws (forked : ForkedBeaconState preset) : Prop :=
   --
   -- So the end of the draws on the upgraded registry is the premise.
   | ⟨.hegota, pre⟩ => UpgradeDrawsIzar pre
-  -- The upgrade to PQ draws them again on the PQ state, with the same premise.
-  | ⟨.izar, pre⟩ => UpgradeDrawsPq pre
   | _ => True
 
 /-- The states that the upgrades due at a slot pass through, from a given state.
@@ -232,13 +219,13 @@ structure EpochDrawsEnd (config : Config) (checks : SignatureChecks)
   /-- Before PQ, from Altair, at a sync committee period, every key that the draw reads is valid.
 
   PQ draws no sync committee, and its key fields hold XMSS keys, which no BLS check accepts. -/
-  keys : .altair ≤ fork ∧ fork < .izar →
+  keys : .altair ≤ fork ∧ fork < .pq →
     (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 →
     ∀ ready, run (action config checks) readyStages state = .ok ready →
       ∀ validator ∈ ready.validators.data,
         ∃ point, Cryptography.Bls.G1.keyValidatePoint validator.pubkey.bytes = .ok point
   /-- Before PQ, from Altair, at a sync committee period, the draw of the next committee ends. -/
-  sync : .altair ≤ fork ∧ fork < .izar →
+  sync : .altair ≤ fork ∧ fork < .pq →
     (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 →
     ∀ ready, run (action config checks) readyStages state = .ok ready →
       -- No effective balance is above the cap of the draw.
@@ -305,25 +292,11 @@ abbrev UpgradeDrawsEndIzar (pre : BeaconState preset .hegota) : Prop :=
         -- No effective balance is above the cap of the draw.
         --
         -- The registry holds at most `2^40` validators.
-        (∀ validator ∈ out, validator.effectiveBalance.toNat ≤ drawCap preset .izar) →
+        (∀ validator ∈ out, validator.effectiveBalance.toNat ≤ drawCap preset .pq) →
         out.size ≤ 2 ^ 40 →
-        ∀ post : BeaconState preset .izar, post.validators.data = out →
+        ∀ post : BeaconState preset .pq, post.validators.data = out →
           post.randaoMixes.elements = pre.randaoMixes.elements →
           ProposersDrawEnd post (getCurrentEpoch pre + offset.toUInt64)
-
-/-- The draws of the upgrade to PQ, on the Izar state that it reads, end.
-
-The PQ state has the validators of the Izar state. -/
-abbrev UpgradeDrawsEndPq (pre : BeaconState preset .izar) : Prop :=
-  ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
-    -- No effective balance is above the cap of the draw.
-    --
-    -- The registry holds at most `2^40` validators.
-    (∀ validator ∈ pre.validators.data, validator.effectiveBalance.toNat ≤ drawCap preset .pq) →
-    pre.validators.data.size ≤ 2 ^ 40 →
-    ∀ post : BeaconState preset .pq, post.validators.data = pre.validators.data →
-      post.randaoMixes.elements = pre.randaoMixes.elements →
-      ProposersDrawEnd post (getCurrentEpoch pre + offset.toUInt64)
 
 /-- With the BLS checks, each key of the state that the stages before the draws reach is valid. -/
 theorem Run.keysValid_of_readyStages
@@ -339,7 +312,7 @@ theorem Run.keysValid_of_readyStages
     -- A run with the BLS checks leads from `g` to `x`.
     (tail : Run config .bls g x)
     -- The state `x` is before Izar.
-    (early : x.fork < .izar) {cached : BeaconState preset x.fork}
+    (early : x.fork < .pq) {cached : BeaconState preset x.fork}
     -- The roots of the slot of `x` are cached first, which gives `cached`.
     (cachedOk : processSlot x.state = .ok cached) :
     -- Each state that the stages before the draws reach from `cached` has valid keys.
@@ -396,8 +369,6 @@ def UpgradeDrawsEnd (forked : ForkedBeaconState preset) : Prop :=
   --
   -- Given them, the draws on the upgraded registry end.
   | ⟨.hegota, pre⟩ => UpgradeDrawsEndIzar pre
-  -- The upgrade to PQ draws them again on the PQ state.
-  | ⟨.izar, pre⟩ => UpgradeDrawsEndPq pre
   | _ => True
 
 /-- The draws of a run of slots end, at each state they read.
@@ -432,15 +403,15 @@ def DrawsEnd (config : Config) (checks : SignatureChecks) (forked : ForkedBeacon
       ∀ cached, processSlot reached.state = .ok cached → EpochDrawsEnd config checks cached) ∧
     -- The upgrades due at the next slot read the states they pass through.
     --
-    -- The upgrades from Heze and from the tag `.izar` are not among them.
+    -- The upgrades from Heze and from the tag `.pq` are not among them.
     --
     -- A run reads the success of the upgrade from Heze to Izar from `IzarUpgradeInputs`.
     --
-    -- No upgrade is due from the tag `.izar`.
+    -- No upgrade is due from the tag `.pq`.
     ∀ advanced, advanceSlot config checks reached.state = .ok advanced →
       ∀ upgrading, UpgradesPass config checks ⟨reached.fork, advanced⟩ upgrading →
         upgradeDue config upgrading = true → upgrading.fork ≠ .hegota →
-          upgrading.fork ≠ .izar → UpgradeDrawsEnd upgrading
+          upgrading.fork ≠ .pq → UpgradeDrawsEnd upgrading
 
 /-- `DrawsEnd` with the draws of the upgrades to Izar and to PQ as well.
 
@@ -500,9 +471,9 @@ theorem EpochDraws.drawsEnd {state : BeaconState preset fork} (fits : DrawFits p
   keys := draws.keys
   sync during boundary ready ran capped few room :=
     SyncDrawEnds.of_atCap fits capped
-      (AttestingSetsWellFormed.of_lt (Nat.lt_trans during.2 (by decide)) ready).nodup
-      (AttestingSetsWellFormed.of_lt (Nat.lt_trans during.2 (by decide)) ready).inRange
-      (attestingWitness_of_lt (Nat.lt_trans during.2 (by decide)) few
+      (AttestingSetsWellFormed.of_lt during.2 ready).nodup
+      (AttestingSetsWellFormed.of_lt during.2 ready).inRange
+      (attestingWitness_of_lt during.2 few
         (draws.sync during boundary ready ran)) few room
   proposers fulu synced ran capped few := by
     by_cases pq : .pq ≤ fork
@@ -552,7 +523,7 @@ theorem UpgradeDraws.drawsEnd {forked : ForkedBeaconState preset}
     exact fun offset le capped few room =>
       -- Before Izar, a payload timeliness committee has `PTC_SIZE` members.
       PtcDrawsEnd.of_atCap fits capped (draws offset le) few (by
-        have early : ¬ Fork.izar ≤ Fork.fusaka := by decide
+        have early : ¬ Fork.pq ≤ Fork.fusaka := by decide
         simpa [ptcSize, early] using room)
         (AttestingSetsWellFormed.of_lt (by decide) pre).nodup
         (AttestingSetsWellFormed.of_lt (by decide) pre).inRange
@@ -560,7 +531,6 @@ theorem UpgradeDraws.drawsEnd {forked : ForkedBeaconState preset}
   | hegota =>
     exact ⟨draws.1, fun delay out outOk offset le _ _ _ post validators mixes =>
       draws.2 delay out outOk offset le post validators mixes⟩
-  | izar => exact fun offset le _ _ post validators mixes => draws offset le post validators mixes
   | _ => trivial
 
 /-- The draws of a run end when each meets a validator at the cap of its fork.

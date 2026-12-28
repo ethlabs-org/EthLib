@@ -545,7 +545,7 @@ theorem initializeBeaconStateFromEth1_withinBudget
       rw [balances]
       omega
     -- Genesis comes before Izar too, so the cap is not a stored maximum.
-    have notIzar : ¬Fork.izar ≤ fork := fun izar => notElectra (Nat.le_trans (by decide) izar)
+    have notIzar : ¬Fork.pq ≤ fork := fun izar => notElectra (Nat.le_trans (by decide) izar)
     simp only [maxEffectiveBalanceAtFork, notIzar, notElectra, ↓reduceIte]
     exact (bounded i inside _ (Array.getElem?_eq_getElem balanceInside)).1
   · change stakeSum activated + pendingDepositSum activated ≤ budget

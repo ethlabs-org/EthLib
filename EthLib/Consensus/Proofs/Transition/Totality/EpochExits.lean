@@ -1023,16 +1023,16 @@ def bidCap (preset : Preset) : Nat :=
 
 From Izar it also covers the preset ceiling `MAX_EFFECTIVE_BALANCE_IZAR`. -/
 def bidCapAt (preset : Preset) (fork : Base.Fork) : Nat :=
-  if .izar ≤ fork then max (bidCap preset) preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat
+  if .pq ≤ fork then max (bidCap preset) preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat
   else bidCap preset
 
 /-- Before Izar the largest bid is `bidCap`. -/
-theorem bidCapAt_of_lt_izar (early : fork < .izar) : bidCapAt preset fork = bidCap preset := by
-  have notIzar : ¬Fork.izar ≤ fork := Nat.not_le_of_lt early
+theorem bidCapAt_of_lt_izar (early : fork < .pq) : bidCapAt preset fork = bidCap preset := by
+  have notIzar : ¬Fork.pq ≤ fork := Nat.not_le_of_lt early
   simp only [bidCapAt, notIzar, ↓reduceIte]
 
 /-- From Izar the largest bid is the same at every fork. -/
-theorem bidCapAt_of_izar (izar : .izar ≤ fork) :
+theorem bidCapAt_of_izar (izar : .pq ≤ fork) :
     bidCapAt preset fork = max (bidCap preset) preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
   simp only [bidCapAt, izar, ↓reduceIte]
 
@@ -1045,9 +1045,9 @@ private theorem getMaxEffectiveBalance_le_bidCap (validator : Validator) :
 
 From Izar the cap is the stored maximum, which an arbitrary record does not bound. -/
 theorem withdrawalMaxEffectiveBalance_le_bidCapAt (electra : .pectra ≤ fork)
-    (early : fork < .izar) (validator : Validator) :
+    (early : fork < .pq) (validator : Validator) :
     (maxEffectiveBalanceAtFork preset fork validator).toNat ≤ bidCapAt preset fork := by
-  have notIzar : ¬Fork.izar ≤ fork := Nat.not_le_of_lt early
+  have notIzar : ¬Fork.pq ≤ fork := Nat.not_le_of_lt early
   rw [bidCapAt_of_lt_izar early]
   simp only [maxEffectiveBalanceAtFork, electra, notIzar, ↓reduceIte]
   exact getMaxEffectiveBalance_le_bidCap validator
@@ -1056,7 +1056,7 @@ theorem withdrawalMaxEffectiveBalance_le_bidCapAt (electra : .pectra ≤ fork)
 theorem bidCapAt_le_largest (fork : Base.Fork) :
     bidCapAt preset fork ≤ bidCapAt preset .pq := by
   rw [bidCapAt_of_izar (fork := .pq) (by decide)]
-  by_cases izar : .izar ≤ fork
+  by_cases izar : .pq ≤ fork
   · rw [bidCapAt_of_izar izar]
   · rw [bidCapAt_of_lt_izar (Nat.lt_of_not_le izar)]
     exact Nat.le_max_left _ _
@@ -1066,7 +1066,7 @@ theorem bidCapAt_le_largest (fork : Base.Fork) :
 From Electra it is at most the largest bid of its fork. -/
 theorem capBoundAt_le_bidCapAt (electra : .pectra ≤ fork) (v : Validator) :
     (capBoundAt preset fork v).toNat ≤ bidCapAt preset fork := by
-  by_cases izar : .izar ≤ fork
+  by_cases izar : .pq ≤ fork
   · rw [capBoundAt_of_izar izar, bidCapAt_of_izar izar]
     exact Nat.le_max_right _ _
   · have early := Nat.lt_of_not_le izar

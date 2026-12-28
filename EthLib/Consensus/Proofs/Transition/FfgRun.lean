@@ -69,7 +69,7 @@ theorem Run.slackFinalized [Preorder β] (run : Run config checks g last)
     -- The state `g` is a genesis state, built from deposits at Phase 0.
     (genesis : Genesis config checks g)
     -- The run ends before Izar, whose upgrade lowers exits: the last state gives each active set.
-    (before : last.fork < .izar)
+    (before : last.fork < .pq)
     -- An epoch must have at least one slot.
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     -- The buffer of roots must cover three epochs.
@@ -110,7 +110,7 @@ theorem Run.slackFinalized [Preorder β] (run : Run config checks g last)
     have here := subset step (.last pre step)
     obtain ⟨_, post, _⟩ := run.contains_split step here
     have original := SlackStepHypotheses.of_activeSetAt
-      (Nat.lt_trans before (by decide)) (.inr (.inl before)) pre.chainSteps step.chainStep
+      before (.inr (.inl before)) pre.chainSteps step.chainStep
       post.chainSteps (meets step here)
     apply (ih fun _ h => subset _ (.earlier h step)).of_chainStep positive window apart
       _ step.chainStep

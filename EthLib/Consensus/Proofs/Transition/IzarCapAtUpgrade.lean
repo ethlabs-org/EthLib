@@ -208,7 +208,8 @@ theorem initiateLegacyValidatorExits_keeps {isLegacy : Validator → Validator �
 
 It keeps the effective balance or sets one at most the stored maximum. -/
 theorem processEffectiveBalanceUpdates_keeps {fork : Fork} {s t : BeaconState preset fork}
-    (izar : .izar ≤ fork) (property : Validator → Prop)
+    -- The Izar rules apply at this fork.
+    (izar : .pq ≤ fork) (property : Validator → Prop)
     (keeps : ∀ (v : Validator) (r : Gwei),
       (r = v.effectiveBalance ∨ r ≤ v.maxEffectiveBalance) →
       property v → property { v with effectiveBalance := r })

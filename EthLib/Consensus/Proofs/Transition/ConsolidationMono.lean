@@ -1139,7 +1139,7 @@ private theorem capped_of_effectiveKept {s t : BeaconState preset fork}
     (step : Internal.CapStep config s t) (kept : EffectiveKept s t)
     (size : t.validators.data.size = s.validators.data.size) (capped : EffectiveBalancesCapped s) :
     EffectiveBalancesCapped t := by
-  by_cases izar : .izar ≤ fork
+  by_cases izar : .pq ≤ fork
   · intro validator member
     obtain ⟨i, inside, rfl⟩ := Array.getElem_of_mem member
     have insideS : i < s.validators.data.size := size ▸ inside
@@ -1340,7 +1340,7 @@ theorem consolidationCharged_processBlock_capped (pq : .pq ≤ fork) (caps : Cap
       s parented := by
     rcases processParentExecutionPayload_eq_or_applied paidOk with rfl | applied
     · exact (ConsolidationCharged.refl _ _).mono (Nat.le_refl _) (Nat.zero_le _)
-    · have izar : .izar ≤ fork := Nat.le_trans (by decide) pq
+    · have izar : .pq ≤ fork := Nat.le_trans (by decide) pq
       have same : requestChargeCapped preset fork = requestChargeCapped preset .pq := by
         unfold requestChargeCapped
         rw [bidCapAt_of_izar izar, bidCapAt_of_izar (fork := .pq) (by decide)]

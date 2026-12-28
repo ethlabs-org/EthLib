@@ -75,7 +75,7 @@ It compares against `MAX_EFFECTIVE_BALANCE_ELECTRA` before Izar.
 
 From Izar it compares against `MAX_EFFECTIVE_BALANCE_IZAR`. -/
 theorem proposerDrawAccepts_of_pectra {fork' : Base.Fork} (electra : .pectra ≤ fork)
-    (electra' : .pectra ≤ fork') (izar : .izar ≤ fork' ↔ .izar ≤ fork)
+    (electra' : .pectra ≤ fork') (izar : .pq ≤ fork' ↔ .pq ≤ fork)
     (seed : Bytes32) (i : Nat) (balance : Gwei) :
     proposerDrawAccepts preset fork seed i balance
       = proposerDrawAccepts preset fork' seed i balance := by

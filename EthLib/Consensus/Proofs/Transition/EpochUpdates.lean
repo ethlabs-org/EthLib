@@ -402,14 +402,14 @@ theorem effectiveBalancesAligned_setValidator {index : ValidatorIndex} {validato
 
 /-- From Izar the next update can read a stored maximum, so keep its alignment too. -/
 def RegistryAligned (state : BeaconState preset fork) : Prop :=
-  EffectiveBalancesAligned state ∧ (.izar ≤ fork → StoredCapsAligned state)
+  EffectiveBalancesAligned state ∧ (.pq ≤ fork → StoredCapsAligned state)
 
 /-- A validator write preserves alignment if both values it writes are aligned. -/
 theorem RegistryAligned.setValidatorAt {index : Nat} {validator : Validator}
     (holds : RegistryAligned state)
     (set : state.setValidatorAt index validator = .ok after)
     (effective : validator.effectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0)
-    (stored : .izar ≤ fork →
+    (stored : .pq ≤ fork →
       validator.maxEffectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0) :
     RegistryAligned after := by
   refine ⟨effectiveBalancesAligned_setValidatorAt holds.1 effective set, ?_⟩
@@ -2235,7 +2235,7 @@ theorem processInactivityUpdates_frame {config : Config} {altair : .altair ≤ f
 
 /-- From Altair and before Izar, the update of the sync committees changes only the two committees.
 -/
-theorem processSyncCommitteeUpdates_frame {during : .altair ≤ fork ∧ fork < .izar}
+theorem processSyncCommitteeUpdates_frame {during : .altair ≤ fork ∧ fork < .pq}
     (computed : processSyncCommitteeUpdates state during = .ok after) :
     after = { state with
       currentSyncCommittee := after.currentSyncCommittee

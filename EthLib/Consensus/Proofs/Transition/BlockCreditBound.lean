@@ -77,7 +77,7 @@ theorem processBlock_balance_rise_le {fork : Fork} (pq : .pq ≤ fork)
     have up := ledger.up block.proposerIndex
     have syncZero : sync block.proposerIndex = 0 := by
       have bound := (syncs altair).1 block.proposerIndex
-      have none : ¬ fork < .izar := Nat.not_lt_of_le (Nat.le_trans (by decide) pq)
+      have none : ¬ fork < .pq := Nat.not_lt_of_le (Nat.le_trans (by decide) pq)
       simp only [syncSeats, none, ↓reduceDIte, Nat.zero_mul] at bound
       omega
     have depositZero : deposit block.proposerIndex = 0 := by

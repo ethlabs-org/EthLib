@@ -128,7 +128,7 @@ theorem slot_max_eq (pq : .pq ≤ fork) (ok : advanceSlot config checks s = .ok 
   obtain ⟨_, rfl⟩ := processSlot_ok cache
   rcases processEpochIfLastSlot_cases epoch with ⟨-, processed⟩ | ⟨-, rfl⟩
   · obtain ⟨w, read, same⟩ := StoredKept.epoch pq processed i v found
-    have izar : .izar ≤ fork := Nat.le_trans (by decide) pq
+    have izar : .pq ≤ fork := Nat.le_trans (by decide) pq
     exact ⟨w, read, by simp [maxEffectiveBalanceAtFork, izar, same]⟩
   · exact ⟨v, found, rfl⟩
 

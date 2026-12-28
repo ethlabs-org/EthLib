@@ -16,7 +16,7 @@ variable {preset : Preset} {fork : Base.Fork}
 
 From Izar it is `MAX_EFFECTIVE_BALANCE_IZAR`, and from Electra before Izar the compounding cap. -/
 def drawCap (preset : Preset) (fork : Base.Fork) : Nat :=
-  if .izar ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat
+  if .pq ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat
   else if .pectra ≤ fork then preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
   else preset.MAX_EFFECTIVE_BALANCE.toNat
 
@@ -34,20 +34,20 @@ structure DrawFits (preset : Preset) (fork : Base.Fork) : Prop where
 
 /-- From Electra, the draw's cap is the one `drawAccepts_eq_of_pectra` reads at the fork. -/
 theorem drawCap_of_pectra (electra : .pectra ≤ fork) :
-    drawCap preset fork = (if .izar ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
+    drawCap preset fork = (if .pq ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
       else preset.MAX_EFFECTIVE_BALANCE_ELECTRA).toNat := by
   unfold drawCap
   split <;> simp_all
 
 /-- From Izar, the draw's cap is `MAX_EFFECTIVE_BALANCE_IZAR`. -/
-theorem drawCap_of_izar (izar : .izar ≤ fork) :
+theorem drawCap_of_izar (izar : .pq ≤ fork) :
     drawCap preset fork = preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
   simp only [drawCap, izar, ↓reduceIte]
 
 /-- From Electra and before Izar, the draw's cap is `MAX_EFFECTIVE_BALANCE_ELECTRA`. -/
-theorem drawCap_of_pectra_of_lt_izar (electra : .pectra ≤ fork) (early : fork < .izar) :
+theorem drawCap_of_pectra_of_lt_izar (electra : .pectra ≤ fork) (early : fork < .pq) :
     drawCap preset fork = preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
-  have before : ¬ .izar ≤ fork := Nat.not_le_of_lt early
+  have before : ¬ .pq ≤ fork := Nat.not_le_of_lt early
   simp only [drawCap, before, electra, ↓reduceIte]
 
 /-- A draw of a balance at most the cap succeeds, and accepts a balance at the cap. -/
@@ -67,7 +67,7 @@ theorem drawAccepts_ok_of_le (fits : DrawFits preset fork) (random : Bytes32) (i
     have low := (random[i % 16 * 2]'(by omega)).toNat_lt
     have high := random[i % 16 * 2 + 1].toNat_lt
     exact decide_eq_true (Nat.mul_le_mul_left _ (by omega))
-  · have before : ¬ .izar ≤ fork := fun izar => electra (Nat.le_trans (by decide) izar)
+  · have before : ¬ .pq ≤ fork := fun izar => electra (Nat.le_trans (by decide) izar)
     rw [ite_eq_right electra] at fits
     simp only [drawCap, before, electra, ↓reduceIte] at fits capped ⊢
     refine ⟨_, drawAccepts_eq_of_before_pectra preset fork electra random i e fits capped, ?_⟩
@@ -79,12 +79,12 @@ theorem drawAccepts_ok_of_le (fits : DrawFits preset fork) (random : Bytes32) (i
 /-- Both sides of the Izar boundary: Heze's draw cap is `2,048` ETH on mainnet, Izar's `8,192`. -/
 theorem drawCap_mainnet_hegota_izar :
     drawCap Preset.mainnet .hegota = 2048 * 10 ^ 9 ∧
-      drawCap Preset.mainnet .izar = 8192 * 10 ^ 9 ∧
-      DrawFits Preset.mainnet .hegota ∧ DrawFits Preset.mainnet .izar := by
+      drawCap Preset.mainnet .pq = 8192 * 10 ^ 9 ∧
+      DrawFits Preset.mainnet .hegota ∧ DrawFits Preset.mainnet .pq := by
   have heze : drawCap Preset.mainnet .hegota = 2048 * 10 ^ 9 := by
     rw [drawCap_of_pectra_of_lt_izar (by decide) (by decide)]
     decide
-  have izar : drawCap Preset.mainnet .izar = 8192 * 10 ^ 9 := by
+  have izar : drawCap Preset.mainnet .pq = 8192 * 10 ^ 9 := by
     rw [drawCap_of_izar (by decide)]
     decide
   refine ⟨heze, izar, ?_, ?_⟩

@@ -45,7 +45,7 @@ structure PendingRoom (builders index budget : Nat) (forked : ForkedBeaconState 
   /-- The budget bounds the weight that each pending payment can reach. -/
   weights : WeightsWithin budget forked
   /-- Before Izar the members of the payload timeliness committees are in the registry. -/
-  committees : forked.fork < .izar → PtcMembersInside forked.state
+  committees : forked.fork < .pq → PtcMembersInside forked.state
   /-- Before Izar the keys of the sync committees are in the registry. -/
   keys : SyncKeysInside forked.state
   /-- Before Heze the votes on the deposit contract are at most one for each slot of the period. -/

@@ -31,7 +31,7 @@ At or after the upgrade it holds on any state that a run reaches from a state be
 
 `Run.attestingSetsWellFormed` carries it along the run (`of_run_of_lt`).
 
-It carries it through `upgradeToPq_attestingSetsWellFormed` at the boundary.
+It carries it through `upgradeToIzar1880_attestingSetsWellFormed` at the boundary.
 -/
 
 @[expose] public section

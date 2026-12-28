@@ -40,9 +40,7 @@ The domain is the attester domain at the target epoch of the data.
 
 Before Izar it is one BLS signature by the key `key`.
 
-At Izar there is no signature, so it holds at once.
-
-From PQ it is a list of one XMSS signature and nothing else.
+From Izar it is a list of one XMSS signature and nothing else.
 
 Its key is the one that the state registers for `index`. -/
 def SignsAttestationAt (config : Config) (checks : SignatureChecks)
@@ -55,10 +53,9 @@ def SignsAttestationAt (config : Config) (checks : SignatureChecks)
         ∃ xmss : XMSSSignature, (signature.xmss pq).data = #[xmss] ∧
           checks.xmssVerify (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq) index)
             (pqSigningMessage root) xmss = true
-      else if izar : .izar ≤ fork then True
       else
         checks.fastAggregateVerify #[key] (bytesOfVector root)
-          (signature.bls (Nat.lt_of_not_le izar)) = true
+          (signature.bls (Nat.lt_of_not_le pq)) = true
 
 /-- The set of one index is that index alone. -/
 private theorem sortedSet_singleton (index : ValidatorIndex) : sortedSet [index] = [index] := by
@@ -102,19 +99,11 @@ private theorem isValidIndexedAttestation_single {config : Config} {checks : Sig
     induction List.finRange attestation.attestingIndices.data.size with
     | nil => simp [pure, Except.pure]
     | cons _ _ ih => exact List.allM_cons.trans ih
-  by_cases izar : .izar ≤ fork
-  · -- At Izar: the one index names a validator, and no signature is read.
-    have inside : index.toNat < state.validators.data.size := by
-      unfold getValidator at found
-      cases h : state.validators.data[index.toNat]? with
-      | none => simp [h] at found
-      | some _ => exact (Array.getElem?_eq_some_iff.mp h).1
-    simp [pq, izar, inside, pure, Except.pure]
-  · -- Before Izar: the key of the one index, the domain and the signing root read as needed.
-    simp only [pq, izar, ↓reduceDIte] at verifies
-    simp [pq, izar, Array.mapM_eq_mapM_toList, found, domained, rooted, verifies, liftAccessor,
-      liftSsz, Except.mapError, bind, Except.bind, pure, Except.pure, List.mapM_cons, Functor.map,
-      Except.map]
+  -- Before Izar: the key of the one index, the domain and the signing root read as needed.
+  simp only [pq, ↓reduceDIte] at verifies
+  simp [pq, Array.mapM_eq_mapM_toList, found, domained, rooted, verifies, liftAccessor,
+    liftSsz, Except.mapError, bind, Except.bind, pure, Except.pure, List.mapM_cons, Functor.map,
+    Except.map]
 
 /-- An attester slashing of one validator by its two signatures does what slashing it does. -/
 theorem processAttesterSlashing_eq_slashValidator_of_single {config : Config}
@@ -508,7 +497,7 @@ theorem processAttesterSlashing_replay_noneSlashed {config : Config} {checks : S
         isValidIndexedAttestation config checks after indexed = .ok true := by
     intro indexed valid
     refine isValidIndexedAttestation_of_signerKeys valid (fun index _ validator found => ?_)
-      (fun _ => by rw [frame.forkVersions]) (fun _ => frame.genesisValidatorsRoot)
+      (by rw [frame.forkVersions]) frame.genesisValidatorsRoot
     obtain ⟨current, inside, same⟩ := validators_getElem?_of_validatorKeyFields_prefix
       frame.keyFieldsPrefix (getValidator_eq_ok_iff.mp found)
     refine ⟨current, getValidator_eq_ok_iff.mpr inside, ?_⟩

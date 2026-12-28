@@ -137,7 +137,7 @@ private theorem BuilderCanPay.processBuilderDepositRequest
   unfold applyBuilderDepositRequest at computed
   dsimp only at computed
   split at computed
-  · by_cases izar : .izar ≤ fork
+  · by_cases izar : .pq ≤ fork
     rotate_left
     · -- Before Izar the key registers a builder, or nothing changes.
       simp only [izar, ↓reduceIte] at computed
@@ -190,7 +190,7 @@ private theorem BuilderCanPay.processBuilderDepositRequest
 /-- The key under which a builder deposit looks up its builder. -/
 def builderDepositKey (fork : Base.Fork) (request : BuilderDepositRequest) :
     Cryptography.Bls.BLSPubkey :=
-  if .izar ≤ fork then
+  if .pq ≤ fork then
     requestPubkey (computeValidatorDepositPubkey request.pubkey.bytes request.withdrawalCredentials)
   else request.pubkey
 
@@ -200,7 +200,7 @@ From Izar, a deposit with a legacy key must also name the address of the builder
 def builderTopUp (fork : Base.Fork) (builder : Builder) (request : BuilderDepositRequest) : Nat :=
   if isBuilderWithdrawalCredential request.withdrawalCredentials = true ∧
       builderDepositKey fork request = builder.pubkey ∧
-      (.izar ≤ fork → isLegacyPubkey request.pubkey.bytes = true →
+      (.pq ≤ fork → isLegacyPubkey request.pubkey.bytes = true →
         builder.executionAddress = credentialAddress request.withdrawalCredentials)
   then request.amount.toNat else 0
 
@@ -291,7 +291,7 @@ private theorem BuilderCanPay.processBuilderDepositRequest_topUp
       have held := absent _ (Array.mem_of_getElem? found)
       simp [same] at held
     refine ⟨untouched (by simp [builderTopUp, other]), ?_⟩
-    by_cases izar : .izar ≤ fork
+    by_cases izar : .pq ≤ fork
     rotate_left
     · simp only [izar, ↓reduceIte] at computed
       obtain ⟨verdict, -, computed⟩ := bind_ok_iff.mp computed
@@ -674,10 +674,10 @@ structure ValidBid (config : Config) (checks : SignatureChecks) (state : BeaconS
           builder.balance.toNat + parentPayloadTopUps state gloas body
             (body.signedExecutionPayloadBid gloas).message.builderIndex builder ∧
       -- The signature is a BLS one before Izar, and a leanXMSS one from Izar.
-      (∀ before : fork < .izar, BlsSigned config checks state builder.pubkey DOMAIN_BEACON_BUILDER
+      (∀ before : fork < .pq, BlsSigned config checks state builder.pubkey DOMAIN_BEACON_BUILDER
         none (body.signedExecutionPayloadBid gloas).message
         ((body.signedExecutionPayloadBid gloas).signature before)) ∧
-      ∀ izar : .izar ≤ fork, XmssSigned config checks state builder.xmssPubkey
+      ∀ izar : .pq ≤ fork, XmssSigned config checks state builder.xmssPubkey
         DOMAIN_BEACON_BUILDER none (body.signedExecutionPayloadBid gloas).message
         ((body.signedExecutionPayloadBid gloas).xmssSignature izar)
 
@@ -774,7 +774,7 @@ theorem processExecutionPayloadBid_exists_ok {state parented headed withdrawn :
             balance.toNat)⟩
     have verifies : verifyExecutionPayloadBidSignature config checks withdrawn gloas
         (block.body.signedExecutionPayloadBid gloas) = .ok true := by
-      by_cases izar : .izar ≤ fork
+      by_cases izar : .pq ≤ fork
       · obtain ⟨domain, root, domainOk, rootOk, verified⟩ := (xmssSigned izar).of_kept slot
           frame.forkVersions frame.genesisValidatorsRoot
         simp only [verifyExecutionPayloadBidSignature, builderSigningRoot, domainOk, rootOk, izar,

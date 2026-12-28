@@ -196,7 +196,8 @@ From there an update admits only a validator with no exit, at its input (`coreLe
 The state after that update has the input's registry. -/
 theorem Run.heldCores_unexited_at {g : ForkedBeaconState preset} {fork : Fork}
     {x : BeaconState preset fork} (genesis : Genesis config checks g) (caps : CapOrder preset)
-    (raised : .izar ≤ fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
 
     (window : RingWindow preset) (pq : .pq ≤ fork)
@@ -423,7 +424,8 @@ The queues add one maximal balance each, and what they carried in from before PQ
 Each position's effective balance at `x` exceeds its booking by at most `r` (task 459's rise). -/
 theorem Run.windowQueuedCoreExitStake_le {g : ForkedBeaconState preset} {fork : Fork}
     {x : BeaconState preset fork} (genesis : Genesis config checks g) (caps : CapOrder preset)
-    (raised : .izar ≤ fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
 
     (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) (pq : .pq ≤ fork)
@@ -568,7 +570,8 @@ theorem Run.windowQueuedCoreExitStake_le {g : ForkedBeaconState preset} {fork : 
 Each step from PQ reads churns of at most `exitCapAt A` and `consolidationCapAt A`. -/
 theorem Run.windowQueuedCoreExitStake_le_ceiling {g : ForkedBeaconState preset} {fork : Fork}
     {x : BeaconState preset fork} (genesis : Genesis config checks g) (caps : CapOrder preset)
-    (raised : .izar ≤ fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
 
     (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
@@ -604,7 +607,8 @@ theorem Run.windowQueuedCoreExitStake_le_ceiling {g : ForkedBeaconState preset} 
 Every state from PQ reads at most `pinCoreTotal` (`pinCoreTotal_bounds`). -/
 theorem Run.windowQueuedCoreExitStake_le_pin {g : ForkedBeaconState preset} {fork : Fork}
     {x : BeaconState preset fork} (genesis : Genesis config checks g) (caps : CapOrder preset)
-    (raised : .izar ≤ fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
 
     (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
@@ -647,7 +651,8 @@ def queueBoundAt (x : ForkedBeaconState preset) (A : Gwei) (X R : Nat) : Nat :=
 The rise `r` of all of `x`'s current and next core positions sums to at most `R`. -/
 theorem Run.windowQueuedCoreExitStake_le_queueBoundAt {g x : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (window : RingWindow preset)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) (order : ExitChurnOrder config)

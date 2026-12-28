@@ -236,7 +236,7 @@ def decodeGossipInput {preset : Preset} {fork : Fork} (topic : String) (input : 
   | "beacon_block" => return .beaconBlock (← decodeInput (SignedBeaconBlock preset fork) input.data)
   | "beacon_attestation" =>
     -- From Izar a subnet vote carries one XMSS signature.
-    if izar : .izar ≤ fork then
+    if izar : .pq ≤ fork then
       return .singleAttestationPq izar (← decodeInput SingleAttestationPq input.data) input.subnetId
     else if electra : .pectra ≤ fork then
       return .singleAttestation electra (← decodeInput SingleAttestation input.data) input.subnetId

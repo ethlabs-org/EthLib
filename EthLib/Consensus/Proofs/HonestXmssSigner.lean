@@ -104,7 +104,7 @@ The slot of the block must be in the epoch of the state. Any leaf of the key ver
 theorem honestXmssBlockSignature_of_getBlockXmssSignature {config : Config}
     {state : BeaconState preset fork} {block : BeaconBlock preset fork} {leaves : KeyLeaves}
     -- The fork is Izar or later.
-    {privkey : Bytes32} {leafIndex : UInt64} {signature : XMSSSignature} (pq : .izar ≤ fork)
+    {privkey : Bytes32} {leafIndex : UInt64} {signature : XMSSSignature} (pq : .pq ≤ fork)
     -- The state registers the encoding of the signer's public key for the proposer.
     (registered : bytesOfVector (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq)
       block.proposerIndex) = encodePublicKey (publicKey privkey leaves))
@@ -132,7 +132,7 @@ theorem getAttestationXmssSignature_verifies {config : Config}
     {signer state : BeaconState preset fork}
     {data : AttestationData} {attesterIndex : ValidatorIndex} {leaves : KeyLeaves}
     -- The fork is Izar or later.
-    {privkey : Bytes32} {leafIndex : UInt64} {signature : XMSSSignature} (izar : .izar ≤ fork)
+    {privkey : Bytes32} {leafIndex : UInt64} {signature : XMSSSignature} (izar : .pq ≤ fork)
     -- The two states read the same fork version at the target epoch.
     --
     -- Take `ChainStep` runs from one Phase 0 genesis that `initializeBeaconStateFromEth1` builds.
@@ -168,7 +168,7 @@ theorem isValidForkSignatureAtSlot_getPayloadAttestationMessageXmssSignature {co
     {signer state : BeaconState preset fork} {message : PayloadAttestationMessage fork}
     {leaves : KeyLeaves} {privkey : Bytes32} {leafIndex : UInt64}
     -- The check reads no BLS key, so `pubkey` is any key, and the fork is Izar or later.
-    {pubkey : Cryptography.Bls.BLSPubkey} (izar : .izar ≤ fork)
+    {pubkey : Cryptography.Bls.BLSPubkey} (izar : .pq ≤ fork)
     -- The two states read the same fork version at the epoch of the vote.
     --
     -- Take `ChainStep` runs from one Phase 0 genesis that `initializeBeaconStateFromEth1` builds.
@@ -202,7 +202,7 @@ theorem validatePtcMessage_getPayloadAttestationMessageXmssSignature
     {config : Config} {store : Store preset fork} {state : BeaconState preset fork}
     {message : PayloadAttestationMessage fork} {leaves : KeyLeaves} {privkey : Bytes32}
     -- The fork is Izar or later, where a leanXMSS key signs.
-    {leafIndex : UInt64} (izar : .izar ≤ fork)
+    {leafIndex : UInt64} (izar : .pq ≤ fork)
     -- The message carries the signature that the validator makes under the state of the check.
     (signed : getPayloadAttestationMessageXmssSignature config state izar message leaves
       privkey leafIndex = .ok (message.xmssSignature izar))
@@ -229,7 +229,7 @@ theorem onPayloadAttestationMessage_getPayloadAttestationMessageXmssSignature
     {config : Config} {store : Store preset fork} {state : BeaconState preset fork}
     {message : PayloadAttestationMessage fork} {leaves : KeyLeaves} {privkey : Bytes32}
     -- The fork is Izar or later, where a leanXMSS key signs.
-    {leafIndex : UInt64} (izar : .izar ≤ fork)
+    {leafIndex : UInt64} (izar : .pq ≤ fork)
     -- The message names a known block, whose state is `state`.
     (known : store.blockStates[message.data.beaconBlockRoot]? = some state)
     -- The message is for the slot of that block.
@@ -280,7 +280,7 @@ theorem isValidProposerPreferencesSignature_of_xmssSign {config : Config}
     {state : BeaconState preset fork} {signed : SignedProposerPreferences fork}
     {validator : Validator} {leaves : KeyLeaves} {privkey : Bytes32} {leafIndex : UInt64}
     -- The fork is Izar or later.
-    (izar : .izar ≤ fork)
+    (izar : .pq ≤ fork)
     -- The two states have the same genesis validators root.
     --
     -- `genesisValidatorsRoot_chainSteps`, on a run from one genesis to each state, gives this.
@@ -313,7 +313,7 @@ theorem getSignedProposerPreferencesXmss_ok {config : Config}
     {proposalSlot : Slot} {validatorIndex : ValidatorIndex} {feeRecipient : ExecutionAddress}
     {targetGasLimit : UInt64} {leaves : KeyLeaves} {privkey : Bytes32} {leafIndex : UInt64}
     -- The fork is Izar or later, where a leanXMSS key signs.
-    {signed : SignedProposerPreferences fork} (izar : .izar ≤ fork)
+    {signed : SignedProposerPreferences fork} (izar : .pq ≤ fork)
     -- The validator makes and signs the preferences from the state of the signer.
     (made : getSignedProposerPreferencesXmss config store signer izar headRoot proposalSlot
       validatorIndex feeRecipient targetGasLimit leaves privkey leafIndex = .ok signed)
@@ -351,7 +351,7 @@ theorem verifyExecutionPayloadBidSignature_of_xmssSign {config : Config}
     {state : BeaconState preset fork} {signed : SignedExecutionPayloadBid preset fork}
     {key : XMSSPubkey} {leaves : KeyLeaves} {privkey : Bytes32} {leafIndex : UInt64}
     -- The fork of the bid is Izar or later.
-    (izar : .izar ≤ fork)
+    (izar : .pq ≤ fork)
     -- The checking state registers `key` for the builder of the bid.
     (found : getBuilderXmssPubkey state (Nat.le_trans (by decide) izar)
       signed.message.builderIndex = .ok key)
@@ -389,7 +389,7 @@ theorem verifyExecutionPayloadEnvelopeSignature_of_xmssSign {config : Config}
     {state : BeaconState preset fork} {signed : SignedExecutionPayloadEnvelope preset fork}
     {key : XMSSPubkey} {leaves : KeyLeaves} {privkey : Bytes32} {leafIndex : UInt64}
     -- The fork of the envelope is Izar or later.
-    (izar : .izar ≤ fork)
+    (izar : .pq ≤ fork)
     -- The state registers `key` for the signer: the proposer for a self-build, else the builder.
     (found :
       -- For a self-build, that is the proposer of the latest block.

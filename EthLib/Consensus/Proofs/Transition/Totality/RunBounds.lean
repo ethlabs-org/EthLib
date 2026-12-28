@@ -170,7 +170,7 @@ structure RunBounded (config : Config) (start : RunStart) (budget elapsed : Nat)
   builderWithdrawals : ∀ gloas : .glamsterdam ≤ fork,
     (state.builderPendingWithdrawals gloas).data.size ≤ start.builderWithdrawals.toNat +
       elapsed * preset.SLOTS_PER_EPOCH.toNat + (state.latestBlockHeader.slot.toNat + 1) +
-        if .izar ≤ fork then 2 * preset.SLOTS_PER_EPOCH.toNat else 0
+        if .pq ≤ fork then 2 * preset.SLOTS_PER_EPOCH.toNat else 0
   /-- From Gloas, the builders are at most their start, the load and the blocks' deposit requests.
 
   The upgrade to Gloas makes builders from pending deposits, which the load counts. -/
@@ -513,7 +513,7 @@ private theorem listsKept_processAttestation {config : Config} {checks : Signatu
   exact (participation _ _).trans ((listsKept_increaseBalance raisedOk).trans .of_eq)
 
 private theorem listsKept_processSyncAggregate {config : Config} {checks : SignatureChecks}
-    {during : .altair ≤ fork ∧ fork < .izar} {aggregate : SyncAggregate preset}
+    {during : .altair ≤ fork ∧ fork < .pq} {aggregate : SyncAggregate preset}
     (computed : processSyncAggregate config checks state during aggregate = .ok after) :
     ListsKept state after := by
   obtain ⟨run, rfl⟩ := processSyncAggregate_ok computed
@@ -970,7 +970,7 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
     -- The bound is the largest PQ effective balance.
     (caps : CapOrder preset) (capped : EffectiveBalancesCapped state)
     -- From Izar each stored maximum is within Izar's largest effective balance.
-    (storedBound : .izar ≤ fork → ∀ v ∈ state.validators.data,
+    (storedBound : .pq ≤ fork → ∀ v ∈ state.validators.data,
       v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- The epoch step succeeds with a state `after`.
     (computed : processEpoch config checks state = .ok after) :

@@ -203,8 +203,8 @@ theorem BeaconBlockBody.sized_of_lt [LawfulSszType (BeaconBlockBody preset fork)
   have gloas : ¬Fork.glamsterdam ≤ fork := not_switch_of_lt before
   have heze : ¬Fork.hegota ≤ fork := fun later => gloas (Nat.le_trans (by decide) later)
   have beforeHeze : fork < .hegota := Nat.lt_of_not_le heze
-  have beforePq : fork < .izar := Nat.lt_trans before (by decide)
-  have noPq : ¬Fork.izar ≤ fork := Nat.not_le_of_lt beforePq
+  have beforePq : fork < .pq := Nat.lt_trans before (by decide)
+  have noPq : ¬Fork.pq ≤ fork := Nat.not_le_of_lt beforePq
   have product : ∀ x y : UInt64, x.toNat * y.toNat < 2 ^ 256 := fun x y =>
     Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_lt_of_lt (UInt64.toNat_lt x) (UInt64.toNat_lt y))
       (by decide)
@@ -312,7 +312,7 @@ instance : LawfulSszType (BeaconBlockBody preset fork) :=
     (fun gloas => by
       have altair : Fork.altair ≤ fork := Nat.le_trans (by decide) gloas
       have capella : Fork.shapella ≤ fork := Nat.le_trans (by decide) gloas
-      by_cases pq : Fork.izar ≤ fork
+      by_cases pq : Fork.pq ≤ fork
       · have heze : Fork.hegota ≤ fork := Nat.le_trans (by decide) pq
         exact ⟨by simp [BeaconBlockBody.activeFields, pq],
           by simp [BeaconBlockBody.activeFields, pq, maxActiveFields],

@@ -462,9 +462,9 @@ theorem source_safety_of_weakSubjectivityPeriod_gloas {g x a b : ForkedBeaconSta
     -- The reference state is from Electra.
     (electra : .pectra ≤ x.fork)
     -- The left run ends before Izar.
-    (earlyA : a.fork < .izar)
+    (earlyA : a.fork < .pq)
     -- The right run ends before Izar.
-    (earlyB : b.fork < .izar)
+    (earlyB : b.fork < .pq)
     -- From Gloas, the registry at the end of the left run has at most `2^40` keys.
     (roomA : .glamsterdam ≤ a.fork → a.state.validators.data.size ≤ 2 ^ 40)
     -- From Gloas, the registry at the end of the right run has at most `2^40` keys.
@@ -514,7 +514,7 @@ theorem source_safety_of_weakSubjectivityPeriod_gloas {g x a b : ForkedBeaconSta
   refine .inl ?_
   -- The window spends at most `SAFETY_DECAY` percent of half the total.
   have spent := window_churn_le_of_lt_pq (Nat.lt_of_le_of_lt
-    (fork_le_of_chainSteps left.chainSteps) (Nat.lt_trans earlyA (by decide))) electra periodOk
+    (fork_le_of_chainSteps left.chainSteps) earlyA) electra periodOk
     totalOk churnOk within
   have decay : SAFETY_DECAY.toNat = 10 := rfl
   rw [decay] at spent ⊢
@@ -652,9 +652,9 @@ theorem source_safety_of_weakSubjectivityPeriod_gloasEnvelope {g x a b : ForkedB
     -- The reference state is from Gloas.
     (gloas : .glamsterdam ≤ x.fork)
     -- The left run ends before Izar.
-    (earlyA : a.fork < .izar)
+    (earlyA : a.fork < .pq)
     -- The right run ends before Izar.
-    (earlyB : b.fork < .izar)
+    (earlyB : b.fork < .pq)
     -- The left run has enough active stake through one epoch past the later finalized epoch.
     (enoughA : EnoughStake (shared.append left) b.state.finalizedCheckpoint.epoch.toNat)
     -- The right run has enough active stake through one epoch past the later finalized epoch.
@@ -725,7 +725,7 @@ theorem source_safety_of_weakSubjectivityPeriod_gloasEnvelope {g x a b : ForkedB
   refine .inl ?_
   -- From Gloas, the window spends at most `SAFETY_DECAY` percent of half the total.
   have spent := window_churn_le_of_lt_pq (Nat.lt_of_le_of_lt
-    (fork_le_of_chainSteps left.chainSteps) (Nat.lt_trans earlyA (by decide))) electra periodOk
+    (fork_le_of_chainSteps left.chainSteps) earlyA) electra periodOk
     totalOk (by simp only [gloas, ↓reduceIte]; exact churnOk) within
   have decay : SAFETY_DECAY.toNat = 10 := rfl
   rw [decay] at spent ⊢
@@ -789,9 +789,9 @@ theorem source_safety_of_weakSubjectivityPeriod_gloasEnvelope_of_guard
     -- The reference state is from Gloas.
     (gloas : .glamsterdam ≤ x.fork)
     -- The left run ends before Izar.
-    (earlyA : a.fork < .izar)
+    (earlyA : a.fork < .pq)
     -- The right run ends before Izar.
-    (earlyB : b.fork < .izar)
+    (earlyB : b.fork < .pq)
     -- The registry at the end of the left run has at most `2^40` keys.
     (roomA : a.state.validators.data.size ≤ 2 ^ 40)
     -- The registry at the end of the right run has at most `2^40` keys.
@@ -1034,9 +1034,9 @@ theorem source_safety_of_weakSubjectivityPeriod_gloasEnvelope_mainnet
     -- The reference state is from Gloas.
     (gloas : .glamsterdam ≤ x.fork)
     -- The left run ends before Izar.
-    (earlyA : a.fork < .izar)
+    (earlyA : a.fork < .pq)
     -- The right run ends before Izar.
-    (earlyB : b.fork < .izar)
+    (earlyB : b.fork < .pq)
     -- The left run has enough active stake through one epoch past the later finalized epoch.
     (enoughA : EnoughStake (shared.append left) b.state.finalizedCheckpoint.epoch.toNat)
     -- The right run has enough active stake through one epoch past the later finalized epoch.
@@ -1121,9 +1121,9 @@ theorem source_safety_of_weakSubjectivityPeriod_gloasEnvelope_mainnet_of_guard
     -- The reference state is from Gloas.
     (gloas : .glamsterdam ≤ x.fork)
     -- The left run ends before Izar.
-    (earlyA : a.fork < .izar)
+    (earlyA : a.fork < .pq)
     -- The right run ends before Izar.
-    (earlyB : b.fork < .izar)
+    (earlyB : b.fork < .pq)
     -- The registry at the end of the left run has at most `2^40` keys.
     (roomA : a.state.validators.data.size ≤ 2 ^ 40)
     -- The registry at the end of the right run has at most `2^40` keys.
@@ -1291,7 +1291,7 @@ private theorem total_le_count_cap {g x : ForkedBeaconState preset}
       preset.MAX_EFFECTIVE_BALANCE.toNat := by
   obtain ⟨-, -, totalEq⟩ := getTotalBalance_ok_iff_stake.mp (getTotalActiveBalance_ok totalOk)
   have notElectra : ¬ Fork.pectra ≤ x.fork := Nat.not_le_of_lt before
-  have notIzar : ¬ Fork.izar ≤ x.fork := fun late => notElectra (Nat.le_trans (by decide) late)
+  have notIzar : ¬ Fork.pq ≤ x.fork := fun late => notElectra (Nat.le_trans (by decide) late)
   have capped := shared.effectiveBalance_capped genesis caps (fun late => (notIzar late).elim)
   -- Each active validator weighs at most the largest effective balance.
   have each : ∀ index : ValidatorIndex,

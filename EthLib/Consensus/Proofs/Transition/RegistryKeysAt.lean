@@ -72,7 +72,7 @@ def RegistryKeysAt (state : BeaconState preset fork) : Prop :=
 
 /-- A state at PQ or later holds the keys of its registries as they are from Izar. -/
 def ForkedKeysAt (forked : ForkedBeaconState preset) : Prop :=
-  .izar ≤ forked.fork → RegistryKeysAt forked.state
+  .pq ≤ forked.fork → RegistryKeysAt forked.state
 
 /-- A builder with the keys of another builder that holds its keys holds its keys. -/
 private theorem Builder.KeysAt.of_keyFields {old builder : Builder}
@@ -187,7 +187,7 @@ private theorem validatorKeysKept_slashValidator {state after : BeaconState pres
 Its XMSS key is `compute_validator_deposit_pubkey` of the deposit.
 
 Its 48-byte key is the request form of that XMSS key, and its credentials are zero. -/
-private theorem keysAt_getValidatorFromDeposit (pq : .izar ≤ fork) (deposit : PendingDeposit)
+private theorem keysAt_getValidatorFromDeposit (pq : .pq ≤ fork) (deposit : PendingDeposit)
     (credentials : Bytes32) (amount : Gwei) :
     (validatorOfDeposit preset fork
       (validatorDepositRecordPubkey fork deposit.pubkey deposit.withdrawalCredentials) credentials
@@ -200,7 +200,7 @@ private theorem keysAt_getValidatorFromDeposit (pq : .izar ≤ fork) (deposit : 
   simp only [validatorDepositRecordPubkey, depositRecordKeys, pq, ↓reduceIte]
 
 /-- From Izar, a pending deposit keeps each validator in request form. -/
-private theorem validatorKeysKept_applyPendingDeposit (pq : .izar ≤ fork)
+private theorem validatorKeysKept_applyPendingDeposit (pq : .pq ≤ fork)
     {state after : BeaconState preset fork} {deposit : PendingDeposit}
     (run : applyPendingDeposit config checks state deposit = .ok after) :
     ValidatorKeysKept state after := by
@@ -263,7 +263,7 @@ private theorem validatorKeysKept_processPendingConsolidations {electra : .pectr
   exact old
 
 /-- From Izar, each stage of an epoch keeps each validator in request form. -/
-private theorem validatorKeysKept_stage (pq : .izar ≤ fork) {k : EpochStage}
+private theorem validatorKeysKept_stage (pq : .pq ≤ fork) {k : EpochStage}
     {state after : BeaconState preset fork}
     (action : EpochStage.action config checks k state = .ok after) :
     ValidatorKeysKept state after := by
@@ -286,14 +286,14 @@ private theorem validatorKeysKept_stage (pq : .izar ≤ fork) {k : EpochStage}
   all_goals exact absurd ⟨nofun, nofun, nofun, fun _ => nofun⟩ other
 
 /-- From Izar, an epoch keeps each validator in request form. -/
-private theorem validatorKeysKept_processEpoch (pq : .izar ≤ fork)
+private theorem validatorKeysKept_processEpoch (pq : .pq ≤ fork)
     {state after : BeaconState preset fork}
     (computed : processEpoch config checks state = .ok after) : ValidatorKeysKept state after :=
   (processEpoch_trace computed).transport ValidatorKeysKept .refl (fun one two => one.trans two)
     fun _ _ _ _ action => validatorKeysKept_stage pq action
 
 /-- From Izar, a slot keeps each validator in request form. -/
-private theorem validatorKeysKept_advanceSlot (pq : .izar ≤ fork)
+private theorem validatorKeysKept_advanceSlot (pq : .pq ≤ fork)
     {state after : BeaconState preset fork}
     (computed : advanceSlot config checks state = .ok after) : ValidatorKeysKept state after := by
   obtain ⟨run, rfl⟩ := advanceSlot_steps computed
@@ -322,7 +322,7 @@ private theorem validatorKeysKept_processWithdrawalRequest {state after : Beacon
 /-- From Izar, a consolidation request writes at most the exit of its source.
 
 No request is then a valid switch to compounding, which would write credentials. -/
-private theorem validatorKeysKept_processConsolidationRequest (pq : .izar ≤ fork)
+private theorem validatorKeysKept_processConsolidationRequest (pq : .pq ≤ fork)
     {state after : BeaconState preset fork} {electra : .pectra ≤ fork}
     {request : ConsolidationRequest}
     (computed : processConsolidationRequest config state electra request = .ok after) :
@@ -339,7 +339,7 @@ private theorem validatorKeysKept_processConsolidationRequest (pq : .izar ≤ fo
     exact written.trans (.of_validators rfl)
 
 /-- From Izar, the payload of the parent keeps each validator in request form. -/
-private theorem validatorKeysKept_processParentExecutionPayload (pq : .izar ≤ fork)
+private theorem validatorKeysKept_processParentExecutionPayload (pq : .pq ≤ fork)
     {state after : BeaconState preset fork} {gloas : .glamsterdam ≤ fork}
     {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
@@ -368,7 +368,7 @@ private theorem validatorKeysKept_processAttestation (altair : .altair ≤ fork)
 /-- From Izar, the operations of a block keep each validator in request form.
 
 They are slashings and attestations: the body holds no change of BLS credentials. -/
-private theorem validatorKeysKept_processOperations (pq : .izar ≤ fork)
+private theorem validatorKeysKept_processOperations (pq : .pq ≤ fork)
     {state after : BeaconState preset fork} {body : BeaconBlockBody preset fork}
     {parentSlot : Slot}
     (computed : processOperations config checks state body parentSlot = .ok after) :
@@ -377,7 +377,7 @@ private theorem validatorKeysKept_processOperations (pq : .izar ≤ fork)
   have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) pq
   rw [processOperations, dite_eq_left gloas] at computed
   obtain ⟨run, rfl⟩ := processOperationsGloas_steps computed
-  have late : ¬ fork < .izar := Nat.not_lt.mpr pq
+  have late : ¬ fork < .pq := Nat.not_lt.mpr pq
   have exits := run.exitedOk
   have changes := run.changedOk
   simp only [BeaconBlockBody.exits, BeaconBlockBody.credentialChanges, late, and_false,
@@ -395,7 +395,7 @@ private theorem validatorKeysKept_processOperations (pq : .izar ≤ fork)
   exact proposed.trans (slashed.trans attested)
 
 /-- From Izar, a block keeps each validator in request form, and appends none. -/
-private theorem validatorKeysKept_processBlock (pq : .izar ≤ fork)
+private theorem validatorKeysKept_processBlock (pq : .pq ≤ fork)
     {engine : ExecutionEngine preset fork}
     {block : BeaconBlock preset fork} {state after : BeaconState preset fork}
     (computed : processBlock config checks engine state block = .ok after) :
@@ -504,7 +504,7 @@ private theorem builderKeysKept_processWithdrawals {state after : BeaconState pr
 private theorem builderKeysKept_addBuilderToRegistry {state after : BeaconState preset fork}
     {gloas : .glamsterdam ≤ fork} {pubkey : BLSPubkey} {version : UInt8}
     {executionAddress : ExecutionAddress} {amount : Gwei} {slot : Slot}
-    {xmssPubkey : XMSSPubkey} (pq : .izar ≤ fork) (request : pubkey = requestPubkey xmssPubkey)
+    {xmssPubkey : XMSSPubkey} (pq : .pq ≤ fork) (request : pubkey = requestPubkey xmssPubkey)
     (computed : addBuilderToRegistry state gloas pubkey version executionAddress amount slot
       xmssPubkey = .ok after) :
     BuilderKeysKept state after := by
@@ -538,7 +538,7 @@ private theorem builderKeysKept_initiateBuilderExit
 /-- From Izar, a builder deposit request keeps each builder in request form.
 
 A new builder holds the key that the request names through `compute_deposit_pubkey`. -/
-private theorem builderKeysKept_processBuilderDepositRequest (pq : .izar ≤ fork)
+private theorem builderKeysKept_processBuilderDepositRequest (pq : .pq ≤ fork)
     {state after : BeaconState preset fork} {gloas : .glamsterdam ≤ fork}
     {request : BuilderDepositRequest}
     (computed : processBuilderDepositRequest config checks state gloas request = .ok after) :
@@ -578,7 +578,7 @@ private theorem builderKeysKept_processBuilderExitRequest {state after : BeaconS
   · exact builderKeysKept_initiateBuilderExit exited
 
 /-- From Izar, the payload of the parent keeps each builder in request form. -/
-private theorem builderKeysKept_processParentExecutionPayload (pq : .izar ≤ fork)
+private theorem builderKeysKept_processParentExecutionPayload (pq : .pq ≤ fork)
     {state after : BeaconState preset fork} {gloas : .glamsterdam ≤ fork}
     {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
@@ -608,7 +608,7 @@ private theorem builderKeysKept_advanceSlot {state after : BeaconState preset fo
 The parent payload may add a builder, and the withdrawals change builder balances.
 
 Nothing else in a block writes the builders. -/
-private theorem builderKeysKept_processBlock (pq : .izar ≤ fork)
+private theorem builderKeysKept_processBlock (pq : .pq ≤ fork)
     {engine : ExecutionEngine preset fork}
     {block : BeaconBlock preset fork} {state after : BeaconState preset fork}
     (computed : processBlock config checks engine state block = .ok after) :
@@ -629,13 +629,13 @@ private theorem builderKeysKept_processBlock (pq : .izar ≤ fork)
 /-! ## Slots and blocks -/
 
 /-- From Izar, a slot keeps each validator and each builder in request form. -/
-theorem advanceSlot_registryKeysAt (pq : .izar ≤ fork) {state after : BeaconState preset fork}
+theorem advanceSlot_registryKeysAt (pq : .pq ≤ fork) {state after : BeaconState preset fork}
     (computed : advanceSlot config checks state = .ok after) (held : RegistryKeysAt state) :
     RegistryKeysAt after :=
   ⟨validatorKeysKept_advanceSlot pq computed held.1, builderKeysKept_advanceSlot computed held.2⟩
 
 /-- From Izar, a block keeps each validator and each builder in request form. -/
-theorem processBlock_registryKeysAt (pq : .izar ≤ fork) {engine : ExecutionEngine preset fork}
+theorem processBlock_registryKeysAt (pq : .pq ≤ fork) {engine : ExecutionEngine preset fork}
     {block : BeaconBlock preset fork} {state after : BeaconState preset fork}
     (computed : processBlock config checks engine state block = .ok after)
     (held : RegistryKeysAt state) : RegistryKeysAt after :=
@@ -650,7 +650,7 @@ The withdrawal credentials of each validator are zero. -/
 theorem upgradeToIzar1880_registryKeysAt {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post) :
     RegistryKeysAt post := by
-  have izar : Fork.izar ≤ Fork.pq := by decide
+  have izar : Fork.pq ≤ Fork.pq := by decide
   refine ⟨?_, fun gloas builder member => ?_⟩
   · simp only [upgradeToIzar1880, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
       Except.ok.injEq] at ok
@@ -719,7 +719,7 @@ The proof does not use `_held`, which stays so that the uses along a run keep th
 theorem upgradeNext_registryKeysAt_of_pq {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (ok : upgradeNext config checks pre = .ok post) (_held : ForkedKeysAt pre)
-    (late : .izar ≤ post.val.fork) :
+    (late : .pq ≤ post.val.fork) :
     RegistryKeysAt post.val.state := by
   obtain ⟨fork, state⟩ := pre
   cases fork <;>

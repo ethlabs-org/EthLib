@@ -83,11 +83,11 @@ theorem getAggregateAndProofSignature_eq_of_requestSigningRoot_v2 {version : Con
 
 /-- Before Izar, the root of attestation data is the root of its attestation signature. -/
 theorem getAttestationSignature_eq_of_requestSigningRoot {body : AttestationData}
-    (before : fork < .izar) (forked : signing.forkInfo = .ofState state)
+    (before : fork < .pq) (forked : signing.forkInfo = .ofState state)
     (rooted : requestSigningRoot (preset := preset) config (.attestation signing body) = .ok root) :
     getAttestationSignature config state body key =
       (Signatures.sign key (bytesOfVector root)).mapError .bls := by
-  simp only [getAttestationSignature, show ¬Fork.izar ≤ fork from Nat.not_le_of_lt before,
+  simp only [getAttestationSignature, show ¬Fork.pq ≤ fork from Nat.not_le_of_lt before,
     ↓reduceIte]
   exact signAtEpoch_eq_of_forkInfoDomain forked rooted
 
@@ -120,7 +120,7 @@ theorem getBlockSignature_eq_of_requestSigningRoot_altair {state : BeaconState p
 /-- Before Izar, the root of the header of a block is the root of the block signature. -/
 theorem getBlockSignature_eq_of_requestSigningRoot_header {block : BeaconBlock preset fork}
     -- The body root is any root, and the header version `version` is Bellatrix or later.
-    {bodyRoot : Root} {version : { v : ConsensusVersion // .bellatrix ≤ v }} (before : fork < .izar)
+    {bodyRoot : Root} {version : { v : ConsensusVersion // .bellatrix ≤ v }} (before : fork < .pq)
     -- The root of the body of the block is `bodyRoot`.
     (bodied : SszType.hashTreeRoot block.body = .ok bodyRoot)
     -- The request carries the fork info of the state.
@@ -141,7 +141,7 @@ theorem getBlockSignature_eq_of_requestSigningRoot_header {block : BeaconBlock p
         bodyRoot) domain = computeSigningRoot block domain := by
     intro domain
     simp only [computeSigningRoot, BeaconBlock.hashTreeRoot_header bodied]
-  simp only [getBlockSignature, show ¬Fork.izar ≤ fork from Nat.not_le_of_lt before, ↓reduceIte]
+  simp only [getBlockSignature, show ¬Fork.pq ≤ fork from Nat.not_le_of_lt before, ↓reduceIte]
   refine signAtEpoch_eq_of_forkInfoDomain forked ?_
   simp only [requestSigningRoot, same] at rooted
   exact rooted
@@ -338,19 +338,19 @@ theorem getExecutionPayloadEnvelopeSignature_eq_of_requestSigningRoot
       Except.bind, Except.mapError]
   -- Rewrite the root before the signing call, so the kernel never evaluates the call.
   unfold getExecutionPayloadEnvelopeSignature
-  simp only [show ¬Fork.izar ≤ Fork.glamsterdam by decide, ↓reduceIte]
+  simp only [show ¬Fork.pq ≤ Fork.glamsterdam by decide, ↓reduceIte]
   rw [built, mapError_ok_bind]
 
 /-- Before Izar, the root of the data of a payload attestation is the root its member signs. -/
 theorem getPayloadAttestationMessageSignature_eq_of_requestSigningRoot
-    {message : PayloadAttestationMessage fork} (before : fork < .izar)
+    {message : PayloadAttestationMessage fork} (before : fork < .pq)
     (forked : signing.forkInfo = .ofState state)
     (rooted : requestSigningRoot (preset := preset) config
       (.payloadAttestationMessage signing message.data) = .ok root) :
     getPayloadAttestationMessageSignature config state message key =
       (Signatures.sign key (bytesOfVector root)).mapError .bls := by
   simp only [getPayloadAttestationMessageSignature,
-    show ¬Fork.izar ≤ fork from Nat.not_le_of_lt before, ↓reduceIte]
+    show ¬Fork.pq ≤ fork from Nat.not_le_of_lt before, ↓reduceIte]
   exact signAtEpoch_eq_of_forkInfoDomain forked rooted
 
 /-- The root of proposer preferences is the root that the proposer signs for them.

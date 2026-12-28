@@ -173,7 +173,7 @@ theorem Run.effectiveBalanceSum_le_of_depositBudget {start : RunStart} {step : B
     (holds : ChainHolds config start step budget startEpoch 0 x.state)
     (run : Run config checks x y) (early : y.fork < .pq)
     -- A run that reaches Izar makes the upgrade to Izar, which needs the delays to fit.
-    (delays : .izar ≤ y.fork → config.UpgradeDelayFits)
+    (delays : .pq ≤ y.fork → config.UpgradeDelayFits)
     (within : y.state.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs)
     (budgeted : run.DepositBudget limits step.allowance)
     (signers : run.SignersAtEnds) :
@@ -182,12 +182,12 @@ theorem Run.effectiveBalanceSum_le_of_depositBudget {start : RunStart} {step : B
     run.chainReaches (budget := budget) consensus fresh early budgeted.1 signers
   have uLe : u.fork ≤ y.fork := fork_le_of_chainSteps (advanceSlotsAcross_chainSteps adv)
   -- The run ends at a consensus fork, and Izar is not one, so it ends before Izar.
-  have beforeIzar : y.fork < .izar := by
+  have beforeIzar : y.fork < .pq := by
     have atConsensus := run.consensus consensus
-    have below : ∀ f : Fork, f.consensus = f → f < .pq → f < .izar := by
+    have below : ∀ f : Fork, f.consensus = f → f < .pq → f < .pq := by
       intro f; cases f <;> decide
     exact below _ atConsensus early
-  have uBefore : u.fork < .izar := Nat.lt_of_le_of_lt uLe beforeIzar
+  have uBefore : u.fork < .pq := Nat.lt_of_le_of_lt uLe beforeIzar
   have slotY := advanceSlotsAcross_slot k adv
   have holdsU := ChainHolds.of_chainReaches conditions fits
     (fun f le => covers f (Nat.le_trans le uLe)) inclusion conditions.run.withdrawable
@@ -225,7 +225,7 @@ def ReachedWithinDepositBudget (config : Config) (budget : Nat) {fork : Fork}
     (∀ f, f ≤ fork → step.Covers preset limits start budget epochs f) ∧
     x.fork.consensus = x.fork ∧ x.state.latestBlockHeader.slot = x.state.slot ∧
     ChainHolds config start step budget startEpoch 0 x.state ∧
-    fork < .pq ∧ (.izar ≤ fork → config.UpgradeDelayFits) ∧
+    fork < .pq ∧ (.pq ≤ fork → config.UpgradeDelayFits) ∧
     state.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs ∧
     run.DepositBudget limits step.allowance ∧ run.SignersAtEnds
 

@@ -241,13 +241,13 @@ The signer has a BLS key and a leanXMSS key, and the fork reads one of them. -/
 def isValidForkSignatureAtEpoch {α : Type} [Serialization.Ssz.SszType α] (config : Config)
     (checks : SignatureChecks) (state : BeaconState preset fork) (domainType : DomainType)
     (epoch : Epoch) (object : α) (pubkey : Cryptography.Bls.BLSPubkey) (index : ValidatorIndex)
-    (signature : Until .izar fork Cryptography.Bls.BLSSignature)
-    (xmssSignature : Since .izar fork XMSSSignature) : Except ForkChoiceError Bool := do
+    (signature : Until .pq fork Cryptography.Bls.BLSSignature)
+    (xmssSignature : Since .pq fork XMSSSignature) : Except ForkChoiceError Bool := do
   -- The signer signed the signing root of the object under the domain at the epoch.
   --
   -- The signature is BLS before Izar, and leanXMSS from Izar.
   let signingRoot ← signingRootAtEpoch config state domainType epoch object
-  return if izar : .izar ≤ fork then checks.xmssVerify
+  return if izar : .pq ≤ fork then checks.xmssVerify
     (getValidatorXmssPubkey state (Nat.le_trans (by decide) izar) index)
     (pqSigningMessage signingRoot) (xmssSignature izar)
     else checks.verify pubkey (bytesOfVector signingRoot) (signature (Nat.lt_of_not_le izar))
@@ -256,8 +256,8 @@ def isValidForkSignatureAtEpoch {α : Type} [Serialization.Ssz.SszType α] (conf
 def isValidForkSignatureAtSlot {α : Type} [Serialization.Ssz.SszType α] (config : Config)
     (checks : SignatureChecks) (state : BeaconState preset fork) (domainType : DomainType)
     (slot : Slot) (object : α) (pubkey : Cryptography.Bls.BLSPubkey) (index : ValidatorIndex)
-    (signature : Until .izar fork Cryptography.Bls.BLSSignature)
-    (xmssSignature : Since .izar fork XMSSSignature) : Except ForkChoiceError Bool :=
+    (signature : Until .pq fork Cryptography.Bls.BLSSignature)
+    (xmssSignature : Since .pq fork XMSSSignature) : Except ForkChoiceError Bool :=
   -- The check at the epoch of the slot.
   isValidForkSignatureAtEpoch config checks state domainType (computeEpochAtSlot preset slot)
     object pubkey index signature xmssSignature

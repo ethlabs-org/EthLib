@@ -119,7 +119,7 @@ theorem slashDue_facts {g : ForkedBeaconState preset} (pq : .pq ≤ fork)
       (getCurrentEpoch z).toNat + preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat / 2 =
         w.withdrawableEpoch.toNat ∧
       PinBranchDrift.pinSlashDue ⟨fork, z⟩ v.toNat ≤ PinTerms.capAt ⟨fork, fin⟩ v.toNat := by
-  have izar : .izar ≤ fork := Nat.le_trans (by decide) pq
+  have izar : .pq ≤ fork := Nat.le_trans (by decide) pq
   obtain ⟨last, foundZ, charged⟩ : ∃ last, z.validators.data[v.toNat]? = some last ∧
       SlashingPenaltyDue preset (getCurrentEpoch z) last := by
     cases foundZ : z.validators.data[v.toNat]? with

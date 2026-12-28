@@ -204,11 +204,11 @@ private theorem balance_eq_zero_of_topUp {old amount balance : Gwei}
 theorem builderDepositStep_processBuilderDepositRequest {state after : BeaconState preset fork}
     {gloas : .glamsterdam ≤ fork} {request : BuilderDepositRequest}
     -- From Izar a new builder needs no signature, and a legacy one starts to exit at once.
-    (early : fork < .izar)
+    (early : fork < .pq)
     (computed : processBuilderDepositRequest config checks state gloas request = .ok after) :
     Relation.ReflGen (BuilderDepositStep config checks (getCurrentEpoch state))
       (state.builders gloas).data (after.builders gloas).data := by
-  have notIzar : ¬ .izar ≤ fork := Nat.not_le_of_lt early
+  have notIzar : ¬ .pq ≤ fork := Nat.not_le_of_lt early
   simp only [processBuilderDepositRequest, applyBuilderDepositRequest, notIzar, ↓reduceIte,
     decide_false, Bool.false_and, Bool.false_eq_true] at computed
   split at computed
@@ -307,7 +307,7 @@ private theorem builderDeposits_processParentExecutionPayload
 theorem builderRegistryStep_processParentExecutionPayload {state after : BeaconState preset fork}
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     -- The block is before Izar.
-    (early : fork < .izar)
+    (early : fork < .pq)
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
     BuilderRegistryStep config checks (getCurrentEpoch state) (state.builders gloas).data
       (after.builders gloas).data := by
@@ -354,7 +354,7 @@ private theorem registrations_processBlock (gloas : .glamsterdam ≤ fork)
 /-- From Gloas to Izar, a block runs some deposits of builders, then keeps every registration. -/
 theorem builderRegistryStep_processBlock
     -- The fork is Gloas or later, and before Izar.
-    (gloas : .glamsterdam ≤ fork) (early : fork < .izar)
+    (gloas : .glamsterdam ≤ fork) (early : fork < .pq)
     {state after : BeaconState preset fork} {engine : ExecutionEngine preset fork}
     {block : BeaconBlock preset fork}
     -- Processing the block on `state` succeeds with the state `after`.
@@ -392,7 +392,7 @@ def BuilderReplacement (config : Config) (checks : SignatureChecks)
 /-- Before Izar, a changed registration in a block comes from a particular deposit of its parent. -/
 theorem builderReplacement_of_processBlock (gloas : .glamsterdam ≤ fork)
     -- The block is before Izar.
-    (early : fork < .izar)
+    (early : fork < .pq)
     {state after : BeaconState preset fork} {engine : ExecutionEngine preset fork}
     {block : BeaconBlock preset fork} {n : Nat} {old new : Builder}
     -- The block succeeds.
@@ -431,7 +431,7 @@ private theorem upgradeNext_builders_of_lt_izar {pre : ForkedBeaconState preset}
     -- Both forks are Gloas or later.
     (early : .glamsterdam ≤ pre.fork) (late : .glamsterdam ≤ post.val.fork)
     -- The fork of `post` is before Izar.
-    (beforeIzar : post.val.fork < .izar) :
+    (beforeIzar : post.val.fork < .pq) :
     -- The builders are the same.
     (post.val.state.builders late).data = (pre.state.builders early).data := by
   obtain ⟨fork, state⟩ := pre
@@ -459,12 +459,12 @@ theorem processUpgrades_builders_of_lt_izar {forked after : ForkedBeaconState pr
     -- Both forks are Gloas or later.
     (early : .glamsterdam ≤ forked.fork) (late : .glamsterdam ≤ after.fork)
     -- The fork of `after` is before Izar.
-    (beforeIzar : after.fork < .izar) :
+    (beforeIzar : after.fork < .pq) :
     -- The builders are the same.
     (after.state.builders late).data = (forked.state.builders early).data := by
   obtain ⟨_, same⟩ := processUpgrades_induction
     (property := fun upgraded : ForkedBeaconState preset =>
-      ∃ since : .glamsterdam ≤ upgraded.fork, upgraded.fork < .izar →
+      ∃ since : .glamsterdam ≤ upgraded.fork, upgraded.fork < .pq →
         (upgraded.state.builders since).data = (forked.state.builders early).data)
     (fun {_ post} ⟨since, same⟩ stepOk =>
       ⟨Nat.le_trans since (Nat.le_of_lt post.property), fun below =>
@@ -475,7 +475,7 @@ theorem processUpgrades_builders_of_lt_izar {forked after : ForkedBeaconState pr
 /-- A slot keeps the registry, from Gloas to a fork before Izar. -/
 private theorem builders_advanceSlotAcross {before after : ForkedBeaconState preset}
     (gloas : .glamsterdam ≤ before.fork) (later : .glamsterdam ≤ after.fork)
-    (beforeIzar : after.fork < .izar)
+    (beforeIzar : after.fork < .pq)
     (computed : advanceSlotAcross config checks before = .ok after) :
     (after.state.builders later).data = (before.state.builders gloas).data := by
   obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed
@@ -489,7 +489,7 @@ theorem ChainStep.builderRegistryStep
     -- Both states are at Gloas or later, so each has a registry of builders.
     (gloas : .glamsterdam ≤ before.fork) (later : .glamsterdam ≤ after.fork)
     -- The state `after` is before Izar.
-    (beforeIzar : after.fork < .izar) :
+    (beforeIzar : after.fork < .pq) :
     -- The deposits run at the epoch of `before`.
     BuilderRegistryStep config checks (getCurrentEpoch before.state)
       (before.state.builders gloas).data (after.state.builders later).data := by
@@ -556,7 +556,7 @@ theorem builder_kept_or_replacedByDeposit_of_chainSteps
     -- Both states have a builder registry.
     (gloas : .glamsterdam ≤ first.fork) (later : .glamsterdam ≤ last.fork)
     -- The last state is before Izar.
-    (beforeIzar : last.fork < .izar)
+    (beforeIzar : last.fork < .pq)
     -- The builder at position `n` in the first state.
     {n : Nat} {builder : Builder} (found : (first.state.builders gloas).data[n]? = some builder) :
     -- Either the last state keeps the registration at that position.
@@ -611,7 +611,7 @@ theorem builder_kept_or_replaced_of_chainSteps
     -- Both states are at Gloas or later, so each has a registry of builders.
     (gloas : .glamsterdam ≤ first.fork) (later : .glamsterdam ≤ last.fork)
     -- The last state is before Izar.
-    (beforeIzar : last.fork < .izar)
+    (beforeIzar : last.fork < .pq)
     -- The builder at position `n` of the first registry.
     {n : Nat} {builder : Builder} (found : (first.state.builders gloas).data[n]? = some builder) :
     -- Either position `n` of the last registry holds it, with some balance and withdrawable epoch.
@@ -639,7 +639,7 @@ theorem getBuildersSweepWithdrawals_address_of_chainSteps
     -- Both states are at Gloas or later, so each has a registry of builders.
     (gloas : .glamsterdam ≤ first.fork) (later : .glamsterdam ≤ last.fork)
     -- The last state is before Izar.
-    (beforeIzar : last.fork < .izar)
+    (beforeIzar : last.fork < .pq)
     {start : WithdrawalIndex} {prior swept : Array Withdrawal} {next : WithdrawalIndex}
     {processed : Nat}
     -- The sweep of builders of the last state, after the withdrawals `prior`, gives `swept`.

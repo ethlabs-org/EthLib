@@ -132,7 +132,7 @@ Before Heze nothing changes. -/
 def processParentPqRegistrations (state : BeaconState preset fork)
     (requests : ExecutionRequests preset fork) :
     Except TransitionError (BeaconState preset fork) :=
-  if heze : .hegota ≤ fork ∧ fork < .izar then do
+  if heze : .hegota ≤ fork ∧ fork < .pq then do
     let state ← (requests.validatorPqRegistrations heze.1).data.foldlM
       (processValidatorPqRegistrationRequest · heze ·) state
     (requests.builderPqRegistrations heze.1).data.foldlM
@@ -199,7 +199,7 @@ The specification is izar/beacon-chain.md:4201–4214 at 0a523c914. -/
 def parentRequestsRoot (config : Config) (parentBid : ExecutionPayloadBid preset fork)
     (gloas : .glamsterdam ≤ fork) (requests : ExecutionRequests preset fork) :
     Except TransitionError Root :=
-  if (.hegota ≤ fork ∧ fork < .izar) ∧
+  if (.hegota ≤ fork ∧ fork < .pq) ∧
       computeEpochAtSlot preset parentBid.slot < config.HEZE_FORK_EPOCH then do
     ensure (requests.pqCount = 0) (.preForkParentPqRegistrations requests.pqCount)
     liftSsz (hashTreeRoot (requests.toGloas gloas))

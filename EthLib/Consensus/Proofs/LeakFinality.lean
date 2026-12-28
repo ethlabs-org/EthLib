@@ -115,7 +115,7 @@ include altair bands biasPos quotientPos aligned driftParameters caps twoSlots r
 /-- Unless the leak stops or finality advances, the votes finalize despite bounded new slashings. -/
 theorem finalized_of_leakRun_included_of_newlySlashedStake
     -- The state `nextLast` is before Izar.
-    (beforeIzar : nextLast.fork < .izar)
+    (beforeIzar : nextLast.fork < .pq)
     -- From Gloas, `nextLast` has at most `2^40` validators, so no index has the builder flag.
     (room : .glamsterdam ≤ nextLast.fork → nextLast.state.validators.data.size ≤ 2 ^ 40)
     -- The epoch of `nextLast` is at most `high + 1`.
@@ -149,7 +149,7 @@ theorem finalized_of_leakRun_included_of_newlySlashedStake
     activeStake_le_of_effectiveBalance_le (run.within epochs (Nat.le_refl _))
     (Nat.lt_of_le_of_lt (fork_le_of_chainSteps (lead.append (epochRun.append
       ((Run.nil.snoc (Step.slot advanced)).append nextRun))).chainSteps)
-      (Nat.lt_trans beforeIzar (by decide))) covered low
+      beforeIzar) covered low
   have held : ∀ excluded : Finset ValidatorIndex,
       stake (fun index => balanceAt (states epochs) index.toNat) (voters.toFinset ∩ excluded) ≤
         removed →
@@ -177,10 +177,10 @@ theorem finalized_of_leakRun_included_of_newlySlashedStake
     Nat.le_trans altair (fork_le_of_chainSteps toLast.chainSteps)
   have altairNext : .altair ≤ nextLast.fork :=
     Nat.le_trans altairLast (fork_le_of_chainSteps toNext.chainSteps)
-  have nextPq : nextLast.fork < .pq := Nat.lt_trans beforeIzar (by decide)
-  have lastEarly : last.fork < .izar :=
+  have nextPq : nextLast.fork < .pq := beforeIzar
+  have lastEarly : last.fork < .pq :=
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps toNext.chainSteps) beforeIzar
-  have lastPq : last.fork < .pq := Nat.lt_trans lastEarly (by decide)
+  have lastPq : last.fork < .pq := lastEarly
   -- Each voter is active in the epoch that includes its vote.
   have activeLast : ∀ v ∈ voters.toFinset \ missed,
       v ∈ getActiveValidatorIndices last.state (getCurrentEpoch last.state) := fun v member =>
@@ -232,7 +232,7 @@ theorem finalized_of_leakRun_included_of_newlySlashedStake
 /-- Unless the leak stops or finality advances, the votes finalize despite slashings on the way. -/
 theorem finalized_of_leakRun_included_of_slashingNames
     -- The state `nextLast` is before Izar.
-    (beforeIzar : nextLast.fork < .izar)
+    (beforeIzar : nextLast.fork < .pq)
     -- From Gloas, `nextLast` has at most `2^40` validators, so no index has the builder flag.
     (room : .glamsterdam ≤ nextLast.fork → nextLast.state.validators.data.size ≤ 2 ^ 40)
     -- The epoch of `nextLast` is at most `high + 1`.
@@ -286,7 +286,7 @@ theorem finalized_of_leakRun_included
       (nextLast.state.validators.data[i.toNat]?).map (·.slashed) = some true →
         ((states epochs).validators.data[i.toNat]?).map (·.slashed) = some true)
     -- The state `nextLast` is before Izar.
-    (beforeIzar : nextLast.fork < .izar)
+    (beforeIzar : nextLast.fork < .pq)
     -- From Gloas, `nextLast` has at most `2^40` validators, so no index has the builder flag.
     (room : .glamsterdam ≤ nextLast.fork → nextLast.state.validators.data.size ≤ 2 ^ 40)
     -- The epoch of `nextLast` is at most `high + 1`.

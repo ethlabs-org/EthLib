@@ -251,7 +251,7 @@ theorem PaymentRun.nodup {gloas : .glamsterdam ≤ fork} {released : List Slot}
 theorem upgradeNext_eq_upgradeToHeze {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (computed : upgradeNext config checks pre = .ok post) (early : .glamsterdam ≤ pre.fork)
-    (beforeIzar : post.val.fork < .izar) :
+    (beforeIzar : post.val.fork < .pq) :
     ∃ state : BeaconState preset .glamsterdam, pre = ⟨.glamsterdam, state⟩ ∧
       post.val = ⟨.hegota, upgradeHezeFields config state⟩ := by
   obtain ⟨fork, state⟩ := pre
@@ -265,13 +265,9 @@ theorem upgradeNext_eq_upgradeToHeze {pre : ForkedBeaconState preset}
   case hegota =>
     obtain ⟨⟨_, _⟩, later⟩ := post
     exact absurd (Nat.lt_of_lt_of_le beforeIzar (Nat.succ_le_of_lt later)) (Nat.lt_irrefl _)
-  case izar =>
-    obtain ⟨⟨_, _⟩, later⟩ := post
-    exact absurd (Nat.lt_trans beforeIzar later) (Nat.lt_irrefl _)
   case pq =>
     obtain ⟨⟨_, _⟩, later⟩ := post
-    exact absurd (Nat.lt_trans beforeIzar (Nat.lt_trans (by decide : Fork.izar < .pq) later))
-      (Nat.lt_irrefl _)
+    exact absurd (Nat.lt_trans beforeIzar later) (Nat.lt_irrefl _)
   all_goals
     dsimp only at early
     exact absurd early (by decide)
@@ -324,7 +320,7 @@ theorem paymentOpen_of_processUpgrades {forked after : ForkedBeaconState preset}
     (fun {pre post} ⟨since, back⟩ stepOk => ?_) ⟨early, fun _ _ held => held⟩ computed).2
     late slot held
   have onward := Nat.le_trans since (Nat.le_of_lt post.2)
-  by_cases beforeIzar : post.val.fork < .izar
+  by_cases beforeIzar : post.val.fork < .pq
   case neg =>
     -- The upgrade to Izar starts from Heze and keeps or empties each payment.
     obtain ⟨fork, state⟩ := pre
@@ -336,7 +332,7 @@ theorem paymentOpen_of_processUpgrades {forked after : ForkedBeaconState preset}
     case glamsterdam =>
       simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at stepOk
       obtain ⟨_, -, rfl⟩ := stepOk
-      exact absurd (by decide : Fork.hegota < .izar) beforeIzar
+      exact absurd (by decide : Fork.hegota < .pq) beforeIzar
     all_goals first
       | exact absurd since (by dsimp only; decide)
       | (simp only [upgradeNext] at stepOk; cases stepOk)

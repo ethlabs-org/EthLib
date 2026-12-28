@@ -283,13 +283,13 @@ theorem blsAggregateSignatures_eq_error_iff {signatures : Array BLSSignature} {e
   | ok joint => simp [bind, Except.bind, pure, Except.pure]
 
 /-- Before Izar, the BLS signature of an attestation signature made of it is that signature. -/
-@[simp] theorem AttestationSignature.bls_ofBls (before : fork < .izar) (signature : BLSSignature) :
+@[simp] theorem AttestationSignature.bls_ofBls (before : fork < .pq) (signature : BLSSignature) :
     (AttestationSignature.ofBls (preset := preset) before signature).bls before = signature := by
   unfold AttestationSignature.bls AttestationSignature.ofBls
   exact cast_cast _ _ signature
 
 /-- Before Izar, keys that signed a message, one for each attestation, give their signatures. -/
-theorem mapM_sign_eq_of_forall₂ (before : fork < .izar)
+theorem mapM_sign_eq_of_forall₂ (before : fork < .pq)
     {attestations : List (Attestation preset fork)}
     {keys : List Signatures.SecretKey} {message : ByteArray}
     (signed : List.Forall₂ (fun attestation key =>
@@ -301,7 +301,7 @@ theorem mapM_sign_eq_of_forall₂ (before : fork < .izar)
 /-- Before Izar, honest signatures of attestations on one message aggregate to one that verifies. -/
 theorem fastAggregateVerify_getAggregateSignature
     -- The fork is before Izar, where attestations carry BLS signatures.
-    (before : fork < .izar)
+    (before : fork < .pq)
     -- The attestations `attestations` and secret keys `keys`.
     {attestations : List (Attestation preset fork)} {keys : List Signatures.SecretKey}
     -- The message `message`.
@@ -692,7 +692,7 @@ theorem getCommitteeIndices_ofFn {count committeeIndex : UInt64} (inside : commi
 /-- From Electra, the aggregate of single attestations, from what it is built of. -/
 theorem constructAggregateOfSingleAttestations_spec {state : BeaconState preset fork}
     -- The fork is before Izar, where attestations carry BLS signatures.
-    {before : fork < .izar}
+    {before : fork < .pq}
     -- The data `data`, committee index `committeeIndex` and singles `singles`.
     {data : AttestationData} {committeeIndex : CommitteeIndex}
     {singles : List SingleAttestation}
@@ -754,7 +754,8 @@ theorem constructAggregateOfSingleAttestations_spec {state : BeaconState preset 
 
 /-- From Electra, the committee bits of the aggregate of single attestations name its committee. -/
 theorem getCommitteeIndices_constructAggregateOfSingleAttestations
-    {state : BeaconState preset fork} {before : fork < .izar} {data : AttestationData}
+    -- The fork precedes the switch to Izar.
+    {state : BeaconState preset fork} {before : fork < .pq} {data : AttestationData}
     {committeeIndex : CommitteeIndex} {singles : List SingleAttestation}
     {aggregate : Attestation preset fork}
     (electra : .pectra ≤ fork)
@@ -769,7 +770,7 @@ theorem getCommitteeIndices_constructAggregateOfSingleAttestations
 /-- From Electra, the attesters of the aggregate of single attestations are their attesters. -/
 theorem mem_getAttestingIndices_constructAggregateOfSingleAttestations
     -- The state `state`, a fork before Izar, data `data` and committee index `committeeIndex`.
-    {state : BeaconState preset fork} {before : fork < .izar} {data : AttestationData}
+    {state : BeaconState preset fork} {before : fork < .pq} {data : AttestationData}
     {committeeIndex : CommitteeIndex}
     -- The singles `singles` and aggregate `aggregate`.
     {singles : List SingleAttestation}
@@ -830,7 +831,7 @@ theorem mem_getAttestingIndices_constructAggregateOfSingleAttestations
 /-- Building the aggregate of single attestations fails exactly when one of five faults occurs. -/
 theorem exists_constructAggregateOfSingleAttestations_eq_error_iff
     -- The state `state`, a fork before Izar, data `data` and committee index `committeeIndex`.
-    {state : BeaconState preset fork} {before : fork < .izar} {data : AttestationData}
+    {state : BeaconState preset fork} {before : fork < .pq} {data : AttestationData}
     {committeeIndex : CommitteeIndex}
     -- The singles `singles`.
     {singles : List SingleAttestation} :

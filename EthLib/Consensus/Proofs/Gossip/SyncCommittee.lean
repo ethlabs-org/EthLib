@@ -111,7 +111,7 @@ private theorem period_succ_of_starts {slot : Slot} (fits : slot.toNat + 1 < 2 ^
   · simp [Nat.succ_div, Nat.dvd_of_mod_eq_zero starts]
 
 /-- The sync committee that signs in a slot of the period of the state. -/
-theorem syncCommitteeAtSlot_of_period {slot : Slot} (before : fork < .izar)
+theorem syncCommitteeAtSlot_of_period {slot : Slot} (before : fork < .pq)
     -- The epoch of the state is in the period of the slot, maybe behind it after a missed slot.
     (same : computeSyncCommitteePeriod preset (getCurrentEpoch state) =
       computeSyncCommitteePeriodAtSlot preset slot) :

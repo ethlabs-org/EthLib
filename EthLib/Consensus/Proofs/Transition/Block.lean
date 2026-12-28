@@ -237,7 +237,7 @@ theorem processRandao_eq {config : Config} {checks : SignatureChecks}
 -/
 theorem randaoRevealValid_of_lt_pq {config : Config} {checks : SignatureChecks}
     -- The fork is before Izar.
-    (before : fork < .izar) (state : BeaconState preset fork) (body : BeaconBlockBody preset fork)
+    (before : fork < .pq) (state : BeaconState preset fork) (body : BeaconBlockBody preset fork)
     (index : ValidatorIndex) (proposer : Validator) :
     -- The check of the reveal runs the steps below.
     randaoRevealValid config checks state body index proposer = (do
@@ -252,23 +252,23 @@ theorem randaoRevealValid_of_lt_pq {config : Config} {checks : SignatureChecks}
 
 /-- From Izar the reveal opens the leaf of the slot of the state under the proposer's VRF root. -/
 theorem randaoRevealValid_of_pq_le {config : Config} {checks : SignatureChecks}
-    (pq : .izar ≤ fork) (state : BeaconState preset fork) (body : BeaconBlockBody preset fork)
+    (pq : .pq ≤ fork) (state : BeaconState preset fork) (body : BeaconBlockBody preset fork)
     (index : ValidatorIndex) (proposer : Validator) :
     randaoRevealValid config checks state body index proposer =
       .ok (isValidVrfProof (getValidatorVrfRoot state (Nat.le_trans (by decide) pq) index)
         state.slot (body.vrfReveal pq)) := by
-  have notBefore : ¬fork < .izar := Nat.not_lt.mpr pq
+  have notBefore : ¬fork < .pq := Nat.not_lt.mpr pq
   simp only [randaoRevealValid, notBefore, ↓reduceDIte]
   rfl
 
 /-- From Izar the new mix is the SHA-256 hash of the mix, the revealed secret and the RANDAO domain.
 -/
-theorem mixReveal_of_pq_le (pq : .izar ≤ fork) (body : BeaconBlockBody preset fork)
+theorem mixReveal_of_pq_le (pq : .pq ≤ fork) (body : BeaconBlockBody preset fork)
     (mix : Bytes32) :
     body.mixReveal mix = Cryptography.Hash.Sha256.hash32
       (bytesOfVector mix ++ bytesOfVector (body.vrfReveal pq)[0] ++
         bytesOfVector DOMAIN_RANDAO) := by
-  have notBefore : ¬fork < .izar := Nat.not_lt.mpr pq
+  have notBefore : ¬fork < .pq := Nat.not_lt.mpr pq
   simp only [BeaconBlockBody.mixReveal, notBefore, ↓reduceDIte]
 
 theorem sameSizes_processRandao {config : Config} {checks : SignatureChecks}
@@ -541,7 +541,8 @@ theorem isValidIndexedAttestation_signature {config : Config} {checks : Signatur
     {state : BeaconState preset fork} {attestation : IndexedAttestation preset fork}
     -- The indexed attestation is valid.
     (valid : isValidIndexedAttestation config checks state attestation = .ok true)
-    (before : fork < .izar := by decide) :
+    -- The fork precedes the switch to Izar.
+    (before : fork < .pq := by decide) :
     -- The keys of its attesters, in order, are read as `pubkeys`.
     ∃ pubkeys domain signingRoot,
       attestation.attestingIndices.data.toList.toArray.mapM
@@ -555,9 +556,8 @@ theorem isValidIndexedAttestation_signature {config : Config} {checks : Signatur
       -- Its signature verifies as an aggregate of those keys on that root.
       checks.fastAggregateVerify pubkeys (bytesOfVector signingRoot)
         (attestation.signature.bls before) = true := by
-  have bls : ¬Fork.pq ≤ fork := Nat.not_le_of_lt (Nat.lt_trans before (by decide))
-  have notIzar : ¬Fork.izar ≤ fork := Nat.not_le_of_lt before
-  simp only [isValidIndexedAttestation, bls, notIzar, ↓reduceDIte] at valid
+  have bls : ¬Fork.pq ≤ fork := Nat.not_le_of_lt before
+  simp only [isValidIndexedAttestation, bls, ↓reduceDIte] at valid
   split at valid
   · simp [pure, Except.pure] at valid
   · simp only [bind_ok_iff, liftAccessor_ok, liftSsz_ok, pure, Except.pure,
@@ -571,7 +571,7 @@ A registry of the same size, with the same XMSS key at every index, gives the sa
 
 The size matters because a missing index is an error of the key lookup.
 
-So the BLS facts above need `fork < .izar`. -/
+So the BLS facts above need `fork < .pq`. -/
 theorem isValidIndexedAttestation_validators_of_pq {config : Config} {checks : SignatureChecks}
     {state : BeaconState preset fork} {attestation : IndexedAttestation preset fork}
     (pq : .pq ≤ fork) (validators : Validators preset fork)
@@ -675,8 +675,6 @@ theorem isValidIndexedAttestation_reject_of_pq {config : Config} {checks : Signa
 
 Before Izar its signature check reads the key of each of them.
 
-At Izar its check reads that each index is inside the registry.
-
 From PQ its check reads the record of each of them. -/
 theorem isValidIndexedAttestation_lt_size {config : Config} {checks : SignatureChecks}
     {state : BeaconState preset fork} {indexed : IndexedAttestation preset fork}
@@ -698,14 +696,8 @@ theorem isValidIndexedAttestation_lt_size {config : Config} {checks : SignatureC
         exact (Array.getElem?_eq_some_iff.mp
           (getValidator_eq_ok_iff.mp (liftAccessor_ok.mp found))).1
       · simp [pure, Except.pure] at valid
-  by_cases izar : .izar ≤ fork
-  · simp only [isValidIndexedAttestation, pq, izar, ↓reduceDIte] at valid
-    split at valid
-    · simp [pure, Except.pure] at valid
-    · simp only [pure, Except.pure, Except.ok.injEq, List.all_eq_true, decide_eq_true_eq] at valid
-      exact valid index member
   obtain ⟨pubkeys, -, -, keysOk, -⟩ :=
-    isValidIndexedAttestation_signature valid (Nat.lt_of_not_le izar)
+    isValidIndexedAttestation_signature valid (Nat.lt_of_not_le pq)
   rw [Array.mapM_eq_mapM_toList] at keysOk
   change (do
     let keys ← indexed.attestingIndices.data.toList.mapM
@@ -731,7 +723,7 @@ theorem checkHeaderSignature_ok {config : Config} {checks : SignatureChecks}
       -- The signing root of the header in that domain is `signingRoot`.
       computeSigningRoot signed.message domain = .ok signingRoot ∧
       -- From Izar the XMSS signature verifies against the key registered for the proposer.
-      (if izar : .izar ≤ fork then
+      (if izar : .pq ≤ fork then
         checks.xmssVerify (getValidatorXmssPubkey state (Nat.le_trans (by decide) izar)
           signed.message.proposerIndex) (pqSigningMessage signingRoot) (signed.xmssSignature izar)
        else

@@ -198,7 +198,7 @@ private theorem withdrawable_setValidatorAt {fork : Fork} {s t : BeaconState pre
 The upgrade to Electra writes effective balances and eligibility epochs only. -/
 private theorem kept_upgradeNext {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
-    (ok : upgradeNext config checks pre = .ok post) (beforePq : post.val.fork < .izar) :
+    (ok : upgradeNext config checks pre = .ok post) (beforePq : post.val.fork < .pq) :
     RegistryKept pre.state post.val.state := by
   refine RegistryKept.of_withdrawable (registryLifecycle_upgradeNext ok beforePq)
     (.of_upgradeFrame (upgradeFrame_upgradeNext ok)) ?_
@@ -259,7 +259,7 @@ private theorem kept_upgradeNext {pre : ForkedBeaconState preset}
 So the registry is kept for any state that starts at Izar or later. -/
 private theorem kept_upgradeNext_of_izar {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
-    (ok : upgradeNext config checks pre = .ok post) (izar : .izar ≤ pre.fork) :
+    (ok : upgradeNext config checks pre = .ok post) (izar : .pq ≤ pre.fork) :
     RegistryKept pre.state post.val.state := by
   obtain ⟨fork, state⟩ := pre
   cases fork <;>
@@ -285,20 +285,20 @@ private theorem kept_advanceSlot {fork : Fork} {s advanced : BeaconState preset 
 
 /-- A slot that ends before Izar or starts from Izar keeps the registry. -/
 private theorem kept_slot {u w : ForkedBeaconState preset}
-    (ok : advanceSlotAcross config checks u = .ok w) (sides : w.fork < .izar ∨ .izar ≤ u.fork) :
+    (ok : advanceSlotAcross config checks u = .ok w) (sides : w.fork < .pq ∨ .pq ≤ u.fork) :
     RegistryKept u.state w.state := by
   obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
   have advancedKept : RegistryKept u.state advanced := kept_advanceSlot slotOk
   rcases sides with early | izar
   -- Before Izar every upgrade on the way ends before Izar.
   · exact processUpgrades_induction (forked := ⟨u.fork, advanced⟩)
-      (property := fun z => z.fork < .izar → RegistryKept u.state z.state)
+      (property := fun z => z.fork < .pq → RegistryKept u.state z.state)
       (fun {_ post} held more before =>
         (held (Nat.lt_trans post.2 before)).trans (kept_upgradeNext more before))
       (fun _ => advancedKept) upgrades early
   -- From Izar the only upgrade is the one to PQ, which carries the registry.
   · exact (processUpgrades_induction (forked := ⟨u.fork, advanced⟩)
-      (property := fun z => .izar ≤ z.fork ∧ RegistryKept u.state z.state)
+      (property := fun z => .pq ≤ z.fork ∧ RegistryKept u.state z.state)
       (fun {pre post} held more =>
         ⟨Nat.le_trans held.1 (Nat.le_of_lt post.2),
           held.2.trans (kept_upgradeNext_of_izar more held.1)⟩)
@@ -316,9 +316,9 @@ private theorem kept_block {fork : Fork} {a t : BeaconState preset fork}
     RegistryKept a t := by
   -- Before Izar and from Izar alike, the block keeps the lifecycle.
   have life : RegistryLifecycle a t := by
-    by_cases beforeIzar : fork < .izar
+    by_cases beforeIzar : fork < .pq
     · obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
-      exact registryLifecycle_processBlock (Nat.lt_trans beforeIzar (by decide))
+      exact registryLifecycle_processBlock beforeIzar
         blockRun.processedOk
     · exact RegistryLifecycle.chainStep_of_pq (Step.block engine signed due ok).chainStep
         (Nat.le_of_not_lt beforeIzar)
@@ -352,12 +352,12 @@ Then exit 20 and withdrawable 24 become exit 10 and withdrawable 50.
 
 `Run.registryLifecycleTo` and `Run.withdrawableEpoch_kept_or_upgrade` cover such a run. -/
 theorem Run.registryKept_of_sides {x y : ForkedBeaconState preset}
-    (tail : Run config checks x y) (sides : y.fork < .izar ∨ .izar ≤ x.fork) :
+    (tail : Run config checks x y) (sides : y.fork < .pq ∨ .pq ≤ x.fork) :
     RegistryKept x.state y.state := by
   induction tail with
   | nil => exact RegistryKept.of_data rfl
   | @snoc middle last pre step ih =>
-    have before : middle.fork < .izar ∨ .izar ≤ x.fork :=
+    have before : middle.fork < .pq ∨ .pq ≤ x.fork :=
       sides.imp_left (Nat.lt_of_le_of_lt step.chainStep.fork_le)
     refine (ih before).trans ?_
     cases step with
@@ -374,7 +374,7 @@ set_option linter.unusedVariables false in
 No step reads that invariant. -/
 theorem Run.registryKept {x y : ForkedBeaconState preset}
     (holds : Invariant x.state) (tail : Run config checks x y)
-    (sides : y.fork < .izar ∨ .izar ≤ x.fork) :
+    (sides : y.fork < .pq ∨ .pq ≤ x.fork) :
     RegistryKept x.state y.state :=
   tail.registryKept_of_sides sides
 
@@ -388,7 +388,7 @@ private def DatesKept (config : Config) (x y : ForkedBeaconState preset) : Prop 
     y.state.validators.data[i]? = some w → v.exitEpoch ≠ FAR_FUTURE_EPOCH →
       v.withdrawableEpoch ≤ w.withdrawableEpoch ∧
         (w.slashed = true ∨ w.withdrawableEpoch = v.withdrawableEpoch ∨
-          (x.fork < .izar ∧ .izar ≤ y.fork ∧ config.IZAR_FORK_EPOCH ≤ v.withdrawableEpoch ∧
+          (x.fork < .pq ∧ .pq ≤ y.fork ∧ config.IZAR_FORK_EPOCH ≤ v.withdrawableEpoch ∧
             w.withdrawableEpoch.toNat = config.IZAR_FORK_EPOCH.toNat +
               config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat))
 
@@ -432,7 +432,7 @@ private theorem DatesKept.trans {x m y : ForkedBeaconState preset} {bound : Epoc
 private theorem DatesKept.upgrade {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (due : upgradeDue config pre = true)
-    (ok : upgradeNext config checks pre = .ok post) (late : .izar ≤ post.val.fork) :
+    (ok : upgradeNext config checks pre = .ok post) (late : .pq ≤ post.val.fork) :
     DatesKept config pre post.val := by
   obtain ⟨state, rfl, fit, -, dates⟩ :=
     upgradeNext_validators_of_pq ok (upgradeNext_pq_of_izar_le ok late)
@@ -480,8 +480,8 @@ private theorem DatesKept.step {x y : ForkedBeaconState preset} (step : Step con
         have slashed : SlashedPersistence pre.state post.val.state :=
           .of_upgradeFrame (upgradeFrame_upgradeNext stepOk)
         have rest := Nat.le_of_lt post.2
-        by_cases late : .izar ≤ post.val.fork
-        · by_cases started : .izar ≤ pre.fork
+        by_cases late : .pq ≤ post.val.fork
+        · by_cases started : .pq ≤ pre.fork
           · have kept := kept_upgradeNext_of_izar stepOk started
             exact ⟨Nat.le_trans start rest, life.trans (kept.life.lifecycleTo _),
               dates.trans (.of_kept kept) life slashed start rest⟩
@@ -532,7 +532,7 @@ theorem Run.withdrawableEpoch_kept_or_upgrade {x y : ForkedBeaconState preset}
       -- It is slashed at the end, or that epoch stays, or it is the date of the upgrade.
       (w.slashed = true ∨ w.withdrawableEpoch = v.withdrawableEpoch ∨
         -- The run crosses the upgrade to Izar, and the old date is not before the fork epoch.
-        (x.fork < .izar ∧ .izar ≤ y.fork ∧ config.IZAR_FORK_EPOCH ≤ v.withdrawableEpoch ∧
+        (x.fork < .pq ∧ .pq ≤ y.fork ∧ config.IZAR_FORK_EPOCH ≤ v.withdrawableEpoch ∧
           w.withdrawableEpoch.toNat = config.IZAR_FORK_EPOCH.toNat +
             config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)) := by
   have dates : DatesKept config x y := by

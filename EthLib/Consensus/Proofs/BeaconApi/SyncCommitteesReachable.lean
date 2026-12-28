@@ -29,7 +29,7 @@ theorem syncCommitteesResponse_error_code_of_chain {first last : ForkedBeaconSta
     -- A chain of slot and block steps from `first` to `last`.
     (steps : Relation.ReflTransGen (ChainStep config checks) first last)
     -- From Altair until Izar, the registry of `first` holds every key of both sync committees.
-    (held : ∀ during : .altair ≤ first.fork ∧ first.fork < .izar,
+    (held : ∀ during : .altair ≤ first.fork ∧ first.fork < .pq,
       (∀ key ∈ (first.state.currentSyncCommittee during).value.pubkeys.toList,
         key ∈ validatorKeys first.state) ∧
       (∀ key ∈ (first.state.nextSyncCommittee during).value.pubkeys.toList,

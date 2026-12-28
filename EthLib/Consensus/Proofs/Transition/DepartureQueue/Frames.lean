@@ -662,7 +662,8 @@ private theorem upgrades_departureQueues {s t : ForkedBeaconState preset}
     (ok : processUpgrades config checks s = .ok t)
     -- The fork of `t` is Electra or later.
     (targetElectra : .pectra ≤ t.fork)
-    (early : t.fork < .izar) :
+    -- The final state is still before Izar.
+    (early : t.fork < .pq) :
     -- The departure queues and the partial withdrawals stay.
     departureQueues targetElectra t.state = departureQueues electra s.state ∧
       -- The registry stays.
@@ -678,7 +679,7 @@ private theorem upgrades_departureQueues {s t : ForkedBeaconState preset}
     have nextElectra := Nat.le_trans electra (Nat.le_of_lt next.property)
     obtain ⟨queues, registry, balances, pending⟩ := ih next nextElectra rest targetElectra early
     rw [queues, registry, balances, pending]
-    have nextEarly : next.val.fork < .izar :=
+    have nextEarly : next.val.fork < .pq :=
       Nat.lt_of_le_of_lt (processUpgrades_fork_le rest) early
     obtain ⟨fork, state⟩ := s
     -- The run ends before Izar, so this is not the upgrade from Heze, which rewrites the registry.
@@ -687,7 +688,7 @@ private theorem upgrades_departureQueues {s t : ForkedBeaconState preset}
       simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at nextOk
       obtain ⟨_, -, rfl⟩ := nextOk
       exact absurd nextEarly (by dsimp only; decide)
-    have notIzar : fork ≠ .izar := by
+    have notIzar : fork ≠ .pq := by
       rintro rfl
       simp [upgradeNext] at nextOk
     have forkCases : fork = .pectra ∨ fork = .fusaka ∨ fork = .glamsterdam := by
@@ -724,7 +725,7 @@ The upgrade to Izar assigns them by role.
 `computeValidators_spec`, `upgradePqValidator_eq` and `computeValidators_kept` state it. -/
 theorem processUpgrades_validators_of_electra {s t : ForkedBeaconState preset}
     (electra : .pectra ≤ s.fork)
-    (ok : processUpgrades config checks s = .ok t) (early : t.fork < .izar) :
+    (ok : processUpgrades config checks s = .ok t) (early : t.fork < .pq) :
     t.state.validators.data = s.state.validators.data :=
   (upgrades_departureQueues electra ok
     (Nat.le_trans electra (processUpgrades_fork_le ok)) early).2.1
@@ -946,7 +947,8 @@ theorem processUpgrades_retained_data {preset : Preset} {config : Config}
     (ok : processUpgrades config checks s = .ok t)
     -- The fork of `t` is Electra or later.
     (targetElectra : .pectra ≤ t.fork)
-    (early : t.fork < .izar) :
+    -- The final state is still before Izar.
+    (early : t.fork < .pq) :
     -- The registry stays.
     t.state.validators.data = s.state.validators.data ∧
       -- The balances stay.

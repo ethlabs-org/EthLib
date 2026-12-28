@@ -585,7 +585,7 @@ theorem processBlock_gloas_ok
       processOperations config checks voted block.body state.latestBlockHeader.slot =
         .ok operated ∧
       -- Before Izar the sync aggregate runs last, and from Izar no step follows.
-      (if during : .altair ≤ fork ∧ fork < .izar then
+      (if during : .altair ≤ fork ∧ fork < .pq then
         processSyncAggregate config checks operated during (block.body.syncAggregate during)
        else pure operated) = .ok after := by
   have bellatrix : .bellatrix ≤ fork := Nat.le_trans (by decide) gloas

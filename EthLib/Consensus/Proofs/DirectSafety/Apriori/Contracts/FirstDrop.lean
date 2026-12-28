@@ -45,7 +45,7 @@ def SupportedWith (gloas : Bool) (_shared : Run config checks g x) (_tail : Run 
   Genesis (config := config) (checks := checks) g ∧ Parameters preset ∧ CapOrder preset ∧
     MaxEffectiveBalancesAligned preset ∧ (gloas = false → y.fork < .glamsterdam) ∧
     (getCurrentEpoch y.state).toNat ≤ high + 1 ∧ aprioriGuardAtWith config gloas x high ∧
-    (.glamsterdam ≤ y.fork → y.state.validators.data.size ≤ 2 ^ 40) ∧ y.fork < .izar
+    (.glamsterdam ≤ y.fork → y.state.validators.data.size ≤ 2 ^ 40) ∧ y.fork < .pq
 
 /-- A supported branch is a supported branch with the Gloas flag off. -/
 theorem Supported.toWith {shared : Run config checks g x} {tail : Run config checks x y}
@@ -181,7 +181,7 @@ private theorem floor_slot_before_update {g x m y : ForkedBeaconState preset}
     -- A slot, with its upgrades, leads from `m` to `y`.
     (ok : advanceSlotAcross config checks m = .ok y)
     -- The state `y` is before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- From Gloas, the registry at `y` has at most `2 ^ 40` keys.
     (small : .glamsterdam ≤ y.fork → y.state.validators.data.size ≤ 2 ^ 40)
     -- The withdrawability delay is positive.
@@ -287,7 +287,7 @@ theorem slot_update_deficit_resources {g x m y : ForkedBeaconState preset}
     -- A slot, with its upgrades, leads from `m` to `y`.
     (ok : advanceSlotAcross config checks m = .ok y)
     -- The state `y` is before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- From Gloas, the registry at `y` has at most `2 ^ 40` keys.
     (small : .glamsterdam ≤ y.fork → y.state.validators.data.size ≤ 2 ^ 40)
     -- The withdrawability delay is positive.
@@ -414,10 +414,7 @@ private theorem effective_loss_le_of_routed_floor
   have value : reference.toNat = rounded := by
     dsimp [reference]
     rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' small]
-  -- No state of a run from genesis has the tag `.izar`, so the run ends before Izar.
-  have yIzar : y.fork < .izar := Nat.lt_of_not_le fun late =>
-    Nat.not_le_of_lt early ((shared.append tail).pq_le_of_izar_le genesis late)
-  have xIzar : x.fork < .izar := Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) yIzar
+  have xIzar : x.fork < .pq := Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early
   have capped := shared.effectiveBalance_capped_of_lt_pq genesis caps xIzar v
     (Array.mem_of_getElem? found)
   have bound := tail.effectiveAt_ge_of_balanceFloor_of_lt_pq caps i v found activated reference
@@ -438,7 +435,7 @@ private theorem effective_loss_le_of_routed_floor
     (UInt64.le_iff_toNat_le.mpr (by
       have cap := UInt64.le_iff_toNat_le.mp capped
       rw [value]
-      omega)) yIzar
+      omega)) early
   have remainder := Nat.mod_lt amount increment
   rw [value] at bound
   dsimp [rounded, amount] at *
@@ -513,7 +510,7 @@ private theorem Stop.selected_local_replay
 From Izar, `Run.effectiveBalance_le_maxEffectiveBalance` gives the stored bound. -/
 theorem effectiveAt_le_withdrawalMax (shared : Run config checks g x)
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
-    (early : x.fork < .izar)
+    (early : x.fork < .pq)
     {i : Nat} {v : Validator} (initial : x.state.validators.data[i]? = some v) :
     effectiveAt x i ≤ (maxEffectiveBalanceAtFork preset x.fork v).toNat := by
   have cap := shared.effectiveBalance_capped_of_lt_pq genesis caps early v
@@ -876,7 +873,7 @@ It holds on one fork, or from Fulu through any later upgrade.
 It assumes a positive increment within the upward band. -/
 private theorem hysteresis_of_crossing_slot_from_fulu {m n : ForkedBeaconState preset}
     (ok : advanceSlotAcross config checks m = .ok n) (bands : preset.IncrementWithinUpwardBand)
-    (stable : n.fork ≤ m.fork ∨ .fusaka ≤ m.fork) (early : n.fork < .izar)
+    (stable : n.fork ≤ m.fork ∨ .fusaka ≤ m.fork) (early : n.fork < .pq)
     (crossing : (getCurrentEpoch m.state).toNat < (getCurrentEpoch n.state).toNat) :
     Hysteresis n.state := by
   -- This generalizes the shared crossing-slot lemma of the effective balances.
@@ -895,8 +892,8 @@ private theorem hysteresis_of_crossing_slot_from_fulu {m n : ForkedBeaconState p
       (processUpgrades_fork_le (forked := ⟨m.fork, next⟩) upgraded)
     obtain ⟨validators, balances, -⟩ :=
       processUpgrades_retained_data (s := ⟨m.fork, next⟩) electra upgraded target early
-    have after : ¬ .izar ≤ n.fork := Nat.not_le_of_lt early
-    have before : ¬ .izar ≤ m.fork :=
+    have after : ¬ .pq ≤ n.fork := Nat.not_le_of_lt early
+    have before : ¬ .pq ≤ m.fork :=
       Nat.not_le_of_lt (Nat.lt_of_le_of_lt (ChainStep.slot ok).fork_le early)
     exact banded.of_data validators balances fun _ => by
       simp only [maxEffectiveBalanceAtFork, after, before, target, electra, ↓reduceIte]
@@ -914,7 +911,7 @@ private theorem FloorTrace.run_of_le_cap_with_potential
     -- From Gloas, the registry at `y` has at most `2 ^ 40` keys, and `high` is the horizon.
     (small : .glamsterdam ≤ y.fork → y.state.validators.data.size ≤ 2 ^ 40)
     -- The branch ends before Izar.
-    (early : y.fork < .izar) (high : Nat)
+    (early : y.fork < .pq) (high : Nat)
     -- The branch ends at an epoch of at most `high + 1`.
     (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
     (i : ValidatorIndex) (v : Validator)
@@ -1026,7 +1023,7 @@ private theorem FloorTrace.run_of_le_cap_with_potential
     have middleSmall : .glamsterdam ≤ m.fork → m.state.validators.data.size ≤ 2 ^ 40 :=
       fun gloas => (registryGrows_of_chainSteps (Run.nil.snoc step).chainSteps).trans
         (small (Nat.le_trans gloas step.chainStep.fork_le))
-    have middleEarly : m.fork < .izar := Nat.lt_of_le_of_lt step.chainStep.fork_le early
+    have middleEarly : m.fork < .pq := Nat.lt_of_le_of_lt step.chainStep.fork_le early
     obtain ⟨prior, priorOk, _⟩ := pre.balanceEvents_prefix (Run.nil.snoc step) high events
       (by simpa [Run.append] using replayed)
     obtain ⟨added, addedOk⟩ := step.balanceEvents_ok_any_fork
@@ -1329,7 +1326,7 @@ theorem FloorTrace.run_of_le_cap_general_any_fork
     -- From Gloas, the registry at `y` has at most `2 ^ 40` keys, and `high` is the horizon.
     (small : .glamsterdam ≤ y.fork → y.state.validators.data.size ≤ 2 ^ 40)
     -- The branch ends before Izar.
-    (early : y.fork < .izar) (high : Nat)
+    (early : y.fork < .pq) (high : Nat)
     -- The branch ends at an epoch of at most `high + 1`.
     (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
     (i : ValidatorIndex) (v : Validator)
@@ -1513,7 +1510,7 @@ theorem FloorTrace.run_of_le_cap_of_route_any_fork
     -- From Gloas, the registry at `y` has at most `2 ^ 40` keys, and `high` is the horizon.
     (small : .glamsterdam ≤ y.fork → y.state.validators.data.size ≤ 2 ^ 40)
     -- The branch ends before Izar.
-    (early : y.fork < .izar) (high : Nat)
+    (early : y.fork < .pq) (high : Nat)
     -- The branch ends at an epoch of at most `high + 1`.
     (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
     (i : ValidatorIndex) (v : Validator)
@@ -1674,7 +1671,7 @@ theorem FloorTrace.run_potential_floor_once_any_fork
     -- From Gloas, the registry at `y` has at most `2 ^ 40` keys.
     (small : .glamsterdam ≤ y.fork → y.state.validators.data.size ≤ 2 ^ 40)
     -- The branch ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- The branch starts from Fulu, or it stays on one fork.
     (route : .fusaka ≤ x.fork ∨ y.fork ≤ x.fork)
     -- The increment is positive and at most the upward band, and `high` is the horizon.
@@ -1828,7 +1825,7 @@ theorem FloorTrace.run_potential_floor_slash_any_fork
     -- From Gloas, the registry at `y` has at most `2 ^ 40` keys.
     (small : .glamsterdam ≤ y.fork → y.state.validators.data.size ≤ 2 ^ 40)
     -- The branch ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- The branch starts from Fulu, or it stays on one fork.
     (route : .fusaka ≤ x.fork ∨ y.fork ≤ x.fork)
     -- The increment is positive and at most the upward band, and `high` is the horizon.
@@ -1993,7 +1990,7 @@ private theorem FloorTrace.run_of_le_cap
     -- From Gloas, the registry at `y` has at most `2 ^ 40` keys, and `high` is the horizon.
     (small : .glamsterdam ≤ y.fork → y.state.validators.data.size ≤ 2 ^ 40)
     -- The branch ends before Izar.
-    (early : y.fork < .izar) (high : Nat)
+    (early : y.fork < .pq) (high : Nat)
     -- The branch ends at an epoch of at most `high + 1`.
     (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
     (i : ValidatorIndex) (v : Validator)
@@ -2075,7 +2072,7 @@ theorem FloorTrace.run
     -- From Gloas, the registry at `y` has at most `2 ^ 40` keys, and `high` is the horizon.
     (small : .glamsterdam ≤ y.fork → y.state.validators.data.size ≤ 2 ^ 40)
     -- The branch ends before Izar.
-    (early : y.fork < .izar) (high : Nat)
+    (early : y.fork < .pq) (high : Nat)
     -- The branch ends at an epoch of at most `high + 1`.
     (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
     (i : ValidatorIndex) (v : Validator)
@@ -2155,7 +2152,7 @@ theorem unslashed_floor_run
     -- From Gloas, the registry at `y` has at most `2 ^ 40` keys, and `high` is the horizon.
     (small : .glamsterdam ≤ y.fork → y.state.validators.data.size ≤ 2 ^ 40)
     -- The branch ends before Izar.
-    (early : y.fork < .izar) (high : Nat)
+    (early : y.fork < .pq) (high : Nat)
     -- The branch ends at an epoch of at most `high + 1`.
     (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
     (i : ValidatorIndex) (v : Validator)
@@ -2549,7 +2546,7 @@ private theorem capped_epoch_replay_middle
     (replayed : epochBalanceReplay (config := config) (checks := checks) s =
       .ok (middle, events))
     -- The upgrade to Izar changes the largest effective balances.
-    (early : fork < .izar)
+    (early : fork < .pq)
     -- Each effective balance of `s` is at most the largest of its key.
     (capped : ∀ v ∈ s.validators.data,
       v.effectiveBalance ≤ maxEffectiveBalanceAtFork preset fork v) :
@@ -2611,11 +2608,8 @@ private theorem reachable_replay_middle_bounds
   have same : cached.validators = outer.state.validators := by
     obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
     rfl
-  -- No state of a run from genesis has the tag `.izar`, so the state is before Izar.
-  have before : outer.fork < .izar := Nat.lt_of_not_le fun late =>
-    Nat.not_le_of_lt early (shared.pq_le_of_izar_le genesis late)
-  have originalCaps := shared.effectiveBalance_capped_of_lt_pq genesis caps before
-  have middleCaps := capped_epoch_replay_middle epochOk replayed before
+  have originalCaps := shared.effectiveBalance_capped_of_lt_pq genesis caps early
+  have middleCaps := capped_epoch_replay_middle epochOk replayed early
     (by simpa only [same] using originalCaps)
   refine ⟨?_, middleCaps v (Array.mem_of_getElem? found)⟩
   have kept := slot_replay_middle_effective cachedOk epochOk replayed i inside
@@ -2915,7 +2909,7 @@ private theorem Stop.selected_effective_loss
     (small : .glamsterdam ≤ stop.state.fork →
       stop.state.state.validators.data.size ≤ 2 ^ 40)
     -- The branch ends before Izar.
-    (early : stop.state.fork < .izar)
+    (early : stop.state.fork < .pq)
     -- The key is `v` at `x`.
     (v w : Validator) (initial : x.state.validators.data[i.toNat]? = some v)
     -- The key is `w` at the stop.
@@ -2980,7 +2974,7 @@ private theorem Stop.selected_effective_loss
     i v initial unslashed activated (min (effectiveAt x i.toNat) (actualBalanceAt x i.toNat))
     base quotient (Nat.min_le_left _ _) positive localGuards localReplay
   apply effective_loss_le_of_unslashed_traces shared stop.pre genesis caps increment
-    v initial activated _ base quotient _ (Nat.lt_trans early (by decide))
+    v initial activated _ base quotient _ early
   simpa only [debt] using path
 theorem Stop.clean_read_of_endpoint
     {tail : Run config checks x y} (stop : Stop tail i)
@@ -3021,7 +3015,7 @@ theorem Stop.selected_charge_loss_of_small
     (small : .glamsterdam ≤ stop.state.fork →
       stop.state.state.validators.data.size ≤ 2 ^ 40)
     -- The branch ends before Izar.
-    (early : stop.state.fork < .izar)
+    (early : stop.state.fork < .pq)
     -- The key is `v` at `x`.
     (v w : Validator) (initial : x.state.validators.data[i.toNat]? = some v)
     -- The key is `w` at `y`.

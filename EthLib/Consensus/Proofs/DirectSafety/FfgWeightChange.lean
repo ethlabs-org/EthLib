@@ -51,7 +51,7 @@ variable {x y : ForkedBeaconState preset}
   -- From epoch 3 to epoch 4, the left side is 2,950 ETH and the right side 600 ETH.
   --
   -- This failure is computed from the stored states, not proved in Lean.
-  (beforeIzar : y.fork < .izar)
+  (beforeIzar : y.fork < .pq)
   (unique : PubkeysDistinct y.state) (indexable : y.state.RegistryIndexable)
 include steps beforeIzar unique indexable
 
@@ -71,7 +71,7 @@ private theorem supported_unslashedSetAt {i : ValidatorIndex} {vy : Validator}
   classical
   obtain ⟨kept, uniqueX, indexableX⟩ := prefix_distinct_indexable steps beforeIzar unique indexable
   have xPq : x.fork < .pq :=
-    Nat.lt_of_le_of_lt (fork_le_of_chainSteps steps) (Nat.lt_trans beforeIzar (by decide))
+    Nat.lt_of_le_of_lt (fork_le_of_chainSteps steps) beforeIzar
   by_cases member : i ∈ unslashedSetAt x.state
   · obtain ⟨active, unslashed⟩ := Finset.mem_filter.mp member
     obtain ⟨vx, atX, activeX⟩ :=
@@ -123,7 +123,7 @@ private theorem gain_le {epoch : Epoch}
         stake (fun i => balanceAt y.state i.toNat)
           (slashedIn y.state (getActiveValidatorIndices y.state epoch).toFinset) := by
   classical
-  have yPq : y.fork < .pq := Nat.lt_trans beforeIzar (by decide)
+  have yPq : y.fork < .pq := beforeIzar
   have xPq : x.fork < .pq := Nat.lt_of_le_of_lt (fork_le_of_chainSteps steps) yPq
   -- Before PQ the reference voters are the unslashed active keys.
   have gainEq : referenceGain x y = ∑ k ∈ recentKeys y.state, (effectiveWeight y.state k -
@@ -193,8 +193,8 @@ private theorem loss_le {epoch : Epoch}
   classical
   obtain ⟨kept, uniqueX, indexableX⟩ := prefix_distinct_indexable steps beforeIzar unique indexable
   have xPq : x.fork < .pq :=
-    Nat.lt_of_le_of_lt (fork_le_of_chainSteps steps) (Nat.lt_trans beforeIzar (by decide))
-  have yPq : y.fork < .pq := Nat.lt_trans beforeIzar (by decide)
+    Nat.lt_of_le_of_lt (fork_le_of_chainSteps steps) beforeIzar
+  have yPq : y.fork < .pq := beforeIzar
   -- Before PQ the reference voters are the unslashed active keys.
   have lossEq : referenceLoss x y =
       ∑ k ∈ (unslashedKeys x.state).filter (¬ SlashedAt y.state ·), (effectiveWeight x.state k -
@@ -352,7 +352,7 @@ theorem change_le_forkDrift_of_chainSteps {forked after last : ForkedBeaconState
     -- Steps of the chain lead on from `after` to `last`.
     (toLast : Relation.ReflTransGen (ChainStep config checks) after last)
     -- The last state is before Izar.
-    (beforeIzar : last.fork < .izar) {epoch : Epoch}
+    (beforeIzar : last.fork < .pq) {epoch : Epoch}
     -- The epoch is the current or the previous epoch of the state.
     (recent : epoch = getCurrentEpoch forked.state ∨ epoch = getPreviousEpoch forked.state)
     -- A run reaches `x` from `g`.
@@ -394,7 +394,7 @@ theorem change_le_forkDrift_of_chainSteps {forked after last : ForkedBeaconState
       -- So does the stake, under the weight of the state, of the set's validators slashed there.
       stake (fun i => balanceAt forked.state i.toNat)
         (slashedIn forked.state (activeSetAt last.state epoch.toNat)) := by
-  have forkedIzar : forked.fork < .izar :=
+  have forkedIzar : forked.fork < .pq :=
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps (.head step toLast)) beforeIzar
   -- The epoch is at most the current one, so the chain keeps its activity without seed lookahead.
   have previous := getPreviousEpoch_toNat forked.state
@@ -407,7 +407,7 @@ theorem change_le_forkDrift_of_chainSteps {forked after last : ForkedBeaconState
   have same : activeSetAt last.state epoch.toNat = activeSetAt forked.state epoch.toNat :=
     (activeSetAt_eq_of_chainSteps .refl (.head step toLast)
       (UInt64.le_trans atMost (getCurrentEpoch_le_activityFixedEpoch forked.state))
-      (Nat.lt_trans forkedIzar (by decide)) (Nat.lt_trans beforeIzar (by decide))
+      forkedIzar beforeIzar
       (.inr ⟨.inl forkedIzar, .inl beforeIzar⟩)).symm
   have unique := (shared.append tail).pubkeysDistinct genesis forkedIzar
   have indexable :=
@@ -427,7 +427,7 @@ theorem change_le_forkDrift_of_mem_justifyingBalances {β : Type*} {block : Root
     -- The weight is the effective balances of a state whose epoch step may justify the checkpoint.
     (member : weights ∈ justifyingBalances config checks block first last c)
     -- The last state is before Izar.
-    (beforeIzar : last.fork < .izar) :
+    (beforeIzar : last.fork < .pq) :
     -- Steps of the chain lead from `first` to a state that membership picks.
     ∃ forked, Relation.ReflTransGen (ChainStep config checks) first forked ∧
       -- The weight is the effective balances of that state.

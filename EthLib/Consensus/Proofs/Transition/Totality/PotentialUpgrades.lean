@@ -392,9 +392,9 @@ private theorem upgradeToElectra_supplyPotential_le {pre : BeaconState preset .d
     have cap := UInt64.le_iff_toNat_le.mp (capped validator member)
     have order := UInt64.le_iff_toNat_le.mp caps.activation
     -- Before PQ the bound is the cap, and before Electra the cap is the least balance.
-    rw [capBoundAt_of_lt_izar (show Fork.dencun < .izar by decide)] at cap
+    rw [capBoundAt_of_lt_izar (show Fork.dencun < .pq by decide)] at cap
     simp only [maxEffectiveBalanceAtFork,
-      show ¬Fork.izar ≤ Fork.dencun by decide, show ¬Fork.pectra ≤ Fork.dencun by decide,
+      show ¬Fork.pq ≤ Fork.dencun by decide, show ¬Fork.pectra ≤ Fork.dencun by decide,
       ↓reduceIte] at cap
     omega
   have first := queuePreActivations_le epoch queued least
@@ -588,13 +588,13 @@ The state is assumed shaped, and the caps of the preset in order. -/
 theorem processUpgrades_supplyPotential_le {forked after : ForkedBeaconState preset}
     (caps : CapOrder preset)
     -- Only a slot that crosses Izar needs Electra's largest effective balance to be at most Izar's.
-    (order : forked.fork < .izar → .izar ≤ after.fork →
+    (order : forked.fork < .pq → .pq ≤ after.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (shaped : Shaped forked.state)
     (computed : processUpgrades config checks forked = .ok after) (epoch : Nat) :
     supplyPotential after.state epoch ≤ supplyPotential forked.state epoch +
       (if forked.fork < .pectra then slashedExcess forked.state else 0) +
-      if forked.fork < .izar ∧ .izar ≤ after.fork then
+      if forked.fork < .pq ∧ .pq ≤ after.fork then
         izarPotentialRise preset after.state.validators.data.size else 0 := by
   -- Before Electra the bound also counts the balances that the upgrade to Electra would queue.
   have bounded := processUpgrades_induction
@@ -603,7 +603,7 @@ theorem processUpgrades_supplyPotential_le {forked after : ForkedBeaconState pre
           (if state.fork < .pectra then slashedExcess state.state else 0) ≤
         supplyPotential forked.state epoch +
           (if forked.fork < .pectra then slashedExcess forked.state else 0) +
-          if forked.fork < .izar ∧ .izar ≤ state.fork then
+          if forked.fork < .pq ∧ .pq ≤ state.fork then
             izarPotentialRise preset state.state.validators.data.size else 0))
     (fun {pre post} ⟨ordered, facts⟩ stepOk => by
       have forward := post.property
@@ -618,24 +618,24 @@ theorem processUpgrades_supplyPotential_le {forked after : ForkedBeaconState pre
       · have after : Fork.hegota < post.val.fork := heze ▸ forward
         have later : ¬post.val.fork < .pectra := fun lt =>
           absurd (Nat.lt_trans after lt) (by decide)
-        have reached : Fork.izar ≤ post.val.fork := by
+        have reached : Fork.pq ≤ post.val.fork := by
           revert after
           generalize post.val.fork = fork
           cases fork <;> decide
-        have start : forked.fork < .izar :=
+        have start : forked.fork < .pq :=
           Nat.lt_of_le_of_lt ordered (by rw [heze]; decide)
         rw [ite_eq_right (by rw [heze]; decide), ite_eq_left heze] at rise
-        rw [ite_eq_right (show ¬(forked.fork < .izar ∧ .izar ≤ pre.fork) from fun both =>
+        rw [ite_eq_right (show ¬(forked.fork < .pq ∧ .pq ≤ pre.fork) from fun both =>
           absurd (heze ▸ both.2) (by decide))] at bound
         rw [ite_eq_right later, ite_eq_left
-          (show forked.fork < .izar ∧ .izar ≤ post.val.fork from ⟨start, reached⟩)]
+          (show forked.fork < .pq ∧ .pq ≤ post.val.fork from ⟨start, reached⟩)]
         have wider : izarPotentialRise preset pre.state.validators.data.size ≤
             izarPotentialRise preset post.val.state.validators.data.size :=
           Nat.mul_le_mul_right _ grows
         omega
-      have carried : (if forked.fork < .izar ∧ .izar ≤ pre.fork then
+      have carried : (if forked.fork < .pq ∧ .pq ≤ pre.fork then
             izarPotentialRise preset pre.state.validators.data.size else 0) ≤
-          if forked.fork < .izar ∧ .izar ≤ post.val.fork then
+          if forked.fork < .pq ∧ .pq ≤ post.val.fork then
             izarPotentialRise preset post.val.state.validators.data.size else 0 := by
         split
         · rename_i both

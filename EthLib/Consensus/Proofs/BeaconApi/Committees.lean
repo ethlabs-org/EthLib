@@ -364,7 +364,7 @@ It succeeds only before Izar, where the state holds sync committees. -/
 theorem syncCommitteeOf_ok {state : BeaconState preset fork} {altair : .altair ≤ fork}
     {epoch : Epoch} {committee : SyncCommittee preset}
     (committeeOk : syncCommitteeOf state altair epoch = .ok committee) :
-    ∃ before : fork < .izar, committee = (state.currentSyncCommittee ⟨altair, before⟩).value ∨
+    ∃ before : fork < .pq, committee = (state.currentSyncCommittee ⟨altair, before⟩).value ∨
       committee = (state.nextSyncCommittee ⟨altair, before⟩).value := by
   unfold syncCommitteeOf at committeeOk
   split at committeeOk
@@ -409,7 +409,7 @@ theorem epochSyncCommittees_ok_of_keys {state : BeaconState preset fork}
     -- A sync committee is held only before Izar, where the API key is the BLS key.
     obtain ⟨before, -⟩ := syncCommitteeOf_ok committeeOk
     obtain ⟨validator, inside, holds⟩ := held key member
-    have notPq : ¬ .izar ≤ fork := Nat.not_le_of_lt before
+    have notPq : ¬ .pq ≤ fork := Nat.not_le_of_lt before
     have apiKey : validator.apiKey fork = .bls key := by
       simp [Validator.apiKey, notPq, holds]
     obtain ⟨index, found⟩ :=
@@ -422,7 +422,7 @@ theorem syncCommitteesResponse_error_code_of_keys {state : BeaconState preset fo
     -- From Altair and before Izar, the registry holds each key of both committees.
     --
     -- A lookup takes the first holder.
-    (held : ∀ during : .altair ≤ fork ∧ fork < .izar,
+    (held : ∀ during : .altair ≤ fork ∧ fork < .pq,
       -- A validator of the registry holds each key of the current committee.
       (∀ key ∈ (state.currentSyncCommittee during).value.pubkeys.toList,
         ∃ validator ∈ state.validators.data, validator.pubkey = key) ∧
@@ -462,7 +462,7 @@ theorem syncCommitteesResponse_error_code_of_keys {state : BeaconState preset fo
 /-- A current committee key outside the registry makes a request with no epoch get code 500. -/
 theorem syncCommitteesResponse_code_500_of_missing_key {state : BeaconState preset fork}
     -- The state is at Altair or later, and before Izar.
-    (during : .altair ≤ fork ∧ fork < .izar)
+    (during : .altair ≤ fork ∧ fork < .pq)
     {key : Cryptography.Bls.BLSPubkey}
     -- The key belongs to the current sync committee.
     (member : key ∈ (state.currentSyncCommittee during).value.pubkeys.toList)
@@ -479,7 +479,7 @@ theorem syncCommitteesResponse_code_500_of_missing_key {state : BeaconState pres
     | none => rfl
     | some _ =>
       obtain ⟨_, validator, read, keyed, -⟩ := resolveValidatorId_pubkey.mp found
-      have legacy : ¬ .izar ≤ fork := Nat.not_le_of_lt during.2
+      have legacy : ¬ .pq ≤ fork := Nat.not_le_of_lt during.2
       simp only [Validator.apiKey, legacy, ↓reduceIte, ValidatorKey.bls.injEq] at keyed
       exact absurd keyed (missing validator (Array.mem_of_getElem? read))
   cases answer : epochSyncCommittees state during.1 (getCurrentEpoch state) with

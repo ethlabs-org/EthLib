@@ -92,7 +92,7 @@ theorem Run.Honest.advanceSlotAcross_exists_ok
     -- The run starts at a fork from Fulu on.
     (fulu : .fusaka ≤ first.fork)
     -- The run ends before Izar.
-    (beforeIzar : last.fork < .izar)
+    (beforeIzar : last.fork < .pq)
     -- The chain meets its conditions over `epochs` epochs up to `lastEpoch`, as for any run.
     (conditions : ChainConditions preset config start step budget epochs lastEpoch)
     -- The chain ends by the last epoch of the conditions.
@@ -127,7 +127,7 @@ theorem Run.Honest.advanceSlotAcross_exists_ok
     (upgradeDraws : ∀ advanced, advanceSlot config checks last.state = .ok advanced →
       ∀ upgrading, UpgradesPass config checks ⟨last.fork, advanced⟩ upgrading →
         upgradeDue config upgrading = true → upgrading.fork ≠ .hegota →
-          upgrading.fork ≠ .izar → UpgradeDrawsEnd upgrading)
+          upgrading.fork ≠ .pq → UpgradeDrawsEnd upgrading)
     -- At a due upgrade from Heze, each stored index names an entry and the preset meets the bounds.
     (indices : IzarUpgradeIndicesAt config checks last)
     -- At a due upgrade from Heze, enough validators are registered and the draws end.
@@ -157,7 +157,7 @@ theorem Run.Honest.advanceSlotAcross_exists_ok_of_noExitAtBoundary
     -- The run starts at a fork from Fulu on.
     (fulu : .fusaka ≤ first.fork)
     -- The run ends before Izar.
-    (beforeIzar : last.fork < .izar)
+    (beforeIzar : last.fork < .pq)
     -- The chain meets its conditions over `epochs` epochs up to `lastEpoch`, as for any run.
     (conditions : ChainConditions preset config start step budget epochs lastEpoch)
     -- The chain ends by the last epoch of the conditions.
@@ -198,7 +198,7 @@ theorem Run.Honest.advanceSlotAcross_exists_ok_of_noExitAtBoundary
     (upgradeDraws : ∀ advanced, advanceSlot config checks last.state = .ok advanced →
       ∀ upgrading, UpgradesPass config checks ⟨last.fork, advanced⟩ upgrading →
         upgradeDue config upgrading = true → upgrading.fork ≠ .hegota →
-          upgrading.fork ≠ .izar → UpgradeDrawsEnd upgrading)
+          upgrading.fork ≠ .pq → UpgradeDrawsEnd upgrading)
     -- At a due upgrade from Heze, each stored index names an entry and the preset meets the bounds.
     (indices : IzarUpgradeIndicesAt config checks last)
     -- At a due upgrade from Heze, enough validators are registered and the draws end.
@@ -223,7 +223,7 @@ theorem Run.Honest.advanceSlotAcross_exists_ok_mainnet
     -- The run starts at a fork from Fulu on.
     (fulu : .fusaka ≤ first.fork)
     -- The run ends before Izar.
-    (beforeIzar : last.fork < .izar)
+    (beforeIzar : last.fork < .pq)
     -- The first epoch of the chain is at most `2^40`.
     (early : startEpoch ≤ 2 ^ 40)
     -- The first state keeps the facts of the chain, with the mainnet start and step.
@@ -252,17 +252,17 @@ theorem Run.Honest.advanceSlotAcross_exists_ok_mainnet
     (upgradeDraws : ∀ advanced, advanceSlot Config.mainnet checks last.state = .ok advanced →
       ∀ upgrading, UpgradesPass Config.mainnet checks ⟨last.fork, advanced⟩ upgrading →
         upgradeDue Config.mainnet upgrading = true → upgrading.fork ≠ .hegota →
-          upgrading.fork ≠ .izar → UpgradeDrawsEnd upgrading) :
+          upgrading.fork ≠ .pq → UpgradeDrawsEnd upgrading) :
     -- The slot step from the last state succeeds, with the upgrades due.
     ∃ next, advanceSlotAcross Config.mainnet checks last = .ok next :=
   -- The mainnet conditions and the cover hold, and so do the two delays and the increment.
   --
   -- Before PQ, the step of the chain is `BlockStep.mainnet`, and mainnet has no Izar date.
   honestRun.advanceSlotAcross_exists_ok fulu beforeIzar
-    (BlockStep.mainnetAt_of_lt_pq (Nat.lt_trans beforeIzar (by decide)) ▸
+    (BlockStep.mainnetAt_of_lt_pq beforeIzar ▸
       chainConditions_mainnet early last.fork)
     (Nat.le_refl _)
-    (fun _ le => BlockStep.mainnetAt_of_lt_pq (Nat.lt_trans beforeIzar (by decide)) ▸
+    (fun _ le => BlockStep.mainnetAt_of_lt_pq beforeIzar ▸
       blockStep_covers_mainnet startEpoch le)
     (by decide) (by decide) (by decide) holds room signers sized within signersLast draws
     upgradeDraws (IzarUpgradeIndices.mainnet checks last 1 0 (by decide) last rfl)
@@ -277,7 +277,7 @@ theorem Run.Honest.advanceSlotAcross_exists_ok_mainnet_of_noExitAtBoundary
     -- The run starts at a fork from Fulu on.
     (fulu : .fusaka ≤ first.fork)
     -- The run ends before Izar.
-    (beforeIzar : last.fork < .izar)
+    (beforeIzar : last.fork < .pq)
     -- The first epoch of the chain is at most `2^40`.
     (early : startEpoch ≤ 2 ^ 40)
     -- The first state keeps the facts of the chain, with the mainnet start and step.
@@ -313,17 +313,17 @@ theorem Run.Honest.advanceSlotAcross_exists_ok_mainnet_of_noExitAtBoundary
     (upgradeDraws : ∀ advanced, advanceSlot Config.mainnet checks last.state = .ok advanced →
       ∀ upgrading, UpgradesPass Config.mainnet checks ⟨last.fork, advanced⟩ upgrading →
         upgradeDue Config.mainnet upgrading = true → upgrading.fork ≠ .hegota →
-          upgrading.fork ≠ .izar → UpgradeDrawsEnd upgrading) :
+          upgrading.fork ≠ .pq → UpgradeDrawsEnd upgrading) :
     -- The slot step from the last state succeeds, with the upgrades due.
     ∃ next, advanceSlotAcross Config.mainnet checks last = .ok next :=
   -- The mainnet conditions and the cover hold, and so do the two delays and the increment.
   --
   -- Before PQ, the step of the chain is `BlockStep.mainnet`, and mainnet has no Izar date.
   honestRun.advanceSlotAcross_exists_ok_of_noExitAtBoundary fulu beforeIzar
-    (BlockStep.mainnetAt_of_lt_pq (Nat.lt_trans beforeIzar (by decide)) ▸
+    (BlockStep.mainnetAt_of_lt_pq beforeIzar ▸
       chainConditions_mainnet early last.fork)
     (Nat.le_refl _)
-    (fun _ le => BlockStep.mainnetAt_of_lt_pq (Nat.lt_trans beforeIzar (by decide)) ▸
+    (fun _ le => BlockStep.mainnetAt_of_lt_pq beforeIzar ▸
       blockStep_covers_mainnet startEpoch le)
     (by decide) (by decide) (by decide) holds room noExit sized within noExitLast draws
     upgradeDraws (IzarUpgradeIndices.mainnet checks last 1 0 (by decide) last rfl)

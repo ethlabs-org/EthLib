@@ -133,7 +133,7 @@ structure PotentialShape (epoch : Nat) (s : BeaconState preset fork) : Prop wher
   /-- Before Izar, each effective balance is at most the cap of its validator.
 
   Only a switch to compounding credentials reads this, and no request makes one from Izar. -/
-  capped : fork < .izar → EffectiveBalancesCapped s
+  capped : fork < .pq → EffectiveBalancesCapped s
   /-- Each slashed validator has an exit. -/
   exiting : SlashedExitAssigned s
   /-- The state is at the epoch. -/
@@ -861,7 +861,7 @@ theorem consolidationRequest_potential {epoch : Nat} {s t : BeaconState preset f
     simp only [isValidSwitchToCompoundingRequest, Bool.and_eq_true, beq_iff_eq] at valid
     obtain ⟨⟨⟨⟨before, -⟩, eth1⟩, -⟩, far⟩ := valid
     -- From Izar no request switches credentials.
-    have late : ¬ Fork.izar ≤ fork := by simpa using before
+    have late : ¬ Fork.pq ≤ fork := by simpa using before
     have member := Array.mem_of_getElem? accepted.found
     -- A slashed validator has an exit, so this one is not slashed.
     have unslashed : validator.slashed = false := by
@@ -1099,7 +1099,7 @@ theorem potentialRise_deposit {epoch : Nat} {s t : BeaconState preset fork}
 /-- The sync aggregate raises the potential by at most its bound on the rewards.
 
 Each seat pays at most the participant reward to its member and a share to the proposer. -/
-theorem potentialRise_syncAggregate {epoch : Nat} {altair : .altair ≤ fork ∧ fork < .izar}
+theorem potentialRise_syncAggregate {epoch : Nat} {altair : .altair ≤ fork ∧ fork < .pq}
     {aggregate : SyncAggregate preset} {last after : BeaconState preset fork}
     (computed : processSyncAggregate config checks last altair aggregate = .ok after) :
     PotentialRise epoch (syncRewardCap preset last) last after := by
@@ -1111,7 +1111,7 @@ theorem potentialRise_syncAggregate {epoch : Nat} {altair : .altair ≤ fork ∧
   rw [Uint64.mulChecked_ok_iff] at scaledOk
   rw [Uint64.divChecked_ok_iff] at proposerRewardOk
   obtain ⟨total, perIncrement, totalOk, perIncrementOk, -, rewardValue⟩ :=
-    syncParticipantReward_ok (Nat.lt_trans altair.2 (by decide)) run.rewardOk
+    syncParticipantReward_ok altair.2 run.rewardOk
   have folded := run.nextOk
   rw [← Array.foldlM_toList] at folded
   -- Each member pays at most the reward to itself and the share to the proposer.

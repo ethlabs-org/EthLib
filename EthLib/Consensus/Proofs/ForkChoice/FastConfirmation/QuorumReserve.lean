@@ -138,7 +138,7 @@ def quorumReserve (config : Config) (state ancestor : BeaconState preset fork) :
   let cap (i : ℕ) :=
     ((validator i).map fun v => (maxEffectiveBalanceAtFork preset fork v).toNat).getD 0
   -- Each fork's largest effective balance: from Izar, `MAX_EFFECTIVE_BALANCE_IZAR`.
-  let capMax := if .izar ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat
+  let capMax := if .pq ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat
     else if .pectra ≤ fork then preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
     else preset.MAX_EFFECTIVE_BALANCE.toNat
   let current (i : ℕ) := isActiveAt state epoch i
@@ -161,7 +161,7 @@ def quorumReserve (config : Config) (state ancestor : BeaconState preset fork) :
   let seatReward := if .altair ≤ fork then ((syncParticipantReward state).toOption.getD 0).toNat
     else 0
   -- PQ has no sync committee, so no seats.
-  let seats (i : ℕ) := if during : .altair ≤ fork ∧ fork < .izar then
+  let seats (i : ℕ) := if during : .altair ≤ fork ∧ fork < .pq then
       ((state.currentSyncCommittee during).value.pubkeys.toList.filter fun key =>
         (validator i).any (·.pubkey == key)).length
     else 0
@@ -1293,7 +1293,7 @@ def reserveCredit (config : Config) (state : BeaconState preset fork) (scale : �
     else (PARTICIPATION_FLAG_WEIGHTS.map (·.toNat)).sum
   let seatReward := if .altair ≤ fork then ((syncParticipantReward state).toOption.getD 0).toNat
     else 0
-  let seats (i : ℕ) := if during : .altair ≤ fork ∧ fork < .izar then
+  let seats (i : ℕ) := if during : .altair ≤ fork ∧ fork < .pq then
       ((state.currentSyncCommittee during).value.pubkeys.toList.filter fun key =>
         (validator i).any (·.pubkey == key)).length
     else 0
@@ -1313,7 +1313,7 @@ def reservePenalty (config : Config) (state : BeaconState preset fork) (scale : 
   let base (i : ℕ) := ((getBaseReward state baseTotal (UInt64.ofNat i)).toOption.getD 0).toNat
   let seatReward := if .altair ≤ fork then ((syncParticipantReward state).toOption.getD 0).toNat
     else 0
-  let seats (i : ℕ) := if during : .altair ≤ fork ∧ fork < .izar then
+  let seats (i : ℕ) := if during : .altair ≤ fork ∧ fork < .pq then
       ((state.currentSyncCommittee during).value.pubkeys.toList.filter fun key =>
         (validator i).any (·.pubkey == key)).length
     else 0
@@ -1385,7 +1385,7 @@ def reserveGainLoss (config : Config) (state ancestor : BeaconState preset fork)
   let cap (i : ℕ) :=
     ((validator i).map fun v => (maxEffectiveBalanceAtFork preset fork v).toNat).getD 0
   -- Each fork's largest effective balance: from Izar, `MAX_EFFECTIVE_BALANCE_IZAR`.
-  let capMax := if .izar ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat
+  let capMax := if .pq ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat
     else if .pectra ≤ fork then preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
     else preset.MAX_EFFECTIVE_BALANCE.toNat
   let current (i : ℕ) := isActiveAt state epoch i
@@ -1398,7 +1398,7 @@ def reserveGainLoss (config : Config) (state ancestor : BeaconState preset fork)
   let seatReward := if .altair ≤ fork then ((syncParticipantReward state).toOption.getD 0).toNat
     else 0
   -- PQ has no sync committee, so no seats.
-  let seats (i : ℕ) := if during : .altair ≤ fork ∧ fork < .izar then
+  let seats (i : ℕ) := if during : .altair ≤ fork ∧ fork < .pq then
       ((state.currentSyncCommittee during).value.pubkeys.toList.filter fun key =>
         (validator i).any (·.pubkey == key)).length
     else 0

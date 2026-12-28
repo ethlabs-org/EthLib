@@ -36,7 +36,7 @@ theorem Run.compounding_of_exit_assigned
     -- The effective-balance caps of the preset are in order.
     (caps : CapOrder preset)
     -- A run that crosses into Izar needs Izar's cap to be at least Electra's.
-    (order : x.fork < .izar → .izar ≤ y.fork →
+    (order : x.fork < .pq → .pq ≤ y.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- A position `i` of the registry and a validator `v`.
     (i : Nat) (v : Validator)
@@ -59,7 +59,7 @@ A run that reaches Izar needs Izar's cap to be at least Electra's (`order`). -/
 theorem Run.effectiveBalance_le_capBoundAt {g x : ForkedBeaconState preset}
     (run : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
     (caps : CapOrder preset)
-    (order : .izar ≤ x.fork →
+    (order : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) :
     ∀ v ∈ x.state.validators.data, v.effectiveBalance ≤ capBoundAt preset x.fork v :=
   -- Genesis is at Phase 0, before Izar, so no stored cap is read there.
@@ -75,7 +75,7 @@ The preset caps are assumed in order (`CapOrder`), and across Izar by `order`. -
 theorem Run.effectiveBalance_capped {g x : ForkedBeaconState preset}
     (run : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
     (caps : CapOrder preset)
-    (order : .izar ≤ x.fork →
+    (order : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) :
     ∀ v ∈ x.state.validators.data, v.effectiveBalance ≤ capMaxAt preset x.fork :=
   fun v member => UInt64.le_trans (run.effectiveBalance_le_capBoundAt genesis caps order v member)
@@ -86,7 +86,7 @@ theorem Run.effectiveBalance_capped {g x : ForkedBeaconState preset}
 From Izar, see `Run.effectiveBalance_le_maxEffectiveBalance`. -/
 theorem Run.effectiveBalance_capped_of_lt_pq {g x : ForkedBeaconState preset}
     (run : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
-    (caps : CapOrder preset) (early : x.fork < .izar) :
+    (caps : CapOrder preset) (early : x.fork < .pq) :
     ∀ v ∈ x.state.validators.data,
       v.effectiveBalance ≤ maxEffectiveBalanceAtFork preset x.fork v :=
   fun v member => capBoundAt_of_lt_izar early v ▸
@@ -103,7 +103,7 @@ theorem Run.validatorCap_mono
     -- The effective-balance caps of the preset are in order.
     (caps : CapOrder preset)
     -- A run that crosses into Izar needs Izar's cap to be at least Electra's.
-    (order : x.fork < .izar → .izar ≤ y.fork →
+    (order : x.fork < .pq → .pq ≤ y.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- A position `i` of the registry and a validator `v`.
     (i : Nat) (v : Validator)
@@ -124,7 +124,7 @@ theorem processUpgrades_validatorCap_mono
     -- The effective-balance caps of the preset are in order.
     (caps : CapOrder preset)
     -- Upgrades that cross Izar do not lower the largest cap.
-    (order : s.fork < .izar → .izar ≤ t.fork →
+    (order : s.fork < .pq → .pq ≤ t.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- The upgrades due take `s` to `t`.
     (ok : processUpgrades config checks s = .ok t)
@@ -217,7 +217,7 @@ theorem processConsolidationRequest_validatorCap_mono {f : Fork} {s t : BeaconSt
 From Izar it needs each stored cap within Izar's (`stored`). -/
 theorem processEpoch_capped {f : Fork} {s t : BeaconState preset f}
     (ok : processEpoch config checks s = .ok t)
-    (stored : .izar ≤ f → ∀ v ∈ s.validators.data,
+    (stored : .pq ≤ f → ∀ v ∈ s.validators.data,
       v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (capped : EffectiveBalancesCapped s) : EffectiveBalancesCapped t :=
   (CapStep.epoch ok).1.capped stored capped
@@ -227,7 +227,7 @@ theorem processEpoch_capped {f : Fork} {s t : BeaconState preset f}
 From Izar it needs each stored cap within Izar's (`stored`). -/
 theorem advanceSlot_capped {f : Fork} {s t : BeaconState preset f}
     (ok : advanceSlot config checks s = .ok t)
-    (stored : .izar ≤ f → ∀ v ∈ s.validators.data,
+    (stored : .pq ≤ f → ∀ v ∈ s.validators.data,
       v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (capped : EffectiveBalancesCapped s) : EffectiveBalancesCapped t :=
   (CapStep.slot ok).1.capped stored capped
@@ -241,7 +241,7 @@ theorem processBlock_capped {f : Fork} {s t : BeaconState preset f}
     {engine : ExecutionEngine preset f} {block : BeaconBlock preset f}
     (caps : CapOrder preset)
     (ok : processBlock config checks engine s block = .ok t)
-    (stored : .izar ≤ f → ∀ v ∈ s.validators.data,
+    (stored : .pq ≤ f → ∀ v ∈ s.validators.data,
       v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (capped : EffectiveBalancesCapped s) : EffectiveBalancesCapped t :=
   (CapStep.block caps ok).1.capped stored capped
@@ -258,7 +258,7 @@ An upgrade into Izar needs Izar's cap to be at least Electra's (`order`). -/
 theorem upgradeNext_capped {s : ForkedBeaconState preset}
     {t : {t : ForkedBeaconState preset // s.fork < t.fork}}
     (caps : CapOrder preset)
-    (order : s.fork < .izar → .izar ≤ t.val.fork →
+    (order : s.fork < .pq → .pq ≤ t.val.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (ok : upgradeNext config checks s = .ok t) (capped : EffectiveBalancesCapped s.state) :
     EffectiveBalancesCapped t.val.state :=
@@ -270,7 +270,7 @@ From Izar it needs each stored cap within Izar's (`stored`). -/
 theorem capped_epochBeforePayments
     {fork : Fork} {s t : BeaconState preset fork}
     (ok : epochBeforePayments config checks s = .ok t)
-    (stored : .izar ≤ fork → ∀ v ∈ s.validators.data,
+    (stored : .pq ≤ fork → ∀ v ∈ s.validators.data,
       v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (capped : EffectiveBalancesCapped s) : EffectiveBalancesCapped t := by
   rw [epochBeforePayments_eq_run] at ok
@@ -295,21 +295,21 @@ A slot that starts before Izar needs each effective balance at most its bound (`
 A slot that starts from Izar needs it at most the stored maximum (`within`). -/
 theorem effectiveBalance_le_maxEffectiveBalance_advanceSlotAcross {s t : ForkedBeaconState preset}
     (caps : CapOrder preset) (ok : advanceSlotAcross config checks s = .ok t)
-    (capped : s.fork < .izar → EffectiveBalancesCapped s.state)
-    (within : .izar ≤ s.fork → ∀ v ∈ s.state.validators.data,
+    (capped : s.fork < .pq → EffectiveBalancesCapped s.state)
+    (within : .pq ≤ s.fork → ∀ v ∈ s.state.validators.data,
       v.effectiveBalance ≤ v.maxEffectiveBalance)
-    (izar : .izar ≤ t.fork) :
+    (izar : .pq ≤ t.fork) :
     ∀ v ∈ t.state.validators.data, v.effectiveBalance ≤ v.maxEffectiveBalance := by
   obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
   -- Before Izar each balance is within its cap, and from Izar within the stored maximum.
   let Law (s : ForkedBeaconState preset) : Prop :=
-    (s.fork < .izar → EffectiveBalancesCapped s.state) ∧
-      (.izar ≤ s.fork → ∀ v ∈ s.state.validators.data,
+    (s.fork < .pq → EffectiveBalancesCapped s.state) ∧
+      (.pq ≤ s.fork → ∀ v ∈ s.state.validators.data,
         v.effectiveBalance ≤ v.maxEffectiveBalance)
   suffices law : Law t from law.2 izar
   refine processUpgrades_induction (property := Law) ?_ ?_ upgrades
   · intro s t law upgraded
-    have early : s.fork < .izar :=
+    have early : s.fork < .pq :=
       Nat.lt_of_not_le fun late => StoredBound.upgradeNext_ne_ok_of_izar late upgraded
     refine ⟨fun before => upgradeNext_capped caps
       (fun _ late => absurd late (Nat.not_le_of_lt before)) upgraded (law.1 early),
@@ -318,7 +318,7 @@ theorem effectiveBalance_le_maxEffectiveBalance_advanceSlotAcross {s t : ForkedB
       upgradeNext_toPq upgraded (upgradeNext_pq_of_izar_le upgraded late)
     rw [reached]
     refine upgradeToIzar1880_effectiveBalance_le (fun v member => ?_) upgradeOk
-    have heze : Fork.hegota < .izar := by decide
+    have heze : Fork.hegota < .pq := by decide
     have capped := law.1 heze v member
     rw [capBoundAt_of_lt_izar heze] at capped
     exact capped
@@ -337,7 +337,7 @@ A deposit caps the balance of the validator it adds, and an epoch caps each bala
 No later step writes a stored maximum. The caps of the preset are assumed in order. -/
 theorem Run.effectiveBalance_le_maxEffectiveBalance {g x : ForkedBeaconState preset}
     (run : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
-    (caps : CapOrder preset) (izar : .izar ≤ x.fork) :
+    (caps : CapOrder preset) (izar : .pq ≤ x.fork) :
     ∀ v ∈ x.state.validators.data, v.effectiveBalance ≤ v.maxEffectiveBalance := by
   induction run with
   | nil => exact absurd (genesis.phase0 ▸ izar) (by decide)

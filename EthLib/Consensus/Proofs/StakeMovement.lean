@@ -121,7 +121,7 @@ private theorem slashed_effective_le_cap {g x w : ForkedBeaconState preset}
     -- The caps of the preset are in order.
     (caps : CapOrder preset)
     -- The state `w` is before Izar.
-    (wEarly : w.fork < .izar)
+    (wEarly : w.fork < .pq)
     -- The branch does not cross Electra: `x` is from Electra on, or `w` is before Electra.
     (regime : .pectra ≤ x.fork ∨ w.fork < .pectra)
     -- The delay before a withdrawal is positive.
@@ -137,14 +137,14 @@ private theorem slashed_effective_le_cap {g x w : ForkedBeaconState preset}
   -- The slashing assigned an exit, so the credentials of the validator stay as they were.
   have assigned := run_slashed_exit_assigned shared genesis caps
     delay i vx fx slashed
-  have xEarly : x.fork < .izar :=
+  have xEarly : x.fork < .pq :=
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) wEarly
   obtain ⟨u, read, credentials⟩ := tail.compounding_of_exit_assigned caps
     (fun _ late => absurd late (Nat.not_le_of_lt wEarly)) i vx fx assigned
   rw [fw] at read
   cases read
-  have wNotIzar : ¬ Fork.izar ≤ w.fork := Nat.not_le_of_gt wEarly
-  have xNotIzar : ¬ Fork.izar ≤ x.fork := Nat.not_le_of_gt xEarly
+  have wNotIzar : ¬ Fork.pq ≤ w.fork := Nat.not_le_of_gt wEarly
+  have xNotIzar : ¬ Fork.pq ≤ x.fork := Nat.not_le_of_gt xEarly
   have cap := (shared.append tail).effectiveBalance_capped_of_lt_pq genesis caps wEarly vw
       (Array.mem_of_getElem? fw)
   -- The cap at `w` is at most the cap at `x`, on either side of Electra.
@@ -247,7 +247,7 @@ private theorem slashedCaps_le {x : ForkedBeaconState preset}
 /-- The unslashed active indices weigh at most the recent keys of the state. -/
 private theorem unslashed_le_recentKeys {g w : ForkedBeaconState preset}
     (run : Run config checks g w) (genesis : Genesis (config := config) (checks := checks) g)
-    (before : w.fork < .izar) :
+    (before : w.fork < .pq) :
     ∑ i ∈ (getActiveValidatorIndices w.state (getCurrentEpoch w.state)).toFinset with
         ¬ (w.state.validators.data[i.toNat]?).map (·.slashed) = some true,
       balanceAt w.state i.toNat ≤ stake (effectiveWeight w.state) (recentKeys w.state) := by
@@ -291,7 +291,7 @@ private theorem unslashed_le_recentKeys {g w : ForkedBeaconState preset}
 /-- The unslashed keys of a state weigh at most its unslashed active indices. -/
 private theorem unslashedKeys_le {g x : ForkedBeaconState preset}
     (run : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
-    (before : x.fork < .izar) :
+    (before : x.fork < .pq) :
     stake (effectiveWeight x.state) (unslashedKeys x.state) ≤
       ∑ i ∈ (getActiveValidatorIndices x.state (getCurrentEpoch x.state)).toFinset with
         ¬ (x.state.validators.data[i.toNat]?).map (·.slashed) = some true,
@@ -457,7 +457,7 @@ theorem newlySlashedStake_le_card_named {g x w : ForkedBeaconState preset}
     -- The caps of the preset are in order.
     (caps : CapOrder preset)
     -- The state `w` is before Izar.
-    (before : w.fork < .izar) :
+    (before : w.fork < .pq) :
     -- The bound counts the validators that the slashings of the continuation name.
     newlySlashedStake x w ≤
       (tail.proposerNamed ∪ tail.attesterNamed).card * preset.largestEffectiveBalance := by
@@ -486,7 +486,7 @@ variable {g x w : ForkedBeaconState preset}
     -- A positive withdrawal delay makes a slashing assign an exit.
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- The state `w` is before Izar.
-    (before : w.fork < .izar)
+    (before : w.fork < .pq)
     -- The branch does not cross Electra: `x` is from Electra on, or `w` is before Electra.
     (regime : .pectra ≤ x.fork ∨ w.fork < .pectra)
 
@@ -512,15 +512,15 @@ theorem activeStake_le_add_referenceGain_add_newlySlashedStake :
           ¬ (x.state.validators.data[i.toNat]?).map (·.slashed) = some true,
         balanceAt x.state i.toNat + referenceGain x w := by
     have recent := unslashed_le_recentKeys (shared.append tail) genesis before
-    have xBefore : x.fork < .izar :=
+    have xBefore : x.fork < .pq :=
       Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) before
     have keys := unslashedKeys_le shared genesis xBefore
     have gained : stake (effectiveWeight w.state) (recentKeys w.state) ≤
         stake (effectiveWeight x.state) (unslashedKeys x.state) + referenceGain x w := by
       unfold stake referenceGain
       -- Before PQ the reference voters are the unslashed active keys.
-      rw [refKeys_of_lt x.state (Nat.lt_trans xBefore (by decide)),
-        recentRefKeys_of_lt w.state (Nat.lt_trans before (by decide))]
+      rw [refKeys_of_lt x.state xBefore,
+        recentRefKeys_of_lt w.state before]
       calc ∑ k ∈ recentKeys w.state, effectiveWeight w.state k
           ≤ ∑ k ∈ recentKeys w.state,
               (supported (unslashedKeys x.state) (effectiveWeight x.state) k +
@@ -564,7 +564,7 @@ theorem activeStake_le_add_referenceGain_add_newlySlashedStake :
       simp only [cap, balanceAt, fx, fw, marked, Option.map_some, Option.getD_some, ↓reduceIte]
       exact bound
     refine le_trans ?_ (slashedCaps_le
-      (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) (Nat.lt_trans before (by decide)))
+      (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) before)
       (run_justified_separated shared genesis).1.registryIndexable)
     refine Finset.sum_le_sum_of_injOn UInt64.toNat
       (fun i _ j _ same => UInt64.toNat_inj.mp same) ?_ ?_ (fun _ _ _ => Nat.zero_le _)
@@ -658,7 +658,7 @@ variable {g x w : ForkedBeaconState preset}
     -- With the flag off, `w` is before Gloas.
     (flag : gloas = false → w.fork < .glamsterdam)
     -- The state `w` is before Izar.
-    (before : w.fork < .izar)
+    (before : w.fork < .pq)
     -- From Gloas, `w` has at most `2^40` validators, so no index carries the builder index flag.
     (room : .glamsterdam ≤ w.fork → w.state.validators.data.size ≤ 2 ^ 40) {high : ℕ}
     -- The epoch of `w` is at most `high + 1`.
@@ -687,10 +687,10 @@ theorem quorum_of_stakeMarginWith_add_newlySlashedStake
         (getActiveValidatorIndices w.state (getCurrentEpoch w.state)).toFinset ≤
       3 * stake (fun i => balanceAt w.state i.toNat) honest := by
   -- Before PQ the FFG voters are the active validators.
-  have xEarly : x.fork < .izar :=
+  have xEarly : x.fork < .pq :=
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) before
-  have wPq : ¬ Fork.pq ≤ w.fork := Nat.not_le.mpr (Nat.lt_trans before (by decide))
-  have xPq : ¬ Fork.pq ≤ x.fork := Nat.not_le.mpr (Nat.lt_trans xEarly (by decide))
+  have wPq : ¬ Fork.pq ≤ w.fork := Nat.not_le.mpr before
+  have xPq : ¬ Fork.pq ≤ x.fork := Nat.not_le.mpr xEarly
   have lost := stake_le_add_referenceLoss shared tail genesis (.of_lt_izar before)
     (shared.registrationsPossessed_of_uncrossed (.inl xEarly)) (.of_lt_pq _ xEarly)
     (fun i member => by simpa [justificationVoters, wPq] using active i member) unslashed
@@ -791,7 +791,7 @@ theorem quorum_of_forkStakeMargin {g x w : ForkedBeaconState preset}
     -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     -- The state `w` is before Izar.
-    (before : w.fork < .izar)
+    (before : w.fork < .pq)
     -- From Gloas, `w` has at most `2^40` validators, so no index carries the builder index flag.
     (room : .glamsterdam ≤ w.fork → w.state.validators.data.size ≤ 2 ^ 40) {high : ℕ}
     -- The epoch of `w` is at most `high + 1`.

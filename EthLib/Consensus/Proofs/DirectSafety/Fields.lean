@@ -103,7 +103,7 @@ The run starts at a genesis built from deposits.
 
 It must end before Izar, whose upgrade rewrites the key of every validator. -/
 theorem _root_.EthLib.Consensus.Run.pubkeysDistinct {g a : ForkedBeaconState preset}
-    (run : Run config checks g a) (genesis : Genesis config checks g) (early : a.fork < .izar) :
+    (run : Run config checks g a) (genesis : Genesis config checks g) (early : a.fork < .pq) :
     PubkeysDistinct a.state :=
   run.pubkeysDistinct_of_keys genesis (run.registrationsPossessed_of_uncrossed (.inl early))
     (.of_lt_pq run early)
@@ -131,7 +131,7 @@ The run starts at a genesis built from deposits.
 It must end before Izar, whose upgrade rewrites the key of every validator. -/
 theorem EpochCall.pubkeysDistinct {g a : ForkedBeaconState preset}
     {run : Run config checks g a} (genesis : Genesis config checks g) (call : EpochCall run)
-    (early : a.fork < .izar) : PubkeysDistinct call.cached :=
+    (early : a.fork < .pq) : PubkeysDistinct call.cached :=
   call.pubkeysDistinct_of_keys genesis (run.registrationsPossessed_of_uncrossed (.inl early))
     (.of_lt_pq run early)
 

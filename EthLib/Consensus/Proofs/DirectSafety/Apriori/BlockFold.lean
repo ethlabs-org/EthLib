@@ -574,7 +574,7 @@ private theorem operationReplay_sync {x : ForkedBeaconState preset} {high : Nat}
     (electra : .pectra ≤ fork)
     {s t : BeaconState preset fork}
     -- The fork is Altair or later.
-    {altair : .altair ≤ fork ∧ fork < .izar}
+    {altair : .altair ≤ fork ∧ fork < .pq}
     {aggregate : SyncAggregate preset}
     {credit debit : Nat}
     -- The sync aggregate leads from `s` to `t`.
@@ -777,7 +777,7 @@ private theorem blockReplay_early
   have before : fork < .hegota := Nat.lt_trans early (by decide)
   have notGloas : ¬ Fork.glamsterdam ≤ fork := Nat.not_le_of_lt early
   -- Before PQ the block carries credential changes and a sync aggregate.
-  have beforePq : fork < .izar := Nat.lt_trans early (by decide)
+  have beforePq : fork < .pq := Nat.lt_trans early (by decide)
   have whole := Step.balanceEvents_block (config := config) (checks := checks) early replayed
   have replay := whole
   simp only [blockBalanceReplay, altair, bellatrix, electra, capella, beforePq, and_self,
@@ -1165,7 +1165,7 @@ private theorem blockReplay_gloas
     -- The fork is Gloas or later.
     (gloas : .glamsterdam ≤ fork)
     -- The fork is before Izar.
-    (beforeIzar : fork < .izar)
+    (beforeIzar : fork < .pq)
     -- The withdrawability delay is at least one epoch.
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- The activation balance is at most the maximum effective balance of Electra.
@@ -1342,7 +1342,7 @@ private theorem blockReplay_gloas
         (keptFold (fun _ _ _ one => ⟨registryLifecycle_processDepositRequest one,
           effectiveKept_depositRequest one⟩) depositsOk)
         (keptFold (fun _ _ _ one => ⟨registryLifecycle_processWithdrawalRequest
-            (Nat.lt_trans beforeIzar (by decide)) one,
+            beforeIzar one,
           effectiveKept_withdrawalRequest one⟩) withdrawalsOk)
     -- The lifecycle from the end of the consolidation requests to the block output.
     have parentTail : RegistryLifecycle consolidated t :=
@@ -1505,7 +1505,7 @@ private theorem deposit_churn_le_exits {gloas : Bool} {g x a : ForkedBeaconState
   -- The stages keep activity and effective balances, so the churn reads the total at `a`.
   obtain ⟨total, readA, rate⟩ :=
     depositChurn_le_exitChurnFor_of_stages flag
-      (Nat.lt_trans aEarly (by decide)) cached reset validators slot trace churnOk
+      aEarly cached reset validators slot trace churnOk
   -- The ceiling bounds that total.
   have bounded := total_le_of_read (u := a) readA
     (unit.trans (ceilingAtWith_mono electra gloas high (Nat.zero_le _))) ceiling

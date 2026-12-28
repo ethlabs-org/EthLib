@@ -39,7 +39,7 @@ That mirror is R5, on `work/fradamt/pq-ring`.
 - `RingState` wraps `BeaconState preset .pq` with the two new fields of the spec.
   They are `attesting_sets` and `core_entry_balance`.
   The wrapped state now holds its own copies of both fields.
-  No ring reader reads the beacon state's copies after EthLib's `upgradeToPq`.
+  No ring reader reads the beacon state's copies after EthLib's `upgradeToIzar1880`.
   That call itself reads its sets to redraw the PTC.
 - `getActiveValidatorIndices` is the spec's modified `get_active_validator_indices`.
   Every churn limit and the weak subjectivity period read the attesting set's total through it.
@@ -957,7 +957,7 @@ def computeValidators (config : Config) (pre : BeaconState preset .hegota) :
 It gives the builders of the filtered Heze state their XMSS keys.
 
 A registered one keeps its epochs; any other one is withdrawable at the upgrade epoch, or sooner. -/
-def computeBuilders (pre : BeaconState preset .hegota) : Builders .izar :=
+def computeBuilders (pre : BeaconState preset .hegota) : Builders .pq :=
   EthLib.Consensus.computeBuilders pre
 
 /-- `compute_builder_pending_withdrawals` [New in PQ:EIP8530] (fork.md), as EthLib computes it.
@@ -977,80 +977,5 @@ Those of unregistered builders are cleared, by the test of `computeBuilderPendin
 def computeBuilderPendingPayments (pre : BeaconState preset .hegota) :
     Except RingError (BuilderPendingPayments preset) :=
   transition (EthLib.Consensus.computeBuilderPendingPayments pre)
-
-/-- `upgrade_to_izar` (izar fork.md at b73d7584e), line for line.
-
-It first drops the validator and builder registrations last written after the finalized slot.
-
-That is EthLib's `removeUnfinalizedPqRegistrations` (fork.md:353–359 at ab9d310cc).
-
-Every reader below reads the filtered state, as EthLib's `upgradeToIzar` does.
-
-From pq-orbit dcf80de99 nothing is merged before `compute_validators`.
-
-It builds the Izar state with the ring's `compute_validators`, and carries the departure queues.
-
-The other fields come from EthLib's `upgradeToIzar` on the Heze state.
-
-That call can fail where the spec does not: it draws the proposer lookahead of the upgrade.
-
-The ring's validators, builders and builder payments are written over its own. -/
-def upgradeToIzarRing (config : Config) (pre : BeaconState preset .hegota) :
-    Except RingError (BeaconState preset .izar) := do
-  -- `epoch = heze.get_current_epoch(pre)` comes first.
-  --
-  -- It fails for `SLOTS_PER_EPOCH = 0`.
-  --
-  -- The finalized slot of the filter comes next, and fails when it overflows 64 bits.
-  let _ ← arith do
-    let _ ← divChecked pre.slot preset.SLOTS_PER_EPOCH
-    computeStartSlotAtEpoch preset pre.finalizedCheckpoint.epoch
-  -- Only finalized validator and builder registrations count (fork.md:353–359 at ab9d310cc).
-  let filtered := removeUnfinalizedPqRegistrations pre
-  let validators ← computeValidators config filtered
-  -- The builders that did not register exit (as in EIP-8530).
-  let builders := computeBuilders filtered
-  let payments ← computeBuilderPendingPayments filtered
-  let builderWithdrawals ← computeBuilderPendingWithdrawals filtered
-  let base ← transition (upgradeToIzar config pre)
-  -- The departure queues carry over from the filtered Heze state (fork.md at 1747ff569).
-  return { base with
-    validators := .ofData validators rfl
-    builders := fun _ => builders
-    builderPendingPayments := fun _ => payments
-    builderPendingWithdrawals := fun _ => builderWithdrawals }
-
-/-- `upgrade_to_pq` (pq fork.md at b73d7584e), on the Izar state that `upgradeToIzarRing` made.
-
-It carries every field of the Izar state, and moves the fork version to PQ.
-
-It writes the attesting sets of the upgrade epoch and the next, and draws the proposer lookahead.
-
-The carried fields come from EthLib's `upgradeToPq` on the Izar state.
-
-That call builds EthLib's attesting sets, then draws the proposers and the payload committees.
-
-So it can fail where the spec does not: see the note above.
-
-The ring's own sets and lookahead are written over it.
-
-The window of payload timeliness committees comes from it, drawn on EthLib's sets.
-
-PQ-FORK records that mirror gap.
-
-It is in the entry "The upgrade redraws the PTC of the upgrade epoch and the next".
-
-No ring reader reads the attesting sets it writes into the beacon state after the call. -/
-def upgradeToPqRing (config : Config) (rc : RingConfig) (pre : BeaconState preset .izar) :
-    Except RingError (RingState preset) := do
-  let base ← transition (upgradeToPq config pre)
-  -- The lookahead is drawn below, on the ring's sets.
-  let post : BeaconState preset .pq := { base with
-    proposerLookahead := fun _ => Vector.replicate _ 0 }
-  -- The attesting sets of the upgrade epoch and the next.
-  let s ← upgradeAttestingSets rc post
-  -- The proposers of the upgrade epoch and the next.
-  let lookahead ← initializeProposerLookahead s
-  return { s with beacon := { s.beacon with proposerLookahead := fun _ => lookahead } }
 
 end EthLib.Consensus.Ring

@@ -1408,7 +1408,7 @@ theorem surplus_sum_le {x : ForkedBeaconState preset} (px : .pq ≤ x.fork)
     ∑ j ∈ S, openingSurplusAt x j ≤ (stakeSeen config x px).surplus := by
   have value : (stakeSeen config x px).surplus = ∑ i ∈ Finset.range x.state.validators.data.size,
       surplus preset (pointAt x i) := rfl
-  have izar : .izar ≤ x.fork := Nat.le_trans (by decide) px
+  have izar : .pq ≤ x.fork := Nat.le_trans (by decide) px
   have opening : ∀ j, openingSurplusAt x j = surplus preset (pointAt x j) := fun j => by
     simp [openingSurplusAt, izar]
   rw [value]

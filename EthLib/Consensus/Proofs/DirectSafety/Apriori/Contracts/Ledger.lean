@@ -87,7 +87,7 @@ theorem firstUpdate_of_slot_replay_any_fork
     -- From Gloas, the registry after the slot has at most `2 ^ 40` keys.
     (small : .glamsterdam ≤ after.fork → after.state.validators.data.size ≤ 2 ^ 40)
     -- The branch ends before Izar.
-    (early : after.fork < .izar)
+    (early : after.fork < .pq)
     -- The withdrawal delay is positive.
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- The key `i` and its validators at three states.
@@ -159,7 +159,7 @@ theorem firstUpdate_of_slot_replay_any_fork
   obtain ⟨before, amount, effective, found, owned, afterRead, scalar, smaller, frame, gap⟩ :=
     reachable_update_decrease_gap (shared.append pre) genesis caps aligned cachedOk
       epochOk replay update
-      (Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le (Nat.lt_trans early (by decide)))
+      (Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le early)
       (Array.getElem?_eq_some_iff.mp located).1 lower
   have stepReplay := slot_epoch_events_eq ok cachedOk checked last replay advanceOk noCrossing
   have resource := slot_update_deficit_resources shared pre genesis caps ok early
@@ -660,7 +660,7 @@ theorem stepTotal_le_ceilingOn {g x y : ForkedBeaconState preset}
     -- The flag `gloas` must be set if the branch reaches Gloas.
     (gloas : Bool) (flag : gloas = false → y.fork < .glamsterdam)
     -- The state `y` is before Izar.
-    (early : y.fork < .izar) (high : Nat)
+    (early : y.fork < .pq) (high : Nat)
     -- The branch ends at an epoch of at most `high + 1`.
     (endpoint : (getCurrentEpoch y.state).toNat ≤ high + 1)
     -- The guard of the branch through `high + 1` holds at `x`.
@@ -671,7 +671,7 @@ theorem stepTotal_le_ceilingOn {g x y : ForkedBeaconState preset}
     (unit : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ stakeCeilingAtWith config gloas x high 0)
     -- Credits besides rewards and sync, on runs from `x` by `high + 1`, fit the allowance `Omega`.
     (others : ∀ {u : ForkedBeaconState preset} (head : Run config checks x u),
-      (gloas = false → u.fork < .glamsterdam) → u.fork < .izar →
+      (gloas = false → u.fork < .glamsterdam) → u.fork < .pq →
       (getCurrentEpoch u.state).toNat ≤ high + 1 →
         ∀ found, head.balanceEvents high = .ok found → (found.map otherCredit).sum ≤
           whistleblowerAllowanceWith preset config gloas (referenceCount x)
@@ -679,7 +679,7 @@ theorem stepTotal_le_ceilingOn {g x y : ForkedBeaconState preset}
             (exitedSlashableCount x) (driftHorizon x high) (preElectraEpochs config x high))
     -- The floor `T_minus` bounds the total active balance at each earlier state of the branch.
     (floor : ∀ {u : ForkedBeaconState preset}, Run config checks x u → Run config checks u y →
-      (gloas = false → u.fork < .glamsterdam) → u.fork < .izar →
+      (gloas = false → u.fork < .glamsterdam) → u.fork < .pq →
       (getCurrentEpoch u.state).toNat < (getCurrentEpoch y.state).toNat → ∀ total,
         getTotalActiveBalance u.state = .ok total →
         stakeFloorAtWith config gloas x high
@@ -697,7 +697,7 @@ theorem stepTotal_le_ceilingOn {g x y : ForkedBeaconState preset}
   -- The step starts on a prefix of the branch, so before Gloas when the branch ends before it.
   have uFork : gloas = false → u.fork < .glamsterdam := fun unset => Nat.lt_of_le_of_lt
     (Nat.le_trans step.chainStep.fork_le (fork_le_of_chainSteps post.chainSteps)) (flag unset)
-  have uEarly : u.fork < .izar := Nat.lt_of_le_of_lt
+  have uEarly : u.fork < .pq := Nat.lt_of_le_of_lt
     (Nat.le_trans step.chainStep.fork_le (fork_le_of_chainSteps post.chainSteps)) early
   have epochOrder : (getCurrentEpoch u.state).toNat ≤ (getCurrentEpoch y.state).toNat :=
     UInt64.le_iff_toNat_le.mp (UInt64.le_trans step.chainStep.currentEpoch_le
@@ -720,7 +720,7 @@ theorem stepTotal_le_ceiling {g x y : ForkedBeaconState preset}
     -- The flag `gloas` must be set if the branch reaches Gloas.
     (gloas : Bool) (flag : gloas = false → y.fork < .glamsterdam)
     -- The state `y` is before Izar.
-    (early : y.fork < .izar) (high : Nat)
+    (early : y.fork < .pq) (high : Nat)
     -- The branch ends at an epoch of at most `high + 1`.
     (endpoint : (getCurrentEpoch y.state).toNat ≤ high + 1)
     -- The guard of the branch through `high + 1` holds at `x`.
@@ -731,7 +731,7 @@ theorem stepTotal_le_ceiling {g x y : ForkedBeaconState preset}
     (unit : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ stakeCeilingAtWith config gloas x high 0)
     -- Credits besides rewards and sync, on runs from `x` by `high + 1`, fit the allowance `Omega`.
     (others : ∀ {u : ForkedBeaconState preset} (head : Run config checks x u),
-      (gloas = false → u.fork < .glamsterdam) → u.fork < .izar →
+      (gloas = false → u.fork < .glamsterdam) → u.fork < .pq →
       (getCurrentEpoch u.state).toNat ≤ high + 1 →
         ∀ found, head.balanceEvents high = .ok found → (found.map otherCredit).sum ≤
           whistleblowerAllowanceWith preset config gloas (referenceCount x)
@@ -739,7 +739,7 @@ theorem stepTotal_le_ceiling {g x y : ForkedBeaconState preset}
             (exitedSlashableCount x) (driftHorizon x high) (preElectraEpochs config x high))
     -- The floor `T_minus` bounds the total active balance at states from `x` of earlier epochs.
     (floor : ∀ {u : ForkedBeaconState preset}, Run config checks x u →
-      (gloas = false → u.fork < .glamsterdam) → u.fork < .izar →
+      (gloas = false → u.fork < .glamsterdam) → u.fork < .pq →
       (getCurrentEpoch u.state).toNat < (getCurrentEpoch y.state).toNat → ∀ total,
         getTotalActiveBalance u.state = .ok total →
         stakeFloorAtWith config gloas x high
@@ -762,7 +762,7 @@ private theorem run_partials_le_paid (x : ForkedBeaconState preset) (high : Nat)
     -- The branch `tail` goes from `x` to `y`, and the flag `gloas` must be set if it reaches Gloas.
     (tail : Run config checks x y) (gloas : Bool) (flag : gloas = false → y.fork < .glamsterdam)
     -- The branch ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- Each step of the branch starts with 64-bit registry positions.
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → u.state.RegistryIndexable)
@@ -836,7 +836,7 @@ theorem run_partials_le_paid_of_endpoint_floorOn
     -- The flag `gloas` must be set if the branch reaches Gloas.
     (gloas : Bool) (flag : gloas = false → y.fork < .glamsterdam)
     -- The state `y` is before Izar.
-    (early : y.fork < .izar) (high : Nat)
+    (early : y.fork < .pq) (high : Nat)
     -- The branch ends at an epoch of at most `high + 1`.
     (endpoint : (getCurrentEpoch y.state).toNat ≤ high + 1)
     -- The guard of the branch through `high + 1` holds at `x`.
@@ -847,7 +847,7 @@ theorem run_partials_le_paid_of_endpoint_floorOn
     (unit : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ stakeCeilingAtWith config gloas x high 0)
     -- Credits besides rewards and sync, on runs from `x` by `high + 1`, fit the allowance `Omega`.
     (others : ∀ {u : ForkedBeaconState preset} (head : Run config checks x u),
-      (gloas = false → u.fork < .glamsterdam) → u.fork < .izar →
+      (gloas = false → u.fork < .glamsterdam) → u.fork < .pq →
       (getCurrentEpoch u.state).toNat ≤ high + 1 →
         ∀ found, head.balanceEvents high = .ok found → (found.map otherCredit).sum ≤
           whistleblowerAllowanceWith preset config gloas (referenceCount x)
@@ -855,7 +855,7 @@ theorem run_partials_le_paid_of_endpoint_floorOn
             (exitedSlashableCount x) (driftHorizon x high) (preElectraEpochs config x high))
     -- The floor `T_minus` bounds the total active balance at each earlier state of the branch.
     (floor : ∀ {u : ForkedBeaconState preset}, Run config checks x u → Run config checks u y →
-      (gloas = false → u.fork < .glamsterdam) → u.fork < .izar →
+      (gloas = false → u.fork < .glamsterdam) → u.fork < .pq →
       (getCurrentEpoch u.state).toNat < (getCurrentEpoch y.state).toNat → ∀ total,
         getTotalActiveBalance u.state = .ok total →
         stakeFloorAtWith config gloas x high
@@ -880,7 +880,7 @@ theorem run_partials_le_paid_of_endpoint_floorWith
     -- The flag `gloas` must be set if the branch reaches Gloas.
     (gloas : Bool) (flag : gloas = false → y.fork < .glamsterdam)
     -- The state `y` is before Izar.
-    (early : y.fork < .izar) (high : Nat)
+    (early : y.fork < .pq) (high : Nat)
     -- The branch ends at an epoch of at most `high + 1`.
     (endpoint : (getCurrentEpoch y.state).toNat ≤ high + 1)
     -- The guard of the branch through `high + 1` holds at `x`.
@@ -891,7 +891,7 @@ theorem run_partials_le_paid_of_endpoint_floorWith
     (unit : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ stakeCeilingAtWith config gloas x high 0)
     -- Credits besides rewards and sync, on runs from `x` by `high + 1`, fit the allowance `Omega`.
     (others : ∀ {u : ForkedBeaconState preset} (head : Run config checks x u),
-      (gloas = false → u.fork < .glamsterdam) → u.fork < .izar →
+      (gloas = false → u.fork < .glamsterdam) → u.fork < .pq →
       (getCurrentEpoch u.state).toNat ≤ high + 1 →
         ∀ found, head.balanceEvents high = .ok found → (found.map otherCredit).sum ≤
           whistleblowerAllowanceWith preset config gloas (referenceCount x)
@@ -899,7 +899,7 @@ theorem run_partials_le_paid_of_endpoint_floorWith
             (exitedSlashableCount x) (driftHorizon x high) (preElectraEpochs config x high))
     -- The floor `T_minus` bounds the total active balance at states from `x` of earlier epochs.
     (floor : ∀ {u : ForkedBeaconState preset}, Run config checks x u →
-      (gloas = false → u.fork < .glamsterdam) → u.fork < .izar →
+      (gloas = false → u.fork < .glamsterdam) → u.fork < .pq →
       (getCurrentEpoch u.state).toNat < (getCurrentEpoch y.state).toNat → ∀ total,
         getTotalActiveBalance u.state = .ok total →
         stakeFloorAtWith config gloas x high
@@ -957,7 +957,7 @@ private theorem run_joint_departures_high_scalar (x : ForkedBeaconState preset) 
     -- The branch `tail` goes from `x` to `y`, and the flag `gloas` must be set if it reaches Gloas.
     (tail : Run config checks x y) (gloas : Bool) (flag : gloas = false → y.fork < .glamsterdam)
     -- The branch ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- Each step of the branch starts with 64-bit registry positions.
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → u.state.RegistryIndexable)
@@ -1029,7 +1029,7 @@ private theorem run_joint_departures_high_budget (x : ForkedBeaconState preset) 
     -- The branch `tail` goes from `x` to `y`, and the flag `gloas` must be set if it reaches Gloas.
     (tail : Run config checks x y) (gloas : Bool) (flag : gloas = false → y.fork < .glamsterdam)
     -- The branch ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- Each step of the branch starts with 64-bit registry positions.
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → u.state.RegistryIndexable)
@@ -1080,7 +1080,7 @@ private theorem run_joint_departures_budget_of_ceiling {g x y : ForkedBeaconStat
     -- The flag `gloas` must be set if the branch reaches Gloas.
     (gloas : Bool) (flag : gloas = false → y.fork < .glamsterdam)
     -- The state `y` is before Izar.
-    (early : y.fork < .izar) (high : Nat)
+    (early : y.fork < .pq) (high : Nat)
     -- The branch ends at an epoch of at most `high + 1`.
     (endpoint : (getCurrentEpoch y.state).toNat ≤ high + 1)
     -- The guard of the branch through `high + 1` holds at `x`.
@@ -1091,7 +1091,7 @@ private theorem run_joint_departures_budget_of_ceiling {g x y : ForkedBeaconStat
     (unit : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ stakeCeilingAtWith config gloas x high 0)
     -- Credits besides rewards and sync, on runs from `x` by `high + 1`, fit the allowance `Omega`.
     (others : ∀ {u : ForkedBeaconState preset} (head : Run config checks x u),
-      (gloas = false → u.fork < .glamsterdam) → u.fork < .izar →
+      (gloas = false → u.fork < .glamsterdam) → u.fork < .pq →
       (getCurrentEpoch u.state).toNat ≤ high + 1 →
         ∀ found, head.balanceEvents high = .ok found → (found.map otherCredit).sum ≤
           whistleblowerAllowanceWith preset config gloas (referenceCount x)
@@ -1099,7 +1099,7 @@ private theorem run_joint_departures_budget_of_ceiling {g x y : ForkedBeaconStat
             (exitedSlashableCount x) (driftHorizon x high) (preElectraEpochs config x high))
     -- The floor `T_minus` bounds the total active balance at each earlier state of the branch.
     (floor : ∀ {u : ForkedBeaconState preset}, Run config checks x u → Run config checks u y →
-      (gloas = false → u.fork < .glamsterdam) → u.fork < .izar →
+      (gloas = false → u.fork < .glamsterdam) → u.fork < .pq →
       (getCurrentEpoch u.state).toNat < (getCurrentEpoch y.state).toNat → ∀ total,
         getTotalActiveBalance u.state = .ok total →
         stakeFloorAtWith config gloas x high
@@ -1314,7 +1314,7 @@ theorem stopped_joint_budget_of_ceilingOn {g x y : ForkedBeaconState preset}
     -- The flag `gloas` must be set if the branch reaches Gloas.
     (gloas : Bool) (flag : gloas = false → y.fork < .glamsterdam)
     -- The state `y` is before Izar.
-    (early : y.fork < .izar) (high : Nat)
+    (early : y.fork < .pq) (high : Nat)
     -- The branch ends at an epoch of at most `high + 1`.
     (endpoint : (getCurrentEpoch y.state).toNat ≤ high + 1)
     -- The guard of the branch through `high + 1` holds at `x`.
@@ -1325,7 +1325,7 @@ theorem stopped_joint_budget_of_ceilingOn {g x y : ForkedBeaconState preset}
     (unit : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ stakeCeilingAtWith config gloas x high 0)
     -- Credits besides rewards and sync, on runs from `x` by `high + 1`, fit the allowance `Omega`.
     (others : ∀ {u : ForkedBeaconState preset} (head : Run config checks x u),
-      (gloas = false → u.fork < .glamsterdam) → u.fork < .izar →
+      (gloas = false → u.fork < .glamsterdam) → u.fork < .pq →
       (getCurrentEpoch u.state).toNat ≤ high + 1 →
         ∀ found, head.balanceEvents high = .ok found → (found.map otherCredit).sum ≤
           whistleblowerAllowanceWith preset config gloas (referenceCount x)
@@ -1333,7 +1333,7 @@ theorem stopped_joint_budget_of_ceilingOn {g x y : ForkedBeaconState preset}
             (exitedSlashableCount x) (driftHorizon x high) (preElectraEpochs config x high))
     -- The floor `T_minus` bounds the total active balance at each earlier state of the branch.
     (floor : ∀ {u : ForkedBeaconState preset}, Run config checks x u → Run config checks u y →
-      (gloas = false → u.fork < .glamsterdam) → u.fork < .izar →
+      (gloas = false → u.fork < .glamsterdam) → u.fork < .pq →
       (getCurrentEpoch u.state).toNat < (getCurrentEpoch y.state).toNat → ∀ total,
         getTotalActiveBalance u.state = .ok total →
         stakeFloorAtWith config gloas x high
@@ -1368,7 +1368,7 @@ theorem stopped_joint_budget_of_ceilingWith {g x y : ForkedBeaconState preset}
     -- The flag `gloas` must be set if the branch reaches Gloas.
     (gloas : Bool) (flag : gloas = false → y.fork < .glamsterdam)
     -- The state `y` is before Izar.
-    (early : y.fork < .izar) (high : Nat)
+    (early : y.fork < .pq) (high : Nat)
     -- The branch ends at an epoch of at most `high + 1`.
     (endpoint : (getCurrentEpoch y.state).toNat ≤ high + 1)
     -- The guard of the branch through `high + 1` holds at `x`.
@@ -1379,7 +1379,7 @@ theorem stopped_joint_budget_of_ceilingWith {g x y : ForkedBeaconState preset}
     (unit : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ stakeCeilingAtWith config gloas x high 0)
     -- Credits besides rewards and sync, on runs from `x` by `high + 1`, fit the allowance `Omega`.
     (others : ∀ {u : ForkedBeaconState preset} (head : Run config checks x u),
-      (gloas = false → u.fork < .glamsterdam) → u.fork < .izar →
+      (gloas = false → u.fork < .glamsterdam) → u.fork < .pq →
       (getCurrentEpoch u.state).toNat ≤ high + 1 →
         ∀ found, head.balanceEvents high = .ok found → (found.map otherCredit).sum ≤
           whistleblowerAllowanceWith preset config gloas (referenceCount x)
@@ -1387,7 +1387,7 @@ theorem stopped_joint_budget_of_ceilingWith {g x y : ForkedBeaconState preset}
             (exitedSlashableCount x) (driftHorizon x high) (preElectraEpochs config x high))
     -- The floor `T_minus` bounds the total active balance at states from `x` of earlier epochs.
     (floor : ∀ {u : ForkedBeaconState preset}, Run config checks x u →
-      (gloas = false → u.fork < .glamsterdam) → u.fork < .izar →
+      (gloas = false → u.fork < .glamsterdam) → u.fork < .pq →
       (getCurrentEpoch u.state).toNat < (getCurrentEpoch y.state).toNat → ∀ total,
         getTotalActiveBalance u.state = .ok total →
         stakeFloorAtWith config gloas x high

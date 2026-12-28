@@ -98,12 +98,14 @@ theorem builderBalanceSum_putBuilder {index : Nat} {builder : Builder}
 /-- A deposit that finds a builder is a legacy one with another address, or adds its amount. -/
 private theorem builderBalanceSum_applyBuilderDepositRequest_known {request : BuilderDepositRequest}
     {index : Fin (state.builders gloas).data.size}
-    (found : findBuilderByPubkey state gloas (if .izar ≤ fork then
+    -- At Izar the lookup uses the key derived from the request.
+    (found : findBuilderByPubkey state gloas (if .pq ≤ fork then
       requestPubkey (computeValidatorDepositPubkey request.pubkey.bytes
         request.withdrawalCredentials) else request.pubkey) = some index)
     (computed : applyBuilderDepositRequest config checks state gloas request = .ok after) :
     builderBalanceSum after gloas = builderBalanceSum state gloas + request.amount.toNat ∨
-      after = state ∧ .izar ≤ fork ∧ isLegacyPubkey request.pubkey.bytes = true ∧
+      -- Izar ignores a request that uses the legacy key form.
+      after = state ∧ .pq ≤ fork ∧ isLegacyPubkey request.pubkey.bytes = true ∧
         ((state.builders gloas).data[index]).executionAddress ≠
           credentialAddress request.withdrawalCredentials := by
   simp only [applyBuilderDepositRequest, found] at computed
@@ -133,12 +135,12 @@ private theorem builderBalanceSum_applyBuilderDepositRequest_known {request : Bu
 /-- A pre-PQ deposit to a known key adds its amount to the sum of the builder balances. -/
 theorem builderBalanceSum_processBuilderDepositRequest_known {request : BuilderDepositRequest}
     {index : Fin (state.builders gloas).data.size}
-    (before : fork < .izar)
+    (before : fork < .pq)
     (credential : isBuilderWithdrawalCredential request.withdrawalCredentials = true)
     (found : findBuilderByPubkey state gloas request.pubkey = some index)
     (computed : processBuilderDepositRequest config checks state gloas request = .ok after) :
     builderBalanceSum after gloas = builderBalanceSum state gloas + request.amount.toNat := by
-  have prePq : ¬ .izar ≤ fork := Nat.not_le_of_lt before
+  have prePq : ¬ .pq ≤ fork := Nat.not_le_of_lt before
   simp only [processBuilderDepositRequest, credential, Bool.true_eq_false,
     ↓reduceIte] at computed
   exact (builderBalanceSum_applyBuilderDepositRequest_known
@@ -151,7 +153,7 @@ A swept builder, one that has exited with no balance, gets a new withdrawable ep
 theorem processBuilderDepositRequest_known_eq {request : BuilderDepositRequest}
     {index : Fin (state.builders gloas).data.size}
     -- From Izar the lookup reads the key record, and a legacy top-up can be ignored.
-    (early : fork < .izar)
+    (early : fork < .pq)
     -- The credentials carry the builder prefix.
     (credential : isBuilderWithdrawalCredential request.withdrawalCredentials = true)
     -- The key of the deposit is the key of the builder at the index.
@@ -171,7 +173,7 @@ theorem processBuilderDepositRequest_known_eq {request : BuilderDepositRequest}
           else (state.builders gloas).data[index].withdrawableEpoch
         -- The balance grows by the amount.
         balance := (state.builders gloas).data[index].balance + request.amount } := by
-  have prePq : ¬ .izar ≤ fork := Nat.not_le_of_lt early
+  have prePq : ¬ .pq ≤ fork := Nat.not_le_of_lt early
   simp only [processBuilderDepositRequest, applyBuilderDepositRequest, credential, prePq,
     Bool.true_eq_false, decide_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
     found] at computed
@@ -243,7 +245,8 @@ private theorem builderBalanceSum_initiateBuilderExit_pq
 
 A legacy top-up whose derived key finds a builder with a different execution address is ignored. -/
 theorem builderBalanceSum_processBuilderDepositRequest_pq {request : BuilderDepositRequest}
-    (pq : .izar ≤ fork)
+    -- The Izar rules apply at this fork.
+    (pq : .pq ≤ fork)
     (credential : isBuilderWithdrawalCredential request.withdrawalCredentials = true)
     (computed : processBuilderDepositRequest config checks state gloas request = .ok after) :
     builderBalanceSum after gloas = builderBalanceSum state gloas + request.amount.toNat ∨
@@ -276,7 +279,8 @@ The key of the lookup derives from the legacy key and the withdrawal credentials
 
 A matching position of `2^64` or more is an overflow, which the rule reports first. -/
 theorem processBuilderDepositRequest_of_address_mismatch {request : BuilderDepositRequest}
-    {index : Fin (state.builders gloas).data.size} (pq : .izar ≤ fork)
+    -- The Izar rules apply at this fork.
+    {index : Fin (state.builders gloas).data.size} (pq : .pq ≤ fork)
     (legacy : isLegacyPubkey request.pubkey.bytes = true)
     (found : findBuilderByPubkey state gloas (requestPubkey (computeValidatorDepositPubkey
       request.pubkey.bytes request.withdrawalCredentials)) = some index)
@@ -316,24 +320,24 @@ theorem builders_size_addBuilderToRegistry {pubkey : BLSPubkey} {version : UInt8
 
 /-- A deposit to a new key with a valid signature adds its amount to the sum of the balances. -/
 theorem builderBalanceSum_processBuilderDepositRequest_new {request : BuilderDepositRequest}
-    (before : fork < .izar)
+    (before : fork < .pq)
     (credential : isBuilderWithdrawalCredential request.withdrawalCredentials = true)
     (unknown : findBuilderByPubkey state gloas request.pubkey = none)
     (valid : isValidBuilderDepositSignature config checks request = .ok true)
     (computed : processBuilderDepositRequest config checks state gloas request = .ok after) :
     builderBalanceSum after gloas = builderBalanceSum state gloas + request.amount.toNat := by
-  have prePq : ¬ .izar ≤ fork := Nat.not_le_of_lt before
+  have prePq : ¬ .pq ≤ fork := Nat.not_le_of_lt before
   simp only [processBuilderDepositRequest, credential, Bool.true_eq_false,
     applyBuilderDepositRequest, unknown, valid, prePq, ↓reduceIte, bind, Except.bind] at computed
   exact builderBalanceSum_addBuilderToRegistry computed
 
 /-- Before Izar a deposit to a new key with an invalid signature changes nothing. -/
 theorem processBuilderDepositRequest_of_invalid {request : BuilderDepositRequest}
-    (before : fork < .izar)
+    (before : fork < .pq)
     (unknown : findBuilderByPubkey state gloas request.pubkey = none)
     (invalid : isValidBuilderDepositSignature config checks request = .ok false) :
     processBuilderDepositRequest config checks state gloas request = .ok state := by
-  have prePq : ¬ .izar ≤ fork := Nat.not_le_of_lt before
+  have prePq : ¬ .pq ≤ fork := Nat.not_le_of_lt before
   simp only [processBuilderDepositRequest, applyBuilderDepositRequest, unknown, invalid, prePq,
     ↓reduceIte, bind, Except.bind]
   split <;> rfl
@@ -341,7 +345,7 @@ theorem processBuilderDepositRequest_of_invalid {request : BuilderDepositRequest
 /-- From Izar an exit request with a legacy key changes nothing.
 
 The rule ignores it before it looks up the builder. -/
-theorem processBuilderExitRequest_legacy {request : BuilderExitRequest} (pq : .izar ≤ fork)
+theorem processBuilderExitRequest_legacy {request : BuilderExitRequest} (pq : .pq ≤ fork)
     (legacy : isLegacyPubkey request.pubkey.bytes = true) :
     processBuilderExitRequest config state gloas request = .ok state := by
   simp [processBuilderExitRequest, pq, legacy, pure, Except.pure]
@@ -489,7 +493,7 @@ structure ReplacesBuilder (config : Config) (checks : SignatureChecks)
 private theorem replacesBuilder_of_processBuilderDepositRequest
     {request : BuilderDepositRequest} {n : Nat} {new : Builder}
     -- From Izar a new builder needs no signature, and a legacy one starts to exit at once.
-    (early : fork < .izar)
+    (early : fork < .pq)
     -- The request succeeds.
     (computed : processBuilderDepositRequest config checks state gloas request = .ok after)
     -- The position already held a builder.
@@ -503,7 +507,7 @@ private theorem replacesBuilder_of_processBuilderDepositRequest
       -- It supplies the key and the payout address.
       new.pubkey = request.pubkey ∧
       new.executionAddress = credentialAddress request.withdrawalCredentials := by
-  have notIzar : ¬ .izar ≤ fork := Nat.not_le_of_lt early
+  have notIzar : ¬ .pq ≤ fork := Nat.not_le_of_lt early
   simp only [processBuilderDepositRequest, applyBuilderDepositRequest, notIzar, ↓reduceIte,
     decide_false, Bool.false_and, Bool.false_eq_true] at computed
   split at computed
@@ -556,7 +560,7 @@ private theorem replacesBuilder_of_processBuilderDepositRequest
 theorem replacesBuilder_of_foldlM_processBuilderDepositRequest
     {requests : List BuilderDepositRequest} {n : Nat} {new : Builder}
     -- From Izar a new builder needs no signature, and a legacy one starts to exit at once.
-    (early : fork < .izar)
+    (early : fork < .pq)
     -- All deposits succeed, including any that the transition ignores.
     (computed : requests.foldlM (processBuilderDepositRequest config checks · gloas ·) state =
       .ok after)
@@ -629,13 +633,14 @@ theorem addBuilderToRegistry_error_of_le {pubkey : BLSPubkey} {version : UInt8}
 /-- A builder deposit with the builder prefix rejects a matching position of `2^64` or more. -/
 theorem processBuilderDepositRequest_error_of_le {request : BuilderDepositRequest}
     {position : Fin (state.builders gloas).data.size}
-    (before : fork < .izar)
+    -- The fork precedes the switch to Izar.
+    (before : fork < .pq)
     (credential : isBuilderWithdrawalCredential request.withdrawalCredentials = true)
     (found : findBuilderByPubkey state gloas request.pubkey = some position)
     (large : 2 ^ 64 ≤ position.val) :
     processBuilderDepositRequest config checks state gloas request =
       .error (.accessor (.arith .overflow)) := by
-  have prePq : ¬ .izar ≤ fork := Nat.not_le_of_lt before
+  have prePq : ¬ .pq ≤ fork := Nat.not_le_of_lt before
   simp [processBuilderDepositRequest, applyBuilderDepositRequest, prePq, credential, found,
     liftAccessor, liftArith, ofNatChecked, ofNat?, Nat.not_lt.mpr large, Except.mapError, bind,
     Except.bind]
@@ -645,13 +650,13 @@ theorem processBuilderDepositRequest_error_of_le {request : BuilderDepositReques
 From Izar the builder there must hold its key in request form, so that the key is not legacy. -/
 theorem processBuilderExitRequest_error_of_le {request : BuilderExitRequest}
     {position : Fin (state.builders gloas).data.size}
-    (keys : .izar ≤ fork → ((state.builders gloas).data[position]).KeysAt fork)
+    (keys : .pq ≤ fork → ((state.builders gloas).data[position]).KeysAt fork)
     (found : findBuilderByPubkey state gloas request.pubkey = some position)
     (large : 2 ^ 64 ≤ position.val) :
     processBuilderExitRequest config state gloas request =
       .error (.accessor (.arith .overflow)) := by
-  have current : (decide (.izar ≤ fork) && isLegacyPubkey request.pubkey.bytes) = false := by
-    by_cases pq : .izar ≤ fork
+  have current : (decide (.pq ≤ fork) && isLegacyPubkey request.pubkey.bytes) = false := by
+    by_cases pq : .pq ≤ fork
     · have form := keys pq
       have named := (Array.findFinIdx?_eq_some_iff.mp found).1
       simp only [Builder.KeysAt, pq, ↓reduceIte] at form

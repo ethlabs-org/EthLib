@@ -179,7 +179,7 @@ private theorem exit_calls_le_window_electra_cap {x y : ForkedBeaconState preset
     -- The run starts at Electra or later.
     (electra : .pectra ≤ x.fork)
     -- The run ends before Izar.
-    (targetEarly : y.fork < .izar)
+    (targetEarly : y.fork < .pq)
     -- A last epoch `high`, a cap `cap` on the consolidation churn and `exitCap` on the exit churn.
     (high cap exitCap : Nat)
     -- Each step of the run starts with registry positions that fit 64 bits.
@@ -348,7 +348,7 @@ theorem departure_charges_le_window_electra_cap {x y : ForkedBeaconState preset}
     -- The run starts at Electra or later.
     (electra : .pectra ≤ x.fork)
     -- The run ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- A last epoch `high`, a cap `cap` on the consolidation churn and `exitCap` on the exit churn.
     (high cap exitCap : Nat)
     -- Each step of the run starts with registry positions that fit 64 bits.
@@ -391,7 +391,7 @@ The exit calls trace the exit queue of `x`, and the other calls trace its consol
 Each exit call has rate at most `exitCap`, and each consolidation call at most `cap`. -/
 theorem Run.departureCallTraces {x y : ForkedBeaconState preset}
     -- The run starts at Electra or later, and ends before Izar.
-    (tail : Run config checks x y) (electra : .pectra ≤ x.fork) (early : y.fork < .izar)
+    (tail : Run config checks x y) (electra : .pectra ≤ x.fork) (early : y.fork < .pq)
     (cap exitCap : Nat)
     -- Each step of the run starts with registry positions that fit 64 bits.
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
@@ -436,7 +436,7 @@ theorem Run.departureCallTraces {x y : ForkedBeaconState preset}
 A consolidation site reads the churn of the input of its step, so the step rates bound it. -/
 theorem Run.departureCallTraces_ofStepRates {x y : ForkedBeaconState preset}
     -- The run starts at Electra or later, and ends before Izar.
-    (tail : Run config checks x y) (electra : .pectra ≤ x.fork) (early : y.fork < .izar)
+    (tail : Run config checks x y) (electra : .pectra ≤ x.fork) (early : y.fork < .pq)
     (cap exitCap : Nat)
     -- Each step of the run starts with registry positions that fit 64 bits.
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
@@ -496,7 +496,7 @@ theorem departure_charges_at_epoch_le {x y : ForkedBeaconState preset}
     -- Each charge of the run is at most `big`.
     (bounded : ∀ charge ∈ tail.departureCharges, charge.amount ≤ big)
     -- The run ends before Izar.
-    (targetEarly : y.fork < .izar) :
+    (targetEarly : y.fork < .pq) :
     -- The charges of the run at the exit epoch `target` sum to at most a term per queue.
     ((tail.departureCharges.filter fun c => c.epoch = target).map (·.amount)).sum ≤
       -- An exit queue of `x` before `target` adds `exitCap`, and `big` for a straddling call.
@@ -750,7 +750,7 @@ private theorem initialized_electra {s : BeaconState preset .dencun}
     exact consolidationLater
 
 private theorem initialized_upgrades {s t : ForkedBeaconState preset}
-    (electra : .pectra ≤ s.fork) (early : t.fork < .izar)
+    (electra : .pectra ≤ s.fork) (early : t.fork < .pq)
     (order : .glamsterdam ≤ t.fork → GloasChurnOrder config)
     (ok : processUpgrades config checks s = .ok t) (targetElectra : .pectra ≤ t.fork)
     (initial : InitializedDepartureQueues (config := config) s electra) :
@@ -760,8 +760,8 @@ private theorem initialized_upgrades {s t : ForkedBeaconState preset}
     simp only [getCurrentEpoch, processUpgrades_slot ok]
   have sourceEarly := Nat.lt_of_le_of_lt (processUpgrades_fork_le ok) early
   have total := total_active_congr (ActiveKept.of_validators data _) epoch
-    (by intro i _; simp only [effectiveAt, data]) (Nat.lt_trans sourceEarly (by decide))
-    (Nat.lt_trans early (by decide))
+    (by intro i _; simp only [effectiveAt, data]) sourceEarly
+    early
   have forks := processUpgrades_fork_le ok
   have exitEpoch := congrArg Prod.fst fields
   have exitBalance := congrArg (fun q => q.2.1) fields
@@ -790,7 +790,7 @@ private theorem initialized_upgrades {s t : ForkedBeaconState preset}
     exact consolidationFits.trans consolidationGrows
 
 private theorem crossing_upgrades_initialized {s t : ForkedBeaconState preset}
-    (before : s.fork < .pectra) (electra : .pectra ≤ t.fork) (early : t.fork < .izar)
+    (before : s.fork < .pectra) (electra : .pectra ≤ t.fork) (early : t.fork < .pq)
     (order : .glamsterdam ≤ t.fork → GloasChurnOrder config)
     (ok : processUpgrades config checks s = .ok t) :
     InitializedDepartureQueues (config := config) t electra := by
@@ -819,7 +819,7 @@ private theorem crossing_upgrades_initialized {s t : ForkedBeaconState preset}
 
 private theorem crossing_initialized {s t : ForkedBeaconState preset}
     (step : Step config checks s t) (before : s.fork < .pectra)
-    (electra : .pectra ≤ t.fork) (early : t.fork < .izar)
+    (electra : .pectra ≤ t.fork) (early : t.fork < .pq)
     (order : .glamsterdam ≤ t.fork → GloasChurnOrder config) :
     InitializedDepartureQueues (config := config) t electra := by
   cases step with
@@ -861,7 +861,7 @@ private theorem queueCarry_electra {s : BeaconState preset .dencun}
     rw [← carry, UInt64.toNat_sub_of_le _ _ below]
 
 private theorem queueCarry_upgrades {s t : ForkedBeaconState preset}
-    (electra : .pectra ≤ s.fork) (early : t.fork < .izar)
+    (electra : .pectra ≤ s.fork) (early : t.fork < .pq)
     (ok : processUpgrades config checks s = .ok t) (targetElectra : .pectra ≤ t.fork)
     (initial : QueueCarry (config := config) s electra) :
     QueueCarry (config := config) t targetElectra := by
@@ -870,8 +870,8 @@ private theorem queueCarry_upgrades {s t : ForkedBeaconState preset}
     simp only [getCurrentEpoch, processUpgrades_slot ok]
   have sourceEarly := Nat.lt_of_le_of_lt (processUpgrades_fork_le ok) early
   have total := total_active_congr (ActiveKept.of_validators data _) epoch
-    (by intro i _; simp only [effectiveAt, data]) (Nat.lt_trans sourceEarly (by decide))
-    (Nat.lt_trans early (by decide))
+    (by intro i _; simp only [effectiveAt, data]) sourceEarly
+    early
   have exitBalance := congrArg (fun q => q.2.1) fields
   have consolidationBalance := congrArg (fun q => q.2.2.2.1) fields
   change t.state.exitBalanceToConsume targetElectra = s.state.exitBalanceToConsume electra
@@ -889,7 +889,7 @@ private theorem queueCarry_upgrades {s t : ForkedBeaconState preset}
 
 private theorem crossing_upgrades_queueCarry {s t : ForkedBeaconState preset}
     (before : s.fork < .pectra) (electra : .pectra ≤ t.fork)
-    (early : t.fork < .izar) (ok : processUpgrades config checks s = .ok t) :
+    (early : t.fork < .pq) (ok : processUpgrades config checks s = .ok t) :
     QueueCarry (config := config) t electra := by
   fun_induction processUpgrades config checks s generalizing t with
   | case1 s due ih =>
@@ -924,7 +924,7 @@ Later upgrades before Izar in the same slot keep both.
 
 They also keep the registry and so the total active balance. -/
 theorem crossing_queueCarry {s t : ForkedBeaconState preset} (step : Step config checks s t)
-    (before : s.fork < .pectra) (electra : .pectra ≤ t.fork) (early : t.fork < .izar) :
+    (before : s.fork < .pectra) (electra : .pectra ≤ t.fork) (early : t.fork < .pq) :
     ∃ balance exit : Gwei, getBalanceChurnLimit config t.state = .ok balance ∧
       getActivationExitChurnLimit config t.state = .ok exit ∧
       (t.state.exitBalanceToConsume electra).toNat ≤ exit.toNat ∧
@@ -942,7 +942,7 @@ private theorem initialized_charges_le_window {v y : ForkedBeaconState preset}
     -- The run starts at Electra or later.
     (electra : .pectra ≤ v.fork)
     -- The run ends before Izar.
-    (targetEarly : y.fork < .izar)
+    (targetEarly : y.fork < .pq)
     -- A last epoch `high`, a cap `exitCap` on the exit churn and `cap` on the consolidation churn.
     (high exitCap cap : Nat)
     -- Both queues of `v` open after its epoch and hold at most one churn of `v`.
@@ -1096,7 +1096,7 @@ theorem queueCarry_le_of_tail {x y : ForkedBeaconState preset}
     -- A run from `x` to `y`, which starts at Electra or later.
     (tail : Run config checks x y) (electra : .pectra ≤ x.fork)
     -- The run ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- A cap `cap` on the consolidation churn and a cap `exitCap` on the exit churn.
     (cap exitCap : Nat)
     -- Each step of the run starts with registry positions that fit 64 bits.
@@ -1241,7 +1241,7 @@ private theorem crossing_charges_split {g x y : ForkedBeaconState preset}
     -- The run starts before Electra.
     (before : x.fork < .pectra)
     -- The run ends at Electra or later, and before Izar.
-    (targetElectra : .pectra ≤ y.fork) (targetEarly : y.fork < .izar) :
+    (targetElectra : .pectra ≤ y.fork) (targetEarly : y.fork < .pq) :
     -- Some state `v` is reached from `g`.
     ∃ v : ForkedBeaconState preset, Nonempty (Run config checks g v) ∧
       -- The state `v` is at Electra or later.
@@ -1303,7 +1303,7 @@ theorem departure_charges_le_window_from_cap {g x y : ForkedBeaconState preset}
     -- The state `g` is a genesis state built from deposits.
     (genesis : Genesis (config := config) (checks := checks) g)
     -- The run ends before Izar.
-    (targetEarly : y.fork < .izar)
+    (targetEarly : y.fork < .pq)
     -- The preset caps are assumed in order, as in the bound on a window from the current epoch.
     (caps : CapOrder preset) (high countBound exitCap consolidationCap : Nat)
     -- Each step of the run starts with 64-bit registry positions.
@@ -1527,13 +1527,13 @@ The preset must order its caps. -/
 theorem _root_.EthLib.Consensus.Run.departureCharge_amount_le {g w x : ForkedBeaconState preset}
     (suffix : Run config checks w x) (shared : Run config checks g w)
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
-    (early : x.fork < .izar) :
+    (early : x.fork < .pq) :
     ∀ c ∈ suffix.departureCharges, c.amount ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
   induction suffix with
   | nil => simp [Run.departureCharges]
   | @snoc middle last pre step ih =>
     intro charge member
-    have middleEarly : middle.fork < .izar :=
+    have middleEarly : middle.fork < .pq :=
       Nat.lt_of_le_of_lt (fork_le_of_chainSteps (Run.nil.snoc step).chainSteps) early
     rcases List.mem_append.mp member with earlier | latest
     · exact ih middleEarly charge earlier
@@ -1633,7 +1633,7 @@ theorem _root_.EthLib.Consensus.Run.departureRise_le {g x y : ForkedBeaconState 
   | some v =>
     have capped : v.effectiveBalance.toNat ≤ (maxEffectiveBalanceAtFork preset y.fork v).toNat := by
       -- From Izar the cap is the stored maximum of the validator.
-      by_cases izar : .izar ≤ y.fork
+      by_cases izar : .pq ≤ y.fork
       · have within := UInt64.le_iff_toNat_le.mp
           ((shared.append tail).effectiveBalance_le_maxEffectiveBalance genesis caps izar v
             (Array.mem_of_getElem? found))
@@ -1664,7 +1664,7 @@ theorem _root_.EthLib.Consensus.Run.chargedExitStake_le {x y : ForkedBeaconState
         v.exitEpoch ≠ FAR_FUTURE_EPOCH ∧ keep v.exitEpoch.toNat) ∧
       ¬∃ old, x.state.validators.data[i.toNat]? = some old ∧ keep old.exitEpoch.toNat)
     -- The run ends before Izar.
-    (targetEarly : y.fork < .izar) :
+    (targetEarly : y.fork < .pq) :
     -- The weight of the members is at most two sums.
     Models.stake (fun i => weight i.toNat) members ≤
       -- The first sum is the charges of the run at the chosen epochs.
@@ -1709,7 +1709,7 @@ theorem _root_.EthLib.Consensus.Run.exitingStake_le {x y : ForkedBeaconState pre
     (exits : ∀ i ∈ exiting, ∃ v, y.state.validators.data[i.toNat]? = some v ∧
       v.exitEpoch ≠ FAR_FUTURE_EPOCH ∧ v.exitEpoch.toNat = target)
     -- The run ends before Izar.
-    (targetEarly : y.fork < .izar) :
+    (targetEarly : y.fork < .pq) :
     -- The stake of the members at the end of the run is at most three terms.
     Models.stake (fun i => balanceAt y.state i.toNat) exiting ≤
       -- The first is the stake of the members that already exit at the epoch at the start.
@@ -1794,7 +1794,7 @@ theorem stake_sdiff_getActiveValidatorIndices_le_of_rates {x y : ForkedBeaconSta
     -- The epoch `next` is not the far future.
     (notFar : next ≠ FAR_FUTURE_EPOCH)
     -- The run ends before Izar.
-    (targetEarly : y.fork < .izar) :
+    (targetEarly : y.fork < .pq) :
     -- At the end, the validators active at `epoch` and not at `next` weigh at most two terms.
     Models.stake (fun i => balanceAt y.state i.toNat)
         ((getActiveValidatorIndices y.state epoch).toFinset \
@@ -1811,7 +1811,7 @@ theorem stake_sdiff_getActiveValidatorIndices_le_of_rates {x y : ForkedBeaconSta
   -- Each validator of the term exits at `next`.
   have stake := tail.exitingStake_le next.toNat _ (fun i member => by
     obtain ⟨v, found, exit⟩ := exists_exitEpoch_eq_of_mem_sdiff_active_next indexable
-      (Nat.lt_trans targetEarly (by decide)) succ member
+      targetEarly succ member
     exact ⟨v, found, exit ▸ notFar, by rw [exit]⟩) targetEarly
   have charges := departure_charges_at_epoch_le tail electra next.toNat cap exitCap big
     (tail.steps_indexable indexable) exitRates rates bounded targetEarly

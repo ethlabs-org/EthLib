@@ -197,7 +197,7 @@ theorem Run.stake_slashedIn_le {x y : ForkedBeaconState preset} (run : Run confi
 The caps of the preset are assumed in order, and the state is before Izar. -/
 theorem Run.balanceAt_le_largestEffectiveBalance {g x : ForkedBeaconState preset}
     (run : Run config checks g x) (genesis : Genesis config checks g) (caps : CapOrder preset)
-    (beforeIzar : x.fork < .izar) (index : ℕ) :
+    (beforeIzar : x.fork < .pq) (index : ℕ) :
     balanceAt x.state index ≤ preset.largestEffectiveBalance := by
   unfold balanceAt
   cases found : x.state.validators.data[index]? with
@@ -226,7 +226,7 @@ theorem Run.slashedTerms_le {g x u : ForkedBeaconState preset}
     -- A run from genesis reaches `x`, and goes on to `u`.
     (shared : Run config checks g x) (pre : Run config checks x u)
     -- The state `u` is before Izar.
-    (beforeIzar : u.fork < .izar)
+    (beforeIzar : u.fork < .pq)
     -- The state `g` is a genesis state built from deposits.
     (genesis : Genesis config checks g)
     -- The effective-balance caps of the preset are in order.
@@ -261,7 +261,7 @@ theorem Run.slashedTerms_le_slashingCount {g x u : ForkedBeaconState preset}
     -- A run from genesis reaches `x`, and goes on to `u`.
     (shared : Run config checks g x) (pre : Run config checks x u)
     -- The state `u` is before Izar.
-    (beforeIzar : u.fork < .izar)
+    (beforeIzar : u.fork < .pq)
     -- The state `g` is a genesis state built from deposits.
     (genesis : Genesis config checks g)
     -- The effective-balance caps of the preset are in order.
@@ -307,7 +307,7 @@ theorem Run.slashedIn_activeSetAt_subset {g x last : ForkedBeaconState preset}
     -- A run from genesis reaches `x`, and goes on to `last`.
     (shared : Run config checks g x) (tail : Run config checks x last)
     -- The state `last` is before Izar.
-    (beforeIzar : last.fork < .izar)
+    (beforeIzar : last.fork < .pq)
     -- The state `g` is a genesis state built from deposits.
     (genesis : Genesis config checks g)
     -- The effective-balance caps of the preset are in order.
@@ -319,7 +319,7 @@ theorem Run.slashedIn_activeSetAt_subset {g x last : ForkedBeaconState preset}
     -- The keys slashed at `x` and active at that epoch at `last` are active at `x`.
     slashedIn x.state (activeSetAt last.state epoch.toNat) ⊆
       slashedIn x.state (activeSetAt x.state (getCurrentEpoch x.state).toNat) := by
-  have lastPq : last.fork < .pq := Nat.lt_trans beforeIzar (by decide)
+  have lastPq : last.fork < .pq := beforeIzar
   have xPq : x.fork < .pq := Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) lastPq
   -- Each registry reached from genesis fits 64-bit indices.
   have indexable :=
@@ -358,7 +358,7 @@ theorem Run.slashedTerms_le_of_contains {g x last u w : ForkedBeaconState preset
     -- A run from genesis reaches `x`, and goes on to `last`.
     (shared : Run config checks g x) (tail : Run config checks x last)
     -- The state `last` is before Izar.
-    (beforeIzar : last.fork < .izar)
+    (beforeIzar : last.fork < .pq)
     -- The state `g` is a genesis state built from deposits.
     (genesis : Genesis config checks g)
     -- The effective-balance caps of the preset are in order.

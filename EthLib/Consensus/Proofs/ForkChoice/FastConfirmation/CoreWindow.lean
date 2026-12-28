@@ -108,7 +108,7 @@ theorem Run.sourceValidator_kept {config : Config} {checks : SignatureChecks}
       later.activationEpoch = validator.activationEpoch ∧
       (validator.exitEpoch ≠ FAR_FUTURE_EPOCH → later.exitEpoch = validator.exitEpoch) := by
   obtain ⟨later, found, step⟩ := (run.registryLifecycle_of_pq
-    (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq)).validators _ _ read
+    (Nat.le_trans (by decide : Fork.pq ≤ .pq) pq)).validators _ _ read
   exact ⟨later, found, step.activationEpoch assigned, step.exitEpoch⟩
 
 /-- From PQ, source validators activated by the source's epoch stay activated along a run.
@@ -371,7 +371,7 @@ theorem Run.exit_of_exitedBy {config : Config} {checks : SignatureChecks}
   obtain ⟨kept, found, sameActivation, -⟩ := Run.sourceValidator_kept pq run read assigned
   -- The later state shows the validator inactive at the epoch, so the source does too.
   have keptActivity := activeKept_of_chainSteps_of_pq run.chainSteps
-    (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq) epoch fixed v.toNat
+    (Nat.le_trans (by decide : Fork.pq ≤ .pq) pq) epoch fixed v.toNat
   unfold exitedBy at exited
   rw [found] at exited
   have exitLe := of_decide_eq_true exited
@@ -628,7 +628,7 @@ theorem UpdateInputWithin.activeKept {config : Config} {checks : SignatureChecks
   obtain ⟨_, cachedEq⟩ := processSlot_ok slotRun.cachedOk
   have cachedSlot : slotRun.cached.slot = mid.slot := by rw [cachedEq]
   have cachedRegistry : slotRun.cached.validators = mid.validators := by rw [cachedEq]
-  have izar : Fork.izar ≤ fork := Nat.le_trans (by decide) pq
+  have izar : Fork.pq ≤ fork := Nat.le_trans (by decide) pq
   have reached := activeKept_of_chainSteps_of_pq run.chainSteps izar
   have stages := activeKept_epochTrace (Nat.le_trans (by decide : Fork.altair ≤ .pq) pq) head
   have later : getCurrentEpoch source ≤ getCurrentEpoch slotRun.cached := by

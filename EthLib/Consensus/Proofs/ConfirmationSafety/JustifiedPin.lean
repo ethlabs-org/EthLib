@@ -28,10 +28,6 @@ variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureCh
   {e : Execution (honestForkChoice config checks sources anchorState anchorBlock assignment
     genesisTimeMs) J}
 
-/-- A fork that is not before Izar, and is not Izar, is PQ or later. -/
-private theorem pq_le_of_not_lt_izar : ∀ f : Fork, ¬ f < .izar → f ≠ .izar → .pq ≤ f := by
-  intro f; cases f <;> decide
-
 /-- From PQ the voters of a call pin its epoch's justified checkpoints, or a named case holds.
 
 The two cases are new slashings that cost over the margin, and two keys with one legacy key.
@@ -159,7 +155,7 @@ variable [DecidablePred (· ∈ J)] {anchor : Store preset fork} {g : ForkedBeac
       ((e.world i).state a).finalizedCheckpoint.epoch =
         .ok ((e.world i).state a).finalizedCheckpoint.root)
   -- Before Izar, an assumption on the run: the pin's guard holds for each selected head.
-  (guarded : fork < .izar → PinGuarded (e := e) last)
+  (guarded : fork < .pq → PinGuarded (e := e) last)
   (altair : .altair ≤ fork)
   -- From Gloas, an assumption on the anchor: its registry has room past the horizon.
   (room : .glamsterdam ≤ fork → anchorState.validators.data.size +
@@ -193,13 +189,12 @@ theorem justifiedPinnedAt_of_setting.mainnet (mainnet : preset = Preset.mainnet)
       -- Otherwise two keys of the run to the anchor derive one legacy key.
       LegacyKeyCollision pre.legacyKeys := by
   subst mainnet
-  by_cases early : fork < .izar
+  by_cases early : fork < .pq
   -- Before Izar the pin holds from the guard, with no other case.
   · exact .inl (.inl (justifiedPinned_of_setting.mainnet bls anchored start anchorSlot
       anchorEpochOk anchorHeader anchorZero genesis pre roots absent bounded enough terminal
       unslashed finality (guarded early) altair early room forkWindow rfl u caller n))
-  -- No state of a run from genesis is at Izar, so the fork is PQ or later.
-  have pq := pq_le_of_not_lt_izar fork early (pre.fork_ne_izar genesis)
+  have pq : .pq ≤ fork := Nat.le_of_not_lt early
   -- The room past the horizon covers the room up to it.
   have roomAt : AnchorRegistryRoom Preset.mainnet anchorState horizon :=
     (Nat.add_le_add_left (Nat.mul_le_mul_left _ (by omega)) _).trans
@@ -237,13 +232,12 @@ theorem justifiedPinnedAt_of_setting.minimal (minimal : preset = Preset.minimal)
       -- Otherwise two keys of the run to the anchor derive one legacy key.
       LegacyKeyCollision pre.legacyKeys := by
   subst minimal
-  by_cases early : fork < .izar
+  by_cases early : fork < .pq
   -- Before Izar the pin holds from the guard, with no other case.
   · exact .inl (.inl (justifiedPinned_of_setting.minimal bls anchored start anchorSlot
       anchorEpochOk anchorHeader anchorZero genesis pre roots absent bounded enough terminal
       unslashed finality (guarded early) altair early room forkWindow rfl u caller n))
-  -- No state of a run from genesis is at Izar, so the fork is PQ or later.
-  have pq := pq_le_of_not_lt_izar fork early (pre.fork_ne_izar genesis)
+  have pq : .pq ≤ fork := Nat.le_of_not_lt early
   -- The room past the horizon covers the room up to it.
   have roomAt : AnchorRegistryRoom Preset.minimal anchorState horizon :=
     (Nat.add_le_add_left (Nat.mul_le_mul_left _ (by omega)) _).trans

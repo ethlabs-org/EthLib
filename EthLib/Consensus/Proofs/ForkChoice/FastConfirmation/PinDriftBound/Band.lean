@@ -408,7 +408,7 @@ theorem Run.balanceFloor_events_of_route {g x y : ForkedBeaconState preset}
     -- From Gloas the registry at the end has at most `2^40` keys.
     (small : .glamsterdam ≤ y.fork → y.state.validators.data.size ≤ 2 ^ 40)
     -- The branch ends before Izar.
-    (early : y.fork < .izar) (high : ℕ)
+    (early : y.fork < .pq) (high : ℕ)
     -- The epoch of `y` is at most `high + 1`.
     (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
     -- The state `x` holds `val` at position `v`.
@@ -475,7 +475,7 @@ theorem Run.partialDebit_net {x y : ForkedBeaconState preset}
     -- The branch is from Electra.
     (tail : Run config checks x y) (electra : .pectra ≤ x.fork)
     -- The branch ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- Each position of the registry at the end fits a 64-bit index.
     (indexable : y.state.RegistryIndexable)
     -- The epoch of `y` is at most `cutoff`.
@@ -517,7 +517,7 @@ theorem Run.partialDebit_le {x y : ForkedBeaconState preset}
     -- The branch is from Electra.
     (tail : Run config checks x y) (electra : .pectra ≤ x.fork)
     -- The branch ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- Each position of the registry at the end fits a 64-bit index.
     (indexable : y.state.RegistryIndexable)
     -- The epoch of `y` is at most `cutoff`.
@@ -690,7 +690,7 @@ theorem total_within_guard {g x z : ForkedBeaconState preset} {high : ℕ}
     -- A run reaches the state `z` from `x`.
     (run : Run config checks x z)
     -- The state `z` is before Izar.
-    (early : z.fork < .izar)
+    (early : z.fork < .pq)
     -- The state `z` is before Gloas if `x` is.
     (flag : x.fork < .glamsterdam → z.fork < .glamsterdam)
     -- From Gloas the registry of `z` has at most `2^40` validators.
@@ -750,7 +750,7 @@ theorem total_band_of_guard {g x y z : ForkedBeaconState preset} {high : ℕ}
     -- A run reaches the state `y` from `x`.
     (toY : Run config checks x y)
     -- The state `y` is before Izar.
-    (yEarly : y.fork < .izar)
+    (yEarly : y.fork < .pq)
     -- The state `y` is before Gloas if `x` is.
     (yFlag : x.fork < .glamsterdam → y.fork < .glamsterdam)
     -- From Gloas the registry of `y` has at most `2^40` validators.
@@ -760,7 +760,7 @@ theorem total_band_of_guard {g x y z : ForkedBeaconState preset} {high : ℕ}
     -- A run reaches the state `z` from `x`.
     (toZ : Run config checks x z)
     -- The state `z` is before Izar.
-    (zEarly : z.fork < .izar)
+    (zEarly : z.fork < .pq)
     -- The state `z` is before Gloas if `x` is.
     (zFlag : x.fork < .glamsterdam → z.fork < .glamsterdam)
     -- From Gloas the registry of `z` has at most `2^40` validators.
@@ -1004,7 +1004,7 @@ theorem first_floor_of_guard {g x : ForkedBeaconState preset} {high : ℕ}
     -- Each largest effective balance is a whole number of increments.
     (aligned : MaxEffectiveBalancesAligned preset)
     -- The state `x` is before Izar.
-    (early : x.fork < .izar)
+    (early : x.fork < .pq)
     -- The pin's guard holds at `x` for the horizon `high`.
     (guard : pinGuardAt config x high)
     -- The preset meets the pin's facts, such as an increment of at least 900 slashings vectors.

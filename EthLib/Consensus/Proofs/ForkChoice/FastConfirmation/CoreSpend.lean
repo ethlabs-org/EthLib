@@ -59,7 +59,8 @@ theorem Run.coreSpend_of_genesis {config : Config} {checks : SignatureChecks}
     (caps : CapOrder preset) (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     (three : preset.ATTESTING_SET_EPOCHS = 3) (pq : .pq ≤ fork) {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g)
-    (order : .izar ≤ fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (order : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     {source state : BeaconState preset fork}
     (pre : Run config checks g ⟨fork, source⟩)

@@ -80,7 +80,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads [DecidablePred (· ∈ J)]
     -- Every fork before Izar, Phase 0 included.
     --
     -- From PQ, `confirmedWalk_end_on_honest_heads_pq` takes its place.
-    (before : fork < .izar)
+    (before : fork < .pq)
     -- The run starts from genesis, verifies signatures with BLS and reaches the anchor state.
     (pre : Run config .bls g ⟨fork, anchorState⟩)
     -- The first state of the run is a genesis state built from deposits.
@@ -250,8 +250,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads [DecidablePred (· ∈ J)]
   have bound : T n ≤ limit :=
     (callTime_le_following atSlots calls.1 slotOk nextOk followingOk).trans (Nat.le_of_not_lt late)
   -- Before Izar the assumptions from Izar and from PQ say nothing.
-  have beforePq : fork < .pq := Nat.lt_trans before (by decide)
-  have notIzar : ¬ .izar ≤ fork := Nat.not_le_of_lt before
+  have beforePq : fork < .pq := before
+  have notIzar : ¬ .pq ≤ fork := Nat.not_le_of_lt before
   have notPq : ¬ .pq ≤ fork := Nat.not_le_of_lt beforePq
   -- The room through the epoch after the horizon covers the room up to the horizon.
   have roomAt : .glamsterdam ≤ fork → AnchorRegistryRoom preset anchorState horizon :=
@@ -292,7 +292,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_of_genesisRoom [DecidablePre
     -- Every fork before Izar, Phase 0 included.
     --
     -- From PQ, `confirmedWalk_end_on_honest_heads_pq` takes its place.
-    (before : fork < .izar)
+    (before : fork < .pq)
     -- The run starts from genesis, verifies signatures with BLS and reaches the anchor state.
     (pre : Run config .bls g ⟨fork, anchorState⟩)
     -- The first state of the run is a genesis state built from deposits.
@@ -571,7 +571,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
     (pqFits :
       4 * preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat < 2 ^ 64)
     -- From Izar the cap of Izar is at least that of Electra.
-    (izarCap : .izar ≤ fork →
+    (izarCap : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- A new slashing's correlation penalty comes after the pin's window, as on both presets.
     (vector : 5 ≤ preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat)
@@ -725,7 +725,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
       admitted half long maxAligned params votes fits prompt windows
       fit anchored anchorSlot anchorBoundary initial rfl increment bounded roots unslashed ceiling
       scoreFits parameters genesis enough terminal absent (fun _ => pinned)
-      (fun _ izar => absurd pq (Nat.not_le_of_lt (Nat.lt_trans izar (by decide))))
+      (fun _ izar => absurd pq (Nat.not_le_of_lt izar))
       anchorHeader anchorZero delay byzantine (fun _ => drift) (fun _ => coreOmits)
       (fun _ => pqFits) izarCap band (by omega) (fun _ => delays) caps activation forkWindow
       included
@@ -796,7 +796,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead_of_genesis
     (pqFits :
       4 * preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat < 2 ^ 64)
     -- From Izar the cap of Izar is at least that of Electra.
-    (izarCap : .izar ≤ fork →
+    (izarCap : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- A new slashing's correlation penalty comes after the pin's window, as on both presets.
     (vector : 5 ≤ preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat)
@@ -988,7 +988,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     (pqFits :
       4 * preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat < 2 ^ 64)
     -- From Izar the cap of Izar is at least that of Electra.
-    (izarCap : .izar ≤ fork →
+    (izarCap : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- A new slashing's correlation penalty comes after the pin's window, as on both presets.
     (vector : 5 ≤ preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat)
@@ -1122,7 +1122,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_genesisRoom [Decidable
     (pqFits :
       4 * preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat < 2 ^ 64)
     -- From Izar the cap of Izar is at least that of Electra.
-    (izarCap : .izar ≤ fork →
+    (izarCap : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- A new slashing's correlation penalty comes after the pin's window, as on both presets.
     (vector : 5 ≤ preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat)

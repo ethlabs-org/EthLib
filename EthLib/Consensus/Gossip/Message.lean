@@ -52,7 +52,7 @@ inductive GossipMessage (preset : Preset) (fork : Fork) where
   | singleAttestation (electra : .pectra ≤ fork) (attestation : SingleAttestation)
     (subnetId : UInt64)
   /-- From Izar: an XMSS single attestation, on an attestation subnet. -/
-  | singleAttestationPq (izar : .izar ≤ fork) (attestation : SingleAttestationPq)
+  | singleAttestationPq (izar : .pq ≤ fork) (attestation : SingleAttestationPq)
     (subnetId : UInt64)
   /-- A signed aggregate of attestations, with the proof that its sender aggregates. -/
   | aggregateAndProof (signed : SignedAggregateAndProof preset fork)
@@ -110,19 +110,14 @@ def validate (config : Config) (checks : SignatureChecks) (setup : TrustedSetup)
     -- So from Izar the BLS form is rejected unchecked:
     --
     -- a vote built as the legacy message is never verified with the wrong scheme.
-    if .izar ≤ fork then
+    if .pq ≤ fork then
       return .reject "single attestation must carry an XMSS signature from Izar"
     else
       validateSingleAttestation config checks seen store statuses electra attestation
         currentTimeMs subnetId
   | .singleAttestationPq izar attestation subnetId =>
-    -- From PQ the checks of PQ, and at Izar those of Izar.
-    if pq : .pq ≤ fork then
-      validateSingleAttestationPq config checks seen store statuses pq attestation currentTimeMs
-        subnetId
-    else
-      validateSingleAttestationIzar config checks seen store statuses izar attestation
-        currentTimeMs subnetId
+    validateSingleAttestationPq config checks seen store statuses izar attestation currentTimeMs
+      subnetId
   | .aggregateAndProof signed =>
     validateAggregateAndProof config checks seen store statuses signed currentTimeMs
   | .syncCommitteeMessage altair message subnetId =>

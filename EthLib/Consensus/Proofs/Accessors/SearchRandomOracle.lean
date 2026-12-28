@@ -240,7 +240,7 @@ private theorem le_prEvent_drawAccepts {preset : Preset} {fork : Base.Fork}
       ← one_div]
     gcongr
     exact_mod_cast Nat.succ_pos _
-  · have early : ¬ .izar ≤ fork := fun h => electra (Nat.le_trans (by decide) h)
+  · have early : ¬ .pq ≤ fork := fun h => electra (Nat.le_trans (by decide) h)
     simp only [drawCap, early, electra, ↓reduceIte] at fits capped positive ⊢
     rw [prEvent_drawAccepts_uniform_of_before_pectra preset fork electra i e positive capped fits,
       ← one_div]

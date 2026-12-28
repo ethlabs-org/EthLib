@@ -210,7 +210,7 @@ private theorem selectedInputs_of_history
       ActualPaymentCoverage events payments
         (x.state.pendingConsolidations electra).data.toList := by
   obtain ⟨genesis, _, _, _, _, endEpoch, guard, _, early⟩ := id supported
-  have xEarly : x.fork < .izar :=
+  have xEarly : x.fork < .pq :=
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early
   have delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat := by
     obtain ⟨_, _, _, _, _, _, _, _, _, delayTwo, _⟩ := id guard
@@ -297,7 +297,7 @@ private theorem epochInput_facts
     -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     -- The cached state is before Izar.
-    (beforeIzar : u.fork < .izar)
+    (beforeIzar : u.fork < .pq)
     -- The cache step takes `u` to `s`.
     (cached : processSlot u.state = .ok s) :
     -- The registry and the balances of `s` have one entry for each validator.
@@ -459,7 +459,7 @@ private theorem reservedReplay_slot_last
     -- The fork is Electra or later.
     (electra : .pectra ≤ fork)
     -- The fork is before Izar.
-    (early : fork < .izar)
+    (early : fork < .pq)
     -- The epoch of `s` is at most `high + 1`.
     (endEpoch : (getCurrentEpoch s).toNat ≤ high + 1)
     -- The slot runs the cache first, which takes `s` to `cached`.
@@ -546,7 +546,7 @@ private theorem reservedReplay_slot_last
               effectiveAt ⟨fork, s⟩ i then
             preset.EFFECTIVE_BALANCE_INCREMENT.toNat else 0)) := by
   have delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat := by omega
-  have earlyX : x.fork < .izar :=
+  have earlyX : x.fork < .pq :=
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps pre.chainSteps) early
   obtain ⟨matched, exits, ordered, delayed, activationOrder, capped, apartAll, startLife,
     startCurrent, finite⟩ :=
@@ -649,7 +649,7 @@ private theorem reservedReplay_slot_last
   have deposits : processPendingDeposits config checks reset electra = .ok deposited := by
     have edge := depositsOk
     simp only [EpochStage.Edge, electra, ↓reduceDIte] at edge
-    rwa [processPendingDepositsAtFork_of_before _ _ _ _ (Nat.lt_trans early (by decide))] at edge
+    rwa [processPendingDepositsAtFork_of_before _ _ _ _ early] at edge
   obtain ⟨_, _, _, _, _, _, _, _, _, _, depositedLife, _, depositedDelay, _⟩ :=
     reservedReplay_epochPrefixDeposits_facts (x := x) (high := high) (rounding := rounding)
       (eventPosition := eventPosition) (paymentPosition := paymentPosition)
@@ -1118,7 +1118,7 @@ private theorem reservedReplay_run
   have increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat := by
     obtain ⟨increment, _⟩ := id guard
     exact increment
-  have beforeIzar : x.fork < .izar :=
+  have beforeIzar : x.fork < .pq :=
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early
   -- The replay starts at `x` with the initial ownership and its initial reserved frame.
   obtain ⟨initialOwned, initial, frame, cover, future⟩ :=
@@ -1167,7 +1167,7 @@ private theorem reservedReplay_run
     cases fresh
   | @snoc middle last pre step ih =>
     intro roundingAt endEpoch lastEarly
-    have middleEarly : middle.fork < .izar :=
+    have middleEarly : middle.fork < .pq :=
       Nat.lt_of_le_of_lt step.chainStep.fork_le lastEarly
     have stepEpoch := UInt64.le_iff_toNat_le.mp step.chainStep.currentEpoch_le
     have within := stepEpoch.trans endEpoch
@@ -1619,7 +1619,7 @@ private theorem selected_capacity_of_run
     omega
   -- The floor holds at each state that leads to the end, where the registry has room.
   have strict : ∀ {u : ForkedBeaconState preset}, Run config checks x u →
-      Run config checks u y → (gloas = false → u.fork < .glamsterdam) → u.fork < .izar →
+      Run config checks u y → (gloas = false → u.fork < .glamsterdam) → u.fork < .pq →
       (getCurrentEpoch u.state).toNat < (getCurrentEpoch y.state).toNat → ∀ total,
       getTotalActiveBalance u.state = .ok total →
       stakeFloorAtWith config gloas x high (ix x u) ≤ total.toNat :=

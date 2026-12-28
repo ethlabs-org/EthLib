@@ -81,7 +81,7 @@ theorem honestSlotAggregate_eq_of_kept
     honestSlotAggregate electra config input honest key data =
       honestSlotAggregate electra config state honest key data := by
   -- From Izar no message is aggregated, on either state.
-  by_cases izar : .izar ≤ fork
+  by_cases izar : .pq ≤ fork
   · simp only [honestSlotAggregate, izar, ↓reduceDIte]
   have pq : ¬ .pq ≤ fork := fun pq => izar (Nat.le_trans (by decide) pq)
   -- Before Izar the count of committees reads only the registry.
@@ -108,7 +108,8 @@ private theorem syncParticipantReward_exists {budget scoreBound : Nat}
     -- The state `state` is within the budget and the bound on inactivity scores.
     {state : BeaconState preset fork} (before : fork < .pq)
     (holds : WithinBudget budget scoreBound state)
-    (storedBound : .izar ≤ fork → ∀ v ∈ state.validators.data,
+    -- From Izar each stored cap fits the preset limit.
+    (storedBound : .pq ≤ fork → ∀ v ∈ state.validators.data,
       v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- The increment of effective balance is not 0.
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
@@ -263,7 +264,7 @@ private theorem validatorIndexOfPubkey_exists {state : BeaconState preset fork}
 /-- From Altair to Heze, an empty sync aggregate with the point at infinity as signature passes. -/
 private theorem processSyncAggregate_none [NeZero preset.SYNC_COMMITTEE_SIZE.toNat]
     -- The configuration `config` and state `state`, and the fork is Altair or later.
-    {config : Config} {state : BeaconState preset fork} (altair : .altair ≤ fork ∧ fork < .izar)
+    {config : Config} {state : BeaconState preset fork} (altair : .altair ≤ fork ∧ fork < .pq)
     -- The sync aggregate `aggregate`.
     {aggregate : SyncAggregate preset}
     -- The aggregate sets no bit.
@@ -415,7 +416,7 @@ private theorem processOperations_honest
   have beforeGloas : fork < .glamsterdam := Nat.lt_of_not_le gloas
   have beforePq : fork < .pq := Nat.lt_trans beforeGloas (by decide)
   -- Before PQ the body holds its exits, and the honest block carries none.
-  have noExits : ∀ before : fork < .izar, (block.body.voluntaryExits before).data = #[] := by
+  have noExits : ∀ before : fork < .pq, (block.body.voluntaryExits before).data = #[] := by
     intro before
     have exits := honestBlock.voluntaryExits
     unfold BeaconBlockBody.exits at exits
@@ -476,13 +477,13 @@ private theorem processBlock_honestBlock_of_attested
     -- The registry holds the proposer as a validator `validator`.
     (owned : ∃ validator, getValidator state block.proposerIndex = .ok validator ∧
       -- Before Izar, the public key of `validator` is that of the secret key of the proposer.
-      (fork < .izar → validator.pubkey = Signatures.skToPk proposerKey) ∧
+      (fork < .pq → validator.pubkey = Signatures.skToPk proposerKey) ∧
       -- The validator `validator` is not slashed.
       validator.slashed = false)
     -- The state holds no block at its slot yet.
     (fresh : state.latestBlockHeader.slot < state.slot)
     -- From Izar the slot is below 2 ^ `VRF_TREE_DEPTH`, so the tree of the proposer has its leaf.
-    (inTree : .izar ≤ fork → state.slot.toNat < 2 ^ VRF_TREE_DEPTH.toNat)
+    (inTree : .pq ≤ fork → state.slot.toNat < 2 ^ VRF_TREE_DEPTH.toNat)
     -- Before Heze the votes on the deposit contract leave room for one more in the period.
     (votesRoom : ∀ before : fork < .hegota, (state.eth1DataVotes before).data.size <
       preset.EPOCHS_PER_ETH1_VOTING_PERIOD.toNat * preset.SLOTS_PER_EPOCH.toNat)
@@ -519,7 +520,7 @@ private theorem processBlock_honestBlock_of_attested
         processWithdrawals headed (Nat.le_trans (by decide) gloas)
           (fun before => absurd gloas (Nat.not_le_of_lt before)) = .ok withdrawn)
     -- Each key of the current sync committee is the key of a validator of the registry.
-    (syncKeys : ∀ (during : .altair ≤ fork ∧ fork < .izar),
+    (syncKeys : ∀ (during : .altair ≤ fork ∧ fork < .pq),
       ∀ pubkey ∈ (state.currentSyncCommittee during).value.pubkeys.toList,
         ∃ validator ∈ state.validators.data.toList, validator.pubkey = pubkey)
     -- The buffer of block roots reaches the first slot of the previous epoch.
@@ -537,7 +538,7 @@ private theorem processBlock_honestBlock_of_attested
     -- Its lists of flags have one entry for each validator.
     (participation : ParticipationMatches state)
     -- From Izar each stored maximum is at most the largest one that a request can set.
-    (storedBound : .izar ≤ fork → ∀ v ∈ state.validators.data,
+    (storedBound : .pq ≤ fork → ∀ v ∈ state.validators.data,
       v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- Before PQ, room for a reward share per attestation and 64 reward bounds per validator.
     (room : fork < .pq → budget + block.body.attestations.data.toList.length *
@@ -712,13 +713,13 @@ private theorem processBlock_honestBlock_of_attested
       rw [same.1]
       exact found
   -- From Izar the block has no sync aggregate, so the operations end the block.
-  by_cases izar : .izar ≤ fork
+  by_cases izar : .pq ≤ fork
   · refine ⟨deposited, attested, marked, ?_, flagsD⟩
-    have notBefore : ¬fork < .izar := Nat.not_lt.mpr izar
+    have notBefore : ¬fork < .pq := Nat.not_lt.mpr izar
     simp only [processBlock, altair, ↓reduceDIte, processBlockAltair, computed, operated,
       bind, Except.bind, pure, Except.pure]
     rw [dite_eq_right notBefore]
-  have during : .altair ≤ fork ∧ fork < .izar := ⟨altair, Nat.lt_of_not_le izar⟩
+  have during : .altair ≤ fork ∧ fork < .pq := ⟨altair, Nat.lt_of_not_le izar⟩
   have pq : ¬ .pq ≤ fork := fun pq => izar (Nat.le_trans (by decide) pq)
   -- The deposits keep the slot, the roots and the sync committee.
   have slotD : deposited.slot = state.slot := frameD.slot.trans slotA
@@ -748,11 +749,11 @@ private theorem processBlock_honestBlock_of_attested
       have := roots.twoSlots
       rw [zero] at this
       simp at this
-    have := room (Nat.lt_trans during.2 (by decide))
+    have := room during.2
     -- Before Izar the bounds at the fork are the bounds of every earlier fork.
     have capAt := preset.largestCapAt_of_lt_izar during.2
     have ceilingAt := preset.baseRewardCeilingAt_of_lt_izar during.2
-    exact syncParticipantReward_exists (Nat.lt_trans during.2 (by decide)) holds
+    exact syncParticipantReward_exists during.2 holds
       (fun izar => absurd izar (Nat.not_le_of_lt during.2)) increment scaled
       (capAt ▸ incrementLe) slots
       Uint64.ne_zero_of_neZero_toNat (by omega) (by omega)
@@ -825,14 +826,14 @@ theorem processBlock_honestBlock
       -- The registry holds a validator `validator` at that index.
       getValidator state index = .ok validator ∧
         -- Before Izar, the public key of `validator` is that of the secret key of that index.
-        (fork < .izar → validator.pubkey = Signatures.skToPk (key index)))
+        (fork < .pq → validator.pubkey = Signatures.skToPk (key index)))
     -- The proposer is not slashed.
     (unslashed : ∀ validator, getValidator state block.proposerIndex = .ok validator →
       validator.slashed = false)
     -- The state holds no block at its slot yet.
     (fresh : state.latestBlockHeader.slot < state.slot)
     -- From Izar the slot is below 2 ^ `VRF_TREE_DEPTH`, so the tree of the proposer has its leaf.
-    (inTree : .izar ≤ fork → state.slot.toNat < 2 ^ VRF_TREE_DEPTH.toNat)
+    (inTree : .pq ≤ fork → state.slot.toNat < 2 ^ VRF_TREE_DEPTH.toNat)
     -- Before Heze the votes on the deposit contract leave room for one more in the period.
     (votesRoom : ∀ before : fork < .hegota, (state.eth1DataVotes before).data.size <
       preset.EPOCHS_PER_ETH1_VOTING_PERIOD.toNat * preset.SLOTS_PER_EPOCH.toNat)
@@ -869,7 +870,7 @@ theorem processBlock_honestBlock
         processWithdrawals headed (Nat.le_trans (by decide) gloas)
           (fun before => absurd gloas (Nat.not_le_of_lt before)) = .ok withdrawn)
     -- Each key of the current sync committee is the key of a validator of the registry.
-    (syncKeys : ∀ (during : .altair ≤ fork ∧ fork < .izar),
+    (syncKeys : ∀ (during : .altair ≤ fork ∧ fork < .pq),
       ∀ pubkey ∈ (state.currentSyncCommittee during).value.pubkeys.toList,
         ∃ validator ∈ state.validators.data.toList, validator.pubkey = pubkey)
     -- The buffer of block roots reaches the first slot of the previous epoch.
@@ -890,7 +891,7 @@ theorem processBlock_honestBlock
     -- Its lists of flags have one entry for each validator.
     (participation : ParticipationMatches state)
     -- From Izar each stored maximum is at most the largest one that a request can set.
-    (storedBound : .izar ≤ fork → ∀ v ∈ state.validators.data,
+    (storedBound : .pq ≤ fork → ∀ v ∈ state.validators.data,
       v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- From Gloas each pending payment of the builders plus the budget fits in 64 bits.
     (paymentRoom : ∀ gloas : .glamsterdam ≤ fork,
@@ -974,7 +975,7 @@ theorem processBlock_honestBlock
     cases built with
     | nil => exact ⟨rfl, rfl⟩
     | cons head _ =>
-      have izar : Fork.izar ≤ fork := Nat.le_trans (by decide) pq
+      have izar : Fork.pq ≤ fork := Nat.le_trans (by decide) pq
       simp [honestAttestation, izar, throw, throwThe, MonadExceptOf.throw] at head
   -- So the block carries no signature to count.
   have signedPq : .pq ≤ fork → getAttestationSignatureCount block.body ≤
@@ -1046,7 +1047,7 @@ theorem processBlock_honestBlock
             ∀ committee, getBeaconCommittee input vote.1.slot vote.2 = .ok committee →
               ∀ index ∈ committee, index ∈ honest → TargetFlagAt (recentParticipation after altair
                 (vote.1.target.epoch == getCurrentEpoch input)) index.toNat := by
-        by_cases izar : Fork.izar ≤ fork
+        by_cases izar : Fork.pq ≤ fork
         -- From Izar no honest attestation is built, so the steps take none.
         · have empty : votes = [] ∧ block.body.attestations.data.toList = [] := by
             generalize block.body.attestations.data.toList = attestations at built
@@ -1130,14 +1131,14 @@ theorem processBlock_honestBlock_honestSlotAggregate
       -- The registry holds a validator `validator` at that index.
       getValidator state index = .ok validator ∧
         -- Before Izar, the public key of `validator` is that of the secret key of that index.
-        (fork < .izar → validator.pubkey = Signatures.skToPk (key index)))
+        (fork < .pq → validator.pubkey = Signatures.skToPk (key index)))
     -- The proposer is not slashed.
     (unslashed : ∀ validator, getValidator state block.proposerIndex = .ok validator →
       validator.slashed = false)
     -- The state holds no block at its slot yet.
     (fresh : state.latestBlockHeader.slot < state.slot)
     -- From Izar the slot is below 2 ^ `VRF_TREE_DEPTH`, so the tree of the proposer has its leaf.
-    (inTree : .izar ≤ fork → state.slot.toNat < 2 ^ VRF_TREE_DEPTH.toNat)
+    (inTree : .pq ≤ fork → state.slot.toNat < 2 ^ VRF_TREE_DEPTH.toNat)
     -- Before Heze the votes on the deposit contract leave room for one more in the period.
     (votesRoom : ∀ before : fork < .hegota, (state.eth1DataVotes before).data.size <
       preset.EPOCHS_PER_ETH1_VOTING_PERIOD.toNat * preset.SLOTS_PER_EPOCH.toNat)
@@ -1174,7 +1175,7 @@ theorem processBlock_honestBlock_honestSlotAggregate
         processWithdrawals headed (Nat.le_trans (by decide) gloas)
           (fun before => absurd gloas (Nat.not_le_of_lt before)) = .ok withdrawn)
     -- Each key of the current sync committee is the key of a validator of the registry.
-    (syncKeys : ∀ (during : .altair ≤ fork ∧ fork < .izar),
+    (syncKeys : ∀ (during : .altair ≤ fork ∧ fork < .pq),
       ∀ pubkey ∈ (state.currentSyncCommittee during).value.pubkeys.toList,
         ∃ validator ∈ state.validators.data.toList, validator.pubkey = pubkey)
     -- The buffer of block roots reaches the first slot of the previous epoch.
@@ -1195,7 +1196,7 @@ theorem processBlock_honestBlock_honestSlotAggregate
     -- Its lists of flags have one entry for each validator.
     (participation : ParticipationMatches state)
     -- From Izar each stored maximum is at most the largest one that a request can set.
-    (storedBound : .izar ≤ fork → ∀ v ∈ state.validators.data,
+    (storedBound : .pq ≤ fork → ∀ v ∈ state.validators.data,
       v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- From Gloas each pending payment of the builders plus the budget fits in 64 bits.
     (paymentRoom : ∀ gloas : .glamsterdam ≤ fork,
@@ -1280,7 +1281,7 @@ theorem processBlock_honestBlock_honestSlotAggregate
     cases built with
     | nil => exact ⟨rfl, rfl⟩
     | cons head _ =>
-      have izar : Fork.izar ≤ fork := Nat.le_trans (by decide) pq
+      have izar : Fork.pq ≤ fork := Nat.le_trans (by decide) pq
       simp [honestSlotAggregate, izar, throw, throwThe, MonadExceptOf.throw] at head
   have noPq : ∀ data ∈ datas, ¬.pq ≤ fork := fun data member pq => by
     simp [(emptyPq pq).1] at member
@@ -1371,7 +1372,7 @@ theorem processBlock_honestBlock_honestSlotAggregate
                 ∀ index ∈ committee, index ∈ honest → TargetFlagAt (recentParticipation after
                   (Nat.le_trans (by decide) electra) (data.target.epoch == getCurrentEpoch input))
                     index.toNat := by
-        by_cases izar : Fork.izar ≤ fork
+        by_cases izar : Fork.pq ≤ fork
         -- From Izar no honest aggregate is built, so the steps take none.
         · have empty : datas = [] ∧ block.body.attestations.data.toList = [] := by
             generalize block.body.attestations.data.toList = attestations at built
@@ -1691,7 +1692,7 @@ theorem applySignedBlock_of_processBlock
     -- The block `block` and engine `engine`.
     {block : BeaconBlock preset fork} {engine : ExecutionEngine preset fork}
     -- The fork is before Izar, where the proposer signs with BLS.
-    (before : fork < .izar)
+    (before : fork < .pq)
     -- The block is at the slot of the state.
     (slot : block.slot = state.slot)
     -- The registry holds the proposer as a validator `validator`.
@@ -1738,7 +1739,7 @@ theorem applySignedBlock_of_processBlock
       .ok signature := by
     rw [getBlockSignature, signAtEpoch, domained, mapError_ok_bind, signingOk, mapError_ok_bind,
       made]
-    simp only [show ¬Fork.izar ≤ fork from Nat.not_le_of_lt before, ↓reduceIte]
+    simp only [show ¬Fork.pq ≤ fork from Nat.not_le_of_lt before, ↓reduceIte]
     rfl
   -- The proposer verifies the signature, at the epoch of the state.
   have verified := verifyBlockSignature_of_getBlockSignature
@@ -1796,7 +1797,8 @@ That its signature verifies is an assumption about the honest signer, not a proo
 The encoding of a beacon state must be lawful, and the state after the block must be sized. -/
 theorem applySignedBlock_of_processBlock_pq [LawfulSszProjection (BeaconState preset fork)]
     {state after : BeaconState preset fork} {block : BeaconBlock preset fork}
-    {engine : ExecutionEngine preset fork} (pq : .izar ≤ fork)
+    -- The Izar rules apply at this fork.
+    {engine : ExecutionEngine preset fork} (pq : .pq ≤ fork)
     (processed : processBlock config .bls engine state block = .ok after)
     (sized : Sized after)
     (signs : ∀ root, hashTreeRoot after = .ok root → ∃ signature,

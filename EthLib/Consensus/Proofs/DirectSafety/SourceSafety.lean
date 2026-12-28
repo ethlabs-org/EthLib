@@ -46,9 +46,9 @@ theorem source_safetyWith {g x a b : ForkedBeaconState preset}
     -- Without the flag, the right run ends before Gloas.
     (flagB : gloas = false → b.fork < .glamsterdam)
     -- The left run ends before Izar.
-    (earlyA : a.fork < .izar)
+    (earlyA : a.fork < .pq)
     -- The right run ends before Izar.
-    (earlyB : b.fork < .izar)
+    (earlyB : b.fork < .pq)
     -- If a run crosses from before Electra into Gloas, the churn constants are assumed ordered.
     (order : x.fork < .pectra → .glamsterdam ≤ a.fork ∨ .glamsterdam ≤ b.fork →
       GloasChurnOrder config)
@@ -91,7 +91,7 @@ theorem source_safetyWith {g x a b : ForkedBeaconState preset}
     earlyA earlyB enoughA enoughB ordered conflict with bound | hashes
   · -- Before PQ the reference voters are the unslashed active keys.
     rw [refKeys_of_lt x.state (Nat.lt_of_le_of_lt (fork_le_of_chainSteps left.chainSteps)
-      (Nat.lt_trans earlyA (by decide)))] at bound
+      earlyA)] at bound
     exact .inl (bound.trans (Nat.add_le_add_left
       (Nat.mul_le_mul_left 2 (max_le_max driftA driftB)) _))
   · exact .inr hashes

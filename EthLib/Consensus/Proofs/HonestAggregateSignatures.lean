@@ -73,7 +73,7 @@ theorem sign_of_getAttestationSignature {config : Config} {state : BeaconState p
 It must verify under the keys of the signers. -/
 theorem isValidIndexedAttestation_of_fastAggregateVerify_pubkeys {config : Config}
     -- The state `state`, a fork before Izar, and data `data`.
-    {state : BeaconState preset fork} (before : fork < .izar) {data : AttestationData}
+    {state : BeaconState preset fork} (before : fork < .pq) {data : AttestationData}
     -- The attestation `attestation`, indices `indices` and signers `signers`.
     {attestation : Attestation preset fork} {indices signers : List ValidatorIndex}
     -- A public key for each validator index, a domain and a root.
@@ -134,11 +134,10 @@ theorem isValidIndexedAttestation_of_fastAggregateVerify_pubkeys {config : Confi
       (Base.bytesOfVector root) (attestation.signature.bls before) = true :=
     (Signatures.fastAggregateVerify_perm (permuted.map pubkey) _ _).trans verifies
   refine ⟨indexed, indexedOf, ?_⟩
-  have notIzar : ¬ .izar ≤ fork := Nat.not_le_of_lt before
-  have notPq : ¬ .pq ≤ fork := fun pq => notIzar (Nat.le_trans (by decide) pq)
+  have notPq : ¬ .pq ≤ fork := Nat.not_le_of_lt before
   unfold isValidIndexedAttestation
   -- Before Izar the check reads the BLS branch, which does not depend on a size proof.
-  simp only [notPq, notIzar, ↓reduceDIte]
+  simp only [notPq, ↓reduceDIte]
   have readIndices : indexed.attestingIndices.data.toList = indices := by
     rw [sameIndices]
   rw [readIndices]
@@ -158,7 +157,7 @@ theorem isValidIndexedAttestation_of_fastAggregateVerify_pubkeys {config : Confi
 It must verify under the public keys of the signers' secret keys. -/
 theorem isValidIndexedAttestation_of_fastAggregateVerify {config : Config}
     -- The state `state`, a fork before Izar, and data `data`.
-    {state : BeaconState preset fork} (before : fork < .izar) {data : AttestationData}
+    {state : BeaconState preset fork} (before : fork < .pq) {data : AttestationData}
     -- The attestation `attestation`, indices `indices` and signers `signers`.
     {attestation : Attestation preset fork} {indices signers : List ValidatorIndex}
     -- A secret key for each validator index, a domain and a root.
@@ -196,7 +195,7 @@ theorem isValidIndexedAttestation_of_fastAggregateVerify {config : Config}
 /-- Before Izar, an indexed attestation that passes the BLS checks has a verifying signature. -/
 theorem fastAggregateVerify_of_isValidIndexedAttestation {config : Config}
     -- The state `state`, of a fork before Izar.
-    {state : BeaconState preset fork} (before : fork < .izar)
+    {state : BeaconState preset fork} (before : fork < .pq)
     -- The attestation `attestation`.
     {attestation : Attestation preset fork}
     -- The indexed attestation `indexed`.
@@ -248,7 +247,7 @@ theorem fastAggregateVerify_of_isValidIndexedAttestation {config : Config}
 /-- Attesters that permute distinct honest signers give an indexed form that passes its check. -/
 private theorem indexed_attestation_of_aggregate {config : Config}
     -- The state `state`, a fork before Izar, and data `data`.
-    {state : BeaconState preset fork} (before : fork < .izar) {data : AttestationData}
+    {state : BeaconState preset fork} (before : fork < .pq) {data : AttestationData}
     -- The attestation `attestation`, indices `indices` and signers `signers`.
     {attestation : Attestation preset fork} {indices signers : List ValidatorIndex}
     -- The secret key `key` of each validator index, and signatures `signatures`.
@@ -400,7 +399,7 @@ theorem isValidIndexedAttestation_constructAggregateOfSingleAttestations {config
     -- The secret keys of the signers do not sum to zero.
     (sum : ((signers.map key).map (·.val)).sum ≠ 0)
     -- The fork is before Izar, where attestations carry BLS signatures.
-    {before : fork < .izar}
+    {before : fork < .pq}
     -- The aggregate is built on the data and the committee from the single attestations.
     (built : constructAggregateOfSingleAttestations state before data committeeIndex singles =
       .ok aggregate) :
@@ -579,7 +578,7 @@ theorem validateAggregateInCommittee_constructAggregateOfSingleAttestations_eq_a
     -- The secret keys of the signers do not sum to zero.
     (sum : ((signers.map key).map (·.val)).sum ≠ 0)
     -- The fork is before Izar, where attestations carry BLS signatures.
-    {before : fork < .izar}
+    {before : fork < .pq}
     -- The aggregate is built on the data and the committee from the single attestations.
     (built : constructAggregateOfSingleAttestations state before data committeeIndex singles =
       .ok signed.message.aggregate)

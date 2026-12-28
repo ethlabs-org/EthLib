@@ -98,7 +98,7 @@ theorem lt_of_mem_getCommitteeIndices_constructAggregateOfSingleAttestations
     -- The singles `singles` and aggregate `aggregate`.
     {singles : List SingleAttestation} {aggregate : Attestation preset fork}
     -- The fork is before Izar, where attestations carry BLS signatures.
-    {before : fork < .izar}
+    {before : fork < .pq}
     -- In the epoch, the validator is assigned to `committee`, of index `index`, at `slot`.
     (assigned :
       getCommitteeAssignment dutyState epoch validatorIndex =
@@ -157,16 +157,16 @@ theorem index_lt_of_constructAggregate_of_chainSteps {config : Config}
     -- Chain steps reach the later state from the common state.
     (toLast : Relation.ReflTransGen (ChainStep config checks) base last)
     -- The later state is before Izar, whose upgrade can exit validators at once.
-    (lastBefore : last.fork < .izar) :
+    (lastBefore : last.fork < .pq) :
     -- The index is below the count of committees of a slot of the later state, in the target epoch.
     aggregate.data.index < getCommitteeCountPerSlot last.state aggregate.data.target.epoch := by
   obtain ⟨target, below⟩ :=
     index_lt_of_constructAggregate_getCommitteeAssignment assigned atSlot made built
   rw [target] at below ⊢
-  have beforeIzar : fork < .izar := Nat.lt_trans before (by decide)
+  have beforeIzar : fork < .pq := Nat.lt_trans before (by decide)
   rwa [getCommitteeCountPerSlot_eq_of_chainSteps (fun _ => fixed) toDuty toLast (.inl beforeIzar)
     (.inl lastBefore) fun pq => absurd (Nat.le_trans pq (fork_le_of_chainSteps toDuty))
-      (Nat.not_le_of_lt (Nat.lt_trans beforeIzar (by decide)))]
+      (Nat.not_le_of_lt beforeIzar)]
 
 /-- From Electra, an honest aggregate names indices below the count in a later state. -/
 theorem lt_of_mem_getCommitteeIndices_constructAggregateOfSingleAttestations_of_chainSteps
@@ -183,7 +183,7 @@ theorem lt_of_mem_getCommitteeIndices_constructAggregateOfSingleAttestations_of_
     -- The head payload status `payloadStatus`, data `data` and singles `singles`.
     {payloadStatus : PayloadStatus} {data : AttestationData} {singles : List SingleAttestation}
     -- The aggregate `aggregate`, and a fork before Izar, where attestations carry BLS signatures.
-    {aggregate : Attestation preset fork} {before : fork < .izar}
+    {aggregate : Attestation preset fork} {before : fork < .pq}
     -- In the epoch, the validator is assigned to `committee`, of index `index`, at `slot`.
     (assigned :
       getCommitteeAssignment dutyState epoch validatorIndex =
@@ -202,7 +202,7 @@ theorem lt_of_mem_getCommitteeIndices_constructAggregateOfSingleAttestations_of_
     -- Chain steps reach the later state from the common state.
     (toLast : Relation.ReflTransGen (ChainStep config checks) base last)
     -- The later state is before Izar, whose upgrade can exit validators at once.
-    (lastBefore : last.fork < .izar) :
+    (lastBefore : last.fork < .pq) :
     -- Each committee index that the aggregate names is below a count of the later state.
     ∀ named ∈ getCommitteeIndices (aggregate.committeeBits electra),
       -- The count is that of the committees of a slot, in the target epoch of the aggregate.
@@ -212,6 +212,6 @@ theorem lt_of_mem_getCommitteeIndices_constructAggregateOfSingleAttestations_of_
   rw [target] at below ⊢
   rwa [getCommitteeCountPerSlot_eq_of_chainSteps (fun _ => fixed) toDuty toLast (.inl before)
     (.inl lastBefore) fun pq => absurd (Nat.le_trans pq (fork_le_of_chainSteps toDuty))
-      (Nat.not_le_of_lt (Nat.lt_trans before (by decide)))]
+      (Nat.not_le_of_lt before)]
 
 end EthLib.Consensus

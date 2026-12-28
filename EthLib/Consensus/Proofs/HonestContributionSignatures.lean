@@ -487,8 +487,8 @@ theorem validateContributionAndProof_eq_accept_of_getContributionAndProof_of_run
   -- Both states hold the committee of the slot with one list of keys.
   obtain ⟨base, held⟩ := Option.isSome_iff_exists.mp known
   -- A state that holds a sync committee is before Izar.
-  have early : fork < .izar := Nat.lt_of_not_le fun late => by
-    have notEarly : ¬ fork < .izar := Nat.not_lt_of_le late
+  have early : fork < .pq := Nat.lt_of_not_le fun late => by
+    have notEarly : ¬ fork < .pq := Nat.not_lt_of_le late
     simp [syncCommitteeAtSlot, syncCommitteeOfPeriod, notEarly] at held
   obtain ⟨dutyKept, dutyHeld, dutyKeys⟩ := Option.map_eq_some_iff.mp
     (toDuty.syncCommitteeAtSlot_map_pubkeys early (commonAltair := altair) (altair := altair) held

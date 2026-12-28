@@ -298,7 +298,7 @@ It verifies over the vote's data under `DOMAIN_PTC_ATTESTER` at the epoch of its
 It uses the validator's XMSS key, as PQ `on_payload_attestation_message` at spec 71f90794f does.
 -/
 def isValidPtcMessageXmssSignature (config : Config) (checks : SignatureChecks)
-    (state : BeaconState preset fork) (izar : .izar ≤ fork)
+    (state : BeaconState preset fork) (izar : .pq ≤ fork)
     (message : PayloadAttestationMessage fork) : Except ForkChoiceError Bool := do
   let domain ← (getDomain config state DOMAIN_PTC_ATTESTER
     (some (computeEpochAtSlot preset message.data.slot))).mapError .accessor
@@ -317,7 +317,7 @@ From Izar a block may carry them again.
 EIP-8560, §Blocks, and the Fulu fork choice specification, §Modified `on_block`. -/
 def attesterSlashingsAllowed (config : Config) (block : BeaconBlock preset fork) : Bool :=
   -- Before Fulu, from Izar, before the epoch, or with no attester slashing.
-  !(decide (.fusaka ≤ fork)) || decide (.izar ≤ fork) ||
+  !(decide (.fusaka ≤ fork)) || decide (.pq ≤ fork) ||
     computeEpochAtSlot preset block.slot < config.ATTESTER_SLASHINGS_DISABLED_EPOCH ||
     block.body.attesterSlashings.data.isEmpty
 
@@ -572,7 +572,7 @@ def validatePtcMessage (checks : SignatureChecks) (state : BeaconState preset fo
   let currentSlot ← store.getCurrentSlot config
   if message.data.slot ≠ currentSlot then
     throw (.ptcVoteNotCurrent message.data.slot currentSlot)
-  if izar : .izar ≤ fork then
+  if izar : .pq ≤ fork then
     -- The XMSS key of the validator signed the vote, under `DOMAIN_PTC_ATTESTER` at its epoch.
     unless ← EthLib.Consensus.isValidPtcMessageXmssSignature config checks state izar message do
       throw (.invalidPayloadAttestation message.validatorIndex message.data.slot)
@@ -634,7 +634,7 @@ def onPayloadAttestationMessage (checks : SignatureChecks) (gloas : .glamsterdam
   let positions := ptcPositions ptc message.validatorIndex
   if positions.isEmpty then throw (.notInPtc message.validatorIndex)
   -- A vote from the wire is for the current slot, with a valid signature.
-  let () ← if isFromBlock && decide (fork < .izar) then pure () else
+  let () ← if isFromBlock && decide (fork < .pq) then pure () else
     store.validatePtcMessage config checks state message
   -- The vote sets both votes of the validator, at each of its positions.
   store.recordPtcVotes gloas message.data positions
@@ -648,7 +648,7 @@ def notifyPtcMessages (checks : SignatureChecks) (gloas : .glamsterdam ≤ fork)
     (state : BeaconState preset fork) (attestations : List (PayloadAttestation preset)) :
     Except ForkChoiceError (Store preset fork) := do
   -- From Izar blocks carry no payload attestation, and the handler is not specified.
-  if .izar ≤ fork then throw (.accessor (.forkNotYetSpecified fork))
+  if .pq ≤ fork then throw (.accessor (.forkNotYetSpecified fork))
   -- Each signer of each aggregate votes in turn, as a vote from a block, with no signature.
   --
   -- Before Izar the vote has no XMSS signature, so the zero one stands in for it.

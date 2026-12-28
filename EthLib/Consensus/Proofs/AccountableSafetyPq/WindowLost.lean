@@ -406,7 +406,7 @@ theorem Run.bookingsPartials_le_jointAt {g : ForkedBeaconState preset} {fork : F
     -- The effective-balance caps of the preset are in order.
     (caps : CapOrder preset)
     -- If the fork is Izar or later, the Electra cap is at most the Izar cap.
-    (raised : .izar ≤ fork →
+    (raised : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- The fork is PQ or later.
     (pq : .pq ≤ fork)
@@ -1289,7 +1289,7 @@ theorem Run.slashingFalls_le_flip {g x y : ForkedBeaconState preset}
     -- The effective-balance caps of the preset are in order.
     (caps : CapOrder preset)
     -- If `x` is at Izar or later, the Electra cap is at most the Izar cap.
-    (raised : .izar ≤ x.fork →
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- The withdrawability delay is positive.
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -1482,7 +1482,7 @@ def countsIn (T : Finset Nat) (s : ForkedBeaconState preset) (j : Nat) : Bool :=
 
 /-- From Izar an assigned exit stays assigned along a run. -/
 theorem exit_set_persists {a b : ForkedBeaconState preset} (run : Run config checks a b)
-    (izar : .izar ≤ a.fork) {j : Nat} {u : Validator}
+    (izar : .pq ≤ a.fork) {j : Nat} {u : Validator}
     (atA : a.state.validators.data[j]? = some u) (set : u.exitEpoch ≠ FAR_FUTURE_EPOCH) :
     ∃ w, b.state.validators.data[j]? = some w ∧ w.exitEpoch ≠ FAR_FUTURE_EPOCH := by
   obtain ⟨w, found, life⟩ := (run.registryLifecycle_of_pq izar).validators j u atA
@@ -1490,7 +1490,7 @@ theorem exit_set_persists {a b : ForkedBeaconState preset} (run : Run config che
 
 /-- A key outside `T` whose exit is set at a run's start counts at none of its steps. -/
 theorem Run.liveEntries_eq_zero_of_set {n y : ForkedBeaconState preset}
-    (run : Run config checks n y) (izar : .izar ≤ n.fork) (T : Finset Nat) {j : Nat}
+    (run : Run config checks n y) (izar : .pq ≤ n.fork) (T : Finset Nat) {j : Nat}
     (outside : j ∉ T) {u : Validator} (atN : n.state.validators.data[j]? = some u)
     (set : u.exitEpoch ≠ FAR_FUTURE_EPOCH) :
     run.liveEntries (countsIn T) j = 0 := by
@@ -1505,7 +1505,7 @@ theorem Run.liveEntries_eq_zero_of_set {n y : ForkedBeaconState preset}
 open Apriori.Internal in
 /-- On a run to a state where `j` has no exit, every step counts `j`. -/
 theorem Run.liveDebits_of_far {x z : ForkedBeaconState preset} (high : Nat)
-    (T : Finset Nat) (j : Nat) (run : Run config checks x z) (izar : .izar ≤ x.fork)
+    (T : Finset Nat) (j : Nat) (run : Run config checks x z) (izar : .pq ≤ x.fork)
     (inside : j < x.state.validators.data.size)
     {v : Validator} (atZ : z.state.validators.data[j]? = some v)
     (far : v.exitEpoch = FAR_FUTURE_EPOCH)
@@ -1516,7 +1516,7 @@ theorem Run.liveDebits_of_far {x z : ForkedBeaconState preset} (high : Nat)
     cases ok
     rfl
   | @snoc m n pre step ih =>
-    have izarM : .izar ≤ m.fork := Nat.le_trans izar (fork_le_of_chainSteps pre.chainSteps)
+    have izarM : .pq ≤ m.fork := Nat.le_trans izar (fork_le_of_chainSteps pre.chainSteps)
     -- No exit at `n`, so none at `m` either.
     obtain ⟨u, atM⟩ : ∃ u, m.state.validators.data[j]? = some u :=
       ⟨_, Array.getElem?_eq_getElem
@@ -1734,7 +1734,7 @@ theorem steady_le_losses
   set T' := S.filter (fun j => activeAt (⟨.pq, ys⟩ : ForkedBeaconState preset) j = true) with hT
   set V := S.filter (fun j => ¬ activeAt (⟨.pq, ys⟩ : ForkedBeaconState preset) j = true)
     with hV
-  have izarX : Fork.izar ≤ Fork.pq := by decide
+  have izarX : Fork.pq ≤ Fork.pq := by decide
   have indexable := (history.invariant genesis.invariant).registryIndexable
   have small : ∀ i ∈ S, i < 2 ^ 64 := fun i member =>
     Nat.lt_of_lt_of_le (mem_steady member).1 indexable
@@ -1846,7 +1846,7 @@ theorem steady_le_losses
         rw [this, ← amount, amountEq]
         simp [effectiveAt, atB]
       -- After the booking the key no longer counts.
-      have izarN : Fork.izar ≤ nn.fork :=
+      have izarN : Fork.pq ≤ nn.fork :=
         Nat.le_trans izarX (Nat.le_trans (fork_le_of_chainSteps pre.chainSteps)
           step.chainStep.fork_le)
       have deadN : live nn j = false := by

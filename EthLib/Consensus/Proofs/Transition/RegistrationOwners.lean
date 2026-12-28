@@ -35,10 +35,10 @@ namespace EthLib.Consensus
 open Base
 
 variable {preset : Preset} {fork : Fork} {config : Config}
-  {state after : BeaconState preset fork} {heze : .hegota ≤ fork ∧ fork < .izar}
+  {state after : BeaconState preset fork} {heze : .hegota ≤ fork ∧ fork < .pq}
 
 /-- From Heze, each validator holds at most one PQ registration. -/
-def OwnersDistinct (state : BeaconState preset fork) (heze : .hegota ≤ fork ∧ fork < .izar) :
+def OwnersDistinct (state : BeaconState preset fork) (heze : .hegota ≤ fork ∧ fork < .pq) :
     Prop :=
   ((state.validatorPqRegistrations heze).data.toList.map (·.validatorIndex)).Nodup
 
@@ -187,7 +187,7 @@ private theorem owners_parent {checks : SignatureChecks} {gloas : .glamsterdam �
     {body : BeaconBlockBody preset fork}
     (ok : processParentExecutionPayload config checks state gloas body = .ok after)
     (held : OwnersDistinct state heze) : OwnersDistinct after heze := by
-  have before : fork < .izar := heze.2
+  have before : fork < .pq := heze.2
   rcases processParentExecutionPayload_ok ok with ⟨_, _, rfl⟩ |
     ⟨_, settled, _, _, _, _, _, _, _, _, pay, deposits, withdrawals, consolidations,
       builders, exits, registrations, _, rfl⟩
@@ -287,7 +287,7 @@ private theorem owners_pendingConsolidations {electra : .pectra ≤ fork}
 private theorem owners_epoch {checks : SignatureChecks}
     (ok : processEpoch config checks state = .ok after)
     (held : OwnersDistinct state heze) : OwnersDistinct after heze := by
-  have before : fork < .izar := heze.2
+  have before : fork < .pq := heze.2
   let R := fun s t : BeaconState preset fork => OwnersDistinct s heze → OwnersDistinct t heze
   apply (processEpoch_trace ok).transport R (fun _ => id) (fun a b => b ∘ a) _ held
   intro stage _ s t action h
@@ -309,11 +309,11 @@ private theorem owners_epoch {checks : SignatureChecks}
   case attestingSetUpdate =>
     split at edge
     · rename_i pq
-      exact absurd pq (Nat.not_le_of_lt (Nat.lt_trans before (by decide : Fork.izar < .pq)))
+      exact absurd pq (Nat.not_le_of_lt before)
     · exact edge ▸ h
   case pendingDeposits =>
     rw [processPendingDepositsAtFork_of_before _ _ _ _
-      (Nat.lt_trans before (by decide : Fork.izar < .pq))] at edge
+      before] at edge
     exact processPendingDeposits_of R (fun _ => id) (fun a b => b ∘ a)
       (fun step => owners_pendingDeposit step) (fun _ _ _ => id) edge h
   case pendingConsolidations => exact owners_pendingConsolidations edge h
@@ -367,9 +367,10 @@ theorem upgradeNext_ownersDistinct {checks : SignatureChecks} {x : ForkedBeaconS
     {y : {post : ForkedBeaconState preset // x.fork < post.fork}}
     (ok : upgradeNext config checks x = .ok y)
     -- The upgrade to Izar removes the registration lists, so only Heze holds them.
-    (holds : ∀ (late : .hegota ≤ x.fork) (before : x.fork < .izar),
+    (holds : ∀ (late : .hegota ≤ x.fork) (before : x.fork < .pq),
       OwnersDistinct x.state ⟨late, before⟩)
-    (late : .hegota ≤ y.val.fork) (before : y.val.fork < .izar) :
+    -- Registrations are available at Heze, before the Izar upgrade.
+    (late : .hegota ≤ y.val.fork) (before : y.val.fork < .pq) :
     OwnersDistinct y.val.state ⟨late, before⟩ := by
   obtain ⟨fork, s⟩ := x
   cases fork <;>
@@ -384,7 +385,7 @@ theorem upgradeNext_ownersDistinct {checks : SignatureChecks} {x : ForkedBeaconS
 /-- From Heze until PQ, each validator of a run from genesis holds at most one registration. -/
 theorem Run.validatorPqOwnersDistinct {g x : ForkedBeaconState preset} {checks : SignatureChecks}
     (run : Run config checks g x) (genesis : Genesis config checks g) :
-    ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .izar),
+    ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
       OwnersDistinct x.state ⟨heze, before⟩ := by
   induction run with
   | nil =>
@@ -398,7 +399,7 @@ theorem Run.validatorPqOwnersDistinct {g x : ForkedBeaconState preset} {checks :
     | slot ok =>
       obtain ⟨advanced, slot, upgrades⟩ := bind_ok_iff.mp ok
       exact processUpgrades_induction (forked := ⟨_, advanced⟩) (property := fun z =>
-        ∀ (h : .hegota ≤ z.fork) (early : z.fork < .izar), OwnersDistinct z.state ⟨h, early⟩)
+        ∀ (h : .hegota ≤ z.fork) (early : z.fork < .pq), OwnersDistinct z.state ⟨h, early⟩)
         (fun {_ post} held step h early => upgradeNext_ownersDistinct step held h early)
         (fun h _ => advanceSlot_ownersDistinct slot (ih h middle)) upgrades
         late before

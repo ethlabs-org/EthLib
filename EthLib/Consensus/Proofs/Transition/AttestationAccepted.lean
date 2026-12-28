@@ -187,7 +187,7 @@ theorem getBaseReward_exists_le {budget scoreBound : Nat}
     -- The state is within a budget.
     (holds : WithinBudget budget scoreBound state)
     -- From Izar each stored maximum is at most the largest one that a request can set.
-    (storedBound : .izar ≤ fork → ∀ v ∈ state.validators.data,
+    (storedBound : .pq ≤ fork → ∀ v ∈ state.validators.data,
       v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- The increment of effective balance is positive.
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
@@ -1123,7 +1123,7 @@ theorem processAttestation_exists_ok_of_lt {budget scoreBound : Nat}
     -- The state is within a budget.
     (holds : WithinBudget budget scoreBound state)
     -- From Izar each stored maximum is at most the largest one that a request can set.
-    (storedBound : .izar ≤ fork → ∀ v ∈ state.validators.data,
+    (storedBound : .pq ≤ fork → ∀ v ∈ state.validators.data,
       v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- Each list of participation flags has one entry for each validator.
     (participation : ParticipationMatches state)

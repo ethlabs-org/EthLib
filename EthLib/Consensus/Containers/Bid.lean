@@ -100,9 +100,9 @@ structure SignedExecutionPayloadBid (preset : Preset) (fork : Fork) where
   /-- The bid. -/
   message : ExecutionPayloadBid preset fork
   /-- Before Izar: the BLS signature of the bid by the builder. -/
-  signature : Until .izar fork BLSSignature
+  signature : Until .pq fork BLSSignature
   /-- From Izar: the leanXMSS signature of the bid by the builder. -/
-  xmssSignature : Since .izar fork XMSSSignature
+  xmssSignature : Since .pq fork XMSSSignature
 
 instance {preset : Preset} {fork : Fork} : SszType (SignedExecutionPayloadBid preset fork) :=
   .container ["message", "signature"] (fun s => (s.message, s.signature, s.xmssSignature))
@@ -148,9 +148,9 @@ structure SignedExecutionPayloadEnvelope (preset : Preset) (fork : Fork) where
   /-- The envelope. -/
   message : ExecutionPayloadEnvelope preset fork
   /-- Before Izar: the BLS signature of the envelope by the builder. -/
-  signature : Until .izar fork BLSSignature
+  signature : Until .pq fork BLSSignature
   /-- From Izar: the leanXMSS signature of the envelope by the builder. -/
-  xmssSignature : Since .izar fork XMSSSignature
+  xmssSignature : Since .pq fork XMSSSignature
 
 instance {preset : Preset} {fork : Fork} :
     SszType (SignedExecutionPayloadEnvelope preset fork) :=

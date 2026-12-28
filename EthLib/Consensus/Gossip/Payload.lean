@@ -181,11 +181,11 @@ It is `GLOAS_FORK_EPOCH`, and from Izar `IZAR_FORK_EPOCH` (izar p2p:358-360 at 9
 
 PQ does not modify the check, so it reads `IZAR_FORK_EPOCH` too. -/
 def payloadAttestationEpochFloor (config : Config) (fork : Fork) : Epoch :=
-  if .izar ≤ fork then config.IZAR_FORK_EPOCH else config.GLOAS_FORK_EPOCH
+  if .pq ≤ fork then config.IZAR_FORK_EPOCH else config.GLOAS_FORK_EPOCH
 
 /-- The reason that a payload attestation from before its epoch floor is rejected with. -/
 def payloadAttestationEpochReason (fork : Fork) : String :=
-  if .izar ≤ fork then "payload attestation's slot is pre-izar"
+  if .pq ≤ fork then "payload attestation's slot is pre-izar"
   else "payload attestation's slot is pre-gloas"
 
 /-- From Gloas: the checks of a vote of the payload timeliness committee, at a time in ms. -/

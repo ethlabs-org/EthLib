@@ -208,7 +208,7 @@ private theorem IndexedPqExitSites.fold {fork : Fork} {α : Type} {electra : .pe
     (fun one two => one.trans two) each ok
 
 /-- From PQ, slashings and exits record calls, and each other operation keeps both queues. -/
-private theorem pqExitSitesLaws {fork : Fork} (pq : .izar ≤ fork) (electra : .pectra ≤ fork) :
+private theorem pqExitSitesLaws {fork : Fork} (pq : .pq ≤ fork) (electra : .pectra ≤ fork) :
     BlockPreRequestLaws (preset := preset) config checks (IndexedPqExitSites config electra) := by
   let sites := sitePrefixPreRequestLaws (preset := preset) (config := config)
     (checks := checks) (fork := fork)
@@ -434,7 +434,7 @@ private theorem parentPayload_calls_pq {fork : Fork}
 /-- From PQ, a block traces both departure queues with calls at the churn of its input.
 
 Every exit goes through the exit queue. -/
-private theorem block_seats_pq {fork : Fork} (pq : .izar ≤ fork)
+private theorem block_seats_pq {fork : Fork} (pq : .pq ≤ fork)
     {engine : ExecutionEngine preset fork} {s t : BeaconState preset fork}
     -- The registry positions of `s` fit 64-bit indices.
     {block : BeaconBlock preset fork} (indexable : s.RegistryIndexable)
@@ -463,7 +463,7 @@ private theorem block_seats_pq {fork : Fork} (pq : .izar ≤ fork)
   have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) pq
   obtain ⟨_, last, started, operated, -, synced⟩ := processBlock_operationsInput ok
   -- From PQ no sync aggregate runs, so the block ends with its operations.
-  rw [dite_eq_right (fun during : .altair ≤ fork ∧ fork < .izar => Nat.not_le_of_lt during.2 pq)]
+  rw [dite_eq_right (fun during : .altair ≤ fork ∧ fork < .pq => Nat.not_le_of_lt during.2 pq)]
     at synced
   simp only [pure, Except.pure, Except.ok.injEq] at synced
   subst synced

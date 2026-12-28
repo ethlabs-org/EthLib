@@ -36,7 +36,7 @@ theorem Run.unassigned_assignment_resources_of_pending_law {g x u : ForkedBeacon
     -- The state `x` is from Electra on.
     (electra : .pectra ≤ x.fork)
     -- The state `u` is before Izar, and `cap` is a capacity per epoch.
-    (early : u.fork < .izar) (cap : Nat)
+    (early : u.fork < .pq) (cap : Nat)
     -- The pending-deposit law, which the funding layer discharges, up to the fork of `u`.
     (pendingLaw : ∀ {f : Fork} (a b : BeaconState preset f) (e : .pectra ≤ f),
       -- The pending deposits take `a` to `b`, and the balances of `a` match its registry.

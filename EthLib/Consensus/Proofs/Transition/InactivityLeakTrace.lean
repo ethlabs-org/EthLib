@@ -86,7 +86,7 @@ theorem stored_registryUpdates (electra : .pectra ≤ fork)
 theorem stored_epoch {altair : .altair ≤ fork}
     (ok : processEpochAltair config checks state altair = .ok after)
     {i : Nat} {v w : Validator} (found : state.validators.data[i]? = some v)
-    (later : after.validators.data[i]? = some w) (izar : .izar ≤ fork) :
+    (later : after.validators.data[i]? = some w) (izar : .pq ≤ fork) :
     w.maxEffectiveBalance = v.maxEffectiveBalance := by
   have electra : .pectra ≤ fork := Nat.le_trans (by decide) izar
   have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) izar

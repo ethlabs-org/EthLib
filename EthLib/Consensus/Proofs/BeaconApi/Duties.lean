@@ -998,7 +998,7 @@ theorem dutiesResponse_attester_unknown {config : Config} {state : BeaconState p
 
 /-- Before Izar, the sync committee of the current or the next period of the state is found. -/
 private theorem syncCommitteeOf_exists {state : BeaconState preset fork}
-    (altair : .altair ≤ fork) (early : fork < .izar) {epoch : Epoch}
+    (altair : .altair ≤ fork) (early : fork < .pq) {epoch : Epoch}
     (period : (computeSyncCommitteePeriod preset (getCurrentEpoch state)).toNat ≤
         (computeSyncCommitteePeriod preset epoch).toNat ∧
       (computeSyncCommitteePeriod preset epoch).toNat ≤
@@ -1034,7 +1034,7 @@ theorem dutiesResponse_sync_unknown {config : Config} {state : BeaconState prese
     {epoch : Epoch} {before after : List ValidatorIndex} {index : ValidatorIndex}
     {genesisRoot : Root}
     -- The fork is Altair or later, and before Izar.
-    (altair : .altair ≤ fork) (early : fork < .izar)
+    (altair : .altair ≤ fork) (early : fork < .pq)
     -- The period of the epoch is the current period of the state or the next one.
     (period : (computeSyncCommitteePeriod preset (getCurrentEpoch state)).toNat ≤
         (computeSyncCommitteePeriod preset epoch).toNat ∧
@@ -1086,11 +1086,11 @@ So from Izar a sync request with at least one index gets an error, code 400.
 It is the error of an epoch outside the sync committee periods of the state. -/
 theorem dutiesResponse_sync_of_pq {config : Config} {state : BeaconState preset fork}
     {epoch : Epoch} {index : ValidatorIndex} {rest : List ValidatorIndex} {genesisRoot : Root}
-    (pq : .izar ≤ fork) :
+    (pq : .pq ≤ fork) :
     dutiesResponse config state .sync epoch (index :: rest) genesisRoot = .error
       { code := 400, message := "Epoch is outside the sync committee period of the state" } := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
-  have late : ¬fork < .izar := Nat.not_lt.mpr pq
+  have late : ¬fork < .pq := Nat.not_lt.mpr pq
   simp [dutiesResponse, altair, syncDuties, syncCommitteeOf, syncCommitteeOfPeriod, late, bind,
     Except.bind]
 
@@ -1125,7 +1125,7 @@ theorem dutiesResponse_sync_error {config : Config} {state : BeaconState preset 
   · -- The committee of a period fails only outside the current and next periods.
     --
     -- From Izar the state holds no committee, so every period is outside.
-    by_cases early : fork < .izar
+    by_cases early : fork < .pq
     case neg =>
       simp [syncCommitteeOf, syncCommitteeOfPeriod, early] at outside
       exact .inr (.inr (.inl outside.symm))
@@ -2311,7 +2311,7 @@ theorem resolveValidatorId_apiKey {state : BeaconState preset fork}
   have inside := Array.mem_of_getElem? otherFound
   have inside' := Array.mem_of_getElem? found
   have pubkeys : other.pubkey = validator.pubkey := by
-    by_cases pq : .izar ≤ fork
+    by_cases pq : .pq ≤ fork
     · have otherKeys := keys other inside
       have ownKeys := keys validator inside'
       simp only [Validator.KeysAt, pq, ↓reduceIte] at otherKeys ownKeys
@@ -2322,19 +2322,19 @@ theorem resolveValidatorId_apiKey {state : BeaconState preset fork}
   omega
 
 /-- From Izar, a 48-byte key names no validator: each validator has one name. -/
-theorem resolveValidatorId_bls_of_pq {state : BeaconState preset fork} (pq : .izar ≤ fork)
+theorem resolveValidatorId_bls_of_pq {state : BeaconState preset fork} (pq : .pq ≤ fork)
     (key : BLSPubkey) : resolveValidatorId state (.pubkey (.bls key)) = none := by
   simp [resolveValidatorId, Validator.apiKey, pq]
 
 /-- Before Izar, a 40-byte key names no validator. -/
-theorem resolveValidatorId_xmss_of_lt_pq {state : BeaconState preset fork} (before : fork < .izar)
+theorem resolveValidatorId_xmss_of_lt_pq {state : BeaconState preset fork} (before : fork < .pq)
     (key : XMSSPubkey) : resolveValidatorId state (.pubkey (.xmss key)) = none := by
-  have notPq : ¬ .izar ≤ fork := Nat.not_le_of_lt before
+  have notPq : ¬ .pq ≤ fork := Nat.not_le_of_lt before
   simp [resolveValidatorId, Validator.apiKey, notPq]
 
 /-- From Izar, a 48-byte key names no builder. -/
 theorem resolveBuilderId_bls_of_pq {state : BeaconState preset fork} {gloas : .glamsterdam ≤ fork}
-    (pq : .izar ≤ fork) (key : BLSPubkey) :
+    (pq : .pq ≤ fork) (key : BLSPubkey) :
     resolveBuilderId state gloas (.pubkey (.bls key)) = none := by
   simp [resolveBuilderId, Builder.apiKey, pq]
 

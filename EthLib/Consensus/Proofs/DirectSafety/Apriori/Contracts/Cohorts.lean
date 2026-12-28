@@ -130,7 +130,7 @@ abbrev NewCohortAllocation {x y : ForkedBeaconState preset}
 /-- The new cohort cuts of a branch exist when the registry at its end fits 64-bit indices. -/
 theorem NewCohortCuts.exists_of_indexable {x y : ForkedBeaconState preset}
     (tail : Run config checks x y) (ledger : LedgerCuts tail) (high : Nat)
-    (unique : PubkeysDistinct y.state) (early : y.fork < .izar)
+    (unique : PubkeysDistinct y.state) (early : y.fork < .pq)
     (indexable : y.state.RegistryIndexable)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     (endpoint : (getCurrentEpoch y.state).toNat ≤ high + 1) :
@@ -164,7 +164,7 @@ theorem NewCohortCuts.exists_of_indexable {x y : ForkedBeaconState preset}
       w.pubkey ∈ recentKeys y.state := by
     unfold recentKeys
     exact Finset.mem_filter.mpr ⟨Finset.mem_union_left _
-      ((activeKey_iff_of_indexable y.state (Nat.lt_trans early (by decide)) indexable
+      ((activeKey_iff_of_indexable y.state early indexable
         unique i w after).mpr active),
       not_slashedAt unique (by simpa using Array.mem_of_getElem? after) clean⟩
   have retained (i : Nat) (member : i ∈ cohort) (v : Validator)
@@ -186,7 +186,7 @@ theorem NewCohortCuts.exists_of_indexable {x y : ForkedBeaconState preset}
         rw [life.exitEpoch assigned] at cutoff
         have horizon : high + 1 ≤ horizonEnd x high := by unfold horizonEnd driftHorizon; omega
         omega
-    have inActive := (activeKey_iff_of_indexable y.state (Nat.lt_trans early (by decide))
+    have inActive := (activeKey_iff_of_indexable y.state early
       indexable unique i w after).mpr finalActive
     constructor
     · simp only [supported, Finset.mem_filter, after, Option.any_some, decide_eq_true_eq]
@@ -214,7 +214,7 @@ theorem NewCohortCuts.exists_of_indexable {x y : ForkedBeaconState preset}
       · have selected := (Finset.mem_filter.mp h).2
         simp only [after, Option.any_some, decide_eq_true_eq, Finset.mem_sdiff] at selected
         exact selected.2
-          ((activeKey_iff_of_indexable y.state (Nat.lt_trans early (by decide)) indexable
+          ((activeKey_iff_of_indexable y.state early indexable
             unique i w after).mpr enabled)
       · apply (Finset.mem_sdiff.mp h).2
         exact Finset.mem_filter.mpr ⟨inCohort, by
@@ -257,7 +257,7 @@ theorem NewCohortCuts.charged_cohort_of_indexable
     -- The keys at `y` are distinct.
     (unique : PubkeysDistinct y.state)
     -- The branch ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- The registry at the end of the branch must fit 64-bit indices.
     (indexable : y.state.RegistryIndexable)
     -- The key `i` is on the boundary or departed, so its departure is charged.
@@ -302,7 +302,7 @@ theorem NewCohortCuts.charged_cohort_of_indexable
   have inactive : isActiveValidator w (getCurrentEpoch y.state) = false := by
     apply Bool.eq_false_iff.mpr
     intro active
-    have keyActive := (activeKey_iff_of_indexable y.state (Nat.lt_trans early (by decide))
+    have keyActive := (activeKey_iff_of_indexable y.state early
       indexable unique i w final).mpr active
     rcases Finset.mem_union.mp member with boundary | departed
     · rw [allocation.exactBoundary] at boundary
@@ -366,7 +366,7 @@ private theorem NewCohortCuts.stopped_inputs
     -- The keys at `y` are distinct.
     (unique : PubkeysDistinct y.state)
     -- The branch ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- The registry at `y` fits 64-bit indices.
     (indexable : y.state.RegistryIndexable)
     -- The epoch of `y` is at most `high + 1`.
@@ -536,7 +536,7 @@ private theorem prefix_account_regime
     -- From Gloas, the registry at `outer` has at most `2 ^ 40` keys.
     (small : .glamsterdam ≤ outer.fork → outer.state.validators.data.size ≤ 2 ^ 40)
     -- The branch ends before Izar.
-    (early : outer.fork < .izar)
+    (early : outer.fork < .pq)
     -- The epoch of `outer` is at most `high + 1`.
     (endpoint : (getCurrentEpoch outer.state).toNat ≤ high + 1)
     -- The epoch of `outer` is at most `localHigh + 1`.
@@ -613,7 +613,7 @@ private theorem prefix_account_regime
     exact no_crossing_of_regime_any_fork shared head genesis caps step
       (step_regime regime head post)
       (Nat.lt_of_le_of_lt (fork_le_of_chainSteps post.chainSteps)
-        (Nat.lt_trans early (by decide))) addedOk
+        early) addedOk
   obtain ⟨account, trace, balance, debt, covered, unmarked, cap, _path⟩ :=
     unslashed_floor_run shared pre genesis caps (by omega)
       small early localHigh localEndpoint
@@ -651,7 +651,7 @@ private theorem firstUpdate_of_guarded_slot_regime
     -- From Gloas, the registry at `after` has at most `2 ^ 40` keys.
     (small : .glamsterdam ≤ after.fork → after.state.validators.data.size ≤ 2 ^ 40)
     -- The slot ends before Izar.
-    (early : after.fork < .izar)
+    (early : after.fork < .pq)
     -- The epoch of `after` is at most `high + 1`.
     (endpoint : (getCurrentEpoch after.state).toNat ≤ high + 1)
     -- The epoch of `after` is at most `localHigh + 1`.
@@ -709,7 +709,7 @@ private theorem firstUpdate_of_guarded_slot_regime
     aligned small early (by omega) i v u w initial located final unslashed clean advanceOk decreases
     ordered prefixReplay (short_window_of_guardWith guard endpoint edge) localEndpoint retained
     (fun found replay => no_crossing_of_regime_any_fork shared pre genesis caps (.slot ok)
-      (step_regime regime pre .nil) (Nat.lt_trans early (by decide)) replay)
+      (step_regime regime pre .nil) early replay)
     trace balance unflagged debt capped covered
   exact ⟨first⟩
 /-- An unslashed key that drops on a guarded branch and exits after it has a first update. -/
@@ -751,7 +751,7 @@ private theorem firstUpdate_of_firstDown_regime
       early)).validators i.toNat v initial
   have nSmall := small_of_run post small
   have nEarly := Nat.lt_of_le_of_lt (fork_le_of_chainSteps post.chainSteps) early
-  have nBeforePq : n.fork < .pq := Nat.lt_trans nEarly (by decide)
+  have nBeforePq : n.fork < .pq := nEarly
   obtain ⟨ok, same, advanced, advanceOk, _zero, atBefore, atAfter⟩ :=
     step_decrease_of_regime step (step_regime regime pre post) nBeforePq
       (Array.getElem?_eq_some_iff.mp located).1 left right decreases
@@ -866,7 +866,7 @@ private theorem firstUpdate_of_retained_firstDown_regime
     have nEarly := Nat.lt_of_le_of_lt (fork_le_of_chainSteps post.chainSteps)
       supported.2.2.2.2.2.2.2.2
     obtain ⟨ok, same, advanced, advanceOk, _zeroIndex, atBefore, atAfter⟩ :=
-      step_decrease_of_regime step (step_regime regime pre post) (Nat.lt_trans nEarly (by decide))
+      step_decrease_of_regime step (step_regime regime pre post) nEarly
         (Array.getElem?_eq_some_iff.mp located).1 left right decreases
     subst step
     have order := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps post.chainSteps)
@@ -960,7 +960,7 @@ private theorem retained_effective_loss_positive_regime
     exact no_crossing_of_regime_any_fork shared pre genesis caps step
       (step_regime regime pre post)
       (Nat.lt_of_le_of_lt (fork_le_of_chainSteps post.chainSteps)
-        (Nat.lt_trans early (by decide))) addedOk
+        early) addedOk
   obtain ⟨last, _, _, debt, _, _, _, path⟩ := unslashed_floor_run shared tail genesis caps
     (by omega) small early
     ((getCurrentEpoch y.state).toNat - 1) (by omega)
@@ -970,7 +970,7 @@ private theorem retained_effective_loss_positive_regime
     guards localReplay
   apply effective_loss_le_of_unslashed_traces shared tail genesis caps increment
     v initial activated _ 0 (minSlashingPenaltyQuotient preset (preElectraEpochs config x high)) _
-    (Nat.lt_trans early (by decide))
+    early
   simpa only [debt] using path
 /-- A key unslashed at both ends and exiting after `y` loses at most slack, debits and increment. -/
 private theorem retained_effective_loss_regime
@@ -1023,7 +1023,7 @@ private theorem NewCohortCuts.stopped_replay
     -- The cuts `ledger` of the branch, and its new cohort on them.
     {ledger : LedgerCuts tail} (cohort : NewCohortCuts tail high ledger)
     -- The keys at `y` are distinct, and `y` is before Izar.
-    (unique : PubkeysDistinct y.state) (early : y.fork < .izar)
+    (unique : PubkeysDistinct y.state) (early : y.fork < .pq)
     -- Each position of the registry at `y` fits a 64-bit index.
     (indexable : y.state.RegistryIndexable)
     -- The key `i` is on the boundary or departed.
@@ -1048,7 +1048,7 @@ private theorem NewCohortCuts.retained_replay
     -- The keys at `y` are distinct.
     (unique : PubkeysDistinct y.state)
     -- The branch ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- The registry at `y` fits 64-bit indices.
     (indexable : y.state.RegistryIndexable)
     -- The key `i` is in the cohort.
@@ -1085,7 +1085,7 @@ private theorem NewCohortCuts.retained_replay
     apply notBoundary
     rw [cohort.exactBoundary]
     exact Finset.mem_filter.mpr ⟨member, by simp [found, keyRecent, absent]⟩
-  have active := (activeKey_iff_of_indexable y.state (Nat.lt_trans early (by decide))
+  have active := (activeKey_iff_of_indexable y.state early
     indexable unique i w found).mp activeKey
   have cutoff : (getCurrentEpoch y.state).toNat < w.exitEpoch.toNat := by
     have enabled := active
@@ -1310,11 +1310,11 @@ private theorem source_resource_budgets
   have invariant := (run_justified_separated shared supported.1).1
   have indexable := invariant.registryIndexable
   -- Before PQ the active indices hold every active key.
-  have startEarly : x.fork < .izar :=
+  have startEarly : x.fork < .pq :=
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) supported.2.2.2.2.2.2.2.2
-  have startPq : ¬ .pq ≤ x.fork := Nat.not_le_of_lt (Nat.lt_trans startEarly (by decide))
+  have startPq : ¬ .pq ≤ x.fork := Nat.not_le_of_lt startEarly
   have slack := initial_active_slack_le carrier indexable
-    (.of_lt (Nat.lt_trans startEarly (by decide)) _) activeOnly (absurd · startPq)
+    (.of_lt startEarly _) activeOnly (absurd · startPq)
   have prefixPenalty := prefix_resource_sum_le carrier parts events
     (fun i => floorPenaltyDebit i) included
   have allPenalty : (events.map fun e => ∑ i ∈ carrier, floorPenaltyDebit i e).sum ≤
@@ -1327,10 +1327,10 @@ private theorem source_resource_budgets
     | cons e events ih =>
       simp only [List.map_cons, List.sum_cons]
       exact Nat.add_le_add (initial_unslashed_debit_le carrier indexable
-        (.of_lt (Nat.lt_trans startEarly (by decide)) _) active
+        (.of_lt startEarly _) active
         (absurd · startPq) (fun i => floorPenaltyDebit i e)) ih
   refine ⟨?_, ?_, initial_active_carrier_card_le_any_fork carrier
-    (Nat.lt_trans startEarly (by decide))
+    startEarly
     (shared.pubkeysDistinct supported.1 startEarly) indexable
     activeOnly⟩
   · calc
@@ -1885,7 +1885,7 @@ private theorem NewCohortCuts.retained_falling_iff {gloas : Bool}
     -- The keys at `y` are distinct.
     (unique : PubkeysDistinct y.state)
     -- The branch ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- The registry at `y` fits 64-bit indices.
     (indexable : y.state.RegistryIndexable)
     -- The key `i` is in the cohort.
@@ -2040,7 +2040,7 @@ private theorem NewCohortCuts.stopped_falling_iff {gloas : Bool}
     -- The keys at `y` are distinct.
     (unique : PubkeysDistinct y.state)
     -- The branch ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- The registry at `y` fits 64-bit indices.
     (indexable : y.state.RegistryIndexable)
     -- The epoch of `y` is at most `high + 1`.
@@ -2087,7 +2087,7 @@ private theorem NewCohortCuts.stopped_loss_of_replay
     -- The keys at `y` are distinct.
     (unique : PubkeysDistinct y.state)
     -- The branch ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- The registry at `y` fits 64-bit indices.
     (indexable : y.state.RegistryIndexable)
     -- From Gloas, the registry at `y` has at most `2 ^ 40` keys.
@@ -2161,7 +2161,7 @@ private theorem NewCohortCuts.stopped_debit_of_replay {gloas : Bool}
     -- The keys at `y` are distinct.
     (unique : PubkeysDistinct y.state)
     -- The branch ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- The registry at `y` fits 64-bit indices.
     (indexable : y.state.RegistryIndexable)
     -- From Gloas, the registry at `y` has at most `2 ^ 40` keys.
@@ -2250,7 +2250,7 @@ theorem NewCohortCuts.stopped_debit_regimeWith {gloas : Bool}
     exact no_crossing_of_regime_any_fork shared pre genesis caps step
       (step_regime regime pre (post.append (ledger.stops i).post))
       (Nat.lt_of_le_of_lt (fork_le_of_chainSteps (post.append (ledger.stops i).post).chainSteps)
-        (Nat.lt_trans early (by decide))) addedOk
+        early) addedOk
 /-- A stopped key of the new cohort loses at most its charge and debit, read without Gloas. -/
 theorem NewCohortCuts.stopped_debit_regime
     -- The branch `tail` runs from `x` to `y`.
@@ -2331,7 +2331,7 @@ theorem NewCohortCuts.ledger_budget_of_ceilingWith
     -- The keys at `y` are distinct.
     (unique : PubkeysDistinct y.state)
     -- The branch ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- The epoch of `y` is at most `high + 1`.
     (endpoint : (getCurrentEpoch y.state).toNat ≤ high + 1)
     -- The guard of the window holds at `x`, with the flag `gloas`.
@@ -2342,7 +2342,7 @@ theorem NewCohortCuts.ledger_budget_of_ceilingWith
     (unit : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ stakeCeilingAtWith config gloas x high 0)
     -- Each run from `x` the flag allows, in the window, has other credits within the allowance.
     (others : ∀ {u : ForkedBeaconState preset} (head : Run config checks x u),
-      (gloas = false → u.fork < .glamsterdam) → u.fork < .izar →
+      (gloas = false → u.fork < .glamsterdam) → u.fork < .pq →
       (getCurrentEpoch u.state).toNat ≤ high + 1 →
         ∀ found, head.balanceEvents high = .ok found → (found.map otherCredit).sum ≤
           whistleblowerAllowanceWith preset config gloas (referenceCount x)
@@ -2350,7 +2350,7 @@ theorem NewCohortCuts.ledger_budget_of_ceilingWith
             (exitedSlashableCount x) (driftHorizon x high) (preElectraEpochs config x high))
     -- The total active balance meets the floor at each earlier epoch of the branch the flag allows.
     (floor : ∀ {u : ForkedBeaconState preset}, Run config checks x u → Run config checks u y →
-      (gloas = false → u.fork < .glamsterdam) → u.fork < .izar →
+      (gloas = false → u.fork < .glamsterdam) → u.fork < .pq →
       (getCurrentEpoch u.state).toNat < (getCurrentEpoch y.state).toNat → ∀ total,
         getTotalActiveBalance u.state = .ok total →
         stakeFloorAtWith config gloas x high

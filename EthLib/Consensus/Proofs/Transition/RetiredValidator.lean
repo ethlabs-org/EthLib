@@ -23,7 +23,7 @@ theorem Run.retired_validator {x y : ForkedBeaconState preset}
     (run : Run config checks x y)
     (caps : CapOrder preset)
     -- From Izar an unseated entrant exits at the current epoch, with this delay.
-    (delay : .izar ≤ y.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (delay : .pq ≤ y.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (i : Nat) (v w : Validator) (before : x.state.validators.data[i]? = some v)
     (after : y.state.validators.data[i]? = some w) (exited : v.exitEpoch ≤ getCurrentEpoch x.state)
     (clean : v.slashed = false) (withdrawn : v.withdrawableEpoch ≤ getCurrentEpoch x.state) :
@@ -36,7 +36,8 @@ theorem processBlock_retired_validator {f : Fork} {s t : BeaconState preset f}
     {engine : ExecutionEngine preset f} {block : BeaconBlock preset f}
     -- The least activation balance is at most the largest effective balance of Electra.
     (caps : CapOrder preset)
-    (delay : .izar ≤ f → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- From Izar a validator cannot withdraw in its exit epoch.
+    (delay : .pq ≤ f → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- The block takes `s` to `t`.
     (ok : processBlock config checks engine s block = .ok t)
     -- The position `i` holds `v` before the block.

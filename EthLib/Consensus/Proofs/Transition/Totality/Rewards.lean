@@ -36,25 +36,25 @@ def Preset.largestEffectiveBalance (preset : Preset) : Nat :=
 
 Before Izar it is the largest cap of all those forks, and from Izar `MAX_EFFECTIVE_BALANCE_IZAR`. -/
 def Preset.largestCapAt (preset : Preset) (fork : Base.Fork) : Nat :=
-  if .izar ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat else preset.largestEffectiveBalance
+  if .pq ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat else preset.largestEffectiveBalance
 
 /-- Before Izar the largest cap does not depend on the fork. -/
 theorem Preset.largestCapAt_of_lt_izar (preset : Preset) {fork : Base.Fork}
-    (early : fork < .izar) : preset.largestCapAt fork = preset.largestEffectiveBalance := by
-  have before : ¬Fork.izar ≤ fork := Nat.not_le_of_lt early
+    (early : fork < .pq) : preset.largestCapAt fork = preset.largestEffectiveBalance := by
+  have before : ¬Fork.pq ≤ fork := Nat.not_le_of_lt early
   simp only [Preset.largestCapAt, before, ↓reduceIte]
 
 /-- From Izar the largest cap is `MAX_EFFECTIVE_BALANCE_IZAR`. -/
-theorem Preset.largestCapAt_of_izar (preset : Preset) {fork : Base.Fork} (izar : .izar ≤ fork) :
+theorem Preset.largestCapAt_of_izar (preset : Preset) {fork : Base.Fork} (izar : .pq ≤ fork) :
     preset.largestCapAt fork = preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
   simp only [Preset.largestCapAt, izar, ↓reduceIte]
 
 /-- Before Izar, the cap on the effective balance of a validator is at most the largest cap. -/
 theorem maxEffectiveBalanceAtFork_le_largestEffectiveBalance (preset : Preset)
-    {fork : Base.Fork} (early : fork < .izar) (validator : Validator) :
+    {fork : Base.Fork} (early : fork < .pq) (validator : Validator) :
     (maxEffectiveBalanceAtFork preset fork validator).toNat ≤
       preset.largestEffectiveBalance := by
-  have before : ¬Fork.izar ≤ fork := Nat.not_le_of_lt early
+  have before : ¬Fork.pq ≤ fork := Nat.not_le_of_lt early
   simp only [maxEffectiveBalanceAtFork, before, ↓reduceIte, getMaxEffectiveBalance,
     Preset.largestEffectiveBalance]
   split
@@ -66,9 +66,9 @@ theorem maxEffectiveBalanceAtFork_le_largestEffectiveBalance (preset : Preset)
 From Izar the cap is the stored maximum, which must be at most `MAX_EFFECTIVE_BALANCE_IZAR`. -/
 theorem maxEffectiveBalanceAtFork_le_largestCapAt (preset : Preset) (fork : Base.Fork)
     {validator : Validator}
-    (stored : .izar ≤ fork → validator.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) :
+    (stored : .pq ≤ fork → validator.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) :
     (maxEffectiveBalanceAtFork preset fork validator).toNat ≤ preset.largestCapAt fork := by
-  by_cases izar : Fork.izar ≤ fork
+  by_cases izar : Fork.pq ≤ fork
   · rw [preset.largestCapAt_of_izar izar]
     simpa only [maxEffectiveBalanceAtFork, izar, ↓reduceIte]
       using UInt64.le_iff_toNat_le.mp (stored izar)
@@ -78,7 +78,7 @@ theorem maxEffectiveBalanceAtFork_le_largestCapAt (preset : Preset) (fork : Base
 
 /-- Before Izar, the bound of the cap law on an effective balance is at most the largest cap. -/
 theorem capBoundAt_le_largestEffectiveBalance (preset : Preset) {fork : Base.Fork}
-    (early : fork < .izar) (validator : Validator) :
+    (early : fork < .pq) (validator : Validator) :
     (capBoundAt preset fork validator).toNat ≤ preset.largestEffectiveBalance := by
   rw [capBoundAt_of_lt_izar early]
   exact maxEffectiveBalanceAtFork_le_largestEffectiveBalance preset early validator
@@ -86,7 +86,7 @@ theorem capBoundAt_le_largestEffectiveBalance (preset : Preset) {fork : Base.For
 /-- The bound of the cap law on an effective balance is at most the largest cap at the fork. -/
 theorem capBoundAt_le_largestCapAt (preset : Preset) (fork : Base.Fork) (validator : Validator) :
     (capBoundAt preset fork validator).toNat ≤ preset.largestCapAt fork := by
-  by_cases izar : Fork.izar ≤ fork
+  by_cases izar : Fork.pq ≤ fork
   · rw [capBoundAt_of_izar izar, preset.largestCapAt_of_izar izar]
   · have early := Nat.lt_of_not_le izar
     rw [preset.largestCapAt_of_lt_izar early]
@@ -116,7 +116,7 @@ def Preset.baseRewardCeilingAt (preset : Preset) (fork : Base.Fork) : Nat :=
 
 /-- Before Izar the bound on a base reward at a fork is the bound of every earlier fork. -/
 theorem Preset.baseRewardCeilingAt_of_lt_izar (preset : Preset) {fork : Base.Fork}
-    (early : fork < .izar) : preset.baseRewardCeilingAt fork = preset.baseRewardCeiling := by
+    (early : fork < .pq) : preset.baseRewardCeilingAt fork = preset.baseRewardCeiling := by
   rw [Preset.baseRewardCeilingAt, preset.largestCapAt_of_lt_izar early]
 
 /-- The whole increments of a budget, or of one increment if the budget is smaller.
@@ -342,9 +342,9 @@ structure RewardsFitRoot (preset : Preset) (config : Config) (cap budget scoreBo
 
 /-- Before Izar, the largest cap of a fork is at most the cap of a compounding validator. -/
 theorem capMaxAt_le_electra {preset : Preset} (caps : CapOrder preset) {fork : Base.Fork}
-    (early : fork < .izar) :
+    (early : fork < .pq) :
     (capMaxAt preset fork).toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
-  have before : ¬Fork.izar ≤ fork := Nat.not_le_of_lt early
+  have before : ¬Fork.pq ≤ fork := Nat.not_le_of_lt early
   have activation := UInt64.le_iff_toNat_le.mp caps.activation
   have compounding := UInt64.le_iff_toNat_le.mp caps.compounding
   simp only [capMaxAt, before, ↓reduceIte]
@@ -355,7 +355,7 @@ theorem capMaxAt_le_izar {preset : Preset} (caps : CapOrder preset)
     (raised : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     {fork : Base.Fork} :
     (capMaxAt preset fork).toNat ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
-  by_cases izar : Fork.izar ≤ fork
+  by_cases izar : Fork.pq ≤ fork
   · simp only [capMaxAt, izar, ↓reduceIte, Nat.le_refl]
   · exact (capMaxAt_le_electra caps (Nat.lt_of_not_le izar)).trans
       (UInt64.le_iff_toNat_le.mp raised)
@@ -364,7 +364,7 @@ theorem capMaxAt_le_izar {preset : Preset} (caps : CapOrder preset)
 
 From Izar this needs that Izar does not lower the cap. -/
 theorem capMaxAt_ge {preset : Preset} (caps : CapOrder preset) (fork : Base.Fork)
-    (raised : .izar ≤ fork →
+    (raised : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) :
     preset.MAX_EFFECTIVE_BALANCE.toNat ≤ (capMaxAt preset fork).toNat := by
   have activation := UInt64.le_iff_toNat_le.mp caps.activation
@@ -405,7 +405,7 @@ The budget is 2^57 Gwei, and the scores are at most 2^23.
 At the cap of Izar the penalty at that score and the numerator of a flag pass 2^64.
 
 `rewardsFitRoot_mainnet` bounds both at every fork, for scores of at most 2^21. -/
-theorem rewardsFit_mainnet {fork : Base.Fork} (early : fork < .izar) :
+theorem rewardsFit_mainnet {fork : Base.Fork} (early : fork < .pq) :
     RewardsFit Preset.mainnet Config.mainnet (capMaxAt Preset.mainnet fork).toNat (2 ^ 57)
       (2 ^ 23) :=
   rewardsFit_mainnet_electra.mono (capMaxAt_le_electra CapOrder.mainnet early)
@@ -511,7 +511,7 @@ The budget is 2^57 Gwei, and the scores are at most 2^23.
 At the cap of Izar the penalty at that score and the numerator of a flag pass 2^64.
 
 No theorem about a run uses minimal from Izar, so it has no root bounds as mainnet does. -/
-theorem rewardsFit_minimal {fork : Base.Fork} (early : fork < .izar) :
+theorem rewardsFit_minimal {fork : Base.Fork} (early : fork < .pq) :
     RewardsFit Preset.minimal Config.minimal (capMaxAt Preset.minimal fork).toNat (2 ^ 57)
       (2 ^ 23) :=
   rewardsFit_minimal_electra.mono (capMaxAt_le_electra CapOrder.minimal early)

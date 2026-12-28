@@ -151,7 +151,7 @@ theorem createLightClientUpdate_fromBlocks {config : Config} {signatureFork fina
       -- Its signature slot is the slot of the block.
       update.signatureSlot = block.message.slot ∧
       -- Its aggregate is the sync aggregate of the block, a block from Altair until Izar.
-      ∃ during : .altair ≤ signatureFork ∧ signatureFork < .izar,
+      ∃ during : .altair ≤ signatureFork ∧ signatureFork < .pq,
         update.syncAggregate = block.message.body.syncAggregate during := by
   unfold createLightClientUpdate at created
   simp only [bind_ok_iff] at created

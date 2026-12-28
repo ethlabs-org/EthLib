@@ -257,7 +257,7 @@ See `upgradeNext_proposerLookahead_redraw`. -/
 theorem upgradeNext_proposerLookahead {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (computed : upgradeNext config checks pre = .ok post) (early : .fusaka ≤ pre.fork)
-    (below : post.val.fork < .izar) :
+    (below : post.val.fork < .pq) :
     post.val.state.proposerLookahead (Nat.le_trans early (Nat.le_of_lt post.property)) =
       pre.state.proposerLookahead early := by
   obtain ⟨fork, state⟩ := pre
@@ -301,7 +301,7 @@ It does not read the lookahead of the state before it.
 The draw reads the upgraded registry, the mixes and the slot. -/
 theorem upgradeNext_proposerLookahead_redraw {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
-    (computed : upgradeNext config checks pre = .ok post) (reached : .izar ≤ post.val.fork)
+    (computed : upgradeNext config checks pre = .ok post) (reached : .pq ≤ post.val.fork)
     (late : .fusaka ≤ post.val.fork) :
     initializeProposerLookahead post.val.state =
       .ok (post.val.state.proposerLookahead late) := by
@@ -322,7 +322,7 @@ theorem upgradeNext_proposerLookahead_redraw {pre : ForkedBeaconState preset}
 /-- An upgrade keeps the slot, and from Fulu the lookahead, when it does not reach Izar. -/
 private theorem proposerLookaheadShifted_upgradeNext {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
-    (computed : upgradeNext config checks pre = .ok post) (below : post.val.fork < .izar) :
+    (computed : upgradeNext config checks pre = .ok post) (below : post.val.fork < .pq) :
     ProposerLookaheadShifted pre post.val := by
   have epoch : getCurrentEpoch post.val.state = getCurrentEpoch pre.state := by
     simp only [getCurrentEpoch, (upgradeFrame_upgradeNext computed).slot]
@@ -336,7 +336,7 @@ The upgrade to Izar redraws the lookahead, and ends at PQ.
 
 So the step either ends before Izar or keeps its fork. -/
 private theorem ChainStep.proposerLookaheadShifted {x y : ForkedBeaconState preset}
-    (step : ChainStep config checks x y) (stays : y.fork < .izar ∨ x.fork = y.fork) :
+    (step : ChainStep config checks x y) (stays : y.fork < .pq ∨ x.fork = y.fork) :
     ProposerLookaheadShifted x y := by
   cases step with
   | slot ok =>
@@ -346,12 +346,12 @@ private theorem ChainStep.proposerLookaheadShifted {x y : ForkedBeaconState pres
     -- The upgrade to Izar changes the fork, so it is excluded when the step crosses none.
     refine (processUpgrades_induction (forked := ⟨x.fork, advanced⟩)
       (property := fun u => x.fork ≤ u.fork ∧
-        ((u.fork < .izar ∨ x.fork = u.fork) → ProposerLookaheadShifted x u))
+        ((u.fork < .pq ∨ x.fork = u.fork) → ProposerLookaheadShifted x u))
       (fun {pre post} ⟨le, holds⟩ stepOk => ⟨Nat.le_trans le (Nat.le_of_lt post.property),
         fun stays => ?_⟩)
       ⟨Nat.le_refl _, fun _ => proposerLookaheadShifted_advanceSlot advancedOk⟩ upgraded).2 stays
     have crossed : x.fork < post.val.fork := Nat.lt_of_le_of_lt le post.property
-    have below : post.val.fork < .izar := by
+    have below : post.val.fork < .pq := by
       rcases stays with early | same
       · exact early
       · exact absurd crossed (by rw [same]; exact Nat.lt_irrefl _)
@@ -372,7 +372,7 @@ private theorem ChainStep.proposerLookaheadShifted {x y : ForkedBeaconState pres
 
 It ends before Izar, or keeps its fork. -/
 private theorem Run.proposerLookaheadShifted {x y : ForkedBeaconState preset}
-    (run : Run config checks x y) (stays : y.fork < .izar ∨ x.fork = y.fork) :
+    (run : Run config checks x y) (stays : y.fork < .pq ∨ x.fork = y.fork) :
     ProposerLookaheadShifted x y := by
   induction run with
   | nil => exact .refl _
@@ -380,11 +380,11 @@ private theorem Run.proposerLookaheadShifted {x y : ForkedBeaconState preset}
     have early := fork_le_of_chainSteps pre.chainSteps
     have next := step.chainStep.fork_le
     -- Neither part of the run crosses a redraw.
-    have first : middle.fork < .izar ∨ x.fork = middle.fork := by
+    have first : middle.fork < .pq ∨ x.fork = middle.fork := by
       rcases stays with below | same
       · exact .inl (Nat.lt_of_le_of_lt next below)
       · exact .inr (Fork.ctorIdx_injective (Nat.le_antisymm early (same ▸ next)))
-    have second : last.fork < .izar ∨ middle.fork = last.fork := by
+    have second : last.fork < .pq ∨ middle.fork = last.fork := by
       rcases stays with below | same
       · exact .inl below
       · exact .inr (Fork.ctorIdx_injective (Nat.le_antisymm next (same ▸ early)))
@@ -396,7 +396,7 @@ That state draws its lookahead on its own registry, and the run from it keeps it
 
 So the two results below apply to the rest of the run, with the lookahead of that state. -/
 theorem Run.exists_redraw {x y : ForkedBeaconState preset} (run : Run config checks x y)
-    (before : x.fork ≠ y.fork) (reached : .izar ≤ y.fork) :
+    (before : x.fork ≠ y.fork) (reached : .pq ≤ y.fork) :
     ∃ z : ForkedBeaconState preset, Nonempty (Run config checks x z) ∧
       Nonempty (Run config checks z y) ∧ z.fork = y.fork ∧
       ∀ late : .fusaka ≤ z.fork,
@@ -433,7 +433,8 @@ theorem Run.proposerLookahead_getElem? {x y : ForkedBeaconState preset}
     (run : Run config checks x y)
     -- The fork of `x` is Fulu or later, and a slot.
     (fulu : .fusaka ≤ x.fork)
-    (stays : y.fork < .izar ∨ x.fork = y.fork) {slot : Nat}
+    -- The run ends before Izar or stays at one fork.
+    (stays : y.fork < .pq ∨ x.fork = y.fork) {slot : Nat}
     -- The slot is at or after the first slot of the current epoch of `x`.
     (started : currentEpochStart x.state ≤ slot)
     -- A validator index.
@@ -463,7 +464,8 @@ The name is the entry of that slot in the lookahead of the first state of the ru
 A run that crosses into Izar or PQ splits at the redraw, by `Run.exists_redraw`. -/
 theorem Run.getBeaconProposerIndex_of_proposerLookahead {x y : ForkedBeaconState preset}
     (run : Run config checks x y) (fulu : .fusaka ≤ x.fork)
-    (stays : y.fork < .izar ∨ x.fork = y.fork) {slot : Nat}
+    -- The run ends before Izar or stays at one fork.
+    (stays : y.fork < .pq ∨ x.fork = y.fork) {slot : Nat}
     (started : currentEpochStart x.state ≤ slot)
     {proposer : ValidatorIndex}
     (found : (x.state.proposerLookahead fulu)[slot - currentEpochStart x.state]? = some proposer)
@@ -501,7 +503,7 @@ theorem Run.getBeaconProposerIndex_of_upgradeToFulu {g x y : ForkedBeaconState p
     (reached : y.state.slot.toNat =
       currentEpochStart pre + (offset * preset.SLOTS_PER_EPOCH.toNat + position))
     -- The run ends before Izar.
-    (ends : y.fork < .izar) :
+    (ends : y.fork < .pq) :
     -- The epoch `epoch` is `offset` after the current epoch of `pre`.
     ∃ epoch proposers, epoch.toNat = (getCurrentEpoch pre).toNat + offset ∧
       -- The state `pre` draws the proposers `proposers` for that epoch.
@@ -525,7 +527,7 @@ theorem Run.getBeaconProposerIndex_of_upgradeToFulu {g x y : ForkedBeaconState p
       initializeProposerLookahead_getElem? (upgradeToFulu_proposerLookahead upgraded) covered
     -- Further upgrades at the same slot, all before Izar, copy the initial lookahead.
     obtain ⟨_, same⟩ := processUpgrades_induction (forked := ⟨.fusaka, after⟩)
-      (property := fun z => z.fork < .izar → ∃ h : .fusaka ≤ z.fork,
+      (property := fun z => z.fork < .pq → ∃ h : .fusaka ≤ z.fork,
         z.state.proposerLookahead h = after.proposerLookahead (by decide))
       (fun {_ post} held ok below => by
         obtain ⟨early, kept⟩ := held (Nat.lt_trans post.property below)

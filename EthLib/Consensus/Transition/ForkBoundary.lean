@@ -65,7 +65,7 @@ def upgradeNext (config : Config) (checks : SignatureChecks) :
       (by decide : Fork.fusaka < .glamsterdam)⟩
   | ⟨.glamsterdam, pre⟩ => do
     return ⟨⟨.hegota, ← upgradeToHeze config pre⟩, (by decide : Fork.glamsterdam < .hegota)⟩
-  -- The complete Izar state has tag `.pq`. No slot exposes an intermediate `.izar` state.
+  -- Heze upgrades directly to Izar, whose tag is `.pq`.
   | ⟨.hegota, pre⟩ => do
     return ⟨⟨.pq, ← upgradeToIzar1880 config pre⟩, (by decide : Fork.hegota < .pq)⟩
   -- PQ has no next consensus fork, and any other fork has no state of its own to upgrade.

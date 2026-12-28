@@ -89,18 +89,18 @@ theorem prEvent_queryProposerDraw_of_pectra (preset : Preset) (fork : Base.Fork)
     -- The input that the block of draw `i` hashes has no answer in the cache yet.
     (fresh : cache (drawInput seed (i / drawsPerHash fork)) = none)
     -- The largest effective balance `M` is positive.
-    (positive : 0 < (if .izar ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
+    (positive : 0 < (if .pq ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
       else preset.MAX_EFFECTIVE_BALANCE_ELECTRA).toNat)
     -- The balance is at most `M`.
-    (balance : e.toNat ≤ (if .izar ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
+    (balance : e.toNat ≤ (if .pq ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
       else preset.MAX_EFFECTIVE_BALANCE_ELECTRA).toNat)
     -- `M` times `2^16 - 1` fits in 64 bits.
-    (fits : (if .izar ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
+    (fits : (if .pq ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
       else preset.MAX_EFFECTIVE_BALANCE_ELECTRA).toNat * (2 ^ 16 - 1) < 2 ^ 64) :
     -- Run on the random oracle from that cache, the draw accepts with that chance.
     Pr{let z ← (simulateQ (ByteArray →ₒ Bytes32).randomOracle
       (queryProposerDraw preset fork seed i e)).run cache}[z.1 = .ok true] =
-      ((e.toNat * (2 ^ 16 - 1) / (if .izar ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
+      ((e.toNat * (2 ^ 16 - 1) / (if .pq ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
           else preset.MAX_EFFECTIVE_BALANCE_ELECTRA).toNat + 1 : Nat) : ℝ≥0∞) /
         2 ^ 16 := by
   rw [run_queryProposerDraw_of_fresh preset fork seed i e cache fresh, prEvent_map]
@@ -371,14 +371,14 @@ theorem prEvent_queryDraws_of_pectra (preset : Preset) (fork : Base.Fork)
     -- It needs no draw input of the seed in the shared cache.
     (fresh : ∀ i < n, cache (drawInput seed (i / drawsPerHash fork)) = none)
     -- The largest effective balance `M` is positive.
-    (positive : 0 < (if .izar ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
+    (positive : 0 < (if .pq ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
       else preset.MAX_EFFECTIVE_BALANCE_ELECTRA).toNat)
     -- The balance `e_i` of each draw `i` below `n` is at most `M`.
     (balances : ∀ i < n, (balance i).toNat ≤
-      (if .izar ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
+      (if .pq ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
         else preset.MAX_EFFECTIVE_BALANCE_ELECTRA).toNat)
     -- The product `M * (2^16 - 1)` is less than `2^64`.
-    (fits : (if .izar ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
+    (fits : (if .pq ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
       else preset.MAX_EFFECTIVE_BALANCE_ELECTRA).toNat * (2 ^ 16 - 1) < 2 ^ 64)
     (outcome : Nat → Bool) :
     -- On the random oracle from that cache, it is the chance that every draw `i` gives `outcome i`.
@@ -389,7 +389,7 @@ theorem prEvent_queryDraws_of_pectra (preset : Preset) (fork : Base.Fork)
       ∏ i ∈ Finset.range n,
         -- Draw `i` accepts with chance `(⌊e_i * (2^16 - 1) / M⌋ + 1) / 2^16`.
         let chance : ℝ≥0∞ := ((balance i).toNat * (2 ^ 16 - 1) /
-          (if .izar ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
+          (if .pq ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
             else preset.MAX_EFFECTIVE_BALANCE_ELECTRA).toNat + 1 : Nat) / 2 ^ 16
         -- The factor of draw `i` is that chance if it accepts, and one minus that chance if not.
         if outcome i then chance else 1 - chance :=

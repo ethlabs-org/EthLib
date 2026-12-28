@@ -187,14 +187,13 @@ theorem ChainHolds.of_genesis {checks : SignatureChecks} {g x : ForkedBeaconStat
       registrations := run.registrationsReachable genesis
       sets := run.attestingSetsWellFormed window.seedRoom (.of_lt early _)
       orbitSizes := run.orbitSizes early
-      ring := run.ringHolds window.1 window.2 (.of_lt early _ _)
-      scheduled := run.fork_ne_izar genesis } budgeted
+      ring := run.ringHolds window.1 window.2 (.of_lt early _ _) } budgeted
 
 /-! ## The keys that the draws read -/
 
 /-- Before Izar, each step of a chain keeps the relation to the accepted deposits. -/
 private theorem Kept.of_chainSteps {checks : SignatureChecks} {x y : ForkedBeaconState preset}
-    (steps : Relation.ReflTransGen (ChainStep config checks) x y) (early : y.fork < .izar) :
+    (steps : Relation.ReflTransGen (ChainStep config checks) x y) (early : y.fork < .pq) :
     Kept config checks (fun _ => True) x.state y.state := by
   induction steps with
   | refl => exact .refl _
@@ -211,7 +210,7 @@ private theorem Kept.of_chainSteps {checks : SignatureChecks} {x y : ForkedBeaco
 It is the `keys` field of `EpochDrawsEnd`. -/
 def SyncKeysValid (config : Config) (checks : SignatureChecks) (state : BeaconState preset fork) :
     Prop :=
-  .altair ≤ fork ∧ fork < .izar →
+  .altair ≤ fork ∧ fork < .pq →
     (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 →
     ∀ ready, EpochTrace.run (EpochStage.action config checks) readyStages state = .ok ready →
       ∀ validator ∈ ready.validators.data,
@@ -237,7 +236,7 @@ def DrawsEndOfKeys (config : Config) (checks : SignatureChecks) (forked : Forked
     ∀ advanced, advanceSlot config checks reached.state = .ok advanced →
       ∀ upgrading, UpgradesPass config checks ⟨reached.fork, advanced⟩ upgrading →
         upgradeDue config upgrading = true → upgrading.fork ≠ .hegota →
-          upgrading.fork ≠ .izar → UpgradeDrawsEnd upgrading
+          upgrading.fork ≠ .pq → UpgradeDrawsEnd upgrading
 
 /-- **On a chain from genesis with BLS checks, the draws read only valid keys.**
 

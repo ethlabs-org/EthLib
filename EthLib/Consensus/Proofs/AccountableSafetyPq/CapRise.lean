@@ -31,7 +31,7 @@ theorem capAt_le_izar {g u : ForkedBeaconState preset} (genesis : Genesis config
     (history : Run config checks g u) (caps : CapOrder preset)
     -- The caps are within Izar's maximum only if that is at least Electra's.
     (raised : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
-    (izar : .izar ≤ u.fork) (i : Nat) :
+    (izar : .pq ≤ u.fork) (i : Nat) :
     StakeFall.capAt u i ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
   cases found : u.state.validators.data[i]? with
   | none => simp [StakeFall.capAt, found]
@@ -45,7 +45,7 @@ theorem capAt_le_izar {g u : ForkedBeaconState preset} (genesis : Genesis config
 theorem capAt_le_of_max {g x u : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (history : Run config checks g x) (tail : Run config checks x u) (caps : CapOrder preset)
     (raised : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
-    (izar : .izar ≤ x.fork) {i : Nat}
+    (izar : .pq ≤ x.fork) {i : Nat}
     (atMax : StakeFall.capAt x i = preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) :
     StakeFall.capAt u i ≤ StakeFall.capAt x i := by
   rw [atMax]
@@ -216,7 +216,8 @@ theorem capRiseChargesOf_eq_zero {g x u : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x u) (caps : CapOrder preset)
     (raised : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
-    (izar : .izar ≤ x.fork) (K : Finset BLSPubkey)
+    -- The Izar rules apply at this fork.
+    (izar : .pq ≤ x.fork) (K : Finset BLSPubkey)
     (atMax : ∀ k ∈ K, keyPosition u.state k < x.state.validators.data.size →
       StakeFall.capAt x (keyPosition u.state k) = preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat)
     (events : List (BalanceEvent preset)) :
@@ -288,7 +289,8 @@ theorem Run.balanceChargesCapRise_le_priced
     {g x u : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x u) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)

@@ -303,7 +303,7 @@ Before Gloas it fails when the aggregation bits exceed the limit of an attestati
 It also fails when a signature does not decode.
 
 Only before Izar, since an Izar attestation has no signature and XMSS ones do not aggregate. -/
-def computeOnChainAggregate (electra : .pectra ≤ fork ∧ fork < .izar)
+def computeOnChainAggregate (electra : .pectra ≤ fork ∧ fork < .pq)
     (networkAggregates : List (Attestation preset fork)) :
     Except ProposerError (Option (Attestation preset fork)) := do
   -- Each network aggregate covers one committee, the first one whose bit it sets.

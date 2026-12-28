@@ -296,13 +296,13 @@ theorem endpointDemand_of_reserveCut_any_fork {g x y : ForkedBeaconState preset}
     {suffix : List PendingConsolidation} {o : Ownership}
     (reached : Run config checks g y) (genesis : Genesis (config := config) (checks := checks) g)
     -- From Izar an upgrade may repeat a 48-byte key.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     (cut : ReserveCut x high y (getCurrentEpoch y.state) suffix o) :
     EndpointDemand x y o := by
   have unique := reached.pubkeysDistinct genesis early
   have indexable := (run_justified_separated reached genesis).1.registryIndexable
   -- Before PQ the keys of the active indices are those of the active validators.
-  have beforePq : y.fork < .pq := Nat.lt_trans early (by decide)
+  have beforePq : y.fork < .pq := early
   obtain ⟨_, _, _, _, _, _, _, _, _, supportedPaid⟩ := cut
   intro k member
   obtain ⟨recent, fresh⟩ := Finset.mem_sdiff.mp member
@@ -420,7 +420,7 @@ private theorem NewCohortCuts.selected_of_terminal {g x y : ForkedBeaconState pr
     -- The state `g` is a genesis built from deposits.
     (genesis : Genesis (config := config) (checks := checks) g)
     -- The upgrade to Izar changes the keys, so the branch ends before it.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- The tokens `tokens` give each recent key at `y` that is not previous-only its gain.
     (terminal : TerminalAllocation x y o tokens) :
     -- Each boundary index holds a validator `v` at `y`.
@@ -454,8 +454,8 @@ private theorem NewCohortCuts.selected_of_terminal {g x y : ForkedBeaconState pr
     simpa using Array.mem_of_getElem? xFound
   have activeKey : later.pubkey ∈ activeKeys x.state :=
     (mem_keysAt_epoch_of_indexable xIndexable
-      (.of_lt (Nat.lt_trans xEarly (by decide)) _) _ _).mpr ⟨i, w, xFound, sameKey.symm,
-        by rw [isAttestingAtFork_of_lt (Nat.lt_trans xEarly (by decide))]; exact active⟩
+      (.of_lt xEarly _) _ _).mpr ⟨i, w, xFound, sameKey.symm,
+        by rw [isAttestingAtFork_of_lt xEarly]; exact active⟩
   have reference : later.pubkey ∈ unslashedKeys x.state :=
     Finset.mem_filter.mpr ⟨activeKey, sameKey ▸ not_slashedAt uniqueX wListed clean⟩
   have keyIn : later.pubkey ∈ recentKeys y.state \ previousOnly x :=
@@ -845,7 +845,7 @@ private theorem boundary_exit {fork : Fork} {y : BeaconState preset fork}
 private theorem stateDrift_scheduledReserve_le {x y : ForkedBeaconState preset}
     {tail : Run config checks x y} {high : Nat} {ledger : LedgerCuts tail}
     -- The upgrade to Izar changes the keys, so the branch ends before it.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- The keys are distinct at `x`.
     (uniqueX : PubkeysDistinct x.state)
     -- The keys are distinct at `y`.
@@ -910,10 +910,10 @@ private theorem stateDrift_scheduledReserve_le {x y : ForkedBeaconState preset}
   have xIndexable : x.state.RegistryIndexable :=
     Nat.le_trans (registryGrows_of_chainSteps tail.chainSteps) indexable
   -- Before PQ the reference voters are the unslashed active keys.
-  have xEarly : x.fork < .izar :=
+  have xEarly : x.fork < .pq :=
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early
-  have xPq : x.fork < .pq := Nat.lt_trans xEarly (by decide)
-  have yPq : y.fork < .pq := Nat.lt_trans early (by decide)
+  have xPq : x.fork < .pq := xEarly
+  have yPq : y.fork < .pq := early
   have kept := (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.inl early)).1
   have life := tail.registryLifecycle early
   let U := unslashedKeys x.state
@@ -1264,7 +1264,7 @@ private theorem commonLedger_of_cuts {g x y : ForkedBeaconState preset}
     old
   -- The slashed common stake is paid from the common reserve of the scheduled keys.
   have reserve := commonSlashed_le_commonReserve_of_indexable sched uniqueX uniqueY
-    (Nat.lt_trans xEarly (by decide))
+    xEarly
     (run_justified_separated shared genesis).1.registryIndexable within
     -- The cutoff is below the far future.
     --
@@ -1528,7 +1528,7 @@ open Cryptography.Bls
 
 /-- From Electra the upgrades of a slot record no event.
 
-The replay records an event only for the upgrade from Deneb and for a state with the tag `.izar`.
+The replay records an event only for the upgrade from Deneb and for a state with the tag `.pq`.
 
 No upgrade is due at that tag, and the upgrade from Heze goes straight to PQ.
 
@@ -1548,8 +1548,8 @@ theorem upgradeBalanceReplay_electra_nil {u : ForkedBeaconState preset}
       intro dencun
       rw [dencun] at electra
       exact absurd electra (by decide)
-    -- The schedule has no next fork for the tag `.izar`.
-    have notIzar : s.fork ≠ .izar := by
+    -- The schedule has no next fork for the tag `.pq`.
+    have notIzar : s.fork ≠ .pq := by
       intro izar
       simp [upgradeDue, izar, Config.nextConsensusFork] at due
     simp only [notDencun, notIzar, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at last
@@ -1561,7 +1561,7 @@ theorem upgradeBalanceReplay_electra_nil {u : ForkedBeaconState preset}
 /-- From Electra the upgrades of a slot that ends before Izar are silent frame steps. -/
 private theorem upgrades_framePath_electra {u v : ForkedBeaconState preset}
     (electra : .pectra ≤ u.fork) (ok : processUpgrades config checks u = .ok v)
-    (early : v.fork < .izar) :
+    (early : v.fork < .pq) :
     FramePath config checks u v := by
   fun_induction processUpgrades config checks u generalizing v with
   | case1 s due ih =>
@@ -1583,7 +1583,7 @@ private theorem upgrades_reserved_facts {x u v : ForkedBeaconState preset} {high
     -- The state `u` is at Electra or later.
     (electra : .pectra ≤ u.fork)
     -- The upgrades of the slot take `u` to `v`.
-    (ok : processUpgrades config checks u = .ok v) (early : v.fork < .izar)
+    (ok : processUpgrades config checks u = .ok v) (early : v.fork < .pq)
     -- The reserve cut holds at `u`, at its epoch, for the queue and the ownership `owned`.
     (reserve : ReserveCut x high u (getCurrentEpoch u.state) (queue.map (·.entry)) owned)
     -- The queue `queue`, without its tags, is the list of pending consolidations at `u`.
@@ -1615,9 +1615,9 @@ private theorem upgrades_reserved_facts {x u v : ForkedBeaconState preset} {high
   have cap : ∀ w : Validator, maxEffectiveBalanceAtFork preset g w =
       maxEffectiveBalanceAtFork preset f w := by
     intro w
-    have fNotIzar : ¬ Fork.izar ≤ f := Nat.not_le_of_lt (Nat.lt_of_le_of_lt
+    have fNotIzar : ¬ Fork.pq ≤ f := Nat.not_le_of_lt (Nat.lt_of_le_of_lt
       (processUpgrades_fork_le ok) early)
-    have gNotIzar : ¬ Fork.izar ≤ g := Nat.not_le_of_lt early
+    have gNotIzar : ¬ Fork.pq ≤ g := Nat.not_le_of_lt early
     simp only [maxEffectiveBalanceAtFork, fNotIzar, gNotIzar, electra, target, ↓reduceIte]
   have queueSame : pendingQueue (⟨g, t⟩ : ForkedBeaconState preset) = pendingQueue ⟨f, s⟩ := by
     simp only [pendingQueue, fundingSources, electra, target, ↓reduceDIte, pending]
@@ -1640,7 +1640,7 @@ theorem reservedReplay_upgrades {x u v : ForkedBeaconState preset} {high : Nat}
     -- The state `u` is at Electra or later.
     (electra : .pectra ≤ u.fork)
     -- The crossing into Izar moves the exits and keys that the reserve cut reads.
-    (early : v.fork < .izar)
+    (early : v.fork < .pq)
     -- The upgrades replay to the balance events `crossings`.
     (replayed : upgradeBalanceReplay (config := config) (checks := checks) u = .ok crossings)
     -- An empty reserved frame holds at `u`, with the queue `queue` and the ownership `owned`.
@@ -1761,7 +1761,7 @@ theorem ReservedReplay.fresh_not_initial {g x y : ForkedBeaconState preset} {hig
     -- The withdrawability delay is positive.
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- From Izar the withdrawability delays fit the upgrade.
-    (delays : .izar ≤ x.fork → config.UpgradeDelayFits)
+    (delays : .pq ≤ x.fork → config.UpgradeDelayFits)
     -- The reserved replay from `x` to `y` starts with the pending consolidations at `x` as initial.
     (history : ReservedReplay (config := config) (checks := checks) x high rounding
       x (getCurrentEpoch x.state) y (getCurrentEpoch y.state) 0 0 0
@@ -2087,7 +2087,7 @@ def BlockOperationReplay (x : ForkedBeaconState preset) (high : Nat)
 Its sites are the block's consolidation sites. -/
 def BlockReplay : Prop :=
   ∀ (x : ForkedBeaconState preset) (high : Nat) (rounding : Nat → Nat) {fork : Fork}
-    (electra : .pectra ≤ fork) (_early : fork < .izar)
+    (electra : .pectra ≤ fork) (_early : fork < .pq)
     (_delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (_compounding : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
     {s t : BeaconState preset fork} (engine : ExecutionEngine preset fork)
@@ -2112,7 +2112,7 @@ def SlotStepReplay : Prop :=
     (_twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     (_delayTwo : 2 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (_electraX : .pectra ≤ x.fork) (electra : .pectra ≤ u.fork)
-    (_early : v.fork < .izar)
+    (_early : v.fork < .pq)
     (_endEpoch : (getCurrentEpoch u.state).toNat ≤ high + 1)
     (ok : advanceSlotAcross config checks u = .ok v) {events : List (BalanceEvent preset)}
     (_replayed : (Step.slot ok).balanceEvents = .ok events)

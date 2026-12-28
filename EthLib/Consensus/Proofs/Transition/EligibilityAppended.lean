@@ -474,14 +474,14 @@ theorem activatedEligible_advanceSlot (pq : .pq ≤ fork)
 Heze removes deposits from blocks.
 
 PQ runs no exit, credential change or payload attestation in the block body. -/
-theorem processBlock_validators_size_of_izar (pq : .izar ≤ fork)
+theorem processBlock_validators_size_of_izar (pq : .pq ≤ fork)
     {engine : ExecutionEngine preset fork}
     {block : BeaconBlock preset fork} {s t : BeaconState preset fork}
     (computed : processBlock config checks engine s block = .ok t) :
     t.validators.data.size = s.validators.data.size := by
   obtain ⟨input, last, started, operated, _, synced⟩ := processBlock_operationsInput computed
   have tail : t = last := by
-    have late : ¬ (Fork.altair ≤ fork ∧ fork < .izar) := fun during =>
+    have late : ¬ (Fork.altair ≤ fork ∧ fork < .pq) := fun during =>
       absurd during.2 (Nat.not_lt_of_ge (Nat.le_trans (by decide) pq))
     simp only [late, ↓reduceDIte, pure, Except.pure, Except.ok.injEq] at synced
     exact synced.symm
@@ -532,14 +532,6 @@ theorem activatedEligible_processBlock (pq : .pq ≤ fork) {engine : ExecutionEn
     (appendedEligible_processBlock pq computed)
 
 /-! ## The interfaces: the upgrade to Izar and genesis -/
-
-/-- The upgrade to Izar appends no validator, so it meets Q at every appended index.
-
-`activatedEligible_upgradeToPq` then carries Q from the last Heze state to the first PQ state. -/
-theorem appendedEligible_upgradeToPq {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post) :
-    AppendedEligible pre post :=
-  .of_size (Nat.le_of_eq (upgradeToIzar_validators_size ok))
 
 /-- Genesis gives Q at every index, with no premise.
 

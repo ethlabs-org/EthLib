@@ -35,13 +35,13 @@ The seed lookahead is at least four epochs.
 A run from a genesis state reaches the source. -/
 theorem runSlashedRiseWithin_of_room {g : ForkedBeaconState preset}
     {source : BeaconState preset fork} (shared : Run config checks g ⟨fork, source⟩)
-    (early : fork < .izar)
+    (early : fork < .pq)
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
     (lookahead : 4 ≤ preset.MAX_SEED_LOOKAHEAD.toNat) :
     RunSlashedRiseWithin (config := config) (checks := checks) (J := J) source
       (DirectSafety.slashedRiseBudget ⟨fork, source⟩ ((getCurrentEpoch source).toNat + 3)) := by
   -- The attesting test before PQ is the active test.
-  have off : ¬ .pq ≤ fork := Nat.not_le_of_lt (Nat.lt_trans early (by decide))
+  have off : ¬ .pq ≤ fork := Nat.not_le_of_lt early
   intro state run gap _
   obtain ⟨tail⟩ := run
   -- The source and the later state share their fork, so they share the regime of Electra.

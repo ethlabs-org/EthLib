@@ -871,7 +871,7 @@ private theorem syncRewards_ge {reward proposerReward index : Nat} {chosen : Val
 /-- The sync aggregate keeps a balance from falling. -/
 private theorem rise_processSyncAggregate
     -- The fork is Altair or later, and before Izar.
-    {altair : .altair ≤ fork ∧ fork < .izar}
+    {altair : .altair ≤ fork ∧ fork < .pq}
     {aggregate : SyncAggregate preset}
     -- The sync aggregate takes `state` to `after`.
     (computed : processSyncAggregate config checks state altair aggregate = .ok after)
@@ -912,7 +912,7 @@ private theorem cappedNotLowered_processBlock_sweep {block : BeaconBlock preset 
     -- From Altair until PQ, each committee member with its key has its bit set.
     --
     -- The sync aggregate charges each member whose bit is unset.
-    (signed : ∀ altair : .altair ≤ fork ∧ fork < .izar,
+    (signed : ∀ altair : .altair ≤ fork ∧ fork < .pq,
       ∀ member ∈ ((state.currentSyncCommittee altair).value.pubkeys.toArray.zip
         (block.body.syncAggregate altair).syncCommitteeBits.bits.toArray).toList,
         member.1 = validator.pubkey → member.2 = true)
@@ -1001,7 +1001,7 @@ private theorem cappedNotLowered_processBlock_sweep {block : BeaconBlock preset 
   -- From Altair until PQ the sync aggregate reads the committee of the state before the block.
   have sync : Rise index run.operated after := by
     rw [processed]
-    by_cases during : .altair ≤ fork ∧ fork < .izar
+    by_cases during : .altair ≤ fork ∧ fork < .pq
     · obtain ⟨now, atNow, key⟩ := operations.keyed atInput
       have committee : run.operated.currentSyncCommittee = state.currentSyncCommittee :=
         (fixed_processOperations run.operatedOk).2.2.1.trans <| late.2.2.trans <|
@@ -1043,7 +1043,7 @@ theorem cappedNotLowered_processBlock {block : BeaconBlock preset fork}
     -- From Altair until PQ, each committee member with its key has its bit set.
     --
     -- The sync aggregate charges each member whose bit is unset.
-    (signed : ∀ altair : .altair ≤ fork ∧ fork < .izar,
+    (signed : ∀ altair : .altair ≤ fork ∧ fork < .pq,
       ∀ member ∈ ((state.currentSyncCommittee altair).value.pubkeys.toArray.zip
         (block.body.syncAggregate altair).syncCommitteeBits.bits.toArray).toList,
         member.1 = validator.pubkey → member.2 = true)
@@ -1107,7 +1107,7 @@ inductive VoterStep (config : Config) (checks : SignatureChecks) (index : Nat)
       (unattested : ∀ slashing ∈ block.body.attesterSlashings.data,
         ∀ slashed ∈ slashingIndices slashing, slashed.toNat ≠ index)
       -- From Altair until PQ each current sync committee member with the key has its bit set.
-      (signed : ∀ altair : .altair ≤ fork ∧ fork < .izar,
+      (signed : ∀ altair : .altair ≤ fork ∧ fork < .pq,
         ∀ member ∈ ((state.currentSyncCommittee altair).value.pubkeys.toArray.zip
           (block.body.syncAggregate altair).syncCommitteeBits.bits.toArray).toList,
           member.1 = key → member.2 = true)
@@ -1136,7 +1136,7 @@ theorem VoterStep.of_plain {block : BeaconBlock preset fork}
     -- The block has no attester slashing.
     (noAttesterSlashing : block.body.attesterSlashings.data = #[])
     -- From Altair until PQ, every sync bit is set.
-    (full : ∀ altair : .altair ≤ fork ∧ fork < .izar,
+    (full : ∀ altair : .altair ≤ fork ∧ fork < .pq,
       ∀ bit ∈ (block.body.syncAggregate altair).syncCommitteeBits.bits.toArray, bit = true)
     -- From Electra and before Gloas, it has no withdrawal or consolidation request.
     (noRequest : ∀ electra : .pectra ≤ fork ∧ fork < .glamsterdam,

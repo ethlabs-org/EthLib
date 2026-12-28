@@ -52,7 +52,7 @@ structure ValidPayloadAttestation (config : Config) (checks : SignatureChecks)
 
 The members of the committees must be validators, which `Run.ptcMembersInside` proves on a chain. -/
 theorem processPayloadAttestation_eq_ok_of_valid {gloas : .glamsterdam ≤ fork}
-    {attestation : PayloadAttestation preset} (early : fork < .izar)
+    {attestation : PayloadAttestation preset} (early : fork < .pq)
     (inside : PtcMembersInside state)
     (valid : ValidPayloadAttestation config checks state gloas
       state.latestBlockHeader.parentRoot attestation) :
@@ -79,14 +79,14 @@ theorem processPayloadAttestation_eq_ok_of_valid {gloas : .glamsterdam ≤ fork}
       exact inside.getPtc read index (mem_of_ptcAttesters listed)
     · rw [data, indices, signature]
       exact ⟨domainOk, rootOk, verified⟩
-  have late : ¬.izar ≤ fork := Nat.not_le_of_lt early
+  have late : ¬.pq ≤ fork := Nat.not_le_of_lt early
   unfold processPayloadAttestation
   simp only [late, ↓reduceIte, valid.parent, valid.slot, ensure, indexedOk,
     liftAccessor, Except.mapError, accepted, bind, Except.bind, pure, Except.pure]
 
 /-- **The valid payload attestations of a block succeed**, and keep the state. -/
 theorem foldlM_processPayloadAttestation_eq_ok_of_valid {gloas : .glamsterdam ≤ fork}
-    {attestations : List (PayloadAttestation preset)} (early : fork < .izar)
+    {attestations : List (PayloadAttestation preset)} (early : fork < .pq)
     (inside : PtcMembersInside state)
     (valid : ∀ attestation ∈ attestations, ValidPayloadAttestation config checks state gloas
       state.latestBlockHeader.parentRoot attestation) :

@@ -47,7 +47,7 @@ Each attestation names the validator alone.
 The preset must allow one attester or more, so that one index fits the list before Gloas. -/
 def singleAttesterSlashing (index : ValidatorIndex) (first second : AttestationData)
     (firstSignature secondSignature : BLSSignature) (attesters : 1 ≤ maxAttesters preset fork)
-    (before : fork < .izar) : AttesterSlashing preset fork :=
+    (before : fork < .pq) : AttesterSlashing preset fork :=
   -- An aggregate names all its signers, and its signature cannot drop one.
   --
   -- So an aggregate of one run may not verify against the registry of the other.
@@ -102,7 +102,7 @@ theorem processAttesterSlashing_single_eq_slashValidator {config : Config}
     -- The validator is slashable at the epoch of the state, which no withdrawable one is.
     (slashable : isSlashableValidator validator (getCurrentEpoch state) = true)
     -- The preset allows one attester or more, so a list of one index fits.
-    (attesters : 1 ≤ maxAttesters preset fork) (before : fork < .izar) :
+    (attesters : 1 ≤ maxAttesters preset fork) (before : fork < .pq) :
     -- It returns what slashing the validator returns, so it is accepted exactly when that is.
     processAttesterSlashing config checks state
         (singleAttesterSlashing index first second firstSignature secondSignature attesters
@@ -115,15 +115,13 @@ theorem processAttesterSlashing_single_eq_slashValidator {config : Config}
     ⟨secondDomain, secondRoot, ?_, secondRooted, ?_⟩
   · simp [singleAttesterSlashing, getDomain, windowFirst, rooted, firstDomained, Except.mapError]
   · -- The BLS signature read back from the attestation signature is the one it was made of.
-    simp only [show ¬ Fork.izar ≤ fork from Nat.not_le_of_lt before,
-      show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt (Nat.lt_trans before (by decide)), ↓reduceDIte]
+    simp only [show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt before, ↓reduceDIte]
     simp only [singleAttesterSlashing, AttestationSignature.bls, AttestationSignature.ofBls]
     convert firstVerified using 2
     exact cast_cast _ _ firstSignature
   · simp [singleAttesterSlashing, getDomain, windowSecond, rooted, secondDomained, Except.mapError]
   · -- The BLS signature read back from the attestation signature is the one it was made of.
-    simp only [show ¬ Fork.izar ≤ fork from Nat.not_le_of_lt before,
-      show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt (Nat.lt_trans before (by decide)), ↓reduceDIte]
+    simp only [show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt before, ↓reduceDIte]
     simp only [singleAttesterSlashing, AttestationSignature.bls, AttestationSignature.ofBls]
     convert secondVerified using 2
     exact cast_cast _ _ secondSignature
@@ -169,7 +167,7 @@ theorem processAttesterSlashing_single_eq_slashValidator_run {config : Config}
     -- The validator is slashable at the epoch of `y`.
     (slashable : isSlashableValidator validator (getCurrentEpoch y.state) = true)
     -- The preset allows one attester or more.
-    (attesters : 1 ≤ maxAttesters preset y.fork) (before : y.fork < .izar) :
+    (attesters : 1 ≤ maxAttesters preset y.fork) (before : y.fork < .pq) :
     -- At `y`, the slashing of the key by the two data returns what slashing the validator returns.
     processAttesterSlashing config checks y.state
         (singleAttesterSlashing index first second firstSignature secondSignature attesters
@@ -306,7 +304,7 @@ theorem processAttesterSlashing_eq_noneSlashed_iff_of_signerKeys_atFork {config 
     {attestation1 : IndexedAttestation preset fork1}
     {attestation2 : IndexedAttestation preset fork2}
     -- The attestations and the slashing state are at forks before Izar.
-    (before1 : fork1 < .izar) (before2 : fork2 < .izar) (after : post < .izar)
+    (before1 : fork1 < .pq) (before2 : fork2 < .pq) (after : post < .pq)
     -- The first attestation fits the bound on the indices at the fork of the slashing state.
     (fits1 : attestation1.attestingIndices.data.size ≤ maxAttesters preset post)
     -- The second attestation fits that bound too.
@@ -357,9 +355,7 @@ theorem processAttesterSlashing_eq_noneSlashed_iff_of_signerKeys_atFork {config 
 
 Phase 0 `process_attester_slashing` checks each vote again before it checks the common indices.
 
-Izar `is_valid_indexed_attestation` reads each signer's leanXMSS public key at tag `.pq`.
-
-The intermediate tag `.izar` needs only the signer positions, with no signature domain. -/
+Izar `is_valid_indexed_attestation` reads each signer's leanXMSS public key at tag `.pq`. -/
 theorem processAttesterSlashing_eq_noneSlashed_iff_of_signerKeys {config : Config}
     {checks : SignatureChecks} {one two state : BeaconState preset fork}
     {slashing : AttesterSlashing preset fork}
@@ -371,31 +367,29 @@ theorem processAttesterSlashing_eq_noneSlashed_iff_of_signerKeys {config : Confi
     -- The second attestation is valid in the state `two`.
     (valid2 : isValidIndexedAttestation config checks two slashing.attestation2 = .ok true)
     -- Each signer of the first has in the slashing state the key that the check reads in `one`.
-    --
-    -- At the tag `.izar` the check reads no key, so the signer needs only a record there.
     (keys1 : ∀ index ∈ slashing.attestation1.attestingIndices.data.toList, ∀ validator,
       getValidator one index = .ok validator →
         ∃ current, getValidator state index = .ok current ∧
           if .pq ≤ fork then current.xmssPubkey = validator.xmssPubkey
-          else if fork < .izar then current.pubkey = validator.pubkey else True)
+          else if fork < .pq then current.pubkey = validator.pubkey else True)
     -- Each signer of the second has there the key that the check reads in `two`.
     (keys2 : ∀ index ∈ slashing.attestation2.attestingIndices.data.toList, ∀ validator,
       getValidator two index = .ok validator →
         ∃ current, getValidator state index = .ok current ∧
           if .pq ≤ fork then current.xmssPubkey = validator.xmssPubkey
-          else if fork < .izar then current.pubkey = validator.pubkey else True)
-    -- Except at `.izar`, the slashing state reads the version of `one` at the first target epoch.
-    (version1 : fork ≠ .izar →
+          else if fork < .pq then current.pubkey = validator.pubkey else True)
+    -- The slashing state reads the version of `one` at the first target epoch.
+    (version1 :
       state.forkVersions.versionAt slashing.attestation1.data.target.epoch =
         one.forkVersions.versionAt slashing.attestation1.data.target.epoch)
-    -- Except at that tag, it reads the version of `two` at the second target epoch.
-    (version2 : fork ≠ .izar →
+    -- It reads the version of `two` at the second target epoch.
+    (version2 :
       state.forkVersions.versionAt slashing.attestation2.data.target.epoch =
         two.forkVersions.versionAt slashing.attestation2.data.target.epoch)
-    -- Except at that tag, it has the genesis validators root of `one`.
-    (root1 : fork ≠ .izar → state.genesisValidatorsRoot = one.genesisValidatorsRoot)
-    -- Except at that tag, it has the genesis validators root of `two`.
-    (root2 : fork ≠ .izar → state.genesisValidatorsRoot = two.genesisValidatorsRoot) :
+    -- It has the genesis validators root of `one`.
+    (root1 : state.genesisValidatorsRoot = one.genesisValidatorsRoot)
+    -- It has the genesis validators root of `two`.
+    (root2 : state.genesisValidatorsRoot = two.genesisValidatorsRoot) :
     -- The slashing fails at its last check, with the count of the indices in both attestations.
     processAttesterSlashing config checks state slashing =
         .error (.noneSlashed (slashingIndices slashing).length) ↔
@@ -455,7 +449,7 @@ theorem processAttesterSlashing_eq_noneSlashed_iff_of_branches {config : Config}
     {attestation1 : IndexedAttestation preset fork1}
     {attestation2 : IndexedAttestation preset fork2}
     -- The attestations and the slashing state are at forks before Izar.
-    (before1 : fork1 < .izar) (before2 : fork2 < .izar) (after : post < .izar)
+    (before1 : fork1 < .pq) (before2 : fork2 < .pq) (after : post < .pq)
     -- The first attestation fits the bound on the indices at the fork of the slashing state.
     (fits1 : attestation1.attestingIndices.data.size ≤ maxAttesters preset post)
     -- The second attestation fits that bound too.
@@ -558,7 +552,7 @@ theorem processAttesterSlashing_eq_noneSlashed_iff_of_attestationChecks {config 
       min left2.state.finalizedCheckpoint.epoch.toNat state.finalizedCheckpoint.epoch.toNat *
         preset.SLOTS_PER_EPOCH.toNat < x.state.slot.toNat)
     -- The blocks of the two checks and the block are before Izar.
-    (before1 : check1.fork < .izar) (before2 : check2.fork < .izar) (after : fork < .izar)
+    (before1 : check1.fork < .pq) (before2 : check2.fork < .pq) (after : fork < .pq)
     -- The first attestation fits the bound on the indices at the fork of the block.
     (fits1 : check1.indexed.attestingIndices.data.size ≤ maxAttesters preset fork)
     -- The second attestation fits that bound too.
@@ -667,11 +661,11 @@ private theorem Ages.of_validators {fork : Fork} {a b : BeaconState preset fork}
 private theorem ages_operationsInput {config : Config} {checks : SignatureChecks} {fork : Fork}
     {engine : ExecutionEngine preset fork} {state input : BeaconState preset fork}
     {block : BeaconBlock preset fork}
-    (started : OperationsInput config checks engine state block input) (before : fork < .izar) :
+    (started : OperationsInput config checks engine state block input) (before : fork < .pq) :
     Ages state input :=
   started.step_of Ages (fun _ => Ages.of_validators rfl) Ages.trans
     (fun _ paid => ⟨lives_processParentExecutionPayload paid,
-      registryLifecycle_processParentExecutionPayload (Nat.lt_trans before (by decide)) paid,
+      registryLifecycle_processParentExecutionPayload before paid,
       .of_frame (frame_processParentExecutionPayload paid).toFrame⟩)
     (fun headed => Ages.of_validators (by
       obtain ⟨_, _, rfl⟩ := processBlockHeader_eq headed
@@ -706,7 +700,7 @@ private theorem ages_slashings {config : Config} {checks : SignatureChecks} {for
 private theorem ages_slashingTurn {config : Config} {checks : SignatureChecks} {fork : Fork}
     {engine : ExecutionEngine preset fork} {state turn : BeaconState preset fork}
     {block : BeaconBlock preset fork} {j : Nat}
-    (turned : SlashingTurn config checks engine state block j turn) (before : fork < .izar) :
+    (turned : SlashingTurn config checks engine state block j turn) (before : fork < .pq) :
     Ages state turn := by
   obtain ⟨input, proposed, started, proposersOk, attestersOk⟩ := turned
   exact (ages_operationsInput started before).trans (ages_slashings proposersOk attestersOk)
@@ -768,7 +762,7 @@ private theorem slashable_of_laterEpoch {config : Config} {checks : SignatureChe
     {blockFork : Fork} {advanced turn : BeaconState preset blockFork}
     {engine : ExecutionEngine preset blockFork} {block : BeaconBlock preset blockFork} {j : Nat}
     -- A run from `x` reaches a state `advanced`, at any fork before Izar.
-    (slots : Run config checks x ⟨blockFork, advanced⟩) (before : blockFork < .izar)
+    (slots : Run config checks x ⟨blockFork, advanced⟩) (before : blockFork < .pq)
     -- The epoch of `advanced` is not before the epoch of `x`.
     (notBefore : (getCurrentEpoch x.state).toNat ≤ (getCurrentEpoch advanced).toNat)
     -- If unslashed at `x`, the record is not yet withdrawable at the epoch of `advanced`.
@@ -892,11 +886,11 @@ private theorem pqEpochSupplyOpen_of_lt_pq {config : Config} {checks : Signature
     {budget extra : Nat} {x : ForkedBeaconState preset} {count : Nat}
     {blockFork : Fork} {advanced : BeaconState preset blockFork}
     (advancedOk : advanceSlotsAcross config checks count x = .ok ⟨blockFork, advanced⟩)
-    (before : blockFork < .izar) : PqEpochSupplyOpen config checks budget extra x count := by
+    (before : blockFork < .pq) : PqEpochSupplyOpen config checks budget extra x count := by
   intro steps below reached reachedOk _ _ _ pq
   have rest := advanceSlotsAcross_prefix (Nat.le_of_lt below) reachedOk advancedOk
   exact absurd (Nat.le_trans pq (fork_le_of_chainSteps rest))
-    (Nat.not_le_of_lt (Nat.lt_trans before (by decide)))
+    (Nat.not_le_of_lt before)
 
 /-- A successful slashing of one validator leaves that validator slashed, with its key. -/
 private theorem processAttesterSlashing_single_slashed {config : Config}
@@ -904,7 +898,7 @@ private theorem processAttesterSlashing_single_slashed {config : Config}
     {index : ValidatorIndex} {later : Validator}
     {d1 d2 : AttestationData} {s1 s2 : BLSSignature}
     -- The preset allows one attester or more.
-    {attesters : 1 ≤ maxAttesters preset fork} {before : fork < .izar}
+    {attesters : 1 ≤ maxAttesters preset fork} {before : fork < .pq}
     -- The validator `later` is at `index` of `turn`.
     (found : getValidator turn index = .ok later)
     -- The slashing of that validator alone, by two data, succeeds from `turn` to `after`.
@@ -966,7 +960,7 @@ private theorem processAttesterSlashing_single_eq_noneSlashed {config : Config}
     -- That validator is already slashed.
     (already : validator.slashed = true)
     -- The preset allows one attester or more, so a list of one index fits.
-    (attesters : 1 ≤ maxAttesters preset fork) (before : fork < .izar) :
+    (attesters : 1 ≤ maxAttesters preset fork) (before : fork < .pq) :
     -- The slashing fails with the error that it slashed none of its one candidate.
     processAttesterSlashing config checks state
         (singleAttesterSlashing index first second firstSignature secondSignature attesters
@@ -979,15 +973,13 @@ private theorem processAttesterSlashing_single_eq_noneSlashed {config : Config}
     ⟨secondDomain, secondRoot, ?_, secondRooted, ?_⟩
   · simp [singleAttesterSlashing, getDomain, windowFirst, rooted, firstDomained, Except.mapError]
   · -- The BLS signature read back from the attestation signature is the one it was made of.
-    simp only [show ¬ Fork.izar ≤ fork from Nat.not_le_of_lt before,
-      show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt (Nat.lt_trans before (by decide)), ↓reduceDIte]
+    simp only [show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt before, ↓reduceDIte]
     simp only [singleAttesterSlashing, AttestationSignature.bls, AttestationSignature.ofBls]
     convert firstVerified using 2
     exact cast_cast _ _ firstSignature
   · simp [singleAttesterSlashing, getDomain, windowSecond, rooted, secondDomained, Except.mapError]
   · -- The BLS signature read back from the attestation signature is the one it was made of.
-    simp only [show ¬ Fork.izar ≤ fork from Nat.not_le_of_lt before,
-      show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt (Nat.lt_trans before (by decide)), ↓reduceDIte]
+    simp only [show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt before, ↓reduceDIte]
     simp only [singleAttesterSlashing, AttestationSignature.bls, AttestationSignature.ofBls]
     convert secondVerified using 2
     exact cast_cast _ _ secondSignature
@@ -1090,7 +1082,7 @@ theorem processAttesterSlashing_single_slashed_or_accepted_at {config : Config}
         -- An attester slashing of one validator fits at that fork.
         (attesters : 1 ≤ maxAttesters preset blockFork)
         -- That fork is before Izar.
-        (before : blockFork < .izar)
+        (before : blockFork < .pq)
         {engine : ExecutionEngine preset blockFork} {block : BeaconBlock preset blockFork}
         {advanced turn : BeaconState preset blockFork} {j : Nat},
         -- The step covers the limits on a block body at that fork.

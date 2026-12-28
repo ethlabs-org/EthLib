@@ -45,7 +45,7 @@ From Izar its stored maxima must be within Izar's cap, which the step reads (`st
 The upgrade to PQ writes a zero budget. -/
 theorem Step.coreEntryWithin (caps : CapOrder preset) {x y : ForkedBeaconState preset}
     (step : Step config checks x y)
-    (stored : .izar ≤ x.fork → ∀ v ∈ x.state.validators.data,
+    (stored : .pq ≤ x.fork → ∀ v ∈ x.state.validators.data,
       v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (capped : EffectiveBalancesCapped x.state)
     (within : CoreEntryWithin x.state) : CoreEntryWithin y.state := by
@@ -86,14 +86,14 @@ A run that reaches Izar needs Izar's cap to be at least Electra's (`order`).
 The step then reads stored maxima that Izar's cap bounds, and that bound needs `order`. -/
 theorem Run.coreEntryWithin (caps : CapOrder preset) {g x : ForkedBeaconState preset}
     (genesis : Genesis config checks g)
-    (order : .izar ≤ x.fork →
+    (order : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (run : Run config checks g x) :
     CoreEntryWithin x.state := by
   induction run with
   | nil => exact .of_lt (by rw [genesis.phase0]; decide) _
   | @snoc a b pre step held =>
-    have orderA : .izar ≤ a.fork → preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤
+    have orderA : .pq ≤ a.fork → preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤
         preset.MAX_EFFECTIVE_BALANCE_IZAR :=
       fun izar => order (Nat.le_trans izar step.chainStep.fork_le)
     exact step.coreEntryWithin caps (pre.shaped genesis caps orderA).storedBound
@@ -112,7 +112,7 @@ variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureCh
 /-- An update input of a source that a run from genesis reaches has capped effective balances. -/
 theorem UpdateInputWithin.capped (caps : CapOrder preset) {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g)
-    (order : .izar ≤ fork →
+    (order : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     {source update : BeaconState preset fork}
     (pre : Run config checks g ⟨fork, source⟩)
@@ -125,7 +125,7 @@ theorem UpdateInputWithin.capped (caps : CapOrder preset) {g : ForkedBeaconState
   have cappedCached : EffectiveBalancesCapped slotRun.cached := by
     rw [cachedEq]
     exact capped
-  have storedCached : .izar ≤ fork → ∀ v ∈ slotRun.cached.validators.data,
+  have storedCached : .pq ≤ fork → ∀ v ∈ slotRun.cached.validators.data,
       v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR := by
     rw [cachedEq]
     exact ((pre.append run).shaped genesis caps order).storedBound
@@ -136,7 +136,7 @@ theorem UpdateInputWithin.capped (caps : CapOrder preset) {g : ForkedBeaconState
 The stages before the update keep the budget that the slot started with. -/
 theorem UpdateInputWithin.coreEntryWithin (caps : CapOrder preset) {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g)
-    (order : .izar ≤ fork →
+    (order : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     {source update : BeaconState preset fork}
     (pre : Run config checks g ⟨fork, source⟩)
@@ -167,7 +167,7 @@ theorem balanceAt_le_pq (caps : CapOrder preset) (pq : .pq ≤ fork)
 -/
 theorem runCoreOpeningWithin_of_run (caps : CapOrder preset) {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g)
-    (order : .izar ≤ fork →
+    (order : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     {source : BeaconState preset fork}
     (pre : Run config checks g ⟨fork, source⟩) :
@@ -197,7 +197,7 @@ abbrev coreEntryChurnCap (config : Config) (preset : Preset) : ℕ :=
 Before PQ the churn reads every active validator, and no bound of this form holds. -/
 theorem runCoreChurnWithin_of_run (caps : CapOrder preset) (pq : .pq ≤ fork)
     {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
-    (order : .izar ≤ fork →
+    (order : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     {source : BeaconState preset fork} (pre : Run config checks g ⟨fork, source⟩) :
     RunCoreChurnWithin config checks source (coreEntryChurnCap config preset) := by

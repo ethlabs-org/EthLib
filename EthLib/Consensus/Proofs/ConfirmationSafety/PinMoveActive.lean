@@ -180,7 +180,7 @@ theorem floor_le_total (setup : Setup history state) {m : ForkedBeaconState pres
       rw [UInt64.le_iff_toNat_le, activityFixedEpoch_toNat]
       have := (getCurrentEpoch m.state).toNat_lt
       omega
-    rw [activeKept_of_chainSteps_of_pq run.chainSteps (show Fork.izar ≤ Fork.pq by decide)
+    rw [activeKept_of_chainSteps_of_pq run.chainSteps (show Fork.pq ≤ Fork.pq by decide)
       _ fixed i]
     refine isActiveAt_eq_true_iff.mpr ⟨v, found, ?_⟩
     obtain ⟨u, foundU, begun⟩ := isActiveAt_eq_true_iff.mp live

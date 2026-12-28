@@ -1758,18 +1758,18 @@ No other byte names one.
 The Phase 0 beacon chain specification sets `0x01`, §Constants, Withdrawal prefixes.
 
 The Electra beacon chain specification sets `0x02` in the same section. -/
-theorem hasWithdrawalAddress_eq_true_iff (before : fork < .izar) {validator : Validator} :
+theorem hasWithdrawalAddress_eq_true_iff (before : fork < .pq) {validator : Validator} :
     hasWithdrawalAddress fork validator = true ↔
       validator.withdrawalCredentials[0] = 0x01 ∨
         (.pectra ≤ fork ∧ validator.withdrawalCredentials[0] = 0x02) := by
   unfold hasWithdrawalAddress hasExecutionWithdrawalCredential hasEth1WithdrawalCredential
     hasCompoundingWithdrawalCredential isCompoundingWithdrawalCredential
-  have notIzar : ¬ .izar ≤ fork := Nat.not_le_of_lt before
+  have notIzar : ¬ .pq ≤ fork := Nat.not_le_of_lt before
   simp only [notIzar, ↓reduceIte]
   split <;> simp_all [ETH1_ADDRESS_WITHDRAWAL_PREFIX, COMPOUNDING_WITHDRAWAL_PREFIX]
 
 /-- From Izar, a validator has a withdrawal address exactly if its execution address is not zero. -/
-theorem hasWithdrawalAddress_eq_true_iff_of_izar (izar : .izar ≤ fork) {validator : Validator} :
+theorem hasWithdrawalAddress_eq_true_iff_of_izar (izar : .pq ≤ fork) {validator : Validator} :
     hasWithdrawalAddress fork validator = true ↔
       validator.executionAddress ≠ Validator.zeroAddress := by
   simp [hasWithdrawalAddress, hasExecutionAddress, izar]
@@ -1795,7 +1795,7 @@ Its credentials start with `0x01` or `0x02`.
 
 Its effective balance is the largest one for the sweep, and its balance exceeds that one. -/
 theorem isPartiallyWithdrawableValidator_eq_true_iff_of_pectra (pectra : .pectra ≤ fork)
-    (before : fork < .izar) {validator : Validator} {balance : Gwei} :
+    (before : fork < .pq) {validator : Validator} {balance : Gwei} :
     isPartiallyWithdrawableValidator preset fork validator balance = true ↔
       (validator.withdrawalCredentials[0] = 0x01 ∨ validator.withdrawalCredentials[0] = 0x02) ∧
         validator.effectiveBalance = sweepMaxEffectiveBalance preset fork validator ∧
@@ -1808,7 +1808,7 @@ theorem isPartiallyWithdrawableValidator_eq_true_iff_of_pectra (pectra : .pectra
 Its execution address is not zero.
 
 Its effective balance equals its stored maximum, and its balance exceeds that maximum. -/
-theorem isPartiallyWithdrawableValidator_eq_true_iff_of_izar (izar : .izar ≤ fork)
+theorem isPartiallyWithdrawableValidator_eq_true_iff_of_izar (izar : .pq ≤ fork)
     {validator : Validator} {balance : Gwei} :
     isPartiallyWithdrawableValidator preset fork validator balance = true ↔
       validator.executionAddress ≠ Validator.zeroAddress ∧

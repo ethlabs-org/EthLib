@@ -146,14 +146,14 @@ theorem drawAccepts_eq_of_pectra (preset : Preset) (fork : Base.Fork)
     -- The digest `random` of the draw, the number `i` of the draw and the balance `e`.
     (random : Bytes32) (i : Nat) (e : Gwei)
     -- The largest effective balance times `2^16 - 1` fits in 64 bits.
-    (fits : (if .izar ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
+    (fits : (if .pq ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
       else preset.MAX_EFFECTIVE_BALANCE_ELECTRA).toNat * (2 ^ 16 - 1) < 2 ^ 64)
     -- The balance is at most the largest effective balance.
-    (balance : e.toNat ≤ (if .izar ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
+    (balance : e.toNat ≤ (if .pq ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
       else preset.MAX_EFFECTIVE_BALANCE_ELECTRA).toNat) :
     -- The draw succeeds, and accepts when `M * value ≤ e * (2^16 - 1)` for the largest balance `M`.
     drawAccepts preset fork random i e = .ok (decide
-      ((if .izar ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
+      ((if .pq ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
           else preset.MAX_EFFECTIVE_BALANCE_ELECTRA).toNat *
         -- The value is the byte at `2 * (i mod 16)` plus 256 times the next byte.
         ((random[i % 16 * 2]'(by have := Nat.mod_lt i (by decide : 0 < 16); omega)).toNat +
@@ -174,7 +174,7 @@ theorem drawAccepts_eq_of_pectra (preset : Preset) (fork : Base.Fork)
     (random[i % 16 * 2].toNat + 256 * random[i % 16 * 2 + 1].toNat) balance (by omega) fits
   simp only [drawAccepts, electra, ↓reduceIte]
   -- The cap is the one the draw reads at this fork.
-  generalize (if .izar ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
+  generalize (if .pq ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
     else preset.MAX_EFFECTIVE_BALANCE_ELECTRA) = c at leftFits ⊢
   have leftFits' : c.toNat * ((random[i % 16 * 2]'(by omega)).toUInt64 +
       256 * random[i % 16 * 2 + 1].toUInt64).toNat < 2 ^ 64 := by
@@ -186,7 +186,8 @@ theorem drawAccepts_eq_of_pectra (preset : Preset) (fork : Base.Fork)
 
 /-- From Electra and before Izar, the draw compares against `MAX_EFFECTIVE_BALANCE_ELECTRA`. -/
 theorem drawAccepts_eq_of_pectra_of_lt_izar (preset : Preset) (fork : Base.Fork)
-    (electra : .pectra ≤ fork) (early : fork < .izar) (random : Bytes32) (i : Nat) (e : Gwei)
+    -- Use the Electra rules up to the Izar upgrade.
+    (electra : .pectra ≤ fork) (early : fork < .pq) (random : Bytes32) (i : Nat) (e : Gwei)
     (fits : preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat * (2 ^ 16 - 1) < 2 ^ 64)
     (balance : e.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) :
     drawAccepts preset fork random i e = .ok (decide
@@ -195,7 +196,7 @@ theorem drawAccepts_eq_of_pectra_of_lt_izar (preset : Preset) (fork : Base.Fork)
           256 * (random[i % 16 * 2 + 1]'(by
             have := Nat.mod_lt i (by decide : 0 < 16); omega)).toNat) ≤
         e.toNat * (2 ^ 16 - 1))) := by
-  have before : ¬ .izar ≤ fork := Nat.not_le_of_lt early
+  have before : ¬ .pq ≤ fork := Nat.not_le_of_lt early
   have exact := drawAccepts_eq_of_pectra preset fork electra random i e
     (by simpa only [before, ↓reduceIte] using fits)
     (by simpa only [before, ↓reduceIte] using balance)
@@ -203,7 +204,8 @@ theorem drawAccepts_eq_of_pectra_of_lt_izar (preset : Preset) (fork : Base.Fork)
 
 /-- From Izar, the draw compares against `MAX_EFFECTIVE_BALANCE_IZAR`. -/
 theorem drawAccepts_eq_of_izar (preset : Preset) (fork : Base.Fork)
-    (izar : .izar ≤ fork) (random : Bytes32) (i : Nat) (e : Gwei)
+    -- The Izar rules apply at this fork.
+    (izar : .pq ≤ fork) (random : Bytes32) (i : Nat) (e : Gwei)
     (fits : preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat * (2 ^ 16 - 1) < 2 ^ 64)
     (balance : e.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) :
     drawAccepts preset fork random i e = .ok (decide

@@ -71,7 +71,7 @@ private theorem keyLoss_le_debits {gloas : Bool} {g x y : ForkedBeaconState pres
     -- The branch is supported up to `high`, with the Gloas flag `gloas`.
     (supported : Apriori.Internal.SupportedWith gloas shared tail high)
     -- The tail ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     -- The increment is positive and at most the upward band.
@@ -135,7 +135,7 @@ theorem lossCorrection_le_of_activeWith {gloas : Bool} {g x y : ForkedBeaconStat
     -- The branch is supported up to `high`, with the Gloas flag `gloas`.
     (supported : Apriori.Internal.SupportedWith gloas shared tail high)
     -- The tail ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     -- The increment of the preset is positive and at most its upward band.
@@ -161,7 +161,7 @@ theorem lossCorrection_le_of_activeWith {gloas : Bool} {g x y : ForkedBeaconStat
   obtain ⟨genesis, -, -, -, -, -, -, -⟩ := id supported
   have xIndexable := (run_justified_separated shared genesis).1.registryIndexable
   have xEarly : x.fork < .pq := Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps)
-    (Nat.lt_trans early (by decide))
+    early
   let paid : Nat → Nat := fun n =>
     (events.map (Apriori.Internal.floorPartialDebit (UInt64.ofNat n))).sum
   -- Each charge fits the slack and debits of its key.

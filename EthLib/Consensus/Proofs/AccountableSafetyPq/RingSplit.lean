@@ -128,7 +128,7 @@ theorem admission_effective_le {g x y : ForkedBeaconState preset}
     effectiveAt y i ≤ actualBalanceAt y i := by
   have matched := reachable_balancesMatch run genesis
   change x.state.balances.data.size = x.state.validators.data.size at matched
-  have izar : Fork.izar ≤ x.fork := Nat.le_trans (by decide) pq
+  have izar : Fork.pq ≤ x.fork := Nat.le_trans (by decide) pq
   cases step with
   | block engine signed due ok =>
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
@@ -556,7 +556,7 @@ theorem drawable_of_candidate {xs n : BeaconState preset .pq}
   have readX := Array.getElem?_eq_getElem inside
   obtain ⟨later, laterFound, cycle⟩ :=
     (Run.registryLifecycle_of_pq pre
-      (show Fork.izar ≤ Fork.pq by decide)).validators i.toNat _ readX
+      (show Fork.pq ≤ Fork.pq by decide)).validators i.toNat _ readX
   rw [found] at laterFound
   cases laterFound
   have unslashed : xs.validators.data[i.toNat].slashed = false := by

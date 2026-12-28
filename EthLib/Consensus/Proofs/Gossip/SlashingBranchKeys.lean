@@ -109,9 +109,8 @@ private theorem isValidHeaderSignature_of_proposerFails {state : BeaconState pre
     isValidHeaderSignature config checks state pubkey signed.message.proposerIndex signed =
       .ok false := by
   obtain ⟨proposer, root, held, rooted, failed⟩ := fails
-  have izar : Fork.izar ≤ Fork.pq := by decide
   simp [isValidHeaderSignature, isValidForkSignatureAtSlot, isValidForkSignatureAtEpoch, rooted,
-    getValidatorXmssPubkey, held, failed, izar, bind, Except.bind, pure, Except.pure]
+    getValidatorXmssPubkey, held, failed, bind, Except.bind, pure, Except.pure]
 
 /-- A check that rejects or goes on to a rejection ends in a rejection. -/
 private theorem reject_of_rejectUnless {ε : Type} {condition : Bool} {reason : String}
@@ -339,9 +338,8 @@ private theorem not_proposerFails_of_checkHeaderSignature {state : BeaconState p
   have same : signingRoot = root := by
     simpa [signingRootAtEpoch, domained, computed, Except.mapError, bind, Except.bind] using rooted
   subst same
-  have izar : Fork.izar ≤ Fork.pq := by decide
   have passed := ensure_ok_iff.mp checked
-  simp [getValidatorXmssPubkey, held, failed, izar] at passed
+  simp [getValidatorXmssPubkey, held, failed] at passed
 
 /-- A state that a proposer slashing gives shows that it holds the proposer and both signatures. -/
 private theorem valid_of_processProposerSlashing {state after : BeaconState preset .pq}
@@ -494,7 +492,7 @@ theorem isValidHeaderSignature_eq_of_common {common one other : BeaconState pres
   obtain ⟨early', lateOther, held', foundOther, sameOther⟩ := keysOther _ inside
   rw [held, Option.some.injEq] at held'
   subst held'
-  have izar : Fork.izar ≤ Fork.pq := by decide
+  have izar : Fork.pq ≤ Fork.pq := by decide
   simp only [isValidHeaderSignature, isValidForkSignatureAtSlot, isValidForkSignatureAtEpoch,
     signingRootAtEpoch, getDomain, Option.getD_some, versionsOne, versionsOther, rootOne, rootOther,
     izar, ↓reduceDIte, getValidatorXmssPubkey, foundOne, foundOther, sameOne, sameOther]

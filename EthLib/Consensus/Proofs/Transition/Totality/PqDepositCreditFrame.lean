@@ -70,7 +70,7 @@ private theorem Credit.of_fields {u : BeaconState preset fork} {amount : Gwei}
     simp only [record, Prod.mk.injEq] at same
     -- From Izar the bound reads only the preset, and before Izar it reads the credentials.
     have law : capBoundAt preset fork v = capBoundAt preset fork w := by
-      by_cases izar : .izar ≤ fork
+      by_cases izar : .pq ≤ fork
       · simp only [capBoundAt, izar, ↓reduceIte]
       · simp only [capBoundAt, maxEffectiveBalanceAtFork, izar, ↓reduceIte]
         unfold getMaxEffectiveBalance hasCompoundingWithdrawalCredential

@@ -347,7 +347,7 @@ theorem verifyBlockSignature_unblind_of_ok {config : Config} {checks : Signature
     (checked : verifyBlindedBlockSignature config checks state signed = .ok valid) :
     verifyBlockSignature config checks state full = .ok valid := by
   obtain ⟨blinds, signature, index⟩ := SignedBlindedBeaconBlock.unblind_blind made
-  have early : ¬ Fork.izar ≤ fork := Nat.not_le.mpr range.lt_izar
+  have early : ¬ Fork.pq ≤ fork := Nat.not_le.mpr range.lt_izar
   -- The blinded check read the proposer's record, the domain and the signing root.
   simp only [verifyBlindedBlockSignature, proposer, liftAccessor, liftSsz, bind, Except.bind,
     Except.mapError] at checked
@@ -386,8 +386,8 @@ theorem BlindedBeaconBlockBody.sized_of_lt (before : fork < .glamsterdam)
   have gloas : ¬Fork.glamsterdam ≤ fork := not_switch_of_lt before
   have heze : ¬Fork.hegota ≤ fork := fun later => gloas (Nat.le_trans (by decide) later)
   have beforeHeze : fork < .hegota := Nat.lt_of_not_le heze
-  have beforePq : fork < .izar := Nat.lt_trans before (by decide)
-  have noPq : ¬Fork.izar ≤ fork := Nat.not_le_of_lt beforePq
+  have beforePq : fork < .pq := Nat.lt_trans before (by decide)
+  have noPq : ¬Fork.pq ≤ fork := Nat.not_le_of_lt beforePq
   have product : ∀ x y : UInt64, x.toNat * y.toNat < 2 ^ 256 := fun x y =>
     Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_lt_of_lt (UInt64.toNat_lt x) (UInt64.toNat_lt y))
       (by decide)
@@ -463,7 +463,7 @@ theorem verifyBlindedBlockSignature_blind {config : Config} {checks : SignatureC
       verifyBlockSignature config checks state
         { message := block, signature := fun _ => signature
           xmssSignature := fun later => absurd later (Nat.not_le.mpr range.lt_izar) } := by
-  have early : ¬ Fork.izar ≤ fork := Nat.not_le.mpr range.lt_izar
+  have early : ¬ Fork.pq ≤ fork := Nat.not_le.mpr range.lt_izar
   -- The domain and the signing root exist, so both checks fail only on the proposer's record.
   obtain ⟨domain, domainOk⟩ := getDomain_total config state DOMAIN_BEACON_PROPOSER none
   -- The blinded block is sized before Gloas, and has the signing root of the full block.

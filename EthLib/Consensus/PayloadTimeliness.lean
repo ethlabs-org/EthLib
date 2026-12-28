@@ -247,7 +247,7 @@ def processPayloadAttestation (config : Config) (checks : SignatureChecks)
     (attestation : PayloadAttestation preset) :
     Except TransitionError (BeaconState preset fork) := do
   -- From Izar blocks carry no payload attestation, and the step is not specified.
-  if .izar ≤ fork then throw (.accessor (.forkNotYetSpecified fork))
+  if .pq ≤ fork then throw (.accessor (.forkNotYetSpecified fork))
   let data := attestation.data
   -- The vote is on the parent of the block.
   ensure (data.beaconBlockRoot = state.latestBlockHeader.parentRoot)

@@ -56,9 +56,9 @@ structure SignedProposerPreferences (fork : Fork) where
   /-- The preferences. -/
   message : ProposerPreferences
   /-- Before Izar: the BLS signature of the preferences by the proposer. -/
-  signature : Until .izar fork BLSSignature
+  signature : Until .pq fork BLSSignature
   /-- From Izar: the leanXMSS signature of the preferences by the proposer. -/
-  xmssSignature : Since .izar fork XMSSSignature
+  xmssSignature : Since .pq fork XMSSSignature
   deriving DecidableEq
 
 instance {fork : Fork} : SszType (SignedProposerPreferences fork) :=

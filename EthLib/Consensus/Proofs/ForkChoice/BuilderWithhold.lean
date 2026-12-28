@@ -171,7 +171,7 @@ private theorem slotCommitteeAgreement_run (run : Run config checks x y)
     SlotCommitteeAgreement slot x y := by
   rcases uncrossed with beforeIzar | izar
   · have active := activeKept_of_chainSteps_of_beforePq run.chainSteps beforeIzar
-    have lastPq : y.fork < .pq := Nat.lt_trans beforeIzar (by decide)
+    have lastPq : y.fork < .pq := beforeIzar
     have firstPq : x.fork < .pq := Nat.lt_of_le_of_lt (fork_le_of_chainSteps run.chainSteps) lastPq
     have seed := getSeed_eq_of_mixes_apart (state := x.state) (other := y.state)
       run.readCircular_randaoMixes final inRing DOMAIN_BEACON_ATTESTER
@@ -214,7 +214,7 @@ private theorem slotCommitteeAgreement_contains (run : Run config checks x y)
   have startsPq : .pq ≤ u.fork → .pq ≤ x.fork := fun pq => by
     rcases uncrossed with early | izar
     · exact absurd (Nat.le_trans pq (fork_le_of_chainSteps suffix.chainSteps))
-        (Nat.not_le_of_lt (Nat.lt_trans early (by decide)))
+        (Nat.not_le_of_lt early)
     · rwa [fork_eq_of_chainSteps_of_izar pre.chainSteps izar] at pq
   exact slotCommitteeAgreement_run suffix
     (Nat.le_trans final (Nat.add_le_add_right (UInt64.le_iff_toNat_le.mp later) _))
@@ -414,7 +414,7 @@ theorem Execution.slotPaymentWeight_le_of_withheld_endCommittees {x y : ForkedBe
         i.toNat < x.state.validators.data.size := fun same => by
       rcases uncrossed with early | izar
       · exact lt_size_of_seatedAt (Nat.lt_of_le_of_lt (fork_le_of_chainSteps run.chainSteps)
-          (Nat.lt_trans early (by decide))) agreement.1 seat
+          early) agreement.1 seat
       · -- From Izar the registry keeps its size within the epoch.
         rw [← pre.validators_size_of_same_epoch izar same]
         exact (Array.getElem?_eq_some_iff.mp found).1

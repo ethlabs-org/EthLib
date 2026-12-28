@@ -220,7 +220,7 @@ private theorem processAttestation_raise {budget scoreBound weight scale : Nat}
     -- The state is within the budget and the bound on inactivity scores.
     (holds : WithinBudget budget scoreBound state)
     -- From Izar each stored maximum is at most the largest one that a request can set.
-    (storedBound : .izar ≤ fork → ∀ v ∈ state.validators.data,
+    (storedBound : .pq ≤ fork → ∀ v ∈ state.validators.data,
       v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- The attesting sets name validators, and the set of the current epoch is held.
     (inRange : AttestingSetsInRange state) (held : AttestingSetHeld state (getCurrentEpoch state))
@@ -339,7 +339,7 @@ private theorem processAttestation_budgetStep {budget scoreBound spent weight sc
     -- It is within the budget plus `spent`.
     (holds : WithinBudget (budget + spent) scoreBound first)
     -- From Izar each stored maximum is at most the largest one that a request can set.
-    (storedBound : .izar ≤ fork → ∀ v ∈ state.validators.data,
+    (storedBound : .pq ≤ fork → ∀ v ∈ state.validators.data,
       v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- The attesting sets name validators, and the set of the current epoch is held.
     (inRange : AttestingSetsInRange first) (held : AttestingSetHeld first (getCurrentEpoch first))
@@ -408,7 +408,7 @@ private theorem foldlM_processAttestation_of_accepted_from {budget scoreBound sc
     -- The increment times the base reward factor fits in 64 bits.
     (scaled : preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
     -- From Izar each stored maximum is at most the largest one that a request can set.
-    (storedBound : .izar ≤ fork → ∀ v ∈ state.validators.data,
+    (storedBound : .pq ≤ fork → ∀ v ∈ state.validators.data,
       v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- The attesting sets name validators, and the set of the current epoch is held.
     (inRange : AttestingSetsInRange state) (held : AttestingSetHeld state (getCurrentEpoch state))
@@ -526,7 +526,7 @@ theorem foldlM_processAttestation_honestAttestation {budget scoreBound : Nat}
     -- The state is within the budget and the bound on inactivity scores.
     (holds : WithinBudget budget scoreBound state)
     -- From Izar each stored maximum is at most the largest one that a request can set.
-    (storedBound : .izar ≤ fork → ∀ v ∈ state.validators.data,
+    (storedBound : .pq ≤ fork → ∀ v ∈ state.validators.data,
       v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- Its lists of flags have one entry for each validator.
     (participation : ParticipationMatches state)
@@ -572,7 +572,7 @@ theorem foldlM_processAttestation_honestAttestation {budget scoreBound : Nat}
       -- The registry holds a validator `validator` at that index.
       getValidator state index = .ok validator ∧
         -- Before Izar, the public key of `validator` is that of the secret key of that index.
-        (fork < .izar → validator.pubkey = Signatures.skToPk (key index)))
+        (fork < .pq → validator.pubkey = Signatures.skToPk (key index)))
     -- The secret keys of the honest members of the committee of each vote do not sum to zero.
     (sum : ∀ vote ∈ votes, ∀ committee,
       getBeaconCommittee state vote.1.slot vote.2 = .ok committee →
@@ -596,12 +596,12 @@ theorem foldlM_processAttestation_honestAttestation {budget scoreBound : Nat}
           ∀ index ∈ committee, index ∈ honest → TargetFlagAt (recentParticipation after altair
             (vote.1.target.epoch == getCurrentEpoch state)) index.toNat := by
   -- From Izar no message is aggregated, so there is no vote and no attestation.
-  by_cases pq : .izar ≤ fork
+  by_cases pq : .pq ≤ fork
   · cases built with
     | nil => exact ⟨state, rfl, fun vote member => absurd member List.not_mem_nil⟩
     | cons head _ => simp [honestAttestation, pq, throw, throwThe, MonadExceptOf.throw] at head
-  have before : fork < .izar := Nat.lt_of_not_le pq
-  have beforePq : fork < .pq := Nat.lt_trans before (by decide)
+  have before : fork < .pq := Nat.lt_of_not_le pq
+  have beforePq : fork < .pq := before
   -- An epoch has two slots at least, and twice its slots fit in the buffer of roots.
   have twoSlots := roots.twoSlots
   have reach := roots.reach
@@ -703,7 +703,7 @@ theorem foldlM_processAttestation_honestSlotAggregate {budget scoreBound : Nat}
     -- The state is within the budget and the bound on inactivity scores.
     (holds : WithinBudget budget scoreBound state)
     -- From Izar each stored maximum is at most the largest one that a request can set.
-    (storedBound : .izar ≤ fork → ∀ v ∈ state.validators.data,
+    (storedBound : .pq ≤ fork → ∀ v ∈ state.validators.data,
       v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- Its lists of flags have one entry for each validator.
     (participation : ParticipationMatches state)
@@ -748,7 +748,7 @@ theorem foldlM_processAttestation_honestSlotAggregate {budget scoreBound : Nat}
       -- The registry holds a validator `validator` at that index.
       getValidator state index = .ok validator ∧
         -- Before Izar, the public key of `validator` is that of the secret key of that index.
-        (fork < .izar → validator.pubkey = Signatures.skToPk (key index)))
+        (fork < .pq → validator.pubkey = Signatures.skToPk (key index)))
     -- The secret keys of the honest members of the committees of each slot do not sum to zero.
     (sum : ∀ data ∈ datas, ∀ committees, (List.range
         (getCommitteeCountPerSlot state data.target.epoch).toNat).mapM
@@ -779,12 +779,12 @@ theorem foldlM_processAttestation_honestSlotAggregate {budget scoreBound : Nat}
                 index.toNat := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) electra
   -- From Izar no honest aggregate is built, so there is no data and no attestation.
-  by_cases pq : .izar ≤ fork
+  by_cases pq : .pq ≤ fork
   · cases built with
     | nil => exact ⟨state, rfl, fun data member => absurd member List.not_mem_nil⟩
     | cons head _ => simp [honestSlotAggregate, pq, throw, throwThe, MonadExceptOf.throw] at head
-  have before : fork < .izar := Nat.lt_of_not_le pq
-  have beforePq : fork < .pq := Nat.lt_trans before (by decide)
+  have before : fork < .pq := Nat.lt_of_not_le pq
+  have beforePq : fork < .pq := before
   -- An epoch has two slots at least, and twice its slots fit in the buffer of roots.
   have twoSlots := roots.twoSlots
   have reach := roots.reach
@@ -852,7 +852,7 @@ theorem foldlM_processAttestation_withinBudget {budget scoreBound : Nat}
     -- The increment times the base reward factor fits in 64 bits.
     (scaled : preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
     -- From Izar each stored maximum is at most the largest one that a request can set.
-    (storedBound : .izar ≤ fork → ∀ v ∈ state.validators.data,
+    (storedBound : .pq ≤ fork → ∀ v ∈ state.validators.data,
       v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) :
     -- For every list of attestations, and a first state after `spent` reward shares.
     ∀ {attestations : List (Attestation preset fork)} {after : BeaconState preset fork}

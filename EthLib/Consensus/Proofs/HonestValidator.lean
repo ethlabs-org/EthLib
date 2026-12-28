@@ -103,7 +103,8 @@ From Izar the block carries a leanXMSS signature instead, which this BLS constru
 -/
 theorem verifyBlockSignature_of_getBlockSignature {config : Config}
     {state : BeaconState preset fork} {signed : SignedBeaconBlock preset fork}
-    {key : Signatures.SecretKey} {proposer : Validator} (before : fork < .izar)
+    -- The fork precedes the switch to Izar.
+    {key : Signatures.SecretKey} {proposer : Validator} (before : fork < .pq)
     -- The proposer of the block is a validator of the registry.
     (registered : getValidator state signed.message.proposerIndex = .ok proposer)
     -- The proposer has the public key of the secret key.
@@ -115,7 +116,7 @@ theorem verifyBlockSignature_of_getBlockSignature {config : Config}
       getBlockSignature config state signed.message key = .ok (signed.signature before)) :
     -- The check of the signature passes.
     verifyBlockSignature config .bls state signed = .ok true := by
-  have notPq : ¬ .izar ≤ fork := Nat.not_le_of_lt before
+  have notPq : ¬ .pq ≤ fork := Nat.not_le_of_lt before
   unfold getBlockSignature at signedBy
   simp only [notPq, ↓reduceIte] at signedBy
   rw [current] at signedBy
@@ -130,7 +131,7 @@ theorem verifyBlockSignature_of_getBlockSignature {config : Config}
 
 It is an assumption about the signer, not a proof: PQ-FORK.md argues it against the spec. -/
 def HonestXmssBlockSignature (config : Config) (state : BeaconState preset fork)
-    (pq : .izar ≤ fork) (block : BeaconBlock preset fork) (signature : XMSSSignature) : Prop :=
+    (pq : .pq ≤ fork) (block : BeaconBlock preset fork) (signature : XMSSSignature) : Prop :=
   -- The proposer domain of the current epoch, and the signing root of the block under it.
   ∃ domain root, getDomain config state DOMAIN_BEACON_PROPOSER = .ok domain ∧
     computeSigningRoot block domain = .ok root ∧
@@ -142,7 +143,7 @@ def HonestXmssBlockSignature (config : Config) (state : BeaconState preset fork)
 
 The check reads the proposer first, so its index must name a validator (`registered`). -/
 theorem verifyBlockSignature_of_honestXmss {config : Config} {state : BeaconState preset fork}
-    {signed : SignedBeaconBlock preset fork} (pq : .izar ≤ fork)
+    {signed : SignedBeaconBlock preset fork} (pq : .pq ≤ fork)
     (registered : ∃ proposer, getValidator state signed.message.proposerIndex = .ok proposer)
     (honest : HonestXmssBlockSignature config state pq signed.message (signed.xmssSignature pq)) :
     verifyBlockSignature config .bls state signed = .ok true := by
@@ -164,7 +165,7 @@ theorem processRandao_ne_invalidRandaoReveal {config : Config}
     {state : BeaconState preset fork} {block : BeaconBlock preset fork}
     {key : Signatures.SecretKey} {proposerIndex : ValidatorIndex} {proposer : Validator}
     -- The fork is before Izar, where the reveal is a BLS signature.
-    (before : fork < .izar)
+    (before : fork < .pq)
     -- The proposer of the state is at index `proposerIndex`.
     (proposes : getBeaconProposerIndex state = .ok proposerIndex)
     -- The registry holds a validator at that index.
@@ -856,7 +857,7 @@ theorem isProposer_eq_error_iff {state : BeaconState preset fork}
 /-- The seat check succeeds exactly when the period is the current one or the next. -/
 theorem isAssignedToSyncCommittee_ok_iff {state : BeaconState preset fork}
     -- The fork is Altair or later.
-    {altair : .altair ≤ fork ∧ fork < .izar} {epoch : Epoch} {validatorIndex : ValidatorIndex}
+    {altair : .altair ≤ fork ∧ fork < .pq} {epoch : Epoch} {validatorIndex : ValidatorIndex}
     {b : Bool} :
     -- The seat check answers `b` exactly when these hold.
     isAssignedToSyncCommittee state altair epoch validatorIndex = .ok b ↔
@@ -921,7 +922,7 @@ theorem isAssignedToSyncCommittee_ok_iff {state : BeaconState preset fork}
 /-- A period other than the current one and the next is out of range. -/
 theorem isAssignedToSyncCommittee_eq_error_of_ne {state : BeaconState preset fork}
     -- The fork is Altair or later.
-    {altair : .altair ≤ fork ∧ fork < .izar} {epoch : Epoch} {validatorIndex : ValidatorIndex}
+    {altair : .altair ≤ fork ∧ fork < .pq} {epoch : Epoch} {validatorIndex : ValidatorIndex}
     -- The next period does not overflow.
     (fits : (computeSyncCommitteePeriod preset (getCurrentEpoch state)).toNat + 1 < 2 ^ 64)
     -- The period of the epoch is not the current one.
@@ -1496,7 +1497,8 @@ theorem isValidIndexedPayloadAttestation_getPayloadAttestationMessageSignature
 theorem validatePtcMessage_getPayloadAttestationMessageSignature
     {config : Config} {store : Store preset fork} {state : BeaconState preset fork}
     {message : PayloadAttestationMessage fork} {key : Signatures.SecretKey}
-    {signature : BLSSignature} (before : fork < .izar)
+    -- The fork precedes the switch to Izar.
+    {signature : BLSSignature} (before : fork < .pq)
     -- The signature is the one the validator makes for the message with the secret key.
     (signed : getPayloadAttestationMessageSignature config state message key = .ok signature)
     -- The registry holds the validator of the message.
@@ -1513,7 +1515,7 @@ theorem validatePtcMessage_getPayloadAttestationMessageSignature
   have valid :=
     isValidIndexedPayloadAttestation_getPayloadAttestationMessageSignature signed found keyed
       bound
-  have notPq : ¬Fork.izar ≤ fork := Nat.not_le_of_lt before
+  have notPq : ¬Fork.pq ≤ fork := Nat.not_le_of_lt before
   unfold Store.validatePtcMessage
   simp only [current, bind, Except.bind, ne_eq, not_true_eq_false, ite_false, notPq, bound,
     ↓reduceDIte, valid, Except.mapError, pure, Except.pure]
@@ -1525,7 +1527,7 @@ theorem onPayloadAttestationMessage_getPayloadAttestationMessageSignature
     {config : Config} {store : Store preset fork} {gloas : .glamsterdam ≤ fork}
     {state : BeaconState preset fork} {message : PayloadAttestationMessage fork}
     -- The fork is before Izar.
-    {key : Signatures.SecretKey} {signature : BLSSignature} (before : fork < .izar)
+    {key : Signatures.SecretKey} {signature : BLSSignature} (before : fork < .pq)
     -- The message names a known block, whose state is `state`.
     (known : store.blockStates[message.data.beaconBlockRoot]? = some state)
     -- The message is for the slot of that block.
@@ -1555,7 +1557,7 @@ theorem onPayloadAttestationMessage_getPayloadAttestationMessageSignature
   -- Before Izar the committee has `PTC_SIZE` seats.
   have bound : 0 < preset.PTC_SIZE.toNat := by
     have positive := first.pos
-    have notIzar : ¬Fork.izar ≤ fork := Nat.not_le_of_lt before
+    have notIzar : ¬Fork.pq ≤ fork := Nat.not_le_of_lt before
     rwa [ptcSize, ite_eq_right notIzar] at positive
   have valid := validatePtcMessage_getPayloadAttestationMessageSignature (store := store)
     before signed found keyed bound current
@@ -1579,7 +1581,8 @@ theorem proposerPreferencesSigningRoot_of_genesisValidatorsRoot {config : Config
 /-- From Gloas to Heze: preferences signed by their validator pass the check of their signature. -/
 theorem isValidProposerPreferencesSignature_of_sign {config : Config}
     {state signer : BeaconState preset fork} {signed : SignedProposerPreferences fork}
-    {key : Signatures.SecretKey} {validator : Validator} (before : fork < .izar)
+    -- The fork precedes the switch to Izar.
+    {key : Signatures.SecretKey} {validator : Validator} (before : fork < .pq)
     -- In the state of the check, the registry holds the validator of the preferences.
     (registered : getValidator state signed.message.validatorIndex = .ok validator)
     -- That validator has the public key of the secret key.
@@ -1599,7 +1602,7 @@ theorem isValidProposerPreferencesSignature_of_sign {config : Config}
   obtain ⟨signature, signs', verifies⟩ := Signatures.verify_sign key (bytesOfVector root)
   rw [signs', Except.ok.injEq] at signs
   subst signs
-  have notPq : ¬Fork.izar ≤ fork := Nat.not_le_of_lt before
+  have notPq : ¬Fork.pq ≤ fork := Nat.not_le_of_lt before
   unfold isValidProposerPreferencesSignature
   simp only [notPq, ↓reduceDIte, registered, rooted, Except.mapError, bind, Except.bind, pure,
     Except.pure, owned, SignatureChecks.bls]
@@ -1610,7 +1613,8 @@ theorem getSignedProposerPreferences_ok {config : Config}
     {store : Store preset fork} {signer state : BeaconState preset fork} {headRoot : Root}
     {proposalSlot : Slot} {validatorIndex : ValidatorIndex} {feeRecipient : ExecutionAddress}
     {targetGasLimit : UInt64} {key : Signatures.SecretKey}
-    {signed : SignedProposerPreferences fork} (before : fork < .izar)
+    -- The fork precedes the switch to Izar.
+    {signed : SignedProposerPreferences fork} (before : fork < .pq)
     -- The validator makes and signs the preferences from the state of the signer.
     (made : getSignedProposerPreferences config store signer headRoot proposalSlot validatorIndex
       feeRecipient targetGasLimit key = .ok signed)
@@ -1630,7 +1634,7 @@ theorem getSignedProposerPreferences_ok {config : Config}
       signed.message.targetGasLimit = targetGasLimit ∧
       -- The preferences pass the check of their signature.
       isValidProposerPreferencesSignature config .bls state signed = .ok true := by
-  have notPq : ¬Fork.izar ≤ fork := Nat.not_le_of_lt before
+  have notPq : ¬Fork.pq ≤ fork := Nat.not_le_of_lt before
   unfold getSignedProposerPreferences at made
   simp only [notPq, ↓reduceDIte] at made
   obtain ⟨dependentRoot, rooted, made⟩ := bind_ok_iff.mp made

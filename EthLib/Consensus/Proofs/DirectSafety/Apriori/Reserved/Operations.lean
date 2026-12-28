@@ -2976,7 +2976,7 @@ It holds before Izar:
 from Izar one stage alone does not keep the exit delays.
 
 From Izar only the pins of a run bound them (`EpochStage.Edge.exit_withdrawable_delay`). -/
-theorem deposit_prefix_facts {fork : Fork} {s t : BeaconState preset fork} (early : fork < .izar)
+theorem deposit_prefix_facts {fork : Fork} {s t : BeaconState preset fork} (early : fork < .pq)
     -- The epoch stages from justification to the eth1 reset go from `s` to `t`.
     (trace : EpochTrace (EpochStage.action config checks)
       [.justification, .inactivity, .rewards, .registry, .slashings, .eth1Reset] s t)
@@ -2988,7 +2988,7 @@ theorem deposit_prefix_facts {fork : Fork} {s t : BeaconState preset fork} (earl
     (delay : ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
       v.exitEpoch ≠ FAR_FUTURE_EPOCH →
         v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
-          v.withdrawableEpoch.toNat ∨ (.izar ≤ fork ∧ PqUnqueuedExit config v)) :
+          v.withdrawableEpoch.toNat ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v)) :
     -- The slot stays.
     t.slot = s.slot ∧
       -- The pending consolidations stay ordered at the current epoch.
@@ -2999,7 +2999,7 @@ theorem deposit_prefix_facts {fork : Fork} {s t : BeaconState preset fork} (earl
         ∀ (i : Nat) (v : Validator), t.validators.data[i]? = some v →
           v.exitEpoch ≠ FAR_FUTURE_EPOCH →
             v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
-              v.withdrawableEpoch.toNat ∨ (.izar ≤ fork ∧ PqUnqueuedExit config v) := by
+              v.withdrawableEpoch.toNat ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v) := by
   let stageSchedule : List EpochStage :=
     [.justification, .inactivity, .rewards, .registry, .slashings, .eth1Reset]
   let Q (rest : List EpochStage) (u : BeaconState preset fork) :=
@@ -3008,7 +3008,7 @@ theorem deposit_prefix_facts {fork : Fork} {s t : BeaconState preset fork} (earl
         ∀ (i : Nat) (v : Validator), u.validators.data[i]? = some v →
           v.exitEpoch ≠ FAR_FUTURE_EPOCH →
             v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
-              v.withdrawableEpoch.toNat ∨ (.izar ≤ fork ∧ PqUnqueuedExit config v)
+              v.withdrawableEpoch.toNat ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v)
   have start : Q stageSchedule s := ⟨fun _ member => member, rfl, ordered, exits, delay⟩
   have finish := trace.induction_on Q start (fun k rest a b ok prior => by
     have edge := EpochStage.action_cases.mp ok
@@ -4114,7 +4114,7 @@ theorem switchToCompoundingValidator_lookup {fork : Fork}
         rw [sameCredentials, below, was, minimum]
         exact Nat.le_min.mpr
           ⟨(Nat.min_le_left _ _).trans (Nat.min_le_left _ _), Nat.min_le_right _ _⟩
-      by_cases izar : .izar ≤ fork
+      by_cases izar : .pq ≤ fork
       · -- From Izar the cap is the stored maximum, which the switch does not write.
         show min _ _ ≤ min _ (maxEffectiveBalanceAtFork preset fork run.validator).toNat
         simp only [maxEffectiveBalanceAtFork, izar, ↓reduceIte, below, was]
@@ -4165,7 +4165,7 @@ private theorem processRegistryUpdates_lookup {fork : Fork} {u v : BeaconState p
     (ok : processRegistryUpdates config u = .ok v) :
     ∀ (i : Nat) (w : Validator), v.validators.data[i]? = some w → ∃ w₀,
       u.validators.data[i]? = some w₀ ∧ ValidatorSame w₀ w ∧ ValidatorLifecycle w₀ w ∧
-        (.izar ≤ fork → w.maxEffectiveBalance = w₀.maxEffectiveBalance) := by
+        (.pq ≤ fork → w.maxEffectiveBalance = w₀.maxEffectiveBalance) := by
   have sizes := (sameSizes_processRegistryUpdates ok).1
   -- The registry updates keep each lifecycle at every fork.
   have lifecycle : RegistryLifecycle u v := by
@@ -4200,7 +4200,7 @@ Then it keeps each entry of the registry. -/
 private theorem registryKept_of_lookup {fork : Fork} {u v : BeaconState preset fork}
     (lookup : ∀ (i : Nat) (w : Validator), v.validators.data[i]? = some w → ∃ w₀,
       u.validators.data[i]? = some w₀ ∧ ValidatorSame w₀ w ∧ ValidatorLifecycle w₀ w ∧
-        (.izar ≤ fork → w.maxEffectiveBalance = w₀.maxEffectiveBalance)) :
+        (.pq ≤ fork → w.maxEffectiveBalance = w₀.maxEffectiveBalance)) :
     RegistryEntriesKept u v := by
   intro i w found
   obtain ⟨w₀, foundU, ⟨key, effective, credentials, slashed⟩, life, stored⟩ := lookup i w found

@@ -101,7 +101,7 @@ def action (config : Config) (checks : SignatureChecks) (stage : EpochStage)
     if altair : .altair ≤ fork then pure (processParticipationFlagUpdates state altair)
     else processParticipationRecordUpdates state (Nat.lt_of_not_le altair)
   | .syncCommittees =>
-    if h : .altair ≤ fork ∧ fork < .izar then processSyncCommitteeUpdates state h else pure state
+    if h : .altair ≤ fork ∧ fork < .pq then processSyncCommitteeUpdates state h else pure state
   | .proposerLookahead =>
     if fulu : .fusaka ≤ fork then liftAccessor (processProposerLookahead state fulu)
     else pure state
@@ -140,7 +140,7 @@ def Edge (config : Config) (checks : SignatureChecks) (stage : EpochStage)
     if h : .altair ≤ fork then processParticipationFlagUpdates s h = t
     else processParticipationRecordUpdates s (Nat.lt_of_not_le h) = .ok t
   | .syncCommittees =>
-    if h : .altair ≤ fork ∧ fork < .izar then processSyncCommitteeUpdates s h = .ok t else s = t
+    if h : .altair ≤ fork ∧ fork < .pq then processSyncCommitteeUpdates s h = .ok t else s = t
   | .proposerLookahead =>
     if h : .fusaka ≤ fork then processProposerLookahead s h = .ok t else s = t
   | .attestingSetUpdate =>
@@ -309,7 +309,7 @@ theorem processEpochAltair_eq_run (config : Config) (checks : SignatureChecks)
   by_cases electra : Fork.pectra ≤ fork <;>
     by_cases capella : Fork.shapella ≤ fork <;>
     by_cases pq : Fork.pq ≤ fork <;>
-    by_cases before : fork < .izar <;>
+    by_cases before : fork < .pq <;>
     simp [processEpochAltair, processPendingBalances, run, epochStages, prefixStages,
       middleStages, tailStages, List.foldlM_cons, action, altair, electra, capella, pq, before,
       bind_assoc]
@@ -714,7 +714,7 @@ theorem processEpochAltair_eq_epochBeforePayments_bind (config : Config) (checks
         else processHistoricalRootsUpdate state (Nat.lt_of_not_le capella)
       -- The participation flags rotate, and before Izar the sync committees update.
       let state := processParticipationFlagUpdates state altair
-      let state ← if before : fork < .izar then processSyncCommitteeUpdates state ⟨altair, before⟩
+      let state ← if before : fork < .pq then processSyncCommitteeUpdates state ⟨altair, before⟩
         else pure state
       -- From Fulu, the proposer lookahead updates.
       let state ← (if fulu : .fusaka ≤ fork then liftAccessor (processProposerLookahead state fulu)

@@ -223,7 +223,7 @@ private theorem verify_of_signed {key : Signatures.SecretKey}
 /-- Before Izar, a bid signed with the key of its builder passes the check of its signature. -/
 theorem verifyExecutionPayloadBidSignature_of_sign {config : Config}
     -- The fork is from Gloas to Heze.
-    (gloas : .glamsterdam ≤ fork) (before : fork < .izar)
+    (gloas : .glamsterdam ≤ fork) (before : fork < .pq)
     -- The builder signs from a state of any fork on the chain, such as the last before Gloas.
     {signerFork : Base.Fork}
     {signer : BeaconState preset signerFork}
@@ -244,7 +244,7 @@ theorem verifyExecutionPayloadBidSignature_of_sign {config : Config}
     -- The check of the signature passes.
     verifyExecutionPayloadBidSignature config .bls state gloas signed = .ok true := by
   unfold getExecutionPayloadBidSignature at signedBy
-  simp only [show ¬ Fork.izar ≤ fork from Nat.not_le_of_lt before, ↓reduceIte] at signedBy
+  simp only [show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt before, ↓reduceIte] at signedBy
   obtain ⟨root, rooted, verifies⟩ := verify_of_signed signedBy
   -- The bid is signed under the scheduled version, and checked under the version of the state.
   have checked := builderSigningRoot_bid chain scheduled (liftSsz_ok.mp rooted)
@@ -280,7 +280,7 @@ theorem envelopeSignerKey_builder (gloas : .glamsterdam ≤ fork) {index : Build
 From Izar the envelope carries a leanXMSS signature, which a BLS key does not make. -/
 theorem verifyExecutionPayloadEnvelopeSignature_of_sign {config : Config}
     -- The fork is from Gloas to Heze.
-    (gloas : .glamsterdam ≤ fork) (before : fork < .izar)
+    (gloas : .glamsterdam ≤ fork) (before : fork < .pq)
     {signed : SignedExecutionPayloadEnvelope preset fork} {key : Signatures.SecretKey}
     -- The signer, the builder or the latest proposer for a self-build, has the public key of `key`.
     (owned : envelopeSignerKey state gloas signed.message.builderIndex =
@@ -292,10 +292,10 @@ theorem verifyExecutionPayloadEnvelopeSignature_of_sign {config : Config}
     verifyExecutionPayloadEnvelopeSignature config .bls state gloas signed = .ok true := by
   -- An envelope is signed and checked under the domain of the current epoch.
   unfold getExecutionPayloadEnvelopeSignature at signedBy
-  simp only [show ¬ Fork.izar ≤ fork from Nat.not_le_of_lt before, ↓reduceIte] at signedBy
+  simp only [show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt before, ↓reduceIte] at signedBy
   obtain ⟨root, rooted, verifies⟩ := verify_of_signed signedBy
   unfold verifyExecutionPayloadEnvelopeSignature
-  have notPq : ¬ Fork.izar ≤ fork := Nat.not_le_of_lt before
+  have notPq : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt before
   simp only [notPq, ↓reduceDIte, owned,
     show builderSigningRoot config state signed.message = .ok root from rooted]
   exact congrArg Except.ok verifies

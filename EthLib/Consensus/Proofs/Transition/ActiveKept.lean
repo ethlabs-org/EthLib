@@ -693,14 +693,14 @@ theorem stepKeeps_processBlockExecution {body : BeaconBlockBody preset fork}
     StepKeeps state after :=
   (blockKeeps_processBlockExecution computed).1
 
-private theorem blockKeeps_processSyncAggregate {during : .altair ≤ fork ∧ fork < .izar}
+private theorem blockKeeps_processSyncAggregate {during : .altair ≤ fork ∧ fork < .pq}
     {aggregate : SyncAggregate preset}
     (computed : processSyncAggregate config checks state during aggregate = .ok after) :
     BlockKeeps state after := by
   obtain ⟨_, rfl⟩ := processSyncAggregate_eq computed
   exact BlockKeeps.of_validators
 
-theorem stepKeeps_processSyncAggregate {during : .altair ≤ fork ∧ fork < .izar}
+theorem stepKeeps_processSyncAggregate {during : .altair ≤ fork ∧ fork < .pq}
     {aggregate : SyncAggregate preset}
     (computed : processSyncAggregate config checks state during aggregate = .ok after) :
     StepKeeps state after :=
@@ -1622,7 +1622,7 @@ The upgrade to Izar assigns the epochs of each validator as `upgradeNext_validat
 -/
 theorem activeKept_upgradeNext {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
-    (computed : upgradeNext config checks pre = .ok post) (beforePq : post.val.fork < .izar) :
+    (computed : upgradeNext config checks pre = .ok post) (beforePq : post.val.fork < .pq) :
     ActiveKept (activityFixedEpoch pre.state) pre.state post.val.state := by
   obtain ⟨fork, state⟩ := pre
   cases fork
@@ -1844,7 +1844,7 @@ At PQ the upgrade assigns new epochs. -/
 private theorem chainStep_kept {forked after : ForkedBeaconState preset}
     (step : ChainStep config checks forked after) :
     forked.state.validators.data.size ≤ after.state.validators.data.size ∧
-      (after.fork < .izar →
+      (after.fork < .pq →
         ActiveKept (activityFixedEpoch forked.state) forked.state after.state) ∧
       getCurrentEpoch forked.state ≤ getCurrentEpoch after.state := by
   cases step with
@@ -1854,7 +1854,7 @@ private theorem chainStep_kept {forked after : ForkedBeaconState preset}
     obtain ⟨grows, active, slot⟩ := processUpgrades_induction
       (property := fun upgraded =>
         advanced.validators.data.size ≤ upgraded.state.validators.data.size ∧
-          (upgraded.fork < .izar →
+          (upgraded.fork < .pq →
             ActiveKept (activityFixedEpoch advanced) advanced upgraded.state) ∧
           upgraded.state.slot = advanced.slot)
       (fun {pre post} ⟨grows, active, slot⟩ stepOk => by
@@ -1890,7 +1890,7 @@ It keeps activity when it ends before Izar. -/
 private theorem chainSteps_kept {first last : ForkedBeaconState preset}
     (steps : Relation.ReflTransGen (ChainStep config checks) first last) :
     first.state.validators.data.size ≤ last.state.validators.data.size ∧
-      (last.fork < .izar → ActiveKept (activityFixedEpoch first.state) first.state last.state) := by
+      (last.fork < .pq → ActiveKept (activityFixedEpoch first.state) first.state last.state) := by
   induction steps using Relation.ReflTransGen.head_induction_on with
   | refl => exact ⟨Nat.le_refl _, fun _ => ActiveKept.refl _ _⟩
   | head step rest more =>
@@ -1910,7 +1910,7 @@ One step of a chain that ends before Izar keeps activity in that epoch.
 
 At PQ the upgrade assigns new epochs, as `upgradeNext_validators_of_pq` states. -/
 theorem ChainStep.activeKept_of_beforePq {forked after : ForkedBeaconState preset}
-    (step : ChainStep config checks forked after) (beforePq : after.fork < .izar) :
+    (step : ChainStep config checks forked after) (beforePq : after.fork < .pq) :
     ActiveKept (activityFixedEpoch forked.state) forked.state after.state :=
   (chainStep_kept step).2.1 beforePq
 
@@ -1919,7 +1919,7 @@ theorem ChainStep.activeKept_of_beforePq {forked after : ForkedBeaconState prese
 That is the current epoch of its start plus `MAX_SEED_LOOKAHEAD`. -/
 theorem activeKept_of_chainSteps_of_beforePq {first last : ForkedBeaconState preset}
     (steps : Relation.ReflTransGen (ChainStep config checks) first last)
-    (beforePq : last.fork < .izar) :
+    (beforePq : last.fork < .pq) :
     ActiveKept (activityFixedEpoch first.state) first.state last.state :=
   (chainSteps_kept steps).2 beforePq
 
@@ -1937,13 +1937,13 @@ theorem processUpgrades_eq_of_pq {forked after : ForkedBeaconState preset}
 
 The only upgrade due, to PQ, carries the registry; a slot keeps activity, and so does a block. -/
 theorem ChainStep.activeKept_of_pq {forked after : ForkedBeaconState preset}
-    (step : ChainStep config checks forked after) (pq : .izar ≤ forked.fork) :
+    (step : ChainStep config checks forked after) (pq : .pq ≤ forked.fork) :
     ActiveKept (activityFixedEpoch forked.state) forked.state after.state := by
   cases step with
   | slot computed =>
     obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed
     have kept := processUpgrades_induction (forked := ⟨forked.fork, advanced⟩)
-      (property := fun upgraded => .izar ≤ upgraded.fork ∧
+      (property := fun upgraded => .pq ≤ upgraded.fork ∧
         upgraded.state.validators.data = advanced.validators.data)
       (fun {pre post} ⟨late, same⟩ stepOk =>
         ⟨Nat.le_trans late (Nat.le_of_lt post.2),
@@ -1958,7 +1958,7 @@ theorem ChainStep.activeKept_of_pq {forked after : ForkedBeaconState preset}
 The upgrade to Izar moves activations and exits to its epoch, so a run that crosses it need not. -/
 theorem activeKept_of_chainSteps_of_pq {first last : ForkedBeaconState preset}
     (steps : Relation.ReflTransGen (ChainStep config checks) first last)
-    (pq : .izar ≤ first.fork) :
+    (pq : .pq ≤ first.fork) :
     ActiveKept (activityFixedEpoch first.state) first.state last.state := by
   induction steps using Relation.ReflTransGen.head_induction_on with
   | refl => exact ActiveKept.refl _ _
@@ -2011,7 +2011,7 @@ private def ExitsOr (state after : BeaconState preset fork) : Prop :=
     after.validators.data[i]? = some w → v.exitEpoch = FAR_FUTURE_EPOCH →
       w.exitEpoch ≠ FAR_FUTURE_EPOCH →
         v.activationEpoch ≤ getCurrentEpoch state ∨
-          (Fork.izar ≤ fork ∧ v.activationEpoch = FAR_FUTURE_EPOCH)
+          (Fork.pq ≤ fork ∧ v.activationEpoch = FAR_FUTURE_EPOCH)
 
 /-- From Altair, an epoch assigns an exit only to a validator activated by its start. -/
 private theorem exitsOr_processEpochAltair {altair : .altair ≤ fork}
@@ -2041,7 +2041,7 @@ The upgrade to Izar assigns them as `upgradeNext_validators_of_pq` states. -/
 theorem upgradeNext_validators_of_electra {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (electra : .pectra ≤ pre.fork) (computed : upgradeNext config checks pre = .ok post)
-    (beforePq : post.val.fork < .izar) :
+    (beforePq : post.val.fork < .pq) :
     post.val.state.validators.data = pre.state.validators.data := by
   obtain ⟨fork, state⟩ := pre
   change .pectra ≤ fork at electra
@@ -2125,7 +2125,7 @@ private theorem upgradeToElectra_exitsSame {pre : BeaconState preset .dencun}
 private theorem upgradeNext_exitsSame {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (altair : .altair ≤ pre.fork) (computed : upgradeNext config checks pre = .ok post)
-    (beforePq : post.val.fork < .izar) :
+    (beforePq : post.val.fork < .pq) :
     ExitsSame pre.state post.val.state := by
   by_cases electra : .pectra ≤ pre.fork
   · exact ExitsSame.of_data (upgradeNext_validators_of_electra electra computed beforePq)
@@ -2134,7 +2134,7 @@ private theorem upgradeNext_exitsSame {pre : ForkedBeaconState preset}
   change ¬ .pectra ≤ fork at electra
   cases fork
   case phase0 => exact absurd altair (by decide)
-  case pectra | fusaka | glamsterdam | hegota | izar | pq => exact absurd (by decide) electra
+  case pectra | fusaka | glamsterdam | hegota | pq => exact absurd (by decide) electra
   case dencun =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
@@ -2288,13 +2288,13 @@ private theorem ChainStep.exit_assigned_activated_cases {forked after : ForkedBe
           -- The next upgrade is due at `heze`.
           upgradeDue config ⟨.hegota, heze⟩ = true ∧
           -- The step starts before Izar and ends at Izar or later.
-          forked.fork < .izar ∧ .izar ≤ after.fork ∧
+          forked.fork < .pq ∧ .pq ≤ after.fork ∧
           -- The upgrade to Izar takes `heze` to `upgraded`.
           upgradeToIzar1880 config heze = .ok upgraded ∧
           -- The exit epoch of `w` is the current epoch of `heze`.
           w.exitEpoch = getCurrentEpoch heze) ∨
       -- Or the step starts at Izar or later, and `v` has no assigned activation epoch.
-      (.izar ≤ forked.fork ∧ v.activationEpoch = FAR_FUTURE_EPOCH) := by
+      (.pq ≤ forked.fork ∧ v.activationEpoch = FAR_FUTURE_EPOCH) := by
   cases step with
   | slot computed =>
     obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed
@@ -2306,7 +2306,7 @@ private theorem ChainStep.exit_assigned_activated_cases {forked after : ForkedBe
           ExitsSame advanced upgraded.state ∧
           DueUpgradePrefix config checks ⟨forked.fork, advanced⟩ upgraded) ∨
         ∃ (heze : BeaconState preset .hegota) (post : BeaconState preset .pq),
-          forked.fork ≤ .hegota ∧ .izar ≤ upgraded.fork ∧
+          forked.fork ≤ .hegota ∧ .pq ≤ upgraded.fork ∧
             upgradeToIzar1880 config heze = .ok post ∧
             upgraded.state.validators.data = post.validators.data ∧
             ExitsSame advanced heze ∧
@@ -2315,18 +2315,18 @@ private theorem ChainStep.exit_assigned_activated_cases {forked after : ForkedBe
       (fun {pre post} due holds stepOk => by
         rcases holds with ⟨grows, kept, exits, path⟩ |
           ⟨heze, done, early, izar, ok, same, exits, path, hezeDue⟩
-        · by_cases beforeIzar : post.val.fork < .izar
+        · by_cases beforeIzar : post.val.fork < .pq
           · exact .inl ⟨Nat.le_trans grows (Nat.le_of_lt post.2),
               Nat.le_trans kept (Nat.le_of_lt post.2),
               exits.trans (upgradeNext_exitsSame kept stepOk beforeIzar),
               Relation.ReflTransGen.tail path ⟨due, post.property, stepOk⟩⟩
-          · by_cases started : .izar ≤ pre.fork
+          · by_cases started : .pq ≤ pre.fork
             · -- No upgrade starts from Izar.
               exact .inl ⟨Nat.le_trans grows (Nat.le_of_lt post.2),
                 Nat.le_trans kept (Nat.le_of_lt post.2),
                 exits.trans (ExitsSame.of_data (upgradeNext_validators_of_izar_le stepOk started)),
                 Relation.ReflTransGen.tail path ⟨due, post.property, stepOk⟩⟩
-            · have crossed : .izar ≤ post.val.fork := Nat.le_of_not_lt beforeIzar
+            · have crossed : .pq ≤ post.val.fork := Nat.le_of_not_lt beforeIzar
               obtain ⟨heze, done, rfl, reachedEq, ok⟩ :=
                 upgradeNext_toPq stepOk (upgradeNext_pq_of_izar_le stepOk crossed)
               exact .inr ⟨heze, done, grows, crossed, ok,
@@ -2401,7 +2401,7 @@ theorem ChainStep.exit_assigned_activated {forked after : ForkedBeaconState pres
     -- Either `v` activates by the current epoch of `forked`.
     v.activationEpoch ≤ getCurrentEpoch forked.state ∨
       -- Or the step ends at Izar or later, and one of two facts holds.
-      (.izar ≤ after.fork ∧
+      (.pq ≤ after.fork ∧
         -- The exit of `w` is outside the exit queue, or `v` has no assigned activation epoch.
         (PqUnqueuedExit config w ∨ v.activationEpoch = FAR_FUTURE_EPOCH)) := by
   rcases step.exit_assigned_activated_cases altair before later unset set with activated |

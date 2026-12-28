@@ -215,7 +215,7 @@ From Izar an attestation has no BLS signature, so there is no call. -/
 def indexedCall {fork : Fork} (config : Config) (state : BeaconState preset fork)
     (indexed : IndexedAttestation preset fork) :
     Option (Array BLSPubkey × ByteArray × BLSSignature) :=
-  if before : fork < .izar then
+  if before : fork < .pq then
     checkCall config state indexed.attestingIndices.data.toList DOMAIN_BEACON_ATTESTER
       indexed.data.target.epoch indexed.data (indexed.signature.bls before)
   else none
@@ -226,7 +226,7 @@ theorem indexedCall_eq_some_iff {fork : Fork}
     {state : BeaconState preset fork}
     {indexed : IndexedAttestation preset fork} {call : Array BLSPubkey × ByteArray × BLSSignature} :
     -- The call is `call` exactly before Izar, when some domain and root give the facts below.
-    indexedCall config state indexed = some call ↔ ∃ before : fork < .izar, ∃ domain root,
+    indexedCall config state indexed = some call ↔ ∃ before : fork < .pq, ∃ domain root,
       -- Each attester is a validator of the state, and their keys in order are those of `call`.
       (indexed.attestingIndices.data.toList.toArray.mapM fun index => do
           return (← liftAccessor (getValidator state index)).pubkey) = .ok call.1 ∧
@@ -238,7 +238,7 @@ theorem indexedCall_eq_some_iff {fork : Fork}
         -- The rest of `call` is that root as bytes and the BLS signature of the attestation.
         call.2 = (bytesOfVector root, indexed.signature.bls before) := by
   unfold indexedCall
-  by_cases before : fork < .izar
+  by_cases before : fork < .pq
   · rw [dite_eq_left before, checkCall_eq_some_iff]
     exact ⟨fun called => ⟨before, called⟩, fun ⟨_, called⟩ => called⟩
   · rw [dite_eq_right before]
@@ -281,7 +281,7 @@ From Izar a header has no BLS signature, so there is no call. -/
 def headerCall {fork : Fork} (config : Config) (state : BeaconState preset fork)
     (key : BLSPubkey) (header : SignedBeaconBlockHeader fork) :
     Option (BLSPubkey × ByteArray × BLSSignature) :=
-  if before : fork < .izar then do
+  if before : fork < .pq then do
     let domain ← (getDomain config state DOMAIN_BEACON_PROPOSER
       (some (computeEpochAtSlot preset header.message.slot))).toOption
     let root ← (computeSigningRoot header.message domain).toOption
@@ -293,13 +293,13 @@ def headerCall {fork : Fork} (config : Config) (state : BeaconState preset fork)
 From Izar it has none. -/
 theorem headerCall_eq_some_iff {fork : Fork} {state : BeaconState preset fork} {key : BLSPubkey}
     {header : SignedBeaconBlockHeader fork} {call : BLSPubkey × ByteArray × BLSSignature} :
-    headerCall config state key header = some call ↔ ∃ before : fork < .izar, ∃ domain root,
+    headerCall config state key header = some call ↔ ∃ before : fork < .pq, ∃ domain root,
       getDomain config state DOMAIN_BEACON_PROPOSER
           (some (computeEpochAtSlot preset header.message.slot)) = .ok domain ∧
         computeSigningRoot header.message domain = .ok root ∧
         call = (key, bytesOfVector root, header.signature before) := by
   unfold headerCall
-  by_cases before : fork < .izar
+  by_cases before : fork < .pq
   · rw [dite_eq_left before]
     simp only [Option.bind_eq_some_iff, bind, pure, Option.some.injEq, toOption_eq_some_iff]
     constructor
@@ -321,37 +321,29 @@ def aggregateCalls {g a : ForkedBeaconState preset} (run : Run config checks g a
 
 /-- Each accepted check of an indexed attestation of the run verifies a signature.
 
-Before Izar it verifies a BLS aggregate, and from PQ an XMSS signature for each position.
-
-From Izar to PQ the check verifies none, so this says the run accepted no vote in that span. -/
+Before Izar it verifies a BLS aggregate, and from Izar an XMSS signature for each position. -/
 def VoteChecksSigned {g a : ForkedBeaconState preset} (run : Run config checks g a) : Prop :=
-  ∀ key (c : AttestationCheck run key), c.fork < .izar ∨ .pq ≤ c.fork
+  ∀ key (c : AttestationCheck run key), c.fork < .pq ∨ .pq ≤ c.fork
 
-/-- A run that ends before Izar accepted no vote from Izar to PQ. -/
+/-- Every vote check in a run that ends before Izar uses BLS. -/
 theorem VoteChecksSigned.of_lt_izar {g a : ForkedBeaconState preset} (run : Run config checks g a)
-    (early : a.fork < .izar) : VoteChecksSigned run := fun _ c => by
+    (early : a.fork < .pq) : VoteChecksSigned run := fun _ c => by
   obtain ⟨_, tail, _⟩ := run.contains_split _ c.member
   exact .inl (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early)
 
-/-- A run from genesis accepted no vote from Izar to PQ.
-
-No state of the run is at Izar (`Run.fork_ne_izar`). -/
+/-- Every vote check on a run from genesis falls on one side of the signature switch. -/
 theorem VoteChecksSigned.of_genesis {g a : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (run : Run config checks g a) : VoteChecksSigned run :=
-  fun _ c => by
-  obtain ⟨pre, -, -⟩ := run.contains_split _ c.member
-  by_cases early : c.fork < .izar
-  · exact .inl early
-  · exact .inr (pre.pq_le_of_izar_le genesis (Nat.le_of_not_lt early))
+  -- Keep the genesis argument for callers even though the fork order now suffices.
+  let _ := genesis
+  fun _ c => Nat.lt_or_ge c.fork.ctorIdx Fork.pq.ctorIdx
 
-/-- A tail appended to a prefix that accepted no vote from Izar to PQ accepts none either.
-
-That holds when the tail ends before Izar, or starts at PQ or later.
+/-- A tail that stays on one side of Izar uses the same signature scheme throughout.
 
 A check of the tail runs at a fork between the tail's two ends. -/
 theorem VoteChecksSigned.append {g x a : ForkedBeaconState preset}
     {shared : Run config checks g x} (tail : Run config checks x a)
-    (votes : VoteChecksSigned shared) (sides : a.fork < .izar ∨ .pq ≤ x.fork) :
+    (votes : VoteChecksSigned shared) (sides : a.fork < .pq ∨ .pq ≤ x.fork) :
     VoteChecksSigned (shared.append tail) := fun key c => by
   rcases (Run.contains_append shared tail _).mp c.member with member | member
   · exact votes key { c with member }
@@ -452,7 +444,7 @@ Each check reads the current sync committee of the state after the operations of
 def syncAggregateChecks {g a : ForkedBeaconState preset} (run : Run config checks g a) :
     Set (SyncCommittee preset × SyncAggregate preset) :=
   {pair | ∃ c : CheckSite run, ∃ block : BlockRun config checks c.engine c.before c.signed.message,
-    block.result = c.after ∧ ∃ during : .altair ≤ c.fork ∧ c.fork < .izar,
+    block.result = c.after ∧ ∃ during : .altair ≤ c.fork ∧ c.fork < .pq,
       pair = ((block.operated.currentSyncCommittee during).value,
         c.signed.message.body.syncAggregate during)}
 
@@ -466,7 +458,7 @@ It also holds the signing root of the block root at the slot before as bytes, an
 
 The check itself may read other keys. -/
 def syncAggregateCall {fork : Fork} (config : Config) (state : BeaconState preset fork)
-    (during : .altair ≤ fork ∧ fork < .izar) (aggregate : SyncAggregate preset) :
+    (during : .altair ≤ fork ∧ fork < .pq) (aggregate : SyncAggregate preset) :
     Option (Array BLSPubkey × ByteArray × BLSSignature) := do
   -- The root of the block at the slot before, `max(s, 1) - 1` for the slot `s` of the state.
   let root ← (getBlockRootAtSlot state (Uint64.saturatingSub state.slot 1)).toOption
@@ -480,7 +472,7 @@ theorem syncAggregateCall_eq_some_iff {fork : Fork}
     -- A state of that fork.
     {state : BeaconState preset fork}
     -- The fork of the state is from Altair through Heze.
-    {during : .altair ≤ fork ∧ fork < .izar}
+    {during : .altair ≤ fork ∧ fork < .pq}
     -- A sync aggregate and a call.
     {aggregate : SyncAggregate preset}
     {call : Array BLSPubkey × ByteArray × BLSSignature} :
@@ -514,7 +506,7 @@ A call lists such a key once for each of its seats whose bit is set. -/
 def syncAggregateCalls {g a : ForkedBeaconState preset} (run : Run config checks g a) :
     Set (Array BLSPubkey × ByteArray × BLSSignature) :=
   {call | ∃ c : CheckSite run, ∃ block : BlockRun config checks c.engine c.before c.signed.message,
-    block.result = c.after ∧ ∃ during : .altair ≤ c.fork ∧ c.fork < .izar,
+    block.result = c.after ∧ ∃ during : .altair ≤ c.fork ∧ c.fork < .pq,
       syncAggregateCall config block.operated during
         (c.signed.message.body.syncAggregate during) = some call}
 
@@ -523,7 +515,7 @@ def syncAggregateCalls {g a : ForkedBeaconState preset} (run : Run config checks
 Headers are signed with XMSS from Izar. -/
 def xmssHeaderCalls {g a : ForkedBeaconState preset} (run : Run config checks g a) :
     Set XmssVoteCall :=
-  {call | ∃ identity, ∃ c : HeaderCheck run identity, ∃ izar : .izar ≤ c.fork,
+  {call | ∃ identity, ∃ c : HeaderCheck run identity, ∃ izar : .pq ≤ c.fork,
     ∃ header ∈ [c.slashing.signedHeader1, c.slashing.signedHeader2], ∃ domain root,
       getDomain config c.checked DOMAIN_BEACON_PROPOSER
         (some (computeEpochAtSlot preset header.message.slot)) = .ok domain ∧
@@ -533,7 +525,7 @@ def xmssHeaderCalls {g a : ForkedBeaconState preset} (run : Run config checks g 
 
 /-- A run ending before Izar has no XMSS header checks. -/
 theorem xmssHeaderCalls_before {g a : ForkedBeaconState preset} (run : Run config checks g a)
-    (early : a.fork < .izar) : xmssHeaderCalls run = ∅ := by
+    (early : a.fork < .pq) : xmssHeaderCalls run = ∅ := by
   apply Set.eq_empty_iff_forall_notMem.mpr
   rintro call ⟨_, c, pq, _⟩
   obtain ⟨_, tail, _⟩ := run.contains_split _ c.member
@@ -614,7 +606,7 @@ private theorem AttestationCheck.blsSigned {g a : ForkedBeaconState preset}
     {run : Run config checks g a}
     {key : BLSPubkey} (c : AttestationCheck run key) {signed : BLSPubkey → ByteArray → Prop}
     -- The check runs before Izar.
-    (before : c.fork < .izar)
+    (before : c.fork < .pq)
     -- No aggregate call of the run accepted a forgery under `signed`.
     (sound : checks.AggregateSoundOn (· ∈ aggregateCalls run) signed) :
     -- Some domain and root have the facts below.
@@ -654,7 +646,8 @@ private theorem AttestationCheck.blsSigned {g a : ForkedBeaconState preset}
 The check must verify a signature: before Izar, or from PQ. -/
 theorem AttestationCheck.signedIn {g a : ForkedBeaconState preset} {run : Run config checks g a}
     {key : BLSPubkey} (c : AttestationCheck run key) {signed : BLSPubkey → ByteArray → Prop}
-    (verifies : c.fork < .izar ∨ .pq ≤ c.fork)
+    -- Separate the step that crosses into Izar.
+    (verifies : c.fork < .pq ∨ .pq ≤ c.fork)
     (sound : checks.AggregateSoundOn (· ∈ aggregateCalls run) signed)
     (xmss : XmssVoteSoundOn checks (xmssVoteCalls run) signed) :
     ∃ domain root, (c.indexed.data, domain) ∈ attestationSignings run ∧
@@ -724,7 +717,7 @@ theorem HeaderCheck.signedIn {g a : ForkedBeaconState preset} {run : Run config 
     · exact c.second
   obtain ⟨domain, root, domainOk, rootOk, verified⟩ := checkHeaderSignature_ok checked
   have authenticated : signed key (bytesOfVector root) := by
-    by_cases izar : .izar ≤ c.fork
+    by_cases izar : .pq ≤ c.fork
     · let call : XmssVoteCall := ⟨some key, getValidatorXmssPubkey c.checked
         (Nat.le_trans (by decide) izar) header.message.proposerIndex, root,
         header.xmssSignature izar⟩
@@ -876,7 +869,7 @@ theorem signedConflict_of_slashingEvidence {g x z a b : ForkedBeaconState preset
     (tail : Run config checks x z) (within : IzarUncrossed x.fork z.fork)
     -- The tail applied a slashing that names the key.
     (evidence : tail.SlashingEvidence key)
-    -- The run from genesis accepted no vote from Izar to PQ, where a vote carries no signature.
+    -- The fork at each vote check selects BLS or XMSS.
     (votesTail : VoteChecksSigned (shared.append tail))
     -- No aggregate call of the run from genesis accepted a forgery under `signed`.
     (votes : checks.AggregateSoundOn (· ∈ aggregateCalls (shared.append tail)) signed)
@@ -981,7 +974,7 @@ theorem signedConflict_of_accountable {g x a b : ForkedBeaconState preset}
     -- Neither tail crosses into Izar, and the shared prefix derives no colliding legacy keys.
     (withinA : IzarUncrossed x.fork a.fork) (withinB : IzarUncrossed x.fork b.fork)
     (possessed : shared.RegistrationsPossessed) (keys : NoLegacyKeyCollision shared)
-    -- Neither run accepted a vote from Izar to PQ, where a vote carries no signature.
+    -- The fork at each vote check selects BLS or XMSS on each branch.
     (votesA : VoteChecksSigned (shared.append left))
     (votesB : VoteChecksSigned (shared.append right))
     -- A relation that says which key signed which message.
@@ -1076,7 +1069,7 @@ theorem accountableKeys_subset_signedConflictKeys {g x a b : ForkedBeaconState p
     -- Neither tail crosses into Izar, and the shared prefix derives no colliding legacy keys.
     (withinA : IzarUncrossed x.fork a.fork) (withinB : IzarUncrossed x.fork b.fork)
     (possessed : shared.RegistrationsPossessed) (keys : NoLegacyKeyCollision shared)
-    -- Neither run accepted a vote from Izar to PQ, where a vote carries no signature.
+    -- The fork at each vote check selects BLS or XMSS on each branch.
     (votesA : VoteChecksSigned (shared.append left))
     (votesB : VoteChecksSigned (shared.append right))
     -- A relation that says which key signed which message.
@@ -1153,18 +1146,14 @@ theorem accountable_safety_signed {g x a b : ForkedBeaconState preset}
       -- Or two keys of the prefix derive one legacy key at the upgrade to PQ.
       LegacyKeyCollision shared.legacyKeys := by
   classical
-  -- No state of a run is at Izar, so a tail that reaches Izar reaches PQ.
-  have upgradedIzar : .izar ≤ a.fork ∨ .izar ≤ b.fork → PqInSharedPrefix x := fun late =>
-    upgraded (late.imp ((shared.append left).pq_le_of_izar_le genesis)
-      ((shared.append right).pq_le_of_izar_le genesis))
   by_cases keys : LegacyKeyCollision shared.legacyKeys
   · exact .inr (.inr (.inr keys))
   rcases accountableKeys_subset_signedConflictKeys shared left right genesis parameters.lookahead
-    (PqInSharedPrefix.izarUncrossed fun late => upgradedIzar (.inl late))
-    (PqInSharedPrefix.izarUncrossed fun late => upgradedIzar (.inr late)) possessed keys
+    (PqInSharedPrefix.izarUncrossed fun late => upgraded (.inl late))
+    (PqInSharedPrefix.izarUncrossed fun late => upgraded (.inr late)) possessed keys
     (.of_genesis genesis _) (.of_genesis genesis _)
     aggregate xmss single pqHeaders with subset | collides
-  · rcases accountable_safety shared left right parameters genesis upgradedIzar possessed enoughA
+  · rcases accountable_safety shared left right parameters genesis upgraded possessed enoughA
       enoughB ordered conflict with (bound | hashes) | collision
     · -- Each accountable key signed conflicting objects, so the signers hold at least its stake.
       have more := Models.stake_mono (w := effectiveWeight x.state) subset
@@ -1176,7 +1165,8 @@ theorem accountable_safety_signed {g x a b : ForkedBeaconState preset}
 /-- When both runs end before Izar, signed accountable safety needs only the BLS assumptions. -/
 theorem accountable_safety_signed_of_beforePq {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
-    (ha : a.fork < .izar) (hb : b.fork < .izar)
+    -- Both branches end before the Izar upgrade.
+    (ha : a.fork < .pq) (hb : b.fork < .pq)
     (parameters : Parameters preset) (genesis : Genesis config checks g)
     (enoughA : EnoughStake (shared.append left) b.state.finalizedCheckpoint.epoch.toNat)
     (enoughB : EnoughStake (shared.append right) b.state.finalizedCheckpoint.epoch.toNat)
@@ -1197,15 +1187,15 @@ theorem accountable_safety_signed_of_beforePq {g x a b : ForkedBeaconState prese
       SigningEvidence (shared.append left) (shared.append right) := by
   -- Before PQ the reference voters are the unslashed active keys.
   rw [← refKeys_of_lt x.state (Nat.lt_of_le_of_lt (fork_le_of_chainSteps left.chainSteps)
-    (Nat.lt_trans ha (by decide)))]
+    ha)]
   refine (accountable_safety_signed shared left right parameters genesis
-    (fun late => late.elim (fun l => absurd l (Nat.not_le_of_lt (Nat.lt_trans ha (by decide))))
-      (fun l => absurd l (Nat.not_le_of_lt (Nat.lt_trans hb (by decide)))))
+    (fun late => late.elim (fun l => absurd l (Nat.not_le_of_lt ha))
+      (fun l => absurd l (Nat.not_le_of_lt hb)))
     (shared.registrationsPossessed_of_uncrossed
       (.inl (Nat.lt_of_le_of_lt (fork_le_of_chainSteps left.chainSteps) ha)))
     enoughA enoughB ordered conflict
     aggregate (xmssVoteSoundOn_before (shared.append left) (shared.append right)
-      (Nat.lt_trans ha (by decide)) (Nat.lt_trans hb (by decide)) signed) single
+      ha hb signed) single
     (by simp [XmssVoteSoundOn, xmssHeaderCalls_before (shared.append left) ha,
       xmssHeaderCalls_before (shared.append right) hb])).imp_right fun rest =>
     rest.imp_right fun rest => rest.resolve_right (NoLegacyKeyCollision.of_lt_pq shared
@@ -1268,18 +1258,14 @@ theorem accountable_safety_signed_third {g x a b : ForkedBeaconState preset}
       -- Or two keys of the prefix derive one legacy key at the upgrade to PQ.
       LegacyKeyCollision shared.legacyKeys := by
   classical
-  -- No state of a run is at Izar, so a tail that reaches Izar reaches PQ.
-  have upgradedIzar : .izar ≤ a.fork ∨ .izar ≤ b.fork → PqInSharedPrefix x := fun late =>
-    upgraded (late.imp ((shared.append left).pq_le_of_izar_le genesis)
-      ((shared.append right).pq_le_of_izar_le genesis))
   by_cases keys : LegacyKeyCollision shared.legacyKeys
   · exact .inr (.inr (.inr keys))
   rcases accountableKeys_subset_signedConflictKeys shared left right genesis parameters.lookahead
-    (PqInSharedPrefix.izarUncrossed fun late => upgradedIzar (.inl late))
-    (PqInSharedPrefix.izarUncrossed fun late => upgradedIzar (.inr late)) possessed keys
+    (PqInSharedPrefix.izarUncrossed fun late => upgraded (.inl late))
+    (PqInSharedPrefix.izarUncrossed fun late => upgraded (.inr late)) possessed keys
     (.of_genesis genesis _) (.of_genesis genesis _)
     aggregate xmss single pqHeaders with subset | collides
-  · rcases accountable_safety_third shared left right parameters genesis upgradedIzar
+  · rcases accountable_safety_third shared left right parameters genesis upgraded
       possessed enoughA enoughB ordered conflict stableA stableB with bound | hashes | collision
     · -- Each accountable key signed conflicting objects, so the signers hold at least its stake.
       have more := Models.stake_mono (w := effectiveWeight x.state) subset
@@ -1291,7 +1277,8 @@ theorem accountable_safety_signed_third {g x a b : ForkedBeaconState preset}
 /-- Before Izar, the one-third bound on stable tails needs only the BLS signature assumptions. -/
 theorem accountable_safety_signed_third_of_beforePq {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
-    (ha : a.fork < .izar) (hb : b.fork < .izar)
+    -- Both branches end before the Izar upgrade.
+    (ha : a.fork < .pq) (hb : b.fork < .pq)
     (parameters : Parameters preset) (genesis : Genesis config checks g)
     -- The left run has active stake above 1.5 increments to the finalized epoch of `b` plus one.
     (enoughA : EnoughStake (shared.append left) b.state.finalizedCheckpoint.epoch.toNat)
@@ -1333,15 +1320,15 @@ theorem accountable_safety_signed_third_of_beforePq {g x a b : ForkedBeaconState
       SigningEvidence (shared.append left) (shared.append right) := by
   -- Before PQ the reference voters are the unslashed active keys.
   rw [← refKeys_of_lt x.state (Nat.lt_of_le_of_lt (fork_le_of_chainSteps left.chainSteps)
-    (Nat.lt_trans ha (by decide)))]
+    ha)]
   refine (accountable_safety_signed_third shared left right parameters genesis
-    (fun late => late.elim (fun l => absurd l (Nat.not_le_of_lt (Nat.lt_trans ha (by decide))))
-      (fun l => absurd l (Nat.not_le_of_lt (Nat.lt_trans hb (by decide)))))
+    (fun late => late.elim (fun l => absurd l (Nat.not_le_of_lt ha))
+      (fun l => absurd l (Nat.not_le_of_lt hb)))
     (shared.registrationsPossessed_of_uncrossed
       (.inl (Nat.lt_of_le_of_lt (fork_le_of_chainSteps left.chainSteps) ha)))
     enoughA enoughB ordered conflict
     aggregate (xmssVoteSoundOn_before (shared.append left) (shared.append right)
-      (Nat.lt_trans ha (by decide)) (Nat.lt_trans hb (by decide)) signed) single
+      ha hb signed) single
     (by simp [XmssVoteSoundOn, xmssHeaderCalls_before (shared.append left) ha,
       xmssHeaderCalls_before (shared.append right) hb]) stableA stableB).imp_right fun rest =>
     rest.imp_right fun rest => rest.resolve_right (NoLegacyKeyCollision.of_lt_pq shared
@@ -1360,7 +1347,7 @@ private theorem CheckSite.deposited_after {g a : ForkedBeaconState preset}
       initializeBeaconStateFromEth1 config checks eth1BlockHash eth1Timestamp deposits phase0 =
         .ok g.state)
     -- A run, a block of it before Izar, and a key.
-    {run : Run config checks g a} (site : CheckSite run) (early : site.fork < .izar)
+    {run : Run config checks g a} (site : CheckSite run) (early : site.fork < .pq)
     {key : BLSPubkey}
     -- The key is in the registry of the state after the block.
     (member : key ∈ validatorKeys site.after) :
@@ -1394,7 +1381,7 @@ private theorem CheckSite.deposited {g a : ForkedBeaconState preset} {eth1BlockH
       initializeBeaconStateFromEth1 config checks eth1BlockHash eth1Timestamp deposits phase0 =
         .ok g.state)
     -- A run, a block of it before Izar, and a key.
-    {run : Run config checks g a} (site : CheckSite run) (early : site.fork < .izar)
+    {run : Run config checks g a} (site : CheckSite run) (early : site.fork < .pq)
     {key : BLSPubkey}
     -- The key is in the registry of the state before the block.
     (member : key ∈ validatorKeys site.before) :
@@ -1537,7 +1524,7 @@ theorem payloadAttestationCalls_deposited {g a : ForkedBeaconState preset}
   -- The payload attestations keep the state, so that state is the one after the operations.
   obtain ⟨_, _, split, earlier⟩ := c.visits
   -- From Izar a block carries no payload attestation, so the check runs before Izar.
-  have early : c.fork < .izar := by
+  have early : c.fork < .pq := by
     by_contra late
     have empty : c.signed.message.body.payloadVotes = #[] := by
       simp [BeaconBlockBody.payloadVotes, late]
@@ -1568,7 +1555,7 @@ That state is the one before the block of the check. -/
 private theorem syncAggregateChecks_currentSyncCommittee {g a : ForkedBeaconState preset}
     {run : Run config checks g a} {pair : SyncCommittee preset × SyncAggregate preset}
     (hpair : pair ∈ syncAggregateChecks run) :
-    ∃ (c : CheckSite run) (during : .altair ≤ c.fork ∧ c.fork < .izar),
+    ∃ (c : CheckSite run) (during : .altair ≤ c.fork ∧ c.fork < .pq),
       Nonempty (Run config checks g ⟨c.fork, c.before⟩) ∧
         pair.1 = (c.before.currentSyncCommittee during).value := by
   obtain ⟨c, block, -, during, rfl⟩ := hpair
@@ -1837,7 +1824,7 @@ Each read of the call succeeds.
 
 The call reads the state after the operations of the block, as the sync check does. -/
 theorem syncAggregateCalls_complete {g a : ForkedBeaconState preset}
-    {run : Run config checks g a} (c : CheckSite run) (during : .altair ≤ c.fork ∧ c.fork < .izar) :
+    {run : Run config checks g a} (c : CheckSite run) (during : .altair ≤ c.fork ∧ c.fork < .pq) :
     ∃ block : BlockRun config checks c.engine c.before c.signed.message, block.result = c.after ∧
       ∃ call ∈ syncAggregateCalls run, syncAggregateCall config block.operated during
         (c.signed.message.body.syncAggregate during) = some call := by
@@ -1863,7 +1850,7 @@ theorem CheckSite.syncAggregateCall_message {g a : ForkedBeaconState preset}
     -- The steps of the block up to the state after it.
     (block : BlockRun config checks c.engine c.before c.signed.message)
     -- The fork of the block is from Altair through Heze.
-    {during : .altair ≤ c.fork ∧ c.fork < .izar}
+    {during : .altair ≤ c.fork ∧ c.fork < .pq}
     {call : Array BLSPubkey × ByteArray × BLSSignature}
     -- The sync aggregate of the block gives the call `call` at the state after its operations.
     (called : syncAggregateCall config block.operated during
@@ -1930,7 +1917,7 @@ theorem CheckSite.syncAggregateCall_signedIn {g a : ForkedBeaconState preset}
     -- The steps of the block up to the state after it.
     (block : BlockRun config checks c.engine c.before c.signed.message)
     -- The fork of the block is from Altair through Heze.
-    {during : .altair ≤ c.fork ∧ c.fork < .izar}
+    {during : .altair ≤ c.fork ∧ c.fork < .pq}
     {call : Array BLSPubkey × ByteArray × BLSSignature}
     -- The sync aggregate of the block gives the call `call` at the state after its operations.
     (called : syncAggregateCall config block.operated during

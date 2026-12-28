@@ -1271,20 +1271,20 @@ From Izar they are `compute_validator_deposit_pubkey` and `compute_deposit_vrf_r
 -/
 def depositRecordKeys (fork : Base.Fork) (deposit : PendingDeposit) :
     XMSSPubkey × VRFRoot :=
-  if .izar ≤ fork then
+  if .pq ≤ fork then
     (computeValidatorDepositPubkey deposit.pubkey.bytes deposit.withdrawalCredentials,
       computeDepositVrfRoot deposit.pubkey.bytes deposit.signature)
   else (Validator.zeroKey, Validator.zeroKey)
 
 /-- Before Izar the validator of a deposit to a new key holds the key of the deposit. -/
-theorem validatorDepositRecordPubkey_of_lt_pq (before : fork < .izar) (pubkey : BLSPubkey)
+theorem validatorDepositRecordPubkey_of_lt_pq (before : fork < .pq) (pubkey : BLSPubkey)
     (withdrawalCredentials : Bytes32) :
     validatorDepositRecordPubkey fork pubkey withdrawalCredentials = pubkey := by
   unfold validatorDepositRecordPubkey
   exact ite_eq_right (Nat.not_le_of_lt before)
 
 /-- Before Izar a deposit reaches the first validator with its key, whatever its credentials. -/
-theorem depositTargetPosition_of_lt_pq (before : fork < .izar) (state : BeaconState preset fork)
+theorem depositTargetPosition_of_lt_pq (before : fork < .pq) (state : BeaconState preset fork)
     (pubkey : BLSPubkey) (withdrawalCredentials : Bytes32) :
     depositTargetPosition state pubkey withdrawalCredentials =
       state.validators.data.findIdx? (·.pubkey == pubkey) := by
@@ -1301,7 +1301,7 @@ theorem validatorDepositRecordPubkey_not_mem {deposit : PendingDeposit}
   simpa [validatorKeys, List.mem_map] using new
 
 /-- Before Izar the validator of a deposit to a new key holds the zero keys. -/
-theorem depositRecordKeys_of_lt_pq (before : fork < .izar) (deposit : PendingDeposit) :
+theorem depositRecordKeys_of_lt_pq (before : fork < .pq) (deposit : PendingDeposit) :
     depositRecordKeys fork deposit = (Validator.zeroKey, Validator.zeroKey) := by
   unfold depositRecordKeys
   exact ite_eq_right (Nat.not_le_of_lt before)
@@ -1985,7 +1985,7 @@ theorem applyDeposit_new_valid {pubkey : BLSPubkey} {withdrawalCredentials : Byt
     Nat.lt_irrefl _ (Nat.lt_of_lt_of_le (Nat.lt_trans before (by decide)) le)
   have notHeze : ¬Fork.hegota ≤ fork := fun le =>
     Nat.lt_irrefl _ (Nat.lt_of_lt_of_le (Nat.lt_trans before (by decide)) le)
-  have notPq : ¬Fork.izar ≤ fork := fun le =>
+  have notPq : ¬Fork.pq ≤ fork := fun le =>
     Nat.lt_irrefl _ (Nat.lt_of_lt_of_le (Nat.lt_trans before (by decide)) le)
   simp only [applyDeposit, notElectra, ↓reduceDIte, applyPendingDeposit, depositTargetPosition,
     validatorDepositRecordPubkey,
@@ -2003,7 +2003,7 @@ theorem applyDeposit_new_invalid {pubkey : BLSPubkey} {withdrawalCredentials : B
       .ok false) :
     applyDeposit config checks state pubkey withdrawalCredentials amount signature = .ok state := by
   have notElectra : ¬Fork.pectra ≤ fork := fun le => Nat.lt_irrefl _ (Nat.lt_of_lt_of_le before le)
-  have notPq : ¬Fork.izar ≤ fork := fun le =>
+  have notPq : ¬Fork.pq ≤ fork := fun le =>
     Nat.lt_irrefl _ (Nat.lt_of_lt_of_le (Nat.lt_trans before (by decide)) le)
   simp [applyDeposit, applyPendingDeposit, depositTargetPosition, validatorDepositRecordPubkey,
       notElectra,
@@ -2055,7 +2055,9 @@ They are `validatorDepositRecordPubkey` and `depositRecordKeys`.
 A legacy deposit then exits it at once (1747ff569 `apply_pending_deposit`).
 
 It exits at the current epoch and is withdrawable after the delay. -/
-theorem applyPendingDeposit_new_pq {deposit : PendingDeposit} (pq : .izar ≤ fork)
+theorem applyPendingDeposit_new_pq
+    -- The Izar rules apply at this fork.
+    {deposit : PendingDeposit} (pq : .pq ≤ fork)
     (new : depositTargetPosition state deposit.pubkey deposit.withdrawalCredentials = none)
     (notBls : deposit.withdrawalCredentials[0] ≠ BLS_WITHDRAWAL_PREFIX[0])
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
@@ -2104,19 +2106,23 @@ theorem applyPendingDeposit_new_arms {deposit : PendingDeposit}
     after = state ∧
         ((isValidDepositSignature config checks deposit.pubkey deposit.withdrawalCredentials
             deposit.amount deposit.signature = .ok false ∧
-          fork < .izar) ∨
+          -- Only the pre-Izar check can reject a bad BLS signature.
+          fork < .pq) ∨
         .hegota ≤ fork ∧ deposit.withdrawalCredentials[0] = BLS_WITHDRAWAL_PREFIX[0]) ∨
       ¬(.hegota ≤ fork ∧ deposit.withdrawalCredentials[0] = BLS_WITHDRAWAL_PREFIX[0]) ∧
-        (fork < .izar ∧ isValidDepositSignature config checks deposit.pubkey
+        -- Before Izar the new key needs a valid BLS signature.
+        (fork < .pq ∧ isValidDepositSignature config checks deposit.pubkey
             deposit.withdrawalCredentials deposit.amount deposit.signature = .ok true ∨
-          .izar ≤ fork ∧ deposit.withdrawalCredentials[0] ≠ BLS_WITHDRAWAL_PREFIX[0]) ∧
+          -- From Izar the credentials must use a different prefix.
+          .pq ≤ fork ∧ deposit.withdrawalCredentials[0] ≠ BLS_WITHDRAWAL_PREFIX[0]) ∧
         ∃ added, addValidatorToRegistry state (validatorDepositRecordPubkey fork deposit.pubkey
             deposit.withdrawalCredentials)
             deposit.withdrawalCredentials deposit.amount (depositRecordKeys fork deposit).1
             (depositRecordKeys fork deposit).2 = .ok added ∧
           (after = added ∨
             ∃ (index : ValidatorIndex) (validator : Validator) (withdrawable : Epoch),
-              .izar ≤ fork ∧
+              -- Izar can give the new validator an immediate exit.
+              .pq ≤ fork ∧
               index.toNat = state.validators.data.size ∧
               getValidator added index = .ok validator ∧
               addChecked (getCurrentEpoch added) config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY =
@@ -2128,7 +2134,7 @@ theorem applyPendingDeposit_new_arms {deposit : PendingDeposit}
   · simp only [applyPendingDeposit, new, bls, and_self, ↓reduceIte, pure, Except.pure,
       Except.ok.injEq] at computed
     exact .inl ⟨computed.symm, .inr bls⟩
-  by_cases pq : .izar ≤ fork
+  by_cases pq : .pq ≤ fork
   · have notBls : deposit.withdrawalCredentials[0] ≠ BLS_WITHDRAWAL_PREFIX[0] :=
       fun same => bls ⟨Nat.le_trans (by decide) pq, same⟩
     obtain ⟨added, addedOk, ⟨-, same⟩ | ⟨-, index, validator, withdrawable, rest⟩⟩ :=
@@ -2136,7 +2142,7 @@ theorem applyPendingDeposit_new_arms {deposit : PendingDeposit}
     · exact .inr ⟨bls, .inr ⟨pq, notBls⟩, added, addedOk, .inl same⟩
     · exact .inr ⟨bls, .inr ⟨pq, notBls⟩, added, addedOk,
         .inr ⟨index, validator, withdrawable, pq, rest⟩⟩
-  have before : fork < .izar := Nat.lt_of_not_le pq
+  have before : fork < .pq := Nat.lt_of_not_le pq
   simp only [applyPendingDeposit, new, bls, pq, ↓reduceIte] at computed
   obtain ⟨verdict, accepted, computed⟩ := bind_ok_iff.mp computed
   split at computed
@@ -2212,13 +2218,13 @@ Each validator after with BLS credentials is the validator at the same index bef
 
 From Izar a new validator stores zero credentials, so the statement stops at Izar. -/
 theorem applyPendingDeposit_blsValidator {deposit : PendingDeposit} (heze : .hegota ≤ fork)
-    (before : fork < .izar)
+    (before : fork < .pq)
     (computed : applyPendingDeposit config checks state deposit = .ok after) {i : Nat}
     {validator : Validator} (found : after.validators.data[i]? = some validator)
     (bls : validator.withdrawalCredentials[0] = BLS_WITHDRAWAL_PREFIX[0]) :
     state.validators.data[i]? = some validator := by
   -- Before Izar a new validator keeps the credentials of its deposit.
-  have notPq : ¬.izar ≤ fork := Nat.not_le_of_lt before
+  have notPq : ¬.pq ≤ fork := Nat.not_le_of_lt before
   cases located : depositTargetPosition state deposit.pubkey deposit.withdrawalCredentials with
   | none =>
     rcases applyPendingDeposit_new_arms located computed with ⟨rfl, -⟩ |
@@ -2255,7 +2261,7 @@ def DepositDroppable (config : Config) (checks : SignatureChecks) (state : Beaco
   depositTargetPosition state deposit.pubkey deposit.withdrawalCredentials = none ∧
     ((isValidDepositSignature config checks deposit.pubkey deposit.withdrawalCredentials
         deposit.amount deposit.signature = .ok false ∧
-      fork < .izar) ∨
+      fork < .pq) ∨
       .hegota ≤ fork ∧ deposit.withdrawalCredentials[0] = BLS_WITHDRAWAL_PREFIX[0])
 
 /-- A deposit droppable at a state is droppable at an earlier one whose validators all stay. -/
@@ -2277,7 +2283,7 @@ theorem applyPendingDeposit_of_droppable {deposit : PendingDeposit}
   obtain ⟨new, ⟨invalid, before⟩ | ⟨heze, bls⟩⟩ := droppable
   · by_cases bls : .hegota ≤ fork ∧ deposit.withdrawalCredentials[0] = BLS_WITHDRAWAL_PREFIX[0]
     · exact applyPendingDeposit_of_blsCredentials bls.1 new bls.2
-    have notPq : ¬ .izar ≤ fork := Nat.not_le_of_lt before
+    have notPq : ¬ .pq ≤ fork := Nat.not_le_of_lt before
     simp [applyPendingDeposit, new, bls, notPq, invalid, bind, Except.bind,
       pure, Except.pure]
   · exact applyPendingDeposit_of_blsCredentials heze new bls
@@ -2362,7 +2368,7 @@ theorem applyPendingDeposit_new_valid {deposit : PendingDeposit}
           deposit.withdrawalCredentials deposit.amount (depositRecordKeys fork deposit).1
           (depositRecordKeys fork deposit).2 ∨
         -- Or from Izar it is that validator, exited at the current epoch.
-        .izar ≤ fork ∧ ∃ withdrawable,
+        .pq ≤ fork ∧ ∃ withdrawable,
           addChecked (getCurrentEpoch state) config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY =
             .ok withdrawable ∧
           validator = { validatorOfDeposit preset fork (validatorDepositRecordPubkey fork
@@ -2402,11 +2408,11 @@ theorem applyPendingDeposit_new_cases {deposit : PendingDeposit}
     -- The state is unchanged.
     after = state ∨
       -- Or the deposit check accepts it: before Izar its signature is valid.
-      (fork < .izar ∧
+      (fork < .pq ∧
         isValidDepositSignature config checks deposit.pubkey deposit.withdrawalCredentials
           deposit.amount deposit.signature = .ok true ∨
         -- From Izar its withdrawal credentials are not BLS credentials.
-        .izar ≤ fork ∧ deposit.withdrawalCredentials[0] ≠ BLS_WITHDRAWAL_PREFIX[0]) ∧
+        .pq ≤ fork ∧ deposit.withdrawalCredentials[0] ≠ BLS_WITHDRAWAL_PREFIX[0]) ∧
         -- Then the registry gets a validator at its end, which gives `added`.
         ∃ added, addValidatorToRegistry state (validatorDepositRecordPubkey fork deposit.pubkey
             deposit.withdrawalCredentials)
@@ -2415,7 +2421,7 @@ theorem applyPendingDeposit_new_cases {deposit : PendingDeposit}
           -- That is `after`, or from Izar the validator then exits at once, which gives `after`.
           (after = added ∨
             ∃ (index : ValidatorIndex) (validator : Validator) (withdrawable : Epoch),
-              .izar ≤ fork ∧
+              .pq ≤ fork ∧
               index.toNat = state.validators.data.size ∧
               getValidator added index = .ok validator ∧
               addChecked (getCurrentEpoch added) config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY =
@@ -2431,7 +2437,7 @@ theorem applyPendingDeposit_new_cases {deposit : PendingDeposit}
 /-- Before Izar, a successful deposit to a new key changes nothing, or adds a validator. -/
 theorem applyPendingDeposit_new_cases_of_lt_pq {deposit : PendingDeposit}
     -- The fork is before Izar.
-    (before : fork < .izar)
+    (before : fork < .pq)
     -- No validator has the public key of the deposit.
     (new : state.validators.data.findIdx? (·.pubkey == deposit.pubkey) = none)
     -- The pending deposit takes `state` to `after`.
@@ -2444,7 +2450,7 @@ theorem applyPendingDeposit_new_cases_of_lt_pq {deposit : PendingDeposit}
         -- Then adding the validator at the end of the registry gives `after`.
         addValidatorToRegistry state deposit.pubkey deposit.withdrawalCredentials
           deposit.amount = .ok after := by
-  have notPq : ¬ .izar ≤ fork := Nat.not_le_of_lt before
+  have notPq : ¬ .pq ≤ fork := Nat.not_le_of_lt before
   rw [← depositTargetPosition_of_lt_pq before] at new
   rcases applyPendingDeposit_new_cases new computed with rfl |
     ⟨⟨-, valid⟩ | ⟨pq, -⟩, added, addedOk, rfl | ⟨-, -, -, pq, -⟩⟩
@@ -2469,16 +2475,16 @@ theorem applyPendingDeposit_cases {deposit : PendingDeposit}
     -- From Izar the signature is not checked, and a legacy deposit exits its validator at once.
     ((validatorDepositRecordPubkey fork deposit.pubkey deposit.withdrawalCredentials ∉ validatorKeys
         state ∧
-        (fork < .izar ∧
+        (fork < .pq ∧
           isValidDepositSignature config checks deposit.pubkey deposit.withdrawalCredentials
             deposit.amount deposit.signature = .ok true ∨
-          .izar ≤ fork ∧ deposit.withdrawalCredentials[0] ≠ BLS_WITHDRAWAL_PREFIX[0])) ∧
+          .pq ≤ fork ∧ deposit.withdrawalCredentials[0] ≠ BLS_WITHDRAWAL_PREFIX[0])) ∧
       ∃ added, addValidatorToRegistry state (validatorDepositRecordPubkey fork deposit.pubkey
           deposit.withdrawalCredentials)
           deposit.withdrawalCredentials deposit.amount (depositRecordKeys fork deposit).1
           (depositRecordKeys fork deposit).2 = .ok added ∧
         (after = added ∨
-          ∃ (index : ValidatorIndex) (validator : Validator) (withdrawable : Epoch), .izar ≤ fork ∧
+          ∃ (index : ValidatorIndex) (validator : Validator) (withdrawable : Epoch), .pq ≤ fork ∧
             index.toNat = state.validators.data.size ∧
             getValidator added index = .ok validator ∧
             addChecked (getCurrentEpoch added) config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY =
@@ -2498,7 +2504,7 @@ theorem applyPendingDeposit_cases {deposit : PendingDeposit}
 /-- Before Izar, a pending deposit changes nothing, raises a balance, or adds a fresh key.
 
 This is the form of `applyPendingDeposit_cases` before Izar, where no deposit registers. -/
-theorem applyPendingDeposit_cases_of_lt_pq {deposit : PendingDeposit} (before : fork < .izar)
+theorem applyPendingDeposit_cases_of_lt_pq {deposit : PendingDeposit} (before : fork < .pq)
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     after = state ∨
     (∃ index : ValidatorIndex, increaseBalance state index deposit.amount = .ok after) ∨
@@ -2509,7 +2515,7 @@ theorem applyPendingDeposit_cases_of_lt_pq {deposit : PendingDeposit} (before : 
       -- The deposit adds a validator at the end of the registry.
       addValidatorToRegistry state deposit.pubkey deposit.withdrawalCredentials deposit.amount =
         .ok after) := by
-  have notPq : ¬ .izar ≤ fork := Nat.not_le_of_lt before
+  have notPq : ¬ .pq ≤ fork := Nat.not_le_of_lt before
   rcases applyPendingDeposit_cases computed with same | raised |
     ⟨⟨unknown, ⟨-, valid⟩ | ⟨pq, -⟩⟩, added, addedOk, rfl | ⟨-, -, -, pq, -⟩⟩
   · exact .inl same
@@ -2538,7 +2544,8 @@ theorem applyPendingDeposit_of (R : BeaconState preset fork → BeaconState pres
       addValidatorToRegistry s pubkey credentials amount xmssPubkey vrfRoot = .ok t → R s t)
     (exitAtOnce : ∀ {s a t : BeaconState preset fork} {pubkey : BLSPubkey}
       {credentials : Bytes32} {amount : Gwei} {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
-      {index : ValidatorIndex} {validator : Validator} {withdrawable : Epoch}, .izar ≤ fork →
+      -- At Izar the new record can receive a withdrawal epoch.
+      {index : ValidatorIndex} {validator : Validator} {withdrawable : Epoch}, .pq ≤ fork →
       addValidatorToRegistry s pubkey credentials amount xmssPubkey vrfRoot = .ok a →
       index.toNat = s.validators.data.size → getValidator a index = .ok validator →
       addChecked (getCurrentEpoch a) config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY =
@@ -2770,7 +2777,8 @@ The deposit takes the current slot. -/
 theorem processDepositRequest_of_fusaka {electra : .pectra ≤ fork}
     -- The fork is Fulu or later.
     (fulu : .fusaka ≤ fork)
-    (before : fork < .izar) {request : DepositRequest} :
+    -- The fork precedes the switch to Izar.
+    (before : fork < .pq) {request : DepositRequest} :
     -- The request adds its deposit, with the slot of the state, to the pending deposits.
     processDepositRequest state electra request =
       liftAccessor (addPendingDeposit state electra
@@ -2780,7 +2788,7 @@ theorem processDepositRequest_of_fusaka {electra : .pectra ≤ fork}
           signature := request.signature
           slot := state.slot }) := by
   -- Before Izar no request is skipped for its legacy key.
-  have notPq : ¬.izar ≤ fork := Nat.not_le_of_lt before
+  have notPq : ¬.pq ≤ fork := Nat.not_le_of_lt before
   simp only [processDepositRequest, notPq, decide_false, Bool.false_and, Bool.false_eq_true,
     ↓reduceIte, recordDepositRequestsStart_of_fusaka fulu]
 
@@ -2807,11 +2815,11 @@ structure DepositRequestRun (state : BeaconState preset fork) (electra : .pectra
   /-- The deposit of the request joins the end of the pending deposits, at the current slot.
 
   From Izar that needs a key that is not a legacy key. -/
-  pendingOk : ¬(.izar ≤ fork ∧ isLegacyPubkey request.pubkey.bytes = true) →
+  pendingOk : ¬(.pq ≤ fork ∧ isLegacyPubkey request.pubkey.bytes = true) →
     pending.data = (state.pendingDeposits electra).data.push ⟨request.pubkey,
       request.withdrawalCredentials, request.amount, request.signature, state.slot⟩
   /-- From Izar, a request that names a legacy key keeps the pending deposits. -/
-  pendingSkipped : .izar ≤ fork ∧ isLegacyPubkey request.pubkey.bytes = true →
+  pendingSkipped : .pq ≤ fork ∧ isLegacyPubkey request.pubkey.bytes = true →
     pending.data = (state.pendingDeposits electra).data
 
 /-- The state after the deposit request: the state before it, with the two values of the run. -/
@@ -2826,7 +2834,7 @@ abbrev DepositRequestRun.result {electra : .pectra ≤ fork} {request : DepositR
 theorem processDepositRequest_ok {electra : .pectra ≤ fork} {request : DepositRequest}
     (computed : processDepositRequest state electra request = .ok after) :
     ∃ run : DepositRequestRun state electra request, after = run.result := by
-  by_cases skipped : .izar ≤ fork ∧ isLegacyPubkey request.pubkey.bytes = true
+  by_cases skipped : .pq ≤ fork ∧ isLegacyPubkey request.pubkey.bytes = true
   · -- From Izar a legacy key keeps the state, and Izar comes after Fulu.
     have fulu : .fusaka ≤ fork := Nat.le_trans (by decide) skipped.1
     rw [processDepositRequest_of_legacy electra skipped.1 skipped.2] at computed
@@ -2842,7 +2850,7 @@ theorem processDepositRequest_ok {electra : .pectra ≤ fork} {request : Deposit
       start = (recordDepositRequestsStart state request.index).depositRequestsStartIndex := by
     rw [recorded]
   -- The step appends the deposit to the recorded state.
-  have plain : (decide (.izar ≤ fork) && isLegacyPubkey request.pubkey.bytes) = false :=
+  have plain : (decide (.pq ≤ fork) && isLegacyPubkey request.pubkey.bytes) = false :=
     Bool.eq_false_iff.mpr fun both => skipped (by simpa using both)
   simp only [processDepositRequest, plain, Bool.false_eq_true, ↓reduceIte, recorded,
     liftAccessor_ok, addPendingDeposit, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
@@ -2860,7 +2868,7 @@ theorem processDepositRequest_eq_result {electra : .pectra ≤ fork} {request : 
     (run : DepositRequestRun state electra request) :
     processDepositRequest state electra request = .ok run.result := by
   obtain ⟨start, startBefore, startOk, pending, pendingOk, pendingSkipped⟩ := run
-  by_cases skipped : .izar ≤ fork ∧ isLegacyPubkey request.pubkey.bytes = true
+  by_cases skipped : .pq ≤ fork ∧ isLegacyPubkey request.pubkey.bytes = true
   · -- From Izar a legacy key keeps the state, and the run keeps the start index and the queue.
     obtain rfl := startOk (Nat.le_trans (by decide) skipped.1)
     obtain ⟨data, bound⟩ := pending
@@ -2896,7 +2904,7 @@ theorem processDepositRequest_eq_result {electra : .pectra ≤ fork} {request : 
     -- The append pushes the deposit, which gives the list of the run.
     exact appendWithinLimit_of_fits fits _
   -- The record and the append give the values of the run, so the step returns its result.
-  have plain : (decide (.izar ≤ fork) && isLegacyPubkey request.pubkey.bytes) = false :=
+  have plain : (decide (.pq ≤ fork) && isLegacyPubkey request.pubkey.bytes) = false :=
     Bool.eq_false_iff.mpr fun both => skipped (by simpa using both)
   simp only [processDepositRequest, plain, Bool.false_eq_true, ↓reduceIte, recorded, liftAccessor,
     addPendingDeposit, appended, bind, Except.bind, pure, Except.pure, Except.mapError]
@@ -2949,7 +2957,7 @@ theorem processDepositRequest_unchanged_or_push {electra : .pectra ≤ fork}
     after = state ∨ (after.pendingDeposits electra).data = (state.pendingDeposits electra).data.push
       ⟨request.pubkey, request.withdrawalCredentials, request.amount, request.signature,
         state.slot⟩ := by
-  by_cases skipped : .izar ≤ fork ∧ isLegacyPubkey request.pubkey.bytes = true
+  by_cases skipped : .pq ≤ fork ∧ isLegacyPubkey request.pubkey.bytes = true
   · -- From Izar a request that names a legacy key leaves the state unchanged.
     rw [processDepositRequest_of_legacy electra skipped.1 skipped.2] at computed
     exact .inl (Except.ok.inj computed).symm
@@ -2963,7 +2971,7 @@ The registry and the balances stay.
 Every other field stays too, except the start index of the deposit requests. -/
 theorem processDepositRequest_ok_of_lt_izar {electra : .pectra ≤ fork} {request : DepositRequest}
     -- The fork is before Izar.
-    (beforePq : fork < .izar)
+    (beforePq : fork < .pq)
     -- The deposit request takes `state` to `after`.
     (computed : processDepositRequest state electra request = .ok after) :
     -- The queue of deposits gets the request at its end, with the slot of the state.
@@ -3356,8 +3364,8 @@ theorem processOperationsGloas_steps {body : BeaconBlockBody preset fork}
   have capella : .shapella ≤ fork := Nat.le_trans (by decide) gloas
   -- The types of the lists bound their counts, so only the PQ signature caps are checked.
   unfold processOperationsGloas at computed
-  by_cases before : fork < .izar
-  · have notPq : ¬ .pq ≤ fork := Nat.not_le_of_lt (Nat.lt_trans before (by decide))
+  by_cases before : fork < .pq
+  · have notPq : ¬ .pq ≤ fork := Nat.not_le_of_lt before
     simp only [notPq, ↓reduceIte, before, ↓reduceDIte, bind_ok_iff,
       ← Array.foldlM_toList] at computed
     obtain ⟨p, hp, s, hs, a, ha, e, he, c, hc, hv⟩ := computed
@@ -3392,12 +3400,12 @@ theorem processOperationsGloas_eq_result {body : BeaconBlockBody preset fork}
   have he := run.exitedOk
   have hc := run.changedOk
   have hv := run.payloadAttestedOk
-  by_cases before : fork < .izar <;>
+  by_cases before : fork < .pq <;>
     simp only [BeaconBlockBody.exits, BeaconBlockBody.credentialChanges,
       BeaconBlockBody.payloadVotes, before, capella, gloas, and_true, and_false, ↓reduceDIte,
       Array.toList_empty,
       List.foldlM_nil, pure, Except.pure, Except.ok.injEq] at he hc hv
-  · have notPq : ¬ .pq ≤ fork := Nat.not_le_of_lt (Nat.lt_trans before (by decide))
+  · have notPq : ¬ .pq ≤ fork := Nat.not_le_of_lt before
     unfold processOperationsGloas
     simp [↓reduceIte, *, ← Array.foldlM_toList, run.proposerSlashedOk, run.attesterSlashedOk,
       run.attestedOk, OperationsGloasRun.result, bind, Except.bind]

@@ -168,7 +168,7 @@ theorem processPendingBalances_total (config : Config) (checks : SignatureChecks
     -- From PQ, the bounds of the PQ deposits.
     (pqInputs : .pq ≤ fork → PendingBalancesPqInputs config state)
     -- From Izar a legacy deposit exits its new validator at once, at the withdrawable epoch.
-    (izarExitRoom : .izar ≤ fork →
+    (izarExitRoom : .pq ≤ fork →
       (getCurrentEpoch state).toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64) :
     ∃ after, processPendingBalances config checks state = .ok after ∧
       -- The state after it keeps the registry within its limit and one balance for each validator.

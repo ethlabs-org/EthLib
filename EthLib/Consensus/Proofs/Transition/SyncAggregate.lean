@@ -56,7 +56,7 @@ theorem bls_fastAggregateVerify_empty (message : ByteArray) (signature : BLSSign
 
 /-- The values that a successful sync aggregate step computes, each with the fact that gives it. -/
 structure SyncAggregateRun (config : Config) (checks : SignatureChecks)
-    (state : BeaconState preset fork) (during : .altair ≤ fork ∧ fork < .izar)
+    (state : BeaconState preset fork) (during : .altair ≤ fork ∧ fork < .pq)
     (aggregate : SyncAggregate preset) where
   /-- The keys whose sum the check of the signature uses. -/
   pubkeys : Array BLSPubkey
@@ -99,13 +99,13 @@ structure SyncAggregateRun (config : Config) (checks : SignatureChecks)
     (applySyncReward reward proposerReward (getBeaconProposerIndex state)) state = .ok next
 
 /-- The result of a successful sync aggregate step: the state after the rewards. -/
-abbrev SyncAggregateRun.result {during : .altair ≤ fork ∧ fork < .izar}
+abbrev SyncAggregateRun.result {during : .altair ≤ fork ∧ fork < .pq}
     {aggregate : SyncAggregate preset}
     (run : SyncAggregateRun config checks state during aggregate) : BeaconState preset fork :=
   run.next
 
 /-- A successful sync aggregate step computes the values of a run, and returns its result. -/
-theorem processSyncAggregate_ok {during : .altair ≤ fork ∧ fork < .izar}
+theorem processSyncAggregate_ok {during : .altair ≤ fork ∧ fork < .pq}
     {aggregate : SyncAggregate preset}
     (computed : processSyncAggregate config checks state during aggregate = .ok after) :
     ∃ run : SyncAggregateRun config checks state during aggregate, after = run.result := by
@@ -119,7 +119,7 @@ theorem processSyncAggregate_ok {during : .altair ≤ fork ∧ fork < .izar}
     rfl⟩
 
 /-- The values of a run make the sync aggregate step succeed, with the result of the run. -/
-theorem processSyncAggregate_eq_result {during : .altair ≤ fork ∧ fork < .izar}
+theorem processSyncAggregate_eq_result {during : .altair ≤ fork ∧ fork < .pq}
     {aggregate : SyncAggregate preset}
     (run : SyncAggregateRun config checks state during aggregate) :
     processSyncAggregate config checks state during aggregate = .ok run.result := by
@@ -133,7 +133,7 @@ theorem processSyncAggregate_eq_result {during : .altair ≤ fork ∧ fork < .iz
 /-- What a successful sync aggregate step checked. -/
 theorem processSyncAggregate_signed
     -- The fork is Altair or later.
-    {during : .altair ≤ fork ∧ fork < .izar}
+    {during : .altair ≤ fork ∧ fork < .pq}
     {aggregate : SyncAggregate preset}
     -- The sync aggregate step succeeds with the state `after`.
     (computed : processSyncAggregate config checks state during aggregate = .ok after) :
@@ -283,7 +283,7 @@ theorem sameSizes_applySyncReward {reward proposerReward : Gwei}
     exact (sameSizes_increaseBalance run.raisedOk).trans (sameSizes_increaseBalance run.paidOk)
 
 /-- The sync aggregate step keeps the sizes of the registry and the balances. -/
-theorem sameSizes_processSyncAggregate {during : .altair ≤ fork ∧ fork < .izar}
+theorem sameSizes_processSyncAggregate {during : .altair ≤ fork ∧ fork < .pq}
     {aggregate : SyncAggregate preset}
     (computed : processSyncAggregate config checks state during aggregate = .ok after) :
     SameSizes state after := by
@@ -294,7 +294,7 @@ theorem sameSizes_processSyncAggregate {during : .altair ≤ fork ∧ fork < .iz
     hp.trans (sameSizes_applySyncReward step)) (SameSizes.refl state) folded
 
 /-- The sync aggregate changes only the balances. -/
-theorem processSyncAggregate_eq {during : .altair ≤ fork ∧ fork < .izar}
+theorem processSyncAggregate_eq {during : .altair ≤ fork ∧ fork < .pq}
     {aggregate : SyncAggregate preset}
     (computed : processSyncAggregate config checks state during aggregate = .ok after) :
     ∃ balances, after = { state with balances } := by
@@ -365,7 +365,7 @@ theorem SyncCommittee.participantKeys_eq_empty_of_syncParticipantPubkeys
 The reward divides by the committee size, so that size is not zero.
 
 The list has one entry per seat. -/
-theorem SyncAggregateRun.members_ne_nil {during : .altair ≤ fork ∧ fork < .izar}
+theorem SyncAggregateRun.members_ne_nil {during : .altair ≤ fork ∧ fork < .pq}
     {aggregate : SyncAggregate preset}
     (run : SyncAggregateRun config checks state during aggregate) :
     (run.members.zip aggregate.syncCommitteeBits.bits.toArray).toList ≠ [] := by
@@ -392,7 +392,7 @@ theorem SyncAggregateRun.members_ne_nil {during : .altair ≤ fork ∧ fork < .i
 /-- Run again on the result of a run, the step is the reward fold of that run, from that result.
 
 The fold keeps the reward, the share, the members and the proposer of the first run. -/
-theorem processSyncAggregate_replay {during : .altair ≤ fork ∧ fork < .izar}
+theorem processSyncAggregate_replay {during : .altair ≤ fork ∧ fork < .pq}
     {aggregate : SyncAggregate preset}
     (run : SyncAggregateRun config checks state during aggregate) :
     processSyncAggregate config checks run.result during aggregate =
@@ -497,7 +497,7 @@ private theorem syncParticipantPubkeys_ne_unknown {committee : SyncCommittee pre
 No other part of the sync aggregate step returns the unknown member error. -/
 theorem processSyncAggregate_ne_unknownSyncCommitteeMember
     -- The fork is from Altair to Heze, where a block has a sync aggregate.
-    {during : .altair ≤ fork ∧ fork < .izar}
+    {during : .altair ≤ fork ∧ fork < .pq}
     {aggregate : SyncAggregate preset}
     -- A validator of the registry holds every key of the current sync committee.
     (held : ∀ key ∈ (state.currentSyncCommittee during).value.pubkeys.toList,

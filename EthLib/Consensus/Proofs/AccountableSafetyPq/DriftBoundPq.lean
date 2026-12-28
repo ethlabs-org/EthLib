@@ -262,7 +262,7 @@ noncomputable def riseChargesAt (x u : ForkedBeaconState preset) (S : Finset BLS
     (events : List (BalanceEvent preset)) : Nat :=
   ∑ k ∈ S, (StakeFall.credits (keyPosition u.state k) events + StakeFall.windowTerm preset +
     openingSurplusAt x (keyPosition u.state k) +
-      (if .izar ≤ x.fork then 0 else
+      (if .pq ≤ x.fork then 0 else
         min (StakeFall.capAt u (keyPosition u.state k) - StakeFall.capAt x (keyPosition u.state k))
           (effectiveAt u (keyPosition u.state k))))
 

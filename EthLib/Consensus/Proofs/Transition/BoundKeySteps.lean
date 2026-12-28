@@ -344,7 +344,7 @@ theorem setValidator {index : ValidatorIndex} {old validator : Validator}
 end DepositsKept
 
 /-- From Izar a deposit request appends a deposit that names no BLS key, or changes nothing. -/
-theorem depositsKept_processDepositRequest (izar : .izar ≤ fork)
+theorem depositsKept_processDepositRequest (izar : .pq ≤ fork)
     {state after : BeaconState preset fork}
     {electra : .pectra ≤ fork} {request : DepositRequest}
     (computed : processDepositRequest state electra request = .ok after) :
@@ -420,7 +420,7 @@ theorem depositsKept_initiateValidatorExit {state after : BeaconState preset for
 
 /-- From Izar, the payload of the parent block keeps each record and only appends to the queue.
 -/
-theorem depositsKept_processParentExecutionPayload (izar : .izar ≤ fork)
+theorem depositsKept_processParentExecutionPayload (izar : .pq ≤ fork)
     {state after : BeaconState preset fork} {gloas : .glamsterdam ≤ fork}
     {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
@@ -454,13 +454,13 @@ theorem depositsKept_processParentExecutionPayload (izar : .izar ≤ fork)
     (six.trans .of_validators))))))
 
 /-- From Izar, a block keeps each record and only appends to the queue of pending deposits. -/
-theorem depositsKept_processBlock (izar : .izar ≤ fork) {engine : ExecutionEngine preset fork}
+theorem depositsKept_processBlock (izar : .pq ≤ fork) {engine : ExecutionEngine preset fork}
     {block : BeaconBlock preset fork} {state after : BeaconState preset fork}
     (computed : processBlock config checks engine state block = .ok after) :
     DepositsKept state after := by
   obtain ⟨input, last, started, operated, -, synced⟩ := processBlock_operationsInput computed
   have tail : after = last := by
-    have late : ¬ (Fork.altair ≤ fork ∧ fork < .izar) := fun during =>
+    have late : ¬ (Fork.altair ≤ fork ∧ fork < .pq) := fun during =>
       absurd during.2 (Nat.not_lt_of_ge izar)
     simp only [late, ↓reduceDIte, pure, Except.pure, Except.ok.injEq] at synced
     exact synced.symm
@@ -532,7 +532,7 @@ theorem validatorKeys_eq (kept : RecordsKept state after) :
 end RecordsKept
 
 /-- From Izar, a block keeps the registry and only appends to the queue. -/
-theorem recordsKept_processBlock (izar : .izar ≤ fork) {engine : ExecutionEngine preset fork}
+theorem recordsKept_processBlock (izar : .pq ≤ fork) {engine : ExecutionEngine preset fork}
     {block : BeaconBlock preset fork} {state after : BeaconState preset fork}
     (computed : processBlock config checks engine state block = .ok after) :
     RecordsKept state after :=
@@ -672,7 +672,9 @@ It adds one exactly when it reaches no validator and its credentials are not BLS
 That validator holds the key that the deposit searched for.
 
 It stores no credentials, and its execution address comes from those of the deposit. -/
-theorem applyPendingDeposit_registry_izar (izar : .izar ≤ fork)
+theorem applyPendingDeposit_registry_izar
+    -- The Izar rules apply at this fork.
+    (izar : .pq ≤ fork)
     {state after : BeaconState preset fork}
     {deposit : PendingDeposit}
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
@@ -861,7 +863,7 @@ theorem processPendingDeposits_walk {electra : .pectra ≤ fork}
 /-- From Izar, the pending deposits keep each validator's position, key and execution address.
 
 A new validator goes at the end. -/
-private theorem recordKept_processPendingDeposits (izar : .izar ≤ fork) {electra : .pectra ≤ fork}
+private theorem recordKept_processPendingDeposits (izar : .pq ≤ fork) {electra : .pectra ≤ fork}
     {state after : BeaconState preset fork}
     (computed : processPendingDeposits config checks state electra = .ok after) :
     RecordKept state after := by
@@ -879,7 +881,7 @@ private theorem recordKept_processPendingDeposits (izar : .izar ≤ fork) {elect
 /-- From Izar, a slot keeps each validator's position, key and execution address.
 
 That includes the epoch transition. -/
-theorem recordKept_advanceSlot (izar : .izar ≤ fork) {state after : BeaconState preset fork}
+theorem recordKept_advanceSlot (izar : .pq ≤ fork) {state after : BeaconState preset fork}
     (computed : advanceSlot config checks state = .ok after) : RecordKept state after := by
   obtain ⟨run, rfl⟩ := advanceSlot_steps computed
   have cached := (recordsKept_processSlot run.cachedOk).kept.records

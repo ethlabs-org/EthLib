@@ -252,7 +252,7 @@ private theorem entrants (setup : Setup history state) {churn : ℕ}
       rw [UInt64.le_iff_toNat_le, activityFixedEpoch_toNat, epochNat]; omega)] at atU
     have atFin : isActiveAt fin (getCurrentEpoch updates[j] + 2) v.toNat = true := by
       have kept := activeKept_of_chainSteps_of_pq toMid.chainSteps
-        (show Fork.izar ≤ Fork.pq by decide) (getCurrentEpoch updates[j] + 2) (by
+        (show Fork.pq ≤ Fork.pq by decide) (getCurrentEpoch updates[j] + 2) (by
           rw [UInt64.le_iff_toNat_le, activityFixedEpoch_toNat, epochNat]
           dsimp only
           omega) v.toNat
@@ -510,7 +510,7 @@ theorem entrants_total (setup : Setup history state) (estimated : Estimated conf
       refine taken.trans ?_
       split
       · exact Nat.div_le_div_right (capAt_le_izar setup.genesis history setup.caps setup.order
-          (show Fork.izar ≤ Fork.pq by decide) v.toNat)
+          (show Fork.pq ≤ Fork.pq by decide) v.toNat)
       · exact Nat.zero_le _
     have balance : balanceAt fin v.toNat = effectiveAt ⟨.pq, fin⟩ v.toNat := rfl
     have cap := capped _ member

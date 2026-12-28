@@ -117,7 +117,8 @@ theorem riseMinAt_add_consolidations_le {g x u : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x u) (caps : CapOrder preset)
     (raised : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
-    (izar : .izar ≤ x.fork) {i : Nat}
+    -- The Izar rules apply at this fork.
+    (izar : .pq ≤ x.fork) {i : Nat}
     (inside : i < x.state.validators.data.size)
     (atMax : StakeFall.capAt x i = preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat)
     (events : List (BalanceEvent preset)) :
@@ -152,7 +153,8 @@ It is `Run.recentCreditRises_le_depositChurn` without the whole tail's consolida
 theorem Run.recentCreditRises_le_targets {g x u : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x u) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (unique : PubkeysDistinct x.state)
@@ -187,7 +189,7 @@ theorem Run.recentCreditRises_le_targets {g x u : ForkedBeaconState preset}
         consolidationMinAt x (keyPosition u.state k) events) :=
     Finset.sum_le_sum fun k member => by
       obtain ⟨-, inside, atMax⟩ := Finset.mem_filter.mp member
-      have izar : .izar ≤ x.fork := Nat.le_trans (by decide) pq
+      have izar : .pq ≤ x.fork := Nat.le_trans (by decide) pq
       exact riseMinAt_add_consolidations_le genesis history tail caps (raised izar) izar inside
         atMax events
   have others : ∑ k ∈ recentRefKeys u.state \ cappedRecentKeys x u,
@@ -245,7 +247,8 @@ The capped keys pay their consolidation minimum. -/
 theorem Run.balanceChargesMinNoPartials_le_targets {g x u : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x u) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (unique : PubkeysDistinct x.state)
@@ -328,7 +331,8 @@ Each epoch charges each key at most the cap times its score bound, over the inac
 That score bound is the scores' bound at `x` and the bias at each leak epoch so far. -/
 theorem Run.inactivityPenalties_le_leakPrice {g x y : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x) (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (pq : .pq ≤ x.fork)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
@@ -389,7 +393,8 @@ The scores are at most `bound` at `x`.
 -/
 theorem Run.flagsInactivity_le_leakSum {g x y : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x) (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (pq : .pq ≤ x.fork)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
@@ -436,7 +441,8 @@ Each position weighs at most the cap, and the orbit at most `ORBIT_SIZE` caps. -
 theorem Run.rewardCredits_le_capped {g x y : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (window : RingWindow preset) {high : Nat} {events : List (BalanceEvent preset)}
@@ -484,7 +490,8 @@ Its `floor` reads the total for every config, and its `uplift` covers both recen
 theorem Run.blockRewardCredits_le_price {g x y : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     (S : Finset Nat) (fits : ∀ i ∈ S, i < 2 ^ 64) {T U : Nat} (positive : 0 < T)
@@ -522,7 +529,8 @@ open DirectSafety.Apriori.Internal in
 private theorem balanceChargesMinNoPartials_le_refillPrice {g x u : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x u) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (unique : PubkeysDistinct x.state)
@@ -632,7 +640,8 @@ open DirectSafety.Apriori.Internal in
 private theorem balanceChargesMinNoPartials_le_narrowPrice {g x u : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x u) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (unique : PubkeysDistinct x.state)

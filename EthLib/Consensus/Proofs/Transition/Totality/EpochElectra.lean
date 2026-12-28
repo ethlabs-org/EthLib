@@ -309,7 +309,7 @@ private theorem storedBound_processRegistryUpdates {config : Config} (electra : 
 
 A new validator stores at most `MAX_EFFECTIVE_BALANCE_IZAR`. -/
 private theorem storedBound_processPendingDeposits {config : Config} {checks : SignatureChecks}
-    (izar : .izar ≤ fork) {electra : .pectra ≤ fork} {s t : BeaconState preset fork}
+    (izar : .pq ≤ fork) {electra : .pectra ≤ fork} {s t : BeaconState preset fork}
     (computed : processPendingDepositsAtFork config checks s electra = .ok t)
     (stored : ∀ v ∈ s.validators.data,
       v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) :
@@ -349,11 +349,11 @@ The caps of the preset must be ordered.
 From Izar it is the stored maximum, which `stored` bounds for the validators of the registry. -/
 private theorem maxEffectiveBalanceAtFork_le_drawCap (order : CapOrder preset)
     {state : BeaconState preset fork}
-    (stored : .izar ≤ fork → ∀ v ∈ state.validators.data,
+    (stored : .pq ≤ fork → ∀ v ∈ state.validators.data,
       v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     {validator : Validator} (member : validator ∈ state.validators.data) :
     (maxEffectiveBalanceAtFork preset fork validator).toNat ≤ drawCap preset fork := by
-  by_cases izar : .izar ≤ fork
+  by_cases izar : .pq ≤ fork
   · simp only [maxEffectiveBalanceAtFork, drawCap, izar, ↓reduceIte]
     exact UInt64.le_iff_toNat_le.mp (stored izar validator member)
   · rw [drawCap_eq_capMaxAt]
@@ -490,7 +490,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
     (capped : ∀ validator ∈ state.validators.data,
       validator.effectiveBalance ≤ capBoundAt preset fork validator)
     -- From Izar, each stored maximum is at most the largest one of the preset.
-    (storedBound : .izar ≤ fork → ∀ v ∈ state.validators.data,
+    (storedBound : .pq ≤ fork → ∀ v ∈ state.validators.data,
       v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- The sum of the effective balances is at most the budget.
     (summed : effectiveBalanceSum state ≤ budget)
@@ -580,7 +580,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
     -- When the next epoch starts a sync committee period, take the state reached before that draw.
     --
     -- Every key of that state must pass validation.
-    (keys : fork < .izar →
+    (keys : fork < .pq →
       (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 →
       ∀ ready, run (action config checks) readyStages state = .ok ready →
         ∀ validator ∈ ready.validators.data,
@@ -590,7 +590,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
     -- No bound on the state makes a draw end, so that is assumed.
     --
     -- Each draw also needs a validator at its cap, which the steps take as an assumption.
-    (syncEnds : fork < .izar →
+    (syncEnds : fork < .pq →
       (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 →
       ∀ ready, run (action config checks) readyStages state = .ok ready →
         (∀ validator ∈ ready.validators.data,
@@ -940,7 +940,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
       rw [validators3] at oldMember
       have := capped old oldMember
       have law : capBoundAt preset fork validator = capBoundAt preset fork old := by
-        by_cases izar : .izar ≤ fork
+        by_cases izar : .pq ≤ fork
         · -- From Izar the cap law reads only the preset.
           simp only [capBoundAt, izar, ↓reduceIte]
         · -- Before Izar the registry keeps the credentials, so it keeps the cap law.
@@ -1068,7 +1068,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
       exact effective7 validator member)
   have frame10 := processEffectiveBalanceUpdates_frame updatedOk
   -- From Izar the stages so far keep the bound on the stored maxima.
-  have stored9 : .izar ≤ fork → ∀ v ∈ paid.validators.data,
+  have stored9 : .pq ≤ fork → ∀ v ∈ paid.validators.data,
       v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR := by
     intro izar
     rw [validators9, processPendingConsolidations_validators consolidatedOk]
@@ -1160,9 +1160,9 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
   obtain ⟨synced, syncedOk, validatorsSyncedFlagged, slotSynced⟩ : ∃ synced,
       action config checks .syncCommittees flagged = .ok synced ∧
         synced.validators = flagged.validators ∧ synced.slot = flagged.slot := by
-    by_cases during : .altair ≤ fork ∧ fork < .izar
+    by_cases during : .altair ≤ fork ∧ fork < .pq
     · obtain ⟨synced, ok⟩ := processSyncCommitteeUpdates_ok during
-        (by rw [currentEpochFlagged]; omega) lookahead (members (Nat.lt_trans during.2 (by decide)))
+        (by rw [currentEpochFlagged]; omega) lookahead (members during.2)
         (fun boundary => by
           have boundary :
               (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 := by
@@ -1179,7 +1179,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
             (by
               rw [validatorsFlagged]
               exact Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ size10)
-                (syncRoom (Nat.lt_trans during.2 (by decide)))))
+                (syncRoom during.2)))
       refine ⟨synced,
         action_cases.mpr (by simp only [Edge, during, and_self, ↓reduceDIte]; exact ok), ?_⟩
       unfold processSyncCommitteeUpdates at ok
@@ -1373,7 +1373,8 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
     {cap budget scoreBound ceiling : Nat}
     [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat]
     [NeZero preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat]
-    (electra : .pectra ≤ fork) (beforeIzar : fork < .izar)
+    -- Use the Electra rules up to the Izar upgrade.
+    (electra : .pectra ≤ fork) (beforeIzar : fork < .pq)
     -- The divisors of the preset and the configuration are positive.
     (positive : preset.DivisorsPositive) (configPositive : config.DivisorsPositive)
     -- The block roots reach the previous epoch, and the hysteresis bands fit.
@@ -1499,7 +1500,7 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
       registryLoad state * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) *
         preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
     -- When the next epoch starts a sync committee period, the state before the draw has valid keys.
-    (keys : fork < .izar →
+    (keys : fork < .pq →
       (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 →
       -- The steps before the draw reach a state `ready`.
       ∀ ready, run (action config checks) readyStages state = .ok ready →
@@ -1509,7 +1510,7 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
     -- No bound makes a draw end or puts a validator at its cap, so the draw's end is assumed.
     --
     -- The sync committees, which PQ removes, are drawn only before PQ.
-    (syncEnds : fork < .izar →
+    (syncEnds : fork < .pq →
       -- The assumption applies when the next epoch starts a sync committee period.
       (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 →
       -- The steps before the draw reach a state `ready`.
@@ -1550,7 +1551,7 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
         PtcDrawsEnd moved (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1)) :
     -- The epoch transition succeeds.
     ∃ after, processEpoch config checks state = .ok after := by
-  have beforePq : fork < .pq := Nat.lt_trans beforeIzar (by decide)
+  have beforePq : fork < .pq := beforeIzar
   apply processEpoch_total_core electra 0 0 0 (fun pq => absurd pq (Nat.not_le_of_lt beforePq))
     (fit := Or.inl fit)
     (rewardsRoom := fun _ => rewardsRoom) (slack := 0)
@@ -1716,8 +1717,8 @@ theorem processEpoch_total_of_pq {config : Config} {checks : SignatureChecks}
     (participating := fun _ => participating)
     (supply := by simp only [pq, ↓reduceIte]; exact supply)
     (active := active) (weighed := weighed)
-    (keys := fun early => absurd pq (Nat.not_le_of_lt (Nat.lt_trans early (by decide))))
-    (syncEnds := fun early => absurd pq (Nat.not_le_of_lt (Nat.lt_trans early (by decide))))
+    (keys := fun early => absurd pq (Nat.not_le_of_lt early))
+    (syncEnds := fun early => absurd pq (Nat.not_le_of_lt early))
     (members := fun early => absurd pq (Nat.not_le_of_lt early))
     (syncRoom := fun early => absurd pq (Nat.not_le_of_lt early))
     (ptcEnd := fun gloas => absurd pq (Nat.not_le_of_lt gloas.2))

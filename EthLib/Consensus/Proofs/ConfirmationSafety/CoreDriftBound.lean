@@ -249,7 +249,7 @@ theorem member_cases {k : ℕ}
       have gone := branch.inactive_of_exited setup.window setup.genesis history i h read out
         (getCurrentEpoch source + UInt64.ofNat (k + 1)) (by omega)
       rw [← activeKept_of_chainSteps_of_pq (toMid.append toLast).chainSteps
-        (show Fork.izar ≤ Fork.pq by decide) _ (by
+        (show Fork.pq ≤ Fork.pq by decide) _ (by
           rw [UInt64.le_iff_toNat_le, activityFixedEpoch_toNat]
           dsimp only
           omega) v.toNat]
@@ -666,7 +666,7 @@ theorem limitsWithin_driftChurn {k : ℕ}
     have here : isActiveAt mid (getCurrentEpoch mid) v.toNat = true :=
       isActiveAt_eq_true_iff.mpr ⟨_, found,
         wellFormed.active (Nat.le_refl _) _ set readOk v listed _ found⟩
-    rw [← activeKept_of_chainSteps_of_pq pre.chainSteps (show Fork.izar ≤ Fork.pq by decide) _ (by
+    rw [← activeKept_of_chainSteps_of_pq pre.chainSteps (show Fork.pq ≤ Fork.pq by decide) _ (by
       have := setup.seedReach
       have := (getCurrentEpoch mid).toNat_lt
       rw [UInt64.le_iff_toNat_le, activityFixedEpoch_toNat]

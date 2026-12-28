@@ -33,11 +33,11 @@ structure ValidHeaderSignature (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (validator : Validator)
     (header : SignedBeaconBlockHeader fork) : Prop where
   /-- Before Izar the BLS signature verifies. -/
-  bls : ∀ before : fork < .izar, BlsSigned config checks state validator.pubkey
+  bls : ∀ before : fork < .pq, BlsSigned config checks state validator.pubkey
     DOMAIN_BEACON_PROPOSER (some (computeEpochAtSlot preset header.message.slot)) header.message
     (header.signature before)
   /-- From Izar the leanXMSS signature verifies. -/
-  xmss : ∀ izar : .izar ≤ fork, XmssSigned config checks state validator.xmssPubkey
+  xmss : ∀ izar : .pq ≤ fork, XmssSigned config checks state validator.xmssPubkey
     DOMAIN_BEACON_PROPOSER (some (computeEpochAtSlot preset header.message.slot)) header.message
     (header.xmssSignature izar)
 
@@ -71,7 +71,7 @@ structure ValidIndexed (config : Config) (checks : SignatureChecks)
   inside : ∀ index ∈ indexed.attestingIndices.data.toList,
     index.toNat < state.validators.data.size
   /-- Before Izar the aggregate signature verifies under the keys at the indices, in order. -/
-  aggregate : ∀ before : fork < .izar, BlsAggregateSigned config checks state
+  aggregate : ∀ before : fork < .pq, BlsAggregateSigned config checks state
     (indexed.attestingIndices.data.toList.filterMap fun index =>
       (state.validators.data[index.toNat]?).map (·.pubkey)).toArray
     DOMAIN_BEACON_ATTESTER (some indexed.data.target.epoch) indexed.data
@@ -113,7 +113,7 @@ private theorem checkHeaderSignature_of_signed {signed : SignedBeaconBlockHeader
     (found : getValidator state signed.message.proposerIndex = .ok validator)
     (verifies : ValidHeaderSignature config checks state validator signed) :
     checkHeaderSignature config checks state validator.pubkey signed = .ok () := by
-  by_cases izar : .izar ≤ fork
+  by_cases izar : .pq ≤ fork
   · obtain ⟨domain, root, domainOk, rootOk, verified⟩ := verifies.xmss izar
     have key : getValidatorXmssPubkey state (Nat.le_trans (by decide) izar)
         signed.message.proposerIndex = validator.xmssPubkey := by
@@ -304,19 +304,14 @@ theorem ValidIndexed.isValidIndexedAttestation {indexed : IndexedAttestation pre
   rw [ite_eq_right shaped]
   by_cases pq : .pq ≤ fork
   rotate_left
-  · by_cases izar : .izar ≤ fork
-    · -- At Izar each index only has to name a validator.
-      simp only [pq, izar, ↓reduceDIte, pure, Except.pure, Except.ok.injEq, List.all_eq_true,
-        decide_eq_true_eq]
-      exact valid.inside
-    · -- Before Izar one aggregate signature covers the keys at the indices.
-      obtain ⟨domain, root, domainOk, rootOk, verified⟩ :=
-        valid.aggregate (Nat.lt_of_not_le izar)
-      have keys := mapM_getValidator_pubkey_eq_ok_iff.mpr ⟨valid.inside, rfl⟩
-      simp only [liftAccessor, Except.mapError, bind, Except.bind, pure, Except.pure] at keys
-      simp only [pq, izar, ↓reduceDIte, Array.mapM_eq_mapM_toList, domainOk, rootOk, keys, verified,
-        liftAccessor, liftSsz, Except.mapError, bind, Except.bind, Functor.map, Except.map, pure,
-        Except.pure]
+  · -- Before Izar one aggregate signature covers the keys at the indices.
+    obtain ⟨domain, root, domainOk, rootOk, verified⟩ :=
+      valid.aggregate (Nat.lt_of_not_le pq)
+    have keys := mapM_getValidator_pubkey_eq_ok_iff.mpr ⟨valid.inside, rfl⟩
+    simp only [liftAccessor, Except.mapError, bind, Except.bind, pure, Except.pure] at keys
+    simp only [pq, ↓reduceDIte, Array.mapM_eq_mapM_toList, domainOk, rootOk, keys, verified,
+      liftAccessor, liftSsz, Except.mapError, bind, Except.bind, Functor.map, Except.map, pure,
+      Except.pure]
   have size : (indexed.signature.xmss pq).data.size =
       indexed.attestingIndices.data.toList.length := by simpa using valid.count pq
   -- The first signature fixes the domain and the signing root.

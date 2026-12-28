@@ -251,7 +251,7 @@ theorem maxEffectiveBalancesAligned_minimal : MaxEffectiveBalancesAligned Preset
 From Izar the largest is the validator's stored maximum, so `cap` asks that it be aligned. -/
 theorem maxEffectiveBalanceAtFork_aligned (maxAligned : MaxEffectiveBalancesAligned preset)
     (validator : Validator)
-    (cap : .izar ≤ fork → validator.maxEffectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0) :
+    (cap : .pq ≤ fork → validator.maxEffectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0) :
     maxEffectiveBalanceAtFork preset fork validator % preset.EFFECTIVE_BALANCE_INCREMENT =
       0 := by
   unfold maxEffectiveBalanceAtFork getMaxEffectiveBalance
@@ -269,7 +269,7 @@ theorem maxEffectiveBalanceAtFork_aligned (maxAligned : MaxEffectiveBalancesAlig
 From Izar it is the stored maximum, so `stored` asks that it be the same. -/
 theorem maxEffectiveBalanceAtFork_of_compounding {old new : Validator}
     (same : hasCompoundingWithdrawalCredential new = hasCompoundingWithdrawalCredential old)
-    (stored : .izar ≤ fork → new.maxEffectiveBalance = old.maxEffectiveBalance) :
+    (stored : .pq ≤ fork → new.maxEffectiveBalance = old.maxEffectiveBalance) :
     maxEffectiveBalanceAtFork preset fork new =
       maxEffectiveBalanceAtFork preset fork old := by
   unfold maxEffectiveBalanceAtFork getMaxEffectiveBalance
@@ -283,7 +283,7 @@ theorem maxEffectiveBalanceAtFork_of_compounding {old new : Validator}
 From Izar it is the stored maximum, so `stored` asks that it be the same. -/
 theorem maxEffectiveBalanceAtFork_of_credentials {old new : Validator}
     (same : new.withdrawalCredentials = old.withdrawalCredentials)
-    (stored : .izar ≤ fork → new.maxEffectiveBalance = old.maxEffectiveBalance) :
+    (stored : .pq ≤ fork → new.maxEffectiveBalance = old.maxEffectiveBalance) :
     maxEffectiveBalanceAtFork preset fork new =
       maxEffectiveBalanceAtFork preset fork old :=
   maxEffectiveBalanceAtFork_of_compounding (by

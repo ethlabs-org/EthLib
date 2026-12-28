@@ -25,14 +25,12 @@ def forkOfName (name : ByteArray) : Result Base.Fork := do
   let some name := String.fromUTF8? name | rejectArgument none "fork name is not UTF-8"
   -- The name must be the case of a fork, letter for letter.
   match Base.Fork.ofName? name with
-  -- `izar` is an old tag: an export would answer it with Heze's rules and only part of Izar's.
-  --
-  -- Izar is a draft, and its complete rules have the tag `pq`.
-  | some .izar =>
-    rejectArgument none
-      "fork izar not yet specified: Izar is a draft, and this export does not support it yet"
   | some fork => pure fork
-  | none => rejectArgument none s!"no fork named {name}"
+  | none =>
+    if name = "izar" then
+      rejectArgument none
+        "fork izar not yet specified: Izar is a draft, and this export does not support it yet"
+    else rejectArgument none s!"no fork named {name}"
 
 /-- The fork with a name given as UTF-8 bytes, if it comes no later than `last`.
 

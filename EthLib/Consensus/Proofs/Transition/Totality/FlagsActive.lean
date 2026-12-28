@@ -885,7 +885,7 @@ theorem FlagsActive.of_upgradeNext {pre : ForkedBeaconState preset}
       QuietCurrent pre.state ∧ 0 < (getCurrentEpoch pre.state).toNat)
     (computed : upgradeNext config checks pre = .ok post) : FlagsActive post.val.state := by
   -- Every upgrade before Izar keeps activity.
-  have kept (beforeIzar : post.val.fork < .izar) := activeKept_upgradeNext computed beforeIzar
+  have kept (beforeIzar : post.val.fork < .pq) := activeKept_upgradeNext computed beforeIzar
   have slot := (upgradeFrame_upgradeNext computed).slot
   obtain ⟨fork, pre⟩ := pre
   cases fork with
@@ -965,7 +965,7 @@ theorem FlagsActive.of_upgradeNext {pre : ForkedBeaconState preset}
   | _ => cases computed
 
 /-- An upgrade from Heze reaches Izar, so an upgrade that stays before Izar is not from Heze. -/
-private theorem ne_hegota_of_lt_izar {a b : Fork} (lt : a < b) (early : b < .izar) :
+private theorem ne_hegota_of_lt_izar {a b : Fork} (lt : a < b) (early : b < .pq) :
     a ≠ .hegota := by
   rintro rfl
   exact Nat.not_lt_of_le (Nat.succ_le_of_lt lt) early
@@ -979,13 +979,13 @@ An upgrade to Izar needs the current flags unset before the upgrades.
 It also needs an upgrade epoch after genesis. -/
 theorem FlagsActive.of_processUpgrades {forked after : ForkedBeaconState preset}
     (holds : FlagsActive forked.state) (wellFormed : PendingWellFormed forked.state)
-    (fresh : forked.fork < .izar → .izar ≤ after.fork →
+    (fresh : forked.fork < .pq → .pq ≤ after.fork →
       QuietCurrent forked.state ∧ 0 < (getCurrentEpoch forked.state).toNat)
     (computed : processUpgrades config checks forked = .ok after) : FlagsActive after.state := by
-  by_cases late : .izar ≤ after.fork
+  by_cases late : .pq ≤ after.fork
   swap
   · exact (processUpgrades_induction
-      (property := fun forked => forked.fork < .izar →
+      (property := fun forked => forked.fork < .pq →
         FlagsActive forked.state ∧ PendingWellFormed forked.state)
       (fun {_ post} held stepOk early =>
         ⟨(held (Nat.lt_trans post.2 early)).1.of_upgradeNext
@@ -993,11 +993,11 @@ theorem FlagsActive.of_processUpgrades {forked after : ForkedBeaconState preset}
           (fun heze => absurd heze (ne_hegota_of_lt_izar post.2 early)) stepOk,
         PendingWellFormed.of_altair (upgradeNext_altair stepOk).1 _⟩)
       (fun _ => ⟨holds, wellFormed⟩) computed (Nat.lt_of_not_le late)).1
-  by_cases early : forked.fork < .izar
+  by_cases early : forked.fork < .pq
   swap
   · -- No upgrade starts at Izar or later, so the flags stay as they are.
     exact (processUpgrades_induction
-      (property := fun f => .izar ≤ f.fork ∧ FlagsActive f.state)
+      (property := fun f => .pq ≤ f.fork ∧ FlagsActive f.state)
       (fun {pre post} held stepOk =>
         ⟨Nat.le_trans held.1 (Nat.le_of_lt post.2),
           held.2.of_upgradeNext (PendingWellFormed.of_altair
@@ -1012,14 +1012,14 @@ theorem FlagsActive.of_processUpgrades {forked after : ForkedBeaconState preset}
   --
   -- The upgrade to Izar, which ends at PQ, keeps the previous ones.
   have previous := (processUpgrades_induction
-    (property := fun f => (f.fork < .izar → FlagsActive f.state ∧ PendingWellFormed f.state) ∧
+    (property := fun f => (f.fork < .pq → FlagsActive f.state ∧ PendingWellFormed f.state) ∧
       ∀ (altair : .altair ≤ f.fork) (j : Nat) (flags : ParticipationFlags) (validator : Validator),
         f.state.validators.data[j]? = some validator → flags ≠ 0 →
           (f.state.previousEpochParticipation altair).data[j]? = some flags →
           f.state.slot = forked.state.slot →
           isActiveValidator validator (getPreviousEpoch f.state) = true)
     (fun {pre post} held stepOk => by
-      by_cases postEarly : post.val.fork < .izar
+      by_cases postEarly : post.val.fork < .pq
       · have preEarly := Nat.lt_trans post.2 postEarly
         have active := (held.1 preEarly).1.of_upgradeNext (held.1 preEarly).2
           (fun heze => absurd heze (ne_hegota_of_lt_izar post.2 postEarly)) stepOk
@@ -1147,7 +1147,7 @@ private theorem ChainStep.attestingSetsWellFormed
       have kept : SetsKept _ _ := setsKept_processBlock blockRun.processedOk
       rw [show blockRun.processed = _ from same.symm] at kept
       exact held.of_kept lookahead kept chain.registryGrows chain.currentEpoch_le
-        (chain.activeKept_of_pq (Nat.le_trans (by decide : Fork.izar ≤ .pq) early))
+        (chain.activeKept_of_pq (Nat.le_trans (by decide : Fork.pq ≤ .pq) early))
   · cases step with
     | slot computed =>
       -- The upgrades of the slot cross into PQ through `upgradeToIzar1880`.

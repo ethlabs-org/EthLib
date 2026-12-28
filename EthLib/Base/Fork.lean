@@ -206,16 +206,6 @@ inductive Fork where
 
   [8081]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8081.md -/
   | hegota
-  /-- Izar changes the consensus layer.
-
-  It holds the post-quantum validator keys of [EIP-8530][8530].
-
-  It also holds the sweep thresholds of EIP-8148 and the removal of the sync committees.
-
-  EthLib does not hold its rules yet: a state at Izar runs the rules of Heze, and PQ follows it.
-
-  [8530]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8530.md -/
-  | izar
   /-- PQ, the post-quantum upgrade, changes the consensus layer.
 
   [EIP-8530][8530] replaces BLS signatures with XMSS on the consensus layer.
@@ -273,7 +263,6 @@ def name : Fork → String
   | bpo5 => "bpo5"
   | glamsterdam => "glamsterdam"
   | hegota => "hegota"
-  | izar => "izar"
   | pq => "pq"
 
 /-- The last fork, in the order of the cases.

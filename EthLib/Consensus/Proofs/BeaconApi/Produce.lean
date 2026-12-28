@@ -77,7 +77,7 @@ theorem consensusBlockValue_balance {config : Config} {checks : SignatureChecks}
       ∀ request ∈ (block.body.executionRequests electra).consolidations.data,
         request.sourcePubkey ≠ validator.pubkey)
     -- From Altair, the proposer's key holds no seat in the current sync committee.
-    (unseated : ∀ altair : .altair ≤ fork ∧ fork < .izar,
+    (unseated : ∀ altair : .altair ≤ fork ∧ fork < .pq,
       validator.pubkey ∉ (state.currentSyncCommittee altair).value.pubkeys.toList) :
     -- The state that the operations of the block read is `start`.
     ∃ start balance final, stateBeforeOperations config checks engine state block = .ok start ∧

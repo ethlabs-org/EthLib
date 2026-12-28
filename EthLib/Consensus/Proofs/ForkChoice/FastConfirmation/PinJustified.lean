@@ -213,7 +213,7 @@ theorem justifiedPinned_of_setting [DecidablePred (· ∈ J)] {anchor : Store pr
     -- The pin's guard holds at the selected head's finalized state, within the withdrawal delay.
     (guarded : PinGuarded (e := e) last)
     -- The theorem covers every fork from Altair to Heze.
-    (altair : .altair ≤ fork) (beforeIzar : fork < .izar)
+    (altair : .altair ≤ fork) (beforeIzar : fork < .pq)
     -- From Gloas, the anchor's registry has room for each epoch's deposits through `horizon + 1`.
     (room : .glamsterdam ≤ fork → anchorState.validators.data.size +
         preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
@@ -236,7 +236,7 @@ theorem justifiedPinned_of_setting [DecidablePred (· ∈ J)] {anchor : Store pr
     -- Voters over a third of total, margin and reserve sign later checkpoints, or stores collide.
     JustifiedPinned (e := e) anchorEpoch margin first last := by
   subst bls
-  have early : fork < .pq := Nat.lt_trans beforeIzar (by decide)
+  have early : fork < .pq := beforeIzar
   obtain ⟨sound, -, -⟩ := DirectSafety.run_justified_separated pre genesis
   have positive : 0 < preset.SLOTS_PER_EPOCH.toNat := by have := parameters.slots; omega
   have twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat := by
@@ -284,7 +284,7 @@ theorem justifiedPinned_of_setting [DecidablePred (· ∈ J)] {anchor : Store pr
       nonzeroA ancOk
   have signed := (Execution.justifiedSigned_at (epoch := getCurrentEpoch anchorState) anchored
     start anchorSlot anchorHeader anchorZero slots parameters
-    (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans beforeIzar (by decide)))) delay genesis
+    (fun pq => absurd pq (Nat.not_le_of_lt beforeIzar)) delay genesis
     pre (pre.registrationsPossessed_of_uncrossed
       (.of_lt_izar beforeIzar)) roots absent
     heldEarly bounded enough terminal (UInt64.le_refl _) receiver high slotOk later
@@ -401,7 +401,7 @@ variable [DecidablePred (· ∈ J)] {anchor : Store preset fork} {g : ForkedBeac
       ((e.world i).state a).finalizedCheckpoint.epoch =
         .ok ((e.world i).state a).finalizedCheckpoint.root)
   (guarded : PinGuarded (e := e) last)
-  (altair : .altair ≤ fork) (beforeIzar : fork < .izar)
+  (altair : .altair ≤ fork) (beforeIzar : fork < .pq)
   -- From Gloas, an assumption on the anchor: its registry has room past the horizon.
   (room : .glamsterdam ≤ fork → anchorState.validators.data.size +
       preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
@@ -527,7 +527,7 @@ theorem Execution.justified_eq_currentTarget_of_noConflictingCheckpoint_of_setti
     -- The pin guard holds through the limit.
     (guarded : PinGuarded (e := e) time)
     -- The fork is Altair or later, and before Izar.
-    (altair : .altair ≤ fork) (beforeIzar : fork < .izar)
+    (altair : .altair ≤ fork) (beforeIzar : fork < .pq)
     -- From Gloas, an assumption on the anchor: its registry has room past the horizon.
     (room : .glamsterdam ≤ fork → anchorState.validators.data.size +
         preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *

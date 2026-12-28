@@ -70,7 +70,7 @@ theorem accountable_share_at_ceiling
     -- The effective-balance caps of the preset are in order.
     (caps : CapOrder preset)
     -- If `x` is at Izar or later, the Electra cap is at most the Izar cap.
-    (raised : .izar ≤ x.fork →
+    (raised : .pq ≤ x.fork →
     preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- The preset has the seed lookaheads and the set window that the PQ rules need.
     (window : RingWindow preset)

@@ -39,7 +39,7 @@ private theorem counted_key {g x y : ForkedBeaconState preset}
     -- The run starts at a genesis state built from deposits.
     (genesis : Genesis (config := config) (checks := checks) g)
     -- The state `y` is before Izar.
-    (early : y.fork < .izar) {i : Nat}
+    (early : y.fork < .pq) {i : Nat}
     -- The index `i` holds a validator active at the current epoch of `y` and unslashed there.
     (counted : (isActiveAt y.state (getCurrentEpoch y.state) i &&
         (y.state.validators.data[i]?).any (!·.slashed)) = true) :
@@ -51,7 +51,7 @@ private theorem counted_key {g x y : ForkedBeaconState preset}
       effectiveAt y i - effectiveAt x i ≤ effectiveWeight y.state v.pubkey -
           Models.supported (unslashedKeys x.state) (effectiveWeight x.state) v.pubkey := by
   classical
-  have earlyX : x.fork < .izar :=
+  have earlyX : x.fork < .pq :=
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early
   have xUnique := shared.pubkeysDistinct genesis earlyX
   have yUnique := (shared.append tail).pubkeysDistinct genesis early
@@ -59,11 +59,11 @@ private theorem counted_key {g x y : ForkedBeaconState preset}
   have yIndexable := (run_justified_separated (shared.append tail) genesis).1.registryIndexable
   -- Before PQ the keys of an epoch are those of its active validators.
   have keysIff {z : ForkedBeaconState preset} (indexable : z.state.RegistryIndexable)
-      (before : z.fork < .izar) (epoch : Epoch) (key : Cryptography.Bls.BLSPubkey) :
+      (before : z.fork < .pq) (epoch : Epoch) (key : Cryptography.Bls.BLSPubkey) :
       key ∈ keysAt z.state (getActiveValidatorIndices z.state epoch) ↔
         ∃ (i : Nat) (v : Validator), z.state.validators.data[i]? = some v ∧ v.pubkey = key ∧
           isActiveValidator v epoch = true := by
-    have pq : z.fork < .pq := Nat.lt_trans before (by decide)
+    have pq : z.fork < .pq := before
     simpa only [isAttestingAtFork_of_lt pq] using
       mem_keysAt_epoch_of_indexable indexable (.of_lt pq _) epoch key
   simp only [Bool.and_eq_true] at counted
@@ -130,7 +130,7 @@ theorem riseCorrection_le_gainBudget {g x y : ForkedBeaconState preset}
   classical
   refine le_trans ?_ (gainWithoutPreviousOnly_le_gainBudget shared tail high supported twoSlots)
   obtain ⟨genesis, _, _, _, before, _⟩ := id supported
-  have early : y.fork < .izar := Nat.lt_trans before (by decide)
+  have early : y.fork < .pq := Nat.lt_trans before (by decide)
   have unique := (shared.append tail).pubkeysDistinct genesis early
   let key (i : Nat) : Cryptography.Bls.BLSPubkey :=
     ((y.state.validators.data[i]?).map (·.pubkey)).getD default

@@ -200,7 +200,7 @@ theorem keys_size_le_of_mem_blockAggregateCalls {fork : Fork}
     exact keys_size_le_of_indexedCall called
 
 /-- From Izar a block gives no aggregate call, since no indexed attestation gives one. -/
-private theorem blockAggregateCalls_of_izar {fork : Fork} (izar : .izar ≤ fork)
+private theorem blockAggregateCalls_of_izar {fork : Fork} (izar : .pq ≤ fork)
     (engine : ExecutionEngine preset fork) (before : BeaconState preset fork)
     (block : BeaconBlock preset fork) :
     blockAggregateCalls config checks engine before block = [] := by
@@ -229,7 +229,7 @@ theorem length_blockAggregateCalls_le {fork : Fork}
     (block : BeaconBlock preset fork) :
     (blockAggregateCalls config checks engine before block).length ≤
       preset.largestAggregateCallsPerBlock := by
-  by_cases early : fork < .izar
+  by_cases early : fork < .pq
   swap
   · rw [blockAggregateCalls_of_izar (Nat.le_of_not_lt early)]
     exact Nat.zero_le _

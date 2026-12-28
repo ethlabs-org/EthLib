@@ -131,14 +131,14 @@ theorem PartialWithdrawalsInside.of_kept
 
 /-- From Izar a deposit can use the preset maximum instead of its requested threshold. -/
 def IzarAlignment (preset : Preset) (fork : Base.Fork) : Prop :=
-  .izar ≤ fork → preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 48 ∧
+  .pq ≤ fork → preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 48 ∧
     preset.MAX_EFFECTIVE_BALANCE_IZAR % preset.EFFECTIVE_BALANCE_INCREMENT = 0
 
 /-- A replacement preserves alignment if both values it writes are aligned. -/
 def WriteAligned (state : BeaconState preset fork) (validator : Validator) : Prop :=
   MaxEffectiveBalancesAligned preset → RegistryAligned state →
     validator.effectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0 ∧
-      (.izar ≤ fork → validator.maxEffectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0)
+      (.pq ≤ fork → validator.maxEffectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0)
 
 /-- A step that keeps the slot, the three checkpoints and the justification bits.
 
@@ -857,7 +857,7 @@ private theorem validatorOfDeposit_aligned (maxAligned : MaxEffectiveBalancesAli
     {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     (pubkey : BLSPubkey) (withdrawalCredentials : Bytes32) (amount : Gwei)
     -- From Izar, the stored maximum of the validator is a whole number of increments.
-    (cap : .izar ≤ fork → (validatorOfDeposit preset fork pubkey withdrawalCredentials
+    (cap : .pq ≤ fork → (validatorOfDeposit preset fork pubkey withdrawalCredentials
       amount xmssPubkey vrfRoot).maxEffectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0) :
     -- The effective balance of the validator is a whole number of increments.
     (validatorOfDeposit preset fork pubkey withdrawalCredentials amount xmssPubkey
@@ -917,7 +917,7 @@ theorem frame_addValidatorToRegistry {pubkey : BLSPubkey}
   have aligned : MaxEffectiveBalancesAligned preset → IzarAlignment preset fork →
       RegistryAligned state → RegistryAligned after := by
     intro maxAligned params holds
-    have cap (izar : .izar ≤ fork) : (validatorOfDeposit preset fork pubkey
+    have cap (izar : .pq ≤ fork) : (validatorOfDeposit preset fork pubkey
         withdrawalCredentials amount xmssPubkey vrfRoot).maxEffectiveBalance %
         preset.EFFECTIVE_BALANCE_INCREMENT = 0 :=
       getValidatorFromDeposit_maxEffectiveBalance_aligned izar (params izar).2
@@ -1234,7 +1234,7 @@ theorem applySyncReward {reward proposerReward : Gwei}
   · obtain ⟨run, rfl⟩ := applySyncReward_ok_of_signed signed computed
     exact laws.trans (laws.increaseBalance run.raisedOk) (laws.increaseBalance run.paidOk)
 
-theorem processSyncAggregate {during : .altair ≤ fork ∧ fork < .izar}
+theorem processSyncAggregate {during : .altair ≤ fork ∧ fork < .pq}
     {aggregate : SyncAggregate preset}
     (computed : Consensus.processSyncAggregate config checks state during aggregate = .ok after) :
     R state after := by
@@ -2098,7 +2098,7 @@ theorem frame_applySyncReward {reward proposerReward : Gwei}
     BlockFrame state after :=
   blockEpochFrameLaws.applySyncReward computed
 
-theorem frame_processSyncAggregate {during : .altair ≤ fork ∧ fork < .izar}
+theorem frame_processSyncAggregate {during : .altair ≤ fork ∧ fork < .pq}
     {aggregate : SyncAggregate preset}
     (computed : processSyncAggregate config checks state during aggregate = .ok after) :
     BlockFrame state after :=
@@ -2571,13 +2571,13 @@ structure BlockRun (config : Config) (checks : SignatureChecks)
   /-- The last state: after the sync aggregate when one runs, and else after the operations. -/
   synced : BeaconState preset fork
   /-- From Altair through Heze, the sync aggregate succeeds from the state after the operations. -/
-  syncedOk : ∀ during : .altair ≤ fork ∧ fork < .izar,
+  syncedOk : ∀ during : .altair ≤ fork ∧ fork < .pq,
     processSyncAggregate config checks operated during (block.body.syncAggregate during) =
       .ok synced
   /-- Before Altair no sync aggregate runs, so the last state is the one after the operations. -/
   syncedBefore : fork < .altair → synced = operated
   /-- From Izar a block has no sync aggregate, so the last state is the one after the operations. -/
-  syncedAfter : .izar ≤ fork → synced = operated
+  syncedAfter : .pq ≤ fork → synced = operated
 
 /-- The state after a block: the state after the sync aggregate, if one runs. -/
 abbrev BlockRun.result {block : BeaconBlock preset fork}
@@ -2593,14 +2593,14 @@ theorem BlockRun.result_of_lt_altair {block : BeaconBlock preset fork}
 
 /-- From Izar, the result of a run is the state after the operations. -/
 theorem BlockRun.result_of_izar {block : BeaconBlock preset fork}
-    (run : BlockRun config checks engine state block) (izar : .izar ≤ fork) :
+    (run : BlockRun config checks engine state block) (izar : .pq ≤ fork) :
     run.result = run.operated :=
   run.syncedAfter izar
 
 /-- When no sync aggregate runs, the result of a run is the state after the operations. -/
 theorem BlockRun.result_of_no_syncAggregate {block : BeaconBlock preset fork}
     (run : BlockRun config checks engine state block)
-    (none : ¬(.altair ≤ fork ∧ fork < .izar)) : run.result = run.operated := by
+    (none : ¬(.altair ≤ fork ∧ fork < .pq)) : run.result = run.operated := by
   by_cases altair : .altair ≤ fork
   · exact run.result_of_izar (Nat.le_of_not_lt fun before => none ⟨altair, before⟩)
   · exact run.result_of_lt_altair (Nat.lt_of_not_le altair)
@@ -2636,7 +2636,7 @@ theorem processBlock_ok {block : BeaconBlock preset fork}
     simp only [bind_ok_iff] at computed
     obtain ⟨_, startedOk, operated, operatedOk, synced⟩ := computed
     obtain ⟨input, rfl⟩ := stateBeforeOperations_ok startedOk
-    by_cases before : fork < .izar
+    by_cases before : fork < .pq
     · -- Before Izar the sync aggregate runs, and gives the state after the block.
       simp only [before, ↓reduceDIte] at synced
       exact ⟨⟨input, operated, operatedOk, after, fun _ => synced,
@@ -2686,7 +2686,7 @@ theorem processBlock_eq_result {block : BeaconBlock preset fork}
 That step is the sync aggregate from Altair through Heze, and otherwise nothing. -/
 theorem BlockRun.syncAggregate_ok {block : BeaconBlock preset fork}
     (run : BlockRun config checks engine state block) :
-    (if during : .altair ≤ fork ∧ fork < .izar then
+    (if during : .altair ≤ fork ∧ fork < .pq then
         processSyncAggregate config checks run.operated during (block.body.syncAggregate during)
       else pure run.operated) = .ok run.result := by
   split
@@ -2740,11 +2740,11 @@ It must hold of each state to itself, and across the sync aggregate.
 The sync aggregate runs from Altair through Heze. -/
 theorem BlockRun.syncedStep_of {block : BeaconBlock preset fork}
     (step : BeaconState preset fork → BeaconState preset fork → Prop) (refl : ∀ s, step s s)
-    (sync : ∀ {s t} (during : .altair ≤ fork ∧ fork < .izar),
+    (sync : ∀ {s t} (during : .altair ≤ fork ∧ fork < .pq),
       processSyncAggregate config checks s during (block.body.syncAggregate during) = .ok t →
         step s t)
     (run : BlockRun config checks engine state block) : step run.operated run.result := by
-  by_cases during : .altair ≤ fork ∧ fork < .izar
+  by_cases during : .altair ≤ fork ∧ fork < .pq
   · exact sync during (run.syncedOk during)
   -- Without a sync aggregate the result is the state after the operations.
   · rw [run.result_of_no_syncAggregate during]
@@ -2768,7 +2768,7 @@ theorem processBlock_operationsInput {block : BeaconBlock preset fork}
       -- The step from `last` to `after` is a block frame.
       BlockFrame last after ∧
       -- From Altair and before Izar, the sync aggregate takes `last` to `after`.
-      (if during : .altair ≤ fork ∧ fork < .izar then
+      (if during : .altair ≤ fork ∧ fork < .pq then
           processSyncAggregate config checks last during (block.body.syncAggregate during)
         -- At any other fork, `after` is `last`.
         else pure last) = .ok after := by
@@ -3121,7 +3121,7 @@ theorem processParticipationRecordUpdates {before : fork < .altair}
   cases computed
   exact (laws.participationRecords _)
 
-theorem processSyncCommitteeUpdates {during : .altair ≤ fork ∧ fork < .izar}
+theorem processSyncCommitteeUpdates {during : .altair ≤ fork ∧ fork < .pq}
     (computed : Consensus.processSyncCommitteeUpdates state during = .ok after) :
     R state after := by
   rw [processSyncCommitteeUpdates_frame computed]
@@ -3490,7 +3490,7 @@ theorem frame_processHistoricalSummariesUpdate {capella : .shapella ≤ fork}
     MutatorFrame state after :=
   mutatorEpochFrameLaws.processHistoricalSummariesUpdate computed
 
-theorem frame_processSyncCommitteeUpdates {during : .altair ≤ fork ∧ fork < .izar}
+theorem frame_processSyncCommitteeUpdates {during : .altair ≤ fork ∧ fork < .pq}
     (computed : processSyncCommitteeUpdates state during = .ok after) :
     MutatorFrame state after :=
   mutatorEpochFrameLaws.processSyncCommitteeUpdates computed
@@ -3636,9 +3636,9 @@ structure Invariant (state : BeaconState preset fork) : Prop where
   -- So the next epoch transition cannot lower the finalized epoch.
   settled : JustifiedSettled state
   aligned : MaxEffectiveBalancesAligned preset →
-    (.izar ≤ fork → preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 48 ∧
+    (.pq ≤ fork → preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 48 ∧
       preset.MAX_EFFECTIVE_BALANCE_IZAR % preset.EFFECTIVE_BALANCE_INCREMENT = 0) →
-    EffectiveBalancesAligned state ∧ (.izar ≤ fork → StoredCapsAligned state)
+    EffectiveBalancesAligned state ∧ (.pq ≤ fork → StoredCapsAligned state)
   -- From Capella, the next sweep of withdrawals starts inside the registry, or at zero.
   sweepStartInside : SweepStartInside state
   -- From Gloas, the next sweep of builders starts inside the registry of builders, or at zero.

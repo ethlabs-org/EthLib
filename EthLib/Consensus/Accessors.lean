@@ -617,7 +617,7 @@ def drawAccepts (preset : Preset) (fork : Base.Fork) (random : Bytes32) (i : Nat
   if .pectra ≤ fork then
     have small : i % 16 * 2 + 1 < 32 := by have := Nat.mod_lt i (show 16 > 0 by decide); omega
     let value := random[i % 16 * 2].toUInt64 + 256 * random[i % 16 * 2 + 1].toUInt64
-    let cap := if .izar ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
+    let cap := if .pq ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
       else preset.MAX_EFFECTIVE_BALANCE_ELECTRA
     return (← mulChecked cap value) ≤
       (← mulChecked effectiveBalance (2 ^ 16 - 1))

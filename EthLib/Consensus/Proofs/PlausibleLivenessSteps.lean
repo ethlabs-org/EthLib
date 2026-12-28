@@ -182,7 +182,7 @@ theorem active_of_run {x w : ForkedBeaconState preset} {honest : Finset Validato
     -- A run leads from `x` to `w`.
     (run : Run config checks x w)
     -- It ends before Izar, whose upgrade can lower exits, or starts at PQ.
-    (noCrossing : w.fork < .izar ∨ .pq ≤ x.fork)
+    (noCrossing : w.fork < .pq ∨ .pq ≤ x.fork)
     -- From PQ no epoch transition of the run overwrites the ring slot read at its end.
     (apart : .pq ≤ x.fork → RingApart x.state w.state (getCurrentEpoch w.state))
     -- The epoch of `w` is at most two after that of `x`.
@@ -207,7 +207,7 @@ theorem active_of_run {x w : ForkedBeaconState preset} {honest : Finset Validato
   · -- Before Izar the run keeps activity up to the fixed epoch of `x`.
     have xEarly := Nat.lt_of_le_of_lt (fork_le_of_chainSteps run.chainSteps) early
     rw [(activeKept_of_chainSteps_of_beforePq run.chainSteps early).getActiveValidatorIndices_eq
-      fixed (Nat.lt_trans xEarly (by decide)) (Nat.lt_trans early (by decide))]
+      fixed xEarly early]
     exact listed
   · -- From PQ the run stays on the fork of `x`, and the queried ring slot survives.
     obtain ⟨fork, s⟩ := x
@@ -264,7 +264,7 @@ theorem exists_counted_quorumWith {g x z : ForkedBeaconState preset}
     -- With the Gloas flag off, the state `z` is before Gloas.
     (flag : gloas = false → z.fork < .glamsterdam)
     -- The state `z` is before Izar.
-    (beforeIzar : z.fork < .izar)
+    (beforeIzar : z.fork < .pq)
     -- Assume that from Gloas the registry of `z` has at most `2^40` validators.
     (room : .glamsterdam ≤ z.fork →
       -- The registry size is at most `2^40`, so no index carries the builder index flag.
@@ -322,7 +322,7 @@ theorem exists_counted_quorumWith {g x z : ForkedBeaconState preset}
           (getActiveValidatorIndices z.state (getCurrentEpoch z.state)).toFinset ≤
         3 * stake (fun index => balanceAt z.state index.toNat) counted := by
   obtain ⟨list, listOk⟩ := committees
-  have early : z.fork < .pq := Nat.lt_trans beforeIzar (by decide)
+  have early : z.fork < .pq := beforeIzar
   have xEarly := Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early
   obtain ⟨fixed, activeZ⟩ := active_of_run lookahead tail
     (.inl beforeIzar) (fun pq => absurd pq (Nat.not_le_of_lt xEarly))
@@ -435,7 +435,7 @@ theorem exists_counted_quorum_fork {g x z : ForkedBeaconState preset}
     -- `MAX_SEED_LOOKAHEAD` is at least two epochs.
     (lookahead : 2 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     -- The state `z` is before Izar.
-    (beforeIzar : z.fork < .izar)
+    (beforeIzar : z.fork < .pq)
     -- Assume that from Gloas the registry of `z` has at most `2^40` validators.
     (room : .glamsterdam ≤ z.fork →
       -- The registry size is at most `2^40`, so no index carries the builder index flag.

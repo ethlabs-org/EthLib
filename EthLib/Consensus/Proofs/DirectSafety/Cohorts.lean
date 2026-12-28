@@ -1170,7 +1170,7 @@ theorem effectiveWeight_le_cap {g x : ForkedBeaconState preset}
     (run : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
     (caps : CapOrder preset) (early : x.fork < .pectra) (key : Cryptography.Bls.BLSPubkey) :
     effectiveWeight x.state key ≤ preset.MAX_EFFECTIVE_BALANCE.toNat := by
-  have beforeIzar : ¬ Fork.izar ≤ x.fork := Nat.not_le_of_lt (Nat.lt_trans early (by decide))
+  have beforeIzar : ¬ Fork.pq ≤ x.fork := Nat.not_le_of_lt (Nat.lt_trans early (by decide))
   have capped := run.effectiveBalance_capped genesis caps fun late => absurd late beforeIzar
   unfold effectiveWeight
   cases found : x.state.validators.data.toList.find? (fun v => v.pubkey == key) with
@@ -1282,7 +1282,7 @@ theorem recent_inactive_same_epoch_any_fork {g x y : ForkedBeaconState preset}
     -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     -- The run ends before the sweep of the upgrade to Izar, which moves exits.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     {key : Cryptography.Bls.BLSPubkey}
     (member : key ∈ (recentKeys y.state ∩ recentKeys x.state) \ activeKeys x.state) :
     getCurrentEpoch y.state = getCurrentEpoch x.state := by
@@ -1292,7 +1292,7 @@ theorem recent_inactive_same_epoch_any_fork {g x y : ForkedBeaconState preset}
   have xIndexable := (Run.invariant (Genesis.invariant genesis) shared).registryIndexable
   have yIndexable :=
     (Run.invariant (Genesis.invariant genesis) (shared.append tail)).registryIndexable
-  have beforePq : y.fork < .pq := Nat.lt_trans early (by decide)
+  have beforePq : y.fork < .pq := early
   have xBeforePq : x.fork < .pq :=
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) beforePq
   obtain ⟨both, absent⟩ := Finset.mem_sdiff.mp member

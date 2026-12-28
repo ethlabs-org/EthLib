@@ -536,11 +536,11 @@ theorem upgradeNext_pending
     -- The property holds vacuously before Electra.
     (vacuous : ∀ {f : Fork} (s : BeaconState preset f), f < .pectra → P s)
     -- It holds on a state with an empty queue, after an upgrade from before Electra or to Izar.
-    (empty : ∀ {f : Fork} (t : BeaconState preset f), pre.fork < .pectra ∨ .izar ≤ f →
+    (empty : ∀ {f : Fork} (t : BeaconState preset f), pre.fork < .pectra ∨ .pq ≤ f →
       (∀ electra, (t.pendingConsolidations electra).data.toList = []) → P t)
     -- From Electra to Heze, it crosses a carry of the slot, registry, queue and earliest epoch.
     (carried : ∀ {f g : Fork} {s : BeaconState preset f} {t : BeaconState preset g}
-      (electra : .pectra ≤ f) (later : .pectra ≤ g), f < .izar → t.slot = s.slot →
+      (electra : .pectra ≤ f) (later : .pectra ≤ g), f < .pq → t.slot = s.slot →
       t.validators.data = s.validators.data →
       (t.pendingConsolidations later).data = (s.pendingConsolidations electra).data →
       t.earliestConsolidationEpoch later = s.earliestConsolidationEpoch electra → P s → P t)
@@ -596,7 +596,7 @@ theorem upgradeNext_pending
       (show Fork.pectra ≤ .hegota by decide) (by decide)
       rfl rfl rfl rfl holds
   · obtain ⟨_, upgraded, rfl⟩ := ok
-    exact empty _ (.inr (show Fork.izar ≤ .pq by decide)) (upgradeToIzar1880_queue upgraded)
+    exact empty _ (.inr (show Fork.pq ≤ .pq by decide)) (upgradeToIzar1880_queue upgraded)
 
 /-- Every pending consolidation names a source inside the registry. -/
 def PendingSources {f : Fork} (s : BeaconState preset f) : Prop :=
@@ -1680,7 +1680,7 @@ def PendingConsolidationsOrdered (config : Config) (bound : Nat) {fork : Fork}
         -- It exits no later than the earliest consolidation epoch.
         v.exitEpoch ≤ s.earliestConsolidationEpoch electra ∧
         -- Before Izar, if it is unslashed, it withdraws by the withdrawal delay after its exit.
-        (fork < .izar → v.slashed = false → v.withdrawableEpoch.toNat ≤
+        (fork < .pq → v.slashed = false → v.withdrawableEpoch.toNat ≤
           v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) ∧
         -- It can withdraw only after the epoch `bound`.
         bound < v.withdrawableEpoch.toNat) ∧
@@ -2294,8 +2294,10 @@ end PendingConsolidationsOrdered
 The validator also keeps its slashed flag and an assigned exit, whether it is registered or not. -/
 theorem upgradeNext_pq_assigned {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
-    (ok : upgradeNext config checks pre = .ok post) (early : pre.fork < .izar)
-    (late : .izar ≤ post.val.fork)
+    -- The fork precedes the switch to Izar.
+    (ok : upgradeNext config checks pre = .ok post) (early : pre.fork < .pq)
+    -- This upgrade reaches Izar.
+    (late : .pq ≤ post.val.fork)
     (i : Nat) (v : Validator) (found : pre.state.validators.data[i]? = some v)
     (assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH) :
     ∃ w, post.val.state.validators.data[i]? = some w ∧
@@ -2354,7 +2356,8 @@ theorem advanceSlot (holds : PendingConsolidationsSound config state)
 The premise on the delays stays, unused, so that calls that pass it still apply. -/
 theorem processUpgrades {forked upgraded : ForkedBeaconState preset}
     (holds : PendingConsolidationsSound config forked.state)
-    (crossing : forked.fork < .izar → .izar ≤ upgraded.fork →
+    -- Separate the step that crosses into Izar.
+    (crossing : forked.fork < .pq → .pq ≤ upgraded.fork →
       config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
         config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ∧
         0 < config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -2555,7 +2558,7 @@ theorem Run.pendingConsolidationsOrdered {g x : ForkedBeaconState preset}
     (run : Run config checks g x)
     (genesis : Genesis (config := config) (checks := checks) g)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (delays : .izar ≤ x.fork → config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
+    (delays : .pq ≤ x.fork → config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
       config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) :
     PendingConsolidationsOrdered config (getCurrentEpoch x.state).toNat x.state :=
   -- The premise on the delays stays, unused, so that calls that pass it still apply.
@@ -2602,7 +2605,8 @@ theorem Run.pendingConsolidation_invariant {g x : ForkedBeaconState preset}
     (electra : .pectra ≤ x.fork)
     -- The withdrawal delay is positive.
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (delays : .izar ≤ x.fork → config.UpgradeDelayFits) :
+    -- The exit and withdrawal delays must fit at the Izar boundary.
+    (delays : .pq ≤ x.fork → config.UpgradeDelayFits) :
     -- The source indices of the queue are distinct.
     ((x.state.pendingConsolidations electra).data.toList.map (·.sourceIndex)).Nodup ∧
     -- Each queued source reads a validator `v` in the registry.
@@ -3341,18 +3345,18 @@ Electra starts it empty too, but no queue exists before Electra. -/
 theorem processUpgrades_fundingSources {x y : ForkedBeaconState preset}
     (ok : processUpgrades config checks x = .ok y)
     -- The upgrades end before Izar, or there are none.
-    (stays : y.fork < .izar ∨ x.fork = y.fork) :
+    (stays : y.fork < .pq ∨ x.fork = y.fork) :
     fundingSources y.state = fundingSources x.state := by
   rcases stays with early | same
   case inr =>
     rw [processUpgrades_eq_of_fork_le ok (Nat.le_of_eq (congrArg Fork.ctorIdx same.symm))]
   refine processUpgrades_induction
-    (property := fun z => z.fork < .izar → fundingSources z.state = fundingSources x.state)
+    (property := fun z => z.fork < .pq → fundingSources z.state = fundingSources x.state)
     (fun {pre post} held nextOk later => ?_) (fun _ => rfl) ok early
   refine Eq.trans ?_ (held (Nat.lt_trans post.2 later))
   -- One upgrade keeps the list of the queue, which is empty before Electra.
   have kept := upgradeNext_pending (pre := pre)
-    (P := fun {g} (u : BeaconState preset g) => g < .izar →
+    (P := fun {g} (u : BeaconState preset g) => g < .pq →
       ∀ electra : .pectra ≤ g, (u.pendingConsolidations electra).data.toList =
         fundingSources pre.state)
     (fun _ before _ electra => absurd electra (Nat.not_le_of_lt before))

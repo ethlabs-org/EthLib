@@ -90,11 +90,11 @@ structure RunConditions (preset : Preset) (config : Config) (start : RunStart)
   The scores are at most their bound at the start.
 
   From Izar the run does not cover the rewards; PQ-FORK records the cut. -/
-  fit : ∀ f, f < .izar → RewardsFit preset config (capMaxAt preset f).toNat budget start.scores
+  fit : ∀ f, f < .pq → RewardsFit preset config (capMaxAt preset f).toNat budget start.scores
   /-- Before Izar, the run crosses at most as many epochs as the horizon of its scores. -/
-  horizon : ∀ f, f < .izar → epochs ≤ preset.horizon config start.scores (capMaxAt preset f).toNat
+  horizon : ∀ f, f < .pq → epochs ≤ preset.horizon config start.scores (capMaxAt preset f).toNat
   /-- Before Izar, the ceiling on the balances after the rewards is below `2^63`. -/
-  half : ∀ f, f < .izar → preset.rewardsCeiling budget (capMaxAt preset f).toNat < 2 ^ 63
+  half : ∀ f, f < .pq → preset.rewardsCeiling budget (capMaxAt preset f).toNat < 2 ^ 63
   /-- Before Altair, the rewards fit for the budget up to the epoch limit. -/
   fitBefore : RewardsFitBeforeAltair preset budget preset.epochLimitBeforeAltair
   /-- Before Altair, the ceiling on the balances after the rewards is below `2^63`. -/
@@ -261,7 +261,7 @@ private theorem Shaped.le_drawCap_of_lt_electra (shaped : Shaped state) (before 
   intro validator member
   have := UInt64.le_iff_toNat_le.mp (shaped.capped validator member)
   have electra : ¬ Fork.pectra ≤ fork := Nat.not_le_of_lt before
-  have notIzar : ¬ Fork.izar ≤ fork := fun izar => electra (Nat.le_trans (by decide) izar)
+  have notIzar : ¬ Fork.pq ≤ fork := fun izar => electra (Nat.le_trans (by decide) izar)
   simpa only [capBoundAt, maxEffectiveBalanceAtFork, drawCap, notIzar, electra,
     ↓reduceIte] using this
 
@@ -272,7 +272,7 @@ theorem Shaped.le_largest (shaped : Shaped state) (before : fork < .pectra) :
   intro validator member
   have capped := shaped.le_drawCap_of_lt_electra before validator member
   have electra : ¬ Fork.pectra ≤ fork := Nat.not_le_of_lt before
-  have notIzar : ¬ Fork.izar ≤ fork := fun izar => electra (Nat.le_trans (by decide) izar)
+  have notIzar : ¬ Fork.pq ≤ fork := fun izar => electra (Nat.le_trans (by decide) izar)
   simp only [drawCap, notIzar, electra, ↓reduceIte] at capped
   exact capped.trans (Nat.le_max_left _ _)
 
@@ -286,7 +286,7 @@ private theorem RunBounded.product (holds : RunBounded config start budget elaps
   intro validator member
   have capped := shaped.le_drawCap_of_lt_electra before validator member
   have electra : ¬ Fork.pectra ≤ fork := Nat.not_le_of_lt before
-  have notIzar : ¬ Fork.izar ≤ fork := fun izar => electra (Nat.le_trans (by decide) izar)
+  have notIzar : ¬ Fork.pq ≤ fork := fun izar => electra (Nat.le_trans (by decide) izar)
   simp only [drawCap, notIzar, electra, ↓reduceIte] at capped
   rw [UInt64.toNat_div]
   refine Nat.lt_of_le_of_lt (Nat.mul_le_mul ?_ (holds.effective_le conditions le))
@@ -369,7 +369,7 @@ theorem Shaped.le_drawCap_of_electra (shaped : Shaped state) (electra : .pectra 
   -- The bound also holds from PQ, so `early` is not needed.
   have _ := early
   have := UInt64.le_iff_toNat_le.mp (shaped.capped validator member)
-  by_cases izar : Fork.izar ≤ fork
+  by_cases izar : Fork.pq ≤ fork
   · simpa only [capBoundAt, drawCap, izar, ↓reduceIte] using this
   have ordered := UInt64.le_iff_toNat_le.mp compounding
   simp only [capBoundAt, maxEffectiveBalanceAtFork, getMaxEffectiveBalance, izar, electra,
@@ -469,8 +469,6 @@ theorem processEpoch_exists_ok_of_run
     {state : BeaconState preset fork}
     -- The conditions of the run hold for that many epochs, up to the last epoch.
     (conditions : RunConditions preset config start budget epochs lastEpoch)
-    -- Heze upgrades straight to the tag `.pq`, so no run from genesis reaches the tag `.izar`.
-    (scheduled : fork ≠ .izar)
     -- The state is within the bounds of its epoch count.
     (holds : RunBounded config start budget elapsed state)
     -- The state keeps the invariant of the state transition.
@@ -506,9 +504,6 @@ theorem processEpoch_exists_ok_of_run
       PqRunInputs config checks start budget epochs elapsed state pq scale count bound) :
     -- The epoch transition succeeds.
     ∃ after, processEpoch config checks state = .ok after := by
-  -- A fork before PQ is before Izar, since the tag `.izar` is not scheduled.
-  have lt_izar : ¬ Fork.pq ≤ fork → fork < .izar := fun notPq => by
-    cases fork <;> first | exact absurd rfl scheduled | exact absurd (by decide) notPq | decide
   -- From PQ the members of the sets are in the registry, and the ring holds the window.
   have inRange0 : AttestingSetsInRange state := fun pq => (pqRun pq).inRange pq
   have ring0 : RingHolds state (getCurrentEpoch state).toNat := fun pq => (pqRun pq).ring pq
@@ -517,7 +512,7 @@ theorem processEpoch_exists_ok_of_run
       preset.rewardsCeiling budget (capMaxAt preset fork).toNat < 2 ^ 63 := by
     by_cases pq : .pq ≤ fork
     · exact ⟨(pqRun pq).horizon, (pqRun pq).half⟩
-    · have early := lt_izar pq
+    · have early := Nat.lt_of_not_le pq
       exact ⟨conditions.horizon fork early, conditions.half fork early⟩
   have le := Nat.le_of_lt counted
   have summedLe := holds.effective_le conditions le
@@ -654,7 +649,7 @@ theorem processEpoch_exists_ok_of_run
           (by have := holds.summaries capella; omega) (fun _ => conditions.slots)
           conditions.caps (loadLe.trans load.2.2) ptcFits draws.proposers
       have beforePq : fork < .pq := Nat.lt_of_not_le pq
-      have early := lt_izar pq
+      have early := Nat.lt_of_not_le pq
       exact processEpoch_total_of_electra electra early conditions.positive
         conditions.configPositive
         conditions.roots conditions.bands (fitted early) fitFork.2
@@ -682,8 +677,8 @@ theorem processEpoch_exists_ok_of_run
         (fun gloas => draws.ptc ⟨gloas, beforePq⟩)
     · -- Before Electra, the cap of the draw is the cap of every validator.
       have before : fork < .pectra := Nat.lt_of_not_le electra
-      have early : fork < .izar := Nat.lt_trans before (by decide)
-      have notIzar : ¬ Fork.izar ≤ fork := Nat.not_le_of_lt early
+      have early : fork < .pq := Nat.lt_trans before (by decide)
+      have notIzar : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt early
       have capGe : preset.MAX_EFFECTIVE_BALANCE.toNat ≤ (capMaxAt preset fork).toNat := by
         simp only [capMaxAt, notIzar, electra, ↓reduceIte, Nat.le_refl]
       have drawCapped := shaped.le_drawCap_of_lt_electra before
@@ -941,7 +936,7 @@ theorem UpgradeReady.of_run
           loadRoom.2.2, conditions.rounds⟩, by omega⟩
   | glamsterdam => exact draws
   | hegota => exact absurd rfl early
-  -- No upgrade is due from the tag `.izar`, nor from PQ.
+  -- No upgrade is due from PQ.
   | _ => simp [upgradeDue, Config.nextConsensusFork] at due
 
 /-- The bounds at the start of a run on mainnet, from a given epoch. -/

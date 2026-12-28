@@ -166,7 +166,8 @@ private theorem upgradeToIzar_queues {pre : BeaconState preset .hegota}
 
 /-- From Izar no upgrade follows, so the registry, the slot and both queues stay. -/
 private theorem upgrades_keep_of_izar {fork : Fork} {a : BeaconState preset fork}
-    {t : ForkedBeaconState preset} (izar : .izar ≤ fork) (electra : .pectra ≤ fork)
+    -- The Izar rules apply at this fork.
+    {t : ForkedBeaconState preset} (izar : .pq ≤ fork) (electra : .pectra ≤ fork)
     (ok : processUpgrades config checks ⟨fork, a⟩ = .ok t) :
     UpgradeLinks config checks ⟨fork, a⟩ t ∧ ∃ targetElectra : .pectra ≤ t.fork,
       t.state.validators.data = a.validators.data ∧ t.state.slot = a.slot ∧
@@ -204,7 +205,7 @@ private def UpgradesForm (config : Config) (checks : SignatureChecks)
       t.state.consolidationBalanceToConsume targetElectra =
         s.state.consolidationBalanceToConsume electra ∧
       ExitsLowered (config := config) (getCurrentEpoch s.state).toNat s.state t.state ∧
-      ((¬ (s.fork < .izar ∧ .izar ≤ t.fork) ∧
+      ((¬ (s.fork < .pq ∧ .pq ≤ t.fork) ∧
           t.state.earliestExitEpoch targetElectra = s.state.earliestExitEpoch electra ∧
           t.state.exitBalanceToConsume targetElectra = s.state.exitBalanceToConsume electra) ∨
         ∃ (pre : BeaconState preset .hegota) (post : BeaconState preset .pq),
@@ -220,7 +221,8 @@ private theorem UpgradesForm.cons {s t : ForkedBeaconState preset}
     {next : {post : ForkedBeaconState preset // s.fork < post.fork}}
     (due : upgradeDue config s = true) (nextOk : upgradeNext config checks s = .ok next)
     (electra : .pectra ≤ s.fork) (nextElectra : .pectra ≤ next.val.fork)
-    (early : next.val.fork < .izar)
+    -- The fork precedes the switch to Izar.
+    (early : next.val.fork < .pq)
     (exitEpoch : next.val.state.earliestExitEpoch nextElectra = s.state.earliestExitEpoch electra)
     (exitBalance : next.val.state.exitBalanceToConsume nextElectra =
       s.state.exitBalanceToConsume electra)
@@ -256,7 +258,7 @@ private theorem upgrades_crossing {s t : ForkedBeaconState preset}
     obtain ⟨fork, state⟩ := s
     change Fork.pectra ≤ fork at electra
     have forkCases : fork = .pectra ∨ fork = .fusaka ∨ fork = .glamsterdam ∨
-        fork = .hegota ∨ fork = .izar := by
+        fork = .hegota ∨ fork = .pq := by
       cases fork <;> simp_all (config := { decide := true })
       all_goals cases nextOk
     have link := nextOk
@@ -266,7 +268,7 @@ private theorem upgrades_crossing {s t : ForkedBeaconState preset}
       have data := (upgradeToFulu_spec upgraded).1
       simp only [upgradeToFulu, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at upgraded
       obtain ⟨_, _, rfl⟩ := upgraded
-      exact UpgradesForm.cons due link electra nextElectra (show Fork.fusaka < .izar by decide)
+      exact UpgradesForm.cons due link electra nextElectra (show Fork.fusaka < .pq by decide)
         rfl rfl rfl rfl (ExitsLowered.of_data _ data) epoch (ih _ nextElectra rest)
     · simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at nextOk
       obtain ⟨_, upgraded, rfl⟩ := nextOk
@@ -276,12 +278,12 @@ private theorem upgrades_crossing {s t : ForkedBeaconState preset}
       obtain ⟨window, -, onboarded⟩ := bind_ok_iff.mp rest'
       obtain ⟨⟨builders, pending, rfl⟩, -⟩ := onboardBuildersFromPendingDeposits_spec onboarded
       exact UpgradesForm.cons due link electra nextElectra
-        (show Fork.glamsterdam < .izar by decide)
+        (show Fork.glamsterdam < .pq by decide)
         rfl rfl rfl rfl (ExitsLowered.of_data _ data) epoch (ih _ nextElectra rest)
     · simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at nextOk
       obtain ⟨_, upgraded, rfl⟩ := nextOk
       obtain rfl := upgradeToHeze_ok_iff.mp upgraded
-      exact UpgradesForm.cons due link electra nextElectra (show Fork.hegota < .izar by decide)
+      exact UpgradesForm.cons due link electra nextElectra (show Fork.hegota < .pq by decide)
         rfl rfl rfl rfl (ExitsLowered.of_data _ (upgradeHezeFields_lists _).1) epoch
         (ih _ nextElectra rest)
     · -- The upgrade to Izar rewrites the registry, and no upgrade follows it.
@@ -331,7 +333,7 @@ private theorem seatStep_of_lt {x y : ForkedBeaconState preset}
     -- The step goes from `x` to `y`, and `x` is from Electra.
     (step : Step config checks x y) (electra : .pectra ≤ x.fork)
     -- The state `y` is from Electra and before Izar.
-    (targetElectra : .pectra ≤ y.fork) (targetEarly : y.fork < .izar) (cap exitCap : Nat)
+    (targetElectra : .pectra ≤ y.fork) (targetEarly : y.fork < .pq) (cap exitCap : Nat)
     -- Each registry position of `x` fits a 64-bit index.
     (indexable : x.state.RegistryIndexable)
     -- The exit churn limit of `x` is at most `exitCap` when it computes.
@@ -364,7 +366,7 @@ It keeps the consolidation queue.
 Its upgrades have their form. -/
 private theorem slot_lt_form {x y : ForkedBeaconState preset}
     -- The state `x` is from Electra and before Izar.
-    {advanced : BeaconState preset x.fork} (electra : .pectra ≤ x.fork) (early : x.fork < .izar)
+    {advanced : BeaconState preset x.fork} (electra : .pectra ≤ x.fork) (early : x.fork < .pq)
     -- The advance of `x` by one slot gives `advanced`.
     (advancedOk : advanceSlot config checks x.state = .ok advanced)
     -- The upgrades due at that slot take `advanced` to `y`.
@@ -394,10 +396,10 @@ private theorem slot_lt_form {x y : ForkedBeaconState preset}
       -- The upgrades from `advanced` to `y` have their form.
       UpgradesForm config checks ⟨x.fork, advanced⟩ y electra := by
   obtain ⟨calls, -, trace, covered, rates, -⟩ :=
-    slot_indexedTrace electra (Nat.lt_trans early (by decide)) indexable exitCap exitRates
+    slot_indexedTrace electra early indexable exitCap exitRates
       advancedOk
   have consolidationFrame :=
-    slot_consolidationFrame electra (Nat.lt_trans early (by decide)) advancedOk
+    slot_consolidationFrame electra early advancedOk
   have form := upgrades_crossing (s := ⟨x.fork, advanced⟩) electra upgraded
   obtain ⟨-, -, -, lowered, -⟩ := id form
   have epoch : getCurrentEpoch y.state = getCurrentEpoch advanced := by
@@ -438,9 +440,9 @@ private theorem slot_lt_form {x y : ForkedBeaconState preset}
 /-- A slot from before Izar whose upgrades stay before Izar gives its seat form. -/
 private theorem seatStep_slot_lt {x y : ForkedBeaconState preset}
     -- The state `x` is from Electra and before Izar.
-    {advanced : BeaconState preset x.fork} (electra : .pectra ≤ x.fork) (early : x.fork < .izar)
+    {advanced : BeaconState preset x.fork} (electra : .pectra ≤ x.fork) (early : x.fork < .pq)
     -- The slot does not cross from before Izar to Izar or later.
-    (across : ¬ (x.fork < .izar ∧ .izar ≤ y.fork))
+    (across : ¬ (x.fork < .pq ∧ .pq ≤ y.fork))
     -- The advance of `x` by one slot gives `advanced`.
     (advancedOk : advanceSlot config checks x.state = .ok advanced)
     -- The upgrades due at that slot take `advanced` to `y`.
@@ -466,7 +468,7 @@ private theorem seatStep_slot_lt {x y : ForkedBeaconState preset}
         (advanced.consolidationBalanceToConsume electra)
       rw [epochField, balanceField]
       exact .nil _ _
-  · exact absurd ⟨early, Nat.le_trans (by decide : Fork.izar ≤ .pq) links.fork_le⟩ across
+  · exact absurd ⟨early, Nat.le_trans (by decide : Fork.pq ≤ .pq) links.fork_le⟩ across
 
 /-- A step that crosses to Izar.
 
@@ -496,8 +498,8 @@ private def CrossStep (exitCap : Nat) {x y : ForkedBeaconState preset}
 
 /-- A step from before Izar to Izar or later is a slot, and gives its crossing form. -/
 private theorem crossStep_of_step {x y : ForkedBeaconState preset}
-    (step : Step config checks x y) (electra : .pectra ≤ x.fork) (early : x.fork < .izar)
-    (crossing : .izar ≤ y.fork) (exitCap : Nat) (indexable : x.state.RegistryIndexable)
+    (step : Step config checks x y) (electra : .pectra ≤ x.fork) (early : x.fork < .pq)
+    (crossing : .pq ≤ y.fork) (exitCap : Nat) (indexable : x.state.RegistryIndexable)
     (exitRates : ∀ rate : Gwei,
       exitChurnLimitAtFork config x.state = .ok rate → rate.toNat ≤ exitCap) :
     CrossStep (config := config) exitCap step electra := by
@@ -521,7 +523,7 @@ private theorem crossStep_of_step {x y : ForkedBeaconState preset}
 
 /-- The epoch case from Izar: its departures have their calls, which trace both queues. -/
 private def EpochSeats (config : Config) (checks : SignatureChecks) (fork : Fork)
-    (pq : .izar ≤ fork) : Prop :=
+    (pq : .pq ≤ fork) : Prop :=
   ∀ {s t : BeaconState preset fork}, s.RegistryIndexable →
     processEpoch config checks s = .ok t →
     ∃ exits consolidations : List (IndexedDepartureCall preset config),
@@ -539,7 +541,7 @@ private def EpochSeats (config : Config) (checks : SignatureChecks) (fork : Fork
       (∀ called ∈ consolidations, getConsolidationChurnLimit config s = .ok called.call.rate)
 
 /-- The epoch case from Izar holds: an epoch calls only the exit queue (`epoch_departures`). -/
-private theorem epochSeats_pq {fork : Fork} (pq : .izar ≤ fork) :
+private theorem epochSeats_pq {fork : Fork} (pq : .pq ≤ fork) :
     EpochSeats (preset := preset) config checks fork pq := by
   intro s t indexable ok
   obtain ⟨calls, covered, trace, epoch, balance, rates⟩ :=
@@ -557,7 +559,7 @@ The caching of the slot and the slot increment keep the registry and both queues
 No upgrade follows. -/
 private theorem seatStep_slot_pq {x y : ForkedBeaconState preset}
     -- The state `x` is from Izar.
-    {advanced : BeaconState preset x.fork} (pq : .izar ≤ x.fork)
+    {advanced : BeaconState preset x.fork} (pq : .pq ≤ x.fork)
     -- The advance of `x` by one slot gives `advanced`.
     (advancedOk : advanceSlot config checks x.state = .ok advanced)
     -- The upgrades due at that slot take `advanced` to `y`.
@@ -629,7 +631,7 @@ private theorem seatStep_slot_pq {x y : ForkedBeaconState preset}
 /-- A block from Izar gives its seat form: its exits have their calls. -/
 private theorem seatStep_block_pq {fork : Fork} {before after : BeaconState preset fork}
     -- The fork is Izar or later.
-    (pq : .izar ≤ fork) (engine : ExecutionEngine preset fork)
+    (pq : .pq ≤ fork) (engine : ExecutionEngine preset fork)
     -- No upgrade is due at `before`.
     (signed : SignedBeaconBlock preset fork) (due : upgradeDue config ⟨fork, before⟩ = false)
     -- The signed block takes `before` to `after`.
@@ -662,7 +664,7 @@ private theorem seatStep_of_step {x y : ForkedBeaconState preset}
     -- The state `y` is from Electra.
     (targetElectra : .pectra ≤ y.fork) (cap exitCap : Nat)
     -- The step does not cross from before Izar to Izar or later.
-    (across : ¬ (x.fork < .izar ∧ .izar ≤ y.fork))
+    (across : ¬ (x.fork < .pq ∧ .pq ≤ y.fork))
     -- Each registry position of `x` fits a 64-bit index.
     (indexable : x.state.RegistryIndexable)
     -- The exit churn limit of `x` is at most `exitCap` when it computes.
@@ -673,7 +675,7 @@ private theorem seatStep_of_step {x y : ForkedBeaconState preset}
       getConsolidationChurnLimit config x.state = .ok rate → rate.toNat ≤ cap) :
     -- The step has its seat form: calls for its departures, which trace both queues.
     SeatStep (config := config) exitCap cap step electra targetElectra := by
-  by_cases pq : .izar ≤ x.fork
+  by_cases pq : .pq ≤ x.fork
   · cases step with
     | slot ok =>
       obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
@@ -704,20 +706,24 @@ private theorem run_seats_of_steps {x y : ForkedBeaconState preset}
     (tail : Run config checks x y) (electra : .pectra ≤ x.fork) (cap exitCap : Nat)
     (steps : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → ∀ (uElectra : .pectra ≤ u.fork) (wElectra : .pectra ≤ w.fork),
-        (¬ (u.fork < .izar ∧ .izar ≤ w.fork) →
+        -- Separate the step that crosses into Izar.
+        (¬ (u.fork < .pq ∧ .pq ≤ w.fork) →
           SeatStep (config := config) exitCap cap step uElectra wElectra) ∧
-        (u.fork < .izar → .izar ≤ w.fork → CrossStep (config := config) exitCap step uElectra)) :
+        -- Separate the step that crosses into Izar.
+        (u.fork < .pq → .pq ≤ w.fork → CrossStep (config := config) exitCap step uElectra)) :
     ∃ before after consolidations : List (IndexedDepartureCall preset config),
       ChargesCovered tail.departureCharges (before ++ after ++ consolidations)
         (getCurrentEpoch y.state).toNat ∧
-      ((¬ (x.fork < .izar ∧ .izar ≤ y.fork) ∧ after = [] ∧
+      -- Separate the step that crosses into Izar.
+      ((¬ (x.fork < .pq ∧ .pq ≤ y.fork) ∧ after = [] ∧
           DepartureQueueTrace (x.state.earliestExitEpoch electra)
             (x.state.exitBalanceToConsume electra) (before.map (·.call))
             (y.state.earliestExitEpoch
               (Nat.le_trans electra (fork_le_of_chainSteps tail.chainSteps)))
             (y.state.exitBalanceToConsume
               (Nat.le_trans electra (fork_le_of_chainSteps tail.chainSteps)))) ∨
-        (x.fork < .izar ∧ .izar ≤ y.fork ∧
+        -- Separate the step that crosses into Izar.
+        (x.fork < .pq ∧ .pq ≤ y.fork ∧
           ∃ (pre : BeaconState preset .hegota) (post : BeaconState preset .pq),
             tail.IzarUpgrade pre post ∧
             DepartureQueueTrace (x.state.earliestExitEpoch electra)
@@ -753,7 +759,7 @@ private theorem run_seats_of_steps {x y : ForkedBeaconState preset}
     have later := UInt64.le_iff_toNat_le.mp
       (currentEpoch_le_of_chainSteps (Run.nil.snoc step).chainSteps)
     have forms := steps step (.last pre step) middleElectra lastElectra
-    by_cases cross : middle.fork < .izar ∧ .izar ≤ last.fork
+    by_cases cross : middle.fork < .pq ∧ .pq ≤ last.fork
     · obtain ⟨exits, covered, stepRates, preState, post, targetElectra,
         ⟨advanced, advancedOk, links, due, upgraded, after⟩, exitTrace, te, tb, epochField,
         balanceField⟩ := forms.2 cross.1 cross.2
@@ -819,7 +825,7 @@ private theorem run_seats_of_steps {x y : ForkedBeaconState preset}
           simp only [List.mem_append, List.append_nil] at present ⊢
           rcases present with present | present <;> simp [present]
         · intro whole
-          by_cases middleEarly : middle.fork < .izar
+          by_cases middleEarly : middle.fork < .pq
           · exact cross ⟨middleEarly, whole.2⟩
           · exact across ⟨whole.1, Nat.le_of_not_lt middleEarly⟩
         · simpa only [List.map_append] using beforeTrace.append exitTrace
@@ -890,7 +896,7 @@ theorem Run.departureCallTraces_seatsLowered {x y : ForkedBeaconState preset}
         (charge.epoch ≤ (getCurrentEpoch y.state).toNat ∧
           charge.epoch = config.IZAR_FORK_EPOCH.toNat)) ∧
       -- Either the run does not cross from before Izar to Izar or later.
-      ((¬ (x.fork < .izar ∧ .izar ≤ y.fork) ∧
+      ((¬ (x.fork < .pq ∧ .pq ≤ y.fork) ∧
           -- Then no call is after the upgrade.
           after = [] ∧
           -- The exit calls trace the exit queue from `x` to `y`.
@@ -901,7 +907,7 @@ theorem Run.departureCallTraces_seatsLowered {x y : ForkedBeaconState preset}
             (y.state.exitBalanceToConsume
               (Nat.le_trans electra (fork_le_of_chainSteps tail.chainSteps)))) ∨
         -- Or the run crosses from before Izar to Izar or later.
-        (x.fork < .izar ∧ .izar ≤ y.fork ∧
+        (x.fork < .pq ∧ .pq ≤ y.fork ∧
           -- Then it upgrades a Heze state `pre` to `post`.
           ∃ (pre : BeaconState preset .hegota) (post : BeaconState preset .pq),
             tail.IzarUpgrade pre post ∧
@@ -980,7 +986,7 @@ theorem Run.departureCallTraces_seats {x y : ForkedBeaconState preset}
         -- Or its exit is at most the current epoch of `y`.
         charge.epoch ≤ (getCurrentEpoch y.state).toNat) ∧
       -- Either the run does not cross from before Izar to Izar or later.
-      ((¬ (x.fork < .izar ∧ .izar ≤ y.fork) ∧
+      ((¬ (x.fork < .pq ∧ .pq ≤ y.fork) ∧
           -- Then no call is after the upgrade.
           after = [] ∧
           -- The exit calls trace the exit queue from `x` to `y`.
@@ -991,7 +997,7 @@ theorem Run.departureCallTraces_seats {x y : ForkedBeaconState preset}
             (y.state.exitBalanceToConsume
               (Nat.le_trans electra (fork_le_of_chainSteps tail.chainSteps)))) ∨
         -- Or the run crosses from before Izar to Izar or later.
-        (x.fork < .izar ∧ .izar ≤ y.fork ∧
+        (x.fork < .pq ∧ .pq ≤ y.fork ∧
           -- Then it upgrades a Heze state `pre` to `post`.
           ∃ (pre : BeaconState preset .hegota) (post : BeaconState preset .pq),
             tail.IzarUpgrade pre post ∧

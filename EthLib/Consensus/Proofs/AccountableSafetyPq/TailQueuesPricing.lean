@@ -104,7 +104,7 @@ theorem Run.balanceChargesCap_le_priced_queues {checks : SignatureChecks}
     -- The tail runs from `x`, at PQ or later, to `u`, and the caps of the preset are in order.
     (tail : Run config checks x u) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
     -- If `x` is at Izar or later, Izar's largest effective balance is at least Electra's.
-    (raised : .izar ≤ x.fork →
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- The least seed lookahead plus one is at most the largest seed lookahead.
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)

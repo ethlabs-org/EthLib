@@ -2,6 +2,17 @@
 
 Older entries are a dated record: they may name declarations that have since been renamed or removed.
 
+## Heze upgrades directly to Izar
+
+The [Izar fork specification](https://github.com/ethereum/consensus-specs/blob/df787fc2e6dd3d4d7ee11612c9204b76f5da542f/specs/izar/fork.md) defines one upgrade.
+At `IZAR_FORK_EPOCH`, `upgradeNext` calls `upgradeToIzar1880` with the Heze state.
+The result has tag `.pq` and version `IZAR_FORK_VERSION`.
+There is no second version or intervening state.
+
+Read `fork < .pq` as through Heze and `.pq ≤ fork` as from Izar.
+This puts the switch to XMSS and the first core vote in the same fork.
+For subnet gossip `validateSingleAttestationPq` checks the vote against the head state advanced to the target epoch if needed.
+
 ## The configuration names its Izar values as the specification does
 
 The spec map of the Beacon API and the Python configuration and preset gave four Izar values under names of the early PQ drafts.

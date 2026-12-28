@@ -605,7 +605,7 @@ inductive FrameStep (config : Config) (checks : SignatureChecks) :
   | slot {fork : Fork} {s : BeaconState preset fork} (checked : addChecked s.slot 1 = .ok next) :
       FrameStep config checks ⟨fork, s⟩ ⟨fork, { s with slot := next }⟩
   | upgrade (ok : upgradeNext config checks s = .ok t)
-      (silent : s.fork ≠ .dencun) (early : t.val.fork < .izar) : FrameStep config checks s t.val
+      (silent : s.fork ≠ .dencun) (early : t.val.fork < .pq) : FrameStep config checks s t.val
   | header {fork : Fork} {s t : BeaconState preset fork} {block : BeaconBlock preset fork}
       (ok : processBlockHeader s block = .ok t) : FrameStep config checks ⟨fork, s⟩ ⟨fork, t⟩
   | randao {fork : Fork} {s t : BeaconState preset fork} {body : BeaconBlockBody preset fork}
@@ -1365,9 +1365,9 @@ private theorem upgradeNext_exitsFall {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (computed : upgradeNext config checks pre = .ok post) :
     ExitsFall pre.state post.val.state := by
-  by_cases beforeIzar : post.val.fork < .izar
+  by_cases beforeIzar : post.val.fork < .pq
   · exact .of_lifecycle (registryLifecycle_upgradeNext computed beforeIzar)
-  by_cases started : .izar ≤ pre.fork
+  by_cases started : .pq ≤ pre.fork
   · exact .of_lifecycle (.of_data (upgradeNext_validators_of_izar_le computed started))
   -- Only the upgrade from Heze reaches Izar, and it lowers an assigned exit to its epoch.
   obtain ⟨heze, rfl, -, size, dates⟩ := upgradeNext_validators_of_pq computed

@@ -59,7 +59,7 @@ structure ParentRequestsRoom (config : Config) (state : BeaconState preset fork)
   /-- The balances of two validators fit. -/
   doubled : 2 * balanceSum state < 2 ^ 64
   /-- From Izar each stored maximum is at most the largest one. -/
-  storedBound : .izar ≤ fork → ∀ v ∈ state.validators.data,
+  storedBound : .pq ≤ fork → ∀ v ∈ state.validators.data,
     v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR
   /-- That maximum fits with one increment. -/
   capRoom : preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
@@ -467,14 +467,14 @@ private theorem consolidationQueued_exists_ok (gloas : .glamsterdam ≤ fork) {o
     (churnLe : churn.toNat ≤ exitChurnCeiling config state) :
     -- The checks on the two validators and the queueing succeed.
     ∃ after, (do
-      if .izar ≤ fork then
+      if .pq ≤ fork then
         let consolidated ← liftAccessor (liftArith
           (addChecked (← liftAccessor (getBalance state sourceIndex))
             (← liftAccessor (getBalance state targetIndex))))
         let cap ← liftAccessor (liftArith
           (addChecked target.maxEffectiveBalance preset.EFFECTIVE_BALANCE_INCREMENT))
         if cap < consolidated then return state
-      unless .izar ≤ fork || hasCompoundingWithdrawalCredential target do return state
+      unless .pq ≤ fork || hasCompoundingWithdrawalCredential target do return state
       let epoch := getCurrentEpoch state
       unless isActiveValidatorAtFork fork source epoch &&
         isActiveValidatorAtFork fork target epoch do return state
@@ -520,7 +520,7 @@ private theorem consolidationQueued_exists_ok (gloas : .glamsterdam ≤ fork) {o
     split
     · exact ⟨_, rfl⟩
     exact room.exits.queueConsolidation_exists_ok gloas found stays.1 churnOk above churnLe
-  by_cases izar : .izar ≤ fork
+  by_cases izar : .pq ≤ fork
   rotate_left
   · -- Before Izar only the credentials of the target count.
     simp only [izar, decide_false, Bool.false_or, ↓reduceIte]

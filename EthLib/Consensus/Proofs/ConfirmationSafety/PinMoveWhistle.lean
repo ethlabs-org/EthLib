@@ -100,7 +100,7 @@ theorem effective_le_reached {y : ForkedBeaconState preset}
     have pqM := Setup.pq pre
     have insideM := Nat.lt_of_lt_of_le inside (registryGrows_of_chainSteps pre.chainSteps)
     have rise := step_rise i step pqM
-    have capZ := (pre.snoc step).capAt_eq_of_izar (show Fork.izar ≤ Fork.pq by decide) inside
+    have capZ := (pre.snoc step).capAt_eq_of_izar (show Fork.pq ≤ Fork.pq by decide) inside
     simp only [runSum]
     have kept : effectiveAt z i ≤ max (effectiveAt m i)
         (min (actualBalanceAt z i) (capAt ⟨.pq, fin⟩ i)) := by

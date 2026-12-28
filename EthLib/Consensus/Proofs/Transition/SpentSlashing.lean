@@ -38,7 +38,7 @@ private def SpentSlashingKeeps {f h : Fork} (s : BeaconState preset f)
 
 private theorem spentSlashingKeeps_of {f h : Fork} {s : BeaconState preset f}
     {t : BeaconState preset h} (step : CapStep config s t)
-    (delay : (.izar ≤ h → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) ∧
+    (delay : (.pq ≤ h → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) ∧
       IzarUncrossed f h)
     (kept : SlashedPersistence s t) : SpentSlashingKeeps s t := by
   rintro n ⟨v, found, flag | ⟨unslashed, exited, withdrawn⟩⟩
@@ -51,7 +51,7 @@ private theorem spentSlashingKeeps_of {f h : Fork} {s : BeaconState preset f}
       withdrawable ▸ UInt64.le_trans withdrawn step.forward⟩⟩
 
 private theorem spentSlashingKeeps_cap
-    (delay : .izar ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (delay : .pq ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     {s t : BeaconState preset fork} (step : CapStep config s t) (frame : Frame s t) :
     SpentSlashingKeeps s t :=
   spentSlashingKeeps_of step ⟨delay, .refl fork⟩ (.of_frame frame)
@@ -77,7 +77,7 @@ private theorem SlashingFoldKeeps.trans {s t u : BeaconState preset fork}
   ⟨one.frame.trans two.frame, one.life.trans two.life, fun n held => two.keeps n (one.keeps n held)⟩
 
 private theorem slashingFoldKeeps_proposer
-    (delay : .izar ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (delay : .pq ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     {s t : BeaconState preset fork}
     {slashing : ProposerSlashing fork}
     (ok : processProposerSlashing config checks s slashing = .ok t) :
@@ -87,7 +87,7 @@ private theorem slashingFoldKeeps_proposer
       (frame_processProposerSlashing ok).toFrame⟩
 
 private theorem slashingFoldKeeps_attester
-    (delay : .izar ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (delay : .pq ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     {s t : BeaconState preset fork}
     {slashing : AttesterSlashing preset fork}
     (ok : processAttesterSlashing config checks s slashing = .ok t) : SlashingFoldKeeps s t :=
@@ -108,7 +108,7 @@ private theorem slashingFold_at {R : BeaconState preset fork → BeaconState pre
   exact ⟨a, b, foldlM_ok_rel _ refl trans each before, here, after⟩
 
 private theorem spentSlashingKeeps_requests (caps : CapOrder preset)
-    (delay : .izar ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (delay : .pq ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     {s t : BeaconState preset fork} {body : BeaconBlockBody preset fork}
     {electra : .pectra ≤ fork ∧ fork < .glamsterdam}
     (ok : processExecutionRequests config s body electra = .ok t) : SpentSlashingKeeps s t :=
@@ -146,7 +146,7 @@ private theorem spentDone_after_block
     -- The preset balance caps are ordered.
     (caps : CapOrder preset)
     -- From Izar an exited validator waits at least one epoch before it can withdraw.
-    (delay : .izar ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (delay : .pq ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     {engine : ExecutionEngine preset fork} {s t : BeaconState preset fork}
     {block : BeaconBlock preset fork}
     -- Every validator in `s` exits no later than it can withdraw.
@@ -272,7 +272,7 @@ theorem attesterSlashing_unslashable_of_run
     -- The run does not cross into Izar, whose upgrade can delay a withdrawal.
     (uncrossed : IzarUncrossed fork last.fork)
     -- From Izar an exited validator waits at least one epoch before it can withdraw.
-    (delay : .izar ≤ last.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (delay : .pq ≤ last.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     {old : AttesterSlashing preset fork}
     -- `old` is an attester slashing included in the block.
     (member : old ∈ signed.message.body.attesterSlashings.data.toList)
@@ -290,7 +290,7 @@ theorem attesterSlashing_unslashable_of_run
     isSlashableValidator current (getCurrentEpoch last.state) = false := by
   obtain ⟨applied, rfl⟩ := applySignedBlock_steps included
   -- A run that does not cross into Izar needs no order between its cap and that of Electra.
-  have order : fork < .izar → .izar ≤ last.fork →
+  have order : fork < .pq → .pq ≤ last.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR :=
     fun early late => (uncrossed.elim (Nat.not_lt_of_le late) (Nat.not_le_of_lt early)).elim
   have done := spentDone_after_block caps
@@ -315,7 +315,7 @@ theorem processAttesterSlashing_noneSlashed_of_run
     -- The run does not cross into Izar, whose upgrade can delay a withdrawal.
     (uncrossed : IzarUncrossed fork last.fork)
     -- From Izar an exited validator waits at least one epoch before it can withdraw.
-    (delay : .izar ≤ last.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (delay : .pq ≤ last.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     {old : AttesterSlashing preset fork}
     -- `old` is an attester slashing included in the block.
     (member : old ∈ signed.message.body.attesterSlashings.data.toList)

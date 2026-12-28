@@ -64,7 +64,7 @@ The body types give it, so no block can pass it.
 Before Electra a body has two attester slashings of at most `2^11` signers each.
 
 From Electra it has one, of at most `2^17` signers. -/
-private theorem blockSlashingCount_le_of_lt_izar {fork : Base.Fork} (early : fork < .izar)
+private theorem blockSlashingCount_le_of_lt_izar {fork : Base.Fork} (early : fork < .pq)
     (body : BeaconBlockBody Preset.mainnet fork) :
     blockSlashingCount body ≤ 2 ^ 17 + 2 ^ 4 := by
   have proposers := body.proposerSlashings.size_le_limit
@@ -99,8 +99,6 @@ theorem ValidBlock.blockBounded_mainnetObserved {fork : Base.Fork}
     {state : BeaconState Preset.mainnet fork} {gloas : .glamsterdam ≤ fork}
     -- The block is valid on the state.
     {block : BeaconBlock Preset.mainnet fork} (valid : ValidBlock config checks state gloas block)
-    -- The blocks of Izar carry the tag `.pq`, and `.izar` marks a state inside its upgrade.
-    (complete : fork ≠ .izar)
     -- The deposit requests bring in at most 200,000 ETH, with those of the deposit contract.
     (amount : blockDepositAmount block.body ≤ 2 * 10 ^ 14)
     -- They are at most `2^14 - 2`.
@@ -119,11 +117,9 @@ theorem ValidBlock.blockBounded_mainnetObserved {fork : Base.Fork}
       ↓reduceDIte]
     change _ ≤ 2 ^ 14
     omega
-  · by_cases izar : .izar ≤ fork
+  · by_cases izar : .pq ≤ fork
     · rw [BlockLimits.slashingsAt, ite_eq_left izar]
-      refine blockSlashingCount_le_of_signatures (valid.votes.signatureCounts ?_)
-      revert izar complete
-      cases fork <;> decide
+      exact blockSlashingCount_le_of_signatures (valid.votes.signatureCounts izar)
     · rw [BlockLimits.slashingsAt, ite_eq_right izar]
       exact blockSlashingCount_le_of_lt_izar (Nat.lt_of_not_le izar) _
   · simp only [blockWithdrawalRequests, gloas, ↓reduceDIte, Array.length_toList]
@@ -164,12 +160,12 @@ theorem blockRewardsFit_pqMainnetObserved (scheduled : config.RescheduledFrom Co
       2 * BlockStep.pqMainnetObserved.allowance.load = 3400000 := by
     change 2700000 + 2 * 350000 = 3400000
     decide
-  have izarCeiling : .izar ≤ fork → Preset.mainnet.baseRewardCeilingAt fork = 16579846144 := by
+  have izarCeiling : .pq ≤ fork → Preset.mainnet.baseRewardCeilingAt fork = 16579846144 := by
     intro izar
     rw [← baseRewardCeilingAt_pq_mainnet, Preset.baseRewardCeilingAt,
       Preset.mainnet.largestCapAt_of_izar izar, Preset.baseRewardCeilingAt,
       Preset.mainnet.largestCapAt_of_izar (by decide)]
-  have earlyCeiling : fork < .izar → Preset.mainnet.baseRewardCeilingAt fork = 4144961536 := by
+  have earlyCeiling : fork < .pq → Preset.mainnet.baseRewardCeilingAt fork = 4144961536 := by
     intro before
     have root : Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat.sqrt = 31622 :=
       (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
@@ -183,23 +179,17 @@ theorem blockRewardsFit_pqMainnetObserved (scheduled : config.RescheduledFrom Co
     refine ⟨?_, ite_eq_right before⟩
     revert before gloas
     cases fork <;> decide
-  have notPq : fork < .izar → ¬.pq ≤ fork := fun before =>
-    Nat.not_le_of_lt (Nat.lt_trans before (by decide))
   refine ⟨?_, fun before => ?_, fun before => ?_⟩
   · by_cases pq : .pq ≤ fork
     · have cap : attesterCap Preset.mainnet fork = 1024 := (ite_eq_left pq).trans (by decide)
-      rw [cap, izarCeiling (Nat.le_trans (by decide) pq), blockScale, ite_eq_left pq]
+      rw [cap, izarCeiling pq, blockScale, ite_eq_left pq]
       omega
     · obtain ⟨cap, scale⟩ := early pq
-      rw [cap, scale]
-      by_cases izar : .izar ≤ fork
-      · rw [izarCeiling izar]
-        omega
-      · rw [earlyCeiling (Nat.lt_of_not_le izar)]
-        omega
+      rw [cap, scale, earlyCeiling (Nat.lt_of_not_le pq)]
+      omega
   · rw [load, earlyCeiling before]
     omega
-  · obtain ⟨cap, scale⟩ := early (notPq before)
+  · obtain ⟨cap, scale⟩ := early (Nat.not_le_of_lt before)
     rw [cap, scale, earlyCeiling before]
     omega
 

@@ -122,7 +122,7 @@ def getExecutionPayloadBidSignature {stateFork : Base.Fork} (config : Config)
     (state : BeaconState preset stateFork) (bid : ExecutionPayloadBid preset fork)
     (key : Signatures.SecretKey) : Except BuilderSigningError BLSSignature :=
   -- From Izar a BLS key cannot sign the bid.
-  if .izar ≤ fork then throw .noXmssSigner else do
+  if .pq ≤ fork then throw .noXmssSigner else do
   -- The signing root of the bid.
   let root ← (liftSsz (executionPayloadBidSigningRoot config state bid)).mapError .root
   -- The BLS signature of that root with the key.
@@ -139,7 +139,7 @@ def getExecutionPayloadEnvelopeSignature (config : Config) (state : BeaconState 
     (envelope : ExecutionPayloadEnvelope preset fork) (key : Signatures.SecretKey) :
     Except BuilderSigningError BLSSignature :=
   -- From Izar a BLS key cannot sign the envelope.
-  if .izar ≤ fork then throw .noXmssSigner else do
+  if .pq ≤ fork then throw .noXmssSigner else do
   -- The signing root under `DOMAIN_BEACON_BUILDER`, at the current epoch of the state.
   let root ← (builderSigningRoot config state envelope).mapError .root
   -- The BLS signature of that root with the key.
@@ -152,7 +152,7 @@ It signs on the chain of a state of any fork (builder.md:75–90 at `196f71028`)
 The domain is the builder domain at the fork version of the epoch of the bid's slot. -/
 def getExecutionPayloadBidXmssSignature {stateFork : Base.Fork} (config : Config)
     (state : BeaconState preset stateFork) (bid : ExecutionPayloadBid preset fork)
-    (_izar : .izar ≤ fork) (leaves : Cryptography.Xmss.SingleTree.KeyLeaves) (privkey : Bytes32)
+    (_izar : .pq ≤ fork) (leaves : Cryptography.Xmss.SingleTree.KeyLeaves) (privkey : Bytes32)
     (leafIndex : UInt64) : Except BuilderSigningError XMSSSignature := do
   -- The signing root of the bid.
   let root ← (liftSsz (executionPayloadBidSigningRoot config state bid)).mapError .root
@@ -165,7 +165,7 @@ Source: builder.md:98–109 at `196f71028`.
 
 The domain is the builder domain at the current epoch of the state. -/
 def getExecutionPayloadEnvelopeXmssSignature (config : Config) (state : BeaconState preset fork)
-    (_izar : .izar ≤ fork) (envelope : ExecutionPayloadEnvelope preset fork)
+    (_izar : .pq ≤ fork) (envelope : ExecutionPayloadEnvelope preset fork)
     (leaves : Cryptography.Xmss.SingleTree.KeyLeaves) (privkey : Bytes32) (leafIndex : UInt64) :
     Except BuilderSigningError XMSSSignature := do
   -- The signing root under `DOMAIN_BEACON_BUILDER`, at the current epoch of the state.

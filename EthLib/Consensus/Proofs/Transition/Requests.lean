@@ -736,7 +736,7 @@ structure ConsolidationAccepted (config : Config) (state : BeaconState preset fo
     (electra : .pectra ≤ fork) (request : ConsolidationRequest) (sourceIndex : ValidatorIndex)
     (source : Validator) (targetIndex : ValidatorIndex) (target : Validator) : Prop where
   -- From Izar neither key is legacy (3d396fa7a beacon-chain.md:2976–2979).
-  current : .izar ≤ fork → isLegacyPubkey request.sourcePubkey.bytes = false ∧
+  current : .pq ≤ fork → isLegacyPubkey request.sourcePubkey.bytes = false ∧
     isLegacyPubkey request.targetPubkey.bytes = false
   -- The two keys differ.
   different : request.sourcePubkey ≠ request.targetPubkey
@@ -762,14 +762,14 @@ structure ConsolidationAccepted (config : Config) (state : BeaconState preset fo
   -- From Izar the two balances fit the target's largest effective balance plus one increment.
   --
   -- They fit with no overflow (izar/beacon-chain.md:4208–4211 at 1880af939).
-  capped : .izar ≤ fork → ∃ sourceBalance targetBalance,
+  capped : .pq ≤ fork → ∃ sourceBalance targetBalance,
     getBalance state sourceIndex = .ok sourceBalance ∧
       getBalance state targetIndex = .ok targetBalance ∧
       sourceBalance.toNat + targetBalance.toNat ≤
         target.maxEffectiveBalance.toNat + preset.EFFECTIVE_BALANCE_INCREMENT.toNat ∧
       target.maxEffectiveBalance.toNat + preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 64
   -- Before Izar the target has compounding credentials.
-  compounding : ¬.izar ≤ fork → hasCompoundingWithdrawalCredential target = true
+  compounding : ¬.pq ≤ fork → hasCompoundingWithdrawalCredential target = true
   -- The source is active in the current epoch, by the test of its fork.
   sourceActiveAtFork : isActiveValidatorAtFork fork source (getCurrentEpoch state) = true
   -- The target is active in the current epoch, by the test of its fork.
@@ -805,12 +805,12 @@ theorem ConsolidationAccepted.targetActive {electra : .pectra ≤ fork}
 /-- Before Izar the source-address test is Electra's.
 
 The validator's `0x01` or `0x02` credentials name the address of the request. -/
-theorem isAuthorizedRequestSource_iff_of_lt_izar (early : fork < .izar) {validator : Validator}
+theorem isAuthorizedRequestSource_iff_of_lt_izar (early : fork < .pq) {validator : Validator}
     {source : ExecutionAddress} :
     isAuthorizedRequestSource fork validator source = true ↔
       hasExecutionWithdrawalCredential validator = true ∧
         credentialAddress validator.withdrawalCredentials = source := by
-  have notPq : ¬.izar ≤ fork := Nat.not_le_of_lt early
+  have notPq : ¬.pq ≤ fork := Nat.not_le_of_lt early
   simp [isAuthorizedRequestSource, notPq]
 
 /-- Before Izar the restated fields of `ConsolidationAccepted` say what Electra's fields said.
@@ -820,21 +820,25 @@ theorem isAuthorizedRequestSource_iff_of_lt_izar (early : fork < .izar) {validat
 The source has execution credentials naming the request's address.
 
 The target has compounding credentials. -/
-theorem ConsolidationAccepted.fields_iff_of_lt_izar (early : fork < .izar)
+theorem ConsolidationAccepted.fields_iff_of_lt_izar
+    -- The fork precedes the switch to Izar.
+    (early : fork < .pq)
     {request : ConsolidationRequest} {sourceIndex targetIndex : ValidatorIndex}
     {source target : Validator} :
     (isAuthorizedRequestSource fork source request.sourceAddress = true ∧
-      (.izar ≤ fork → ∃ sourceBalance targetBalance,
+      -- Izar also reads both balances.
+      (.pq ≤ fork → ∃ sourceBalance targetBalance,
         getBalance state sourceIndex = .ok sourceBalance ∧
           getBalance state targetIndex = .ok targetBalance ∧
           sourceBalance.toNat + targetBalance.toNat ≤
             target.maxEffectiveBalance.toNat + preset.EFFECTIVE_BALANCE_INCREMENT.toNat ∧
           target.maxEffectiveBalance.toNat + preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 64) ∧
-      (¬.izar ≤ fork → hasCompoundingWithdrawalCredential target = true)) ↔
+      -- Before Izar the target needs compounding credentials.
+      (¬.pq ≤ fork → hasCompoundingWithdrawalCredential target = true)) ↔
     (hasExecutionWithdrawalCredential source = true ∧
       credentialAddress source.withdrawalCredentials = request.sourceAddress ∧
       hasCompoundingWithdrawalCredential target = true) := by
-  have notPq : ¬.izar ≤ fork := Nat.not_le_of_lt early
+  have notPq : ¬.pq ≤ fork := Nat.not_le_of_lt early
   rw [isAuthorizedRequestSource_iff_of_lt_izar early]
   simp only [notPq, false_implies, not_false_eq_true, forall_const, true_and, and_assoc]
 
@@ -885,7 +889,7 @@ theorem processConsolidationRequest_eq_queueConsolidation {electra : .pectra ≤
     rw [UInt64.lt_iff_toNat_lt, toNat_add_of_lt fits]
     omega
   simp only [isActiveValidatorAtFork_eq] at sourceActive targetActive
-  by_cases pq : .izar ≤ fork
+  by_cases pq : .pq ≤ fork
   · -- From Izar neither key is legacy, and the two balances fit the target's cap plus one
     -- increment, with no overflow.
     obtain ⟨sourceBalance, targetBalance, sourceRead, targetRead, fit, capFits⟩ := capped pq
@@ -916,13 +920,13 @@ theorem eq_or_queueConsolidation_of_processConsolidationRequest {electra : .pect
       ConsolidationAccepted config state electra request sourceIndex source targetIndex target ∧
         queueConsolidation config state electra sourceIndex source targetIndex = .ok after := by
   unfold processConsolidationRequest at computed
-  by_cases pq : .izar ≤ fork
+  by_cases pq : .pq ≤ fork
   · simp only [pq, decide_true, Bool.true_and, Bool.true_or, ↓reduceIte] at computed
     split at computed
     · cases computed
       exact .inl rfl
     rename_i guarded
-    have current : .izar ≤ fork → isLegacyPubkey request.sourcePubkey.bytes = false ∧
+    have current : .pq ≤ fork → isLegacyPubkey request.sourcePubkey.bytes = false ∧
         isLegacyPubkey request.targetPubkey.bytes = false := fun pq => by
       simpa [pq, not_or] using guarded
     simp only [beq_iff_eq, different, ↓reduceIte] at computed
@@ -969,7 +973,7 @@ theorem eq_or_queueConsolidation_of_processConsolidationRequest {electra : .pect
     obtain ⟨sumFits, sumValue⟩ := addChecked_ok_iff.mp summed
     obtain ⟨capFits, capValue⟩ := addChecked_ok_iff.mp capped
     rw [UInt64.not_lt, UInt64.le_iff_toNat_le, sumValue, capValue] at under
-    have capped : .izar ≤ fork → ∃ sourceBalance targetBalance,
+    have capped : .pq ≤ fork → ∃ sourceBalance targetBalance,
         getBalance state sourceIndex = .ok sourceBalance ∧
           getBalance state targetIndex = .ok targetBalance ∧
           sourceBalance.toNat + targetBalance.toNat ≤
@@ -979,7 +983,7 @@ theorem eq_or_queueConsolidation_of_processConsolidationRequest {electra : .pect
               preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 64 := fun _ =>
       ⟨sourceBalance, targetBalance, liftAccessor_ok.mp sourceRead, liftAccessor_ok.mp targetRead,
         under, capFits⟩
-    have compounding : ¬.izar ≤ fork →
+    have compounding : ¬.pq ≤ fork →
         hasCompoundingWithdrawalCredential state.validators.data[targetPosition] = true :=
       fun before => absurd pq before
     split at computed
@@ -1022,7 +1026,7 @@ theorem eq_or_queueConsolidation_of_processConsolidationRequest {electra : .pect
             owed := none ▸ liftAccessor_ok.mp owedOk }
   · simp only [decide_eq_false pq, Bool.false_and, Bool.false_or, Bool.false_eq_true,
       ↓reduceIte] at computed
-    have current : .izar ≤ fork → isLegacyPubkey request.sourcePubkey.bytes = false ∧
+    have current : .pq ≤ fork → isLegacyPubkey request.sourcePubkey.bytes = false ∧
         isLegacyPubkey request.targetPubkey.bytes = false := fun after => absurd after pq
     simp only [beq_iff_eq, different, ↓reduceIte] at computed
     split at computed
@@ -1056,7 +1060,7 @@ theorem eq_or_queueConsolidation_of_processConsolidationRequest {electra : .pect
     have targetValue := (ofNatChecked_ok_iff.mp
       (mapError_ok_iff.mp (liftAccessor_ok.mp targetChecked))).2
     -- Before Izar the target must have compounding credentials.
-    have capped : .izar ≤ fork → ∃ sourceBalance targetBalance,
+    have capped : .pq ≤ fork → ∃ sourceBalance targetBalance,
         getBalance state sourceIndex = .ok sourceBalance ∧
           getBalance state targetIndex = .ok targetBalance ∧
           sourceBalance.toNat + targetBalance.toNat ≤
@@ -1069,7 +1073,7 @@ theorem eq_or_queueConsolidation_of_processConsolidationRequest {electra : .pect
     · cases computed
       exact .inl rfl
     rename_i compounding
-    have compounding : ¬.izar ≤ fork →
+    have compounding : ¬.pq ≤ fork →
         hasCompoundingWithdrawalCredential state.validators.data[targetPosition] = true :=
       fun _ => compounding
     split at computed
@@ -1278,7 +1282,7 @@ structure WithdrawalAccepted (config : Config) (state : BeaconState preset fork)
 /-- Before Izar a withdrawal request is accepted exactly under Electra's conditions.
 
 The validator's `0x01` or `0x02` credentials name the request's address. -/
-theorem WithdrawalAccepted.iff_of_lt_izar (early : fork < .izar) {request : WithdrawalRequest}
+theorem WithdrawalAccepted.iff_of_lt_izar (early : fork < .pq) {request : WithdrawalRequest}
     -- Take a validator index and a validator.
     {index : ValidatorIndex} {validator : Validator} :
     -- The request is accepted exactly when the five facts below hold.
@@ -1416,7 +1420,7 @@ theorem requestPartialWithdrawal_cases
     -- Either the state stays, or the index reads a balance and an entry `withdrawal` is made.
     after = state ∨ ∃ balance withdrawal, getBalance state index = .ok balance ∧
       -- Before Izar the validator has compounding credentials.
-      (.izar ≤ fork ∨ hasCompoundingWithdrawalCredential validator = true) ∧
+      (.pq ≤ fork ∨ hasCompoundingWithdrawalCredential validator = true) ∧
       -- Its effective balance is `MIN_ACTIVATION_BALANCE` or more.
       preset.MIN_ACTIVATION_BALANCE ≤ validator.effectiveBalance ∧
       -- Its balance exceeds `MIN_ACTIVATION_BALANCE` plus the amount `owed`.

@@ -838,7 +838,7 @@ theorem Execution.quorumDriftWithin
     -- The anchor is before PQ; `Execution.quorumDriftWithin_of_pq` covers PQ.
     (early : fork < .pq)
     -- From Izar the upgrade delays fit.
-    (delays : .izar ≤ fork → config.UpgradeDelayFits)
+    (delays : .pq ≤ fork → config.UpgradeDelayFits)
     -- An assumption: the horizon is before the next fork, so every run stays inside one fork.
     (forkWindow : ∀ next ∈ config.nextConsensusFork fork,
       horizon.toNat < next.2.toNat)
@@ -913,7 +913,7 @@ theorem Execution.quorumDriftWithin_of_genesisRoom
     -- The anchor is before PQ; `Execution.quorumDriftWithin_of_pq` covers PQ.
     (early : fork < .pq)
     -- From Izar the upgrade delays fit.
-    (delays : .izar ≤ fork → config.UpgradeDelayFits)
+    (delays : .pq ≤ fork → config.UpgradeDelayFits)
     -- An assumption on the run: the stores stay before the next fork through the horizon.
     --
     -- It keeps every run inside one fork, and says nothing about a run that crosses a fork.
@@ -969,7 +969,7 @@ theorem Execution.quorumDriftWithin_of_pq
     -- The preset has the ring window, an epoch has two slots, and a full set fits 64 bits.
     (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     -- From Izar the cap of Izar is at least that of Electra.
-    (izarCap : .izar ≤ fork →
+    (izarCap : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (fits : preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat < 2 ^ 64)
     -- The withdrawability delays fit the upgrade to PQ.
@@ -1028,7 +1028,7 @@ theorem Execution.quorumDriftWithin_of_pq_of_genesisRoom
     -- The preset has the ring window, an epoch has two slots, and a full set fits 64 bits.
     (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     -- From Izar the cap of Izar is at least that of Electra.
-    (izarCap : .izar ≤ fork →
+    (izarCap : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (fits : preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat < 2 ^ 64)
     -- The withdrawability delays fit the upgrade to PQ.

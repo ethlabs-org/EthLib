@@ -522,7 +522,7 @@ private theorem pqKeep_processBlock {f : Fork} {s t : BeaconState preset f}
             absurd before (Nat.not_lt_of_le (Nat.le_trans (by decide) pq)) } started)
       (fun ok => (pqKeepBlockLaws pq).processOperations ok) .refl
       (fun {_ _ during} _ =>
-        absurd during.2 (Nat.not_lt_of_le (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq)))
+        absurd during.2 (Nat.not_lt_of_le (Nat.le_trans (by decide : Fork.pq ≤ .pq) pq)))
       computed
   exact first.trans (middle.trans last)
 
@@ -537,7 +537,7 @@ private structure ExitsKept (config : Config) {f h : Fork} (s : BeaconState pres
   validators : ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
     v.exitEpoch ≠ FAR_FUTURE_EPOCH → ∃ w, t.validators.data[i]? = some w ∧
       w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
-      (w.exitEpoch = v.exitEpoch ∨ (.izar ≤ h ∧ w.exitEpoch = config.IZAR_FORK_EPOCH))
+      (w.exitEpoch = v.exitEpoch ∨ (.pq ≤ h ∧ w.exitEpoch = config.IZAR_FORK_EPOCH))
 
 private theorem ExitsKept.refl {f : Fork} (s : BeaconState preset f) : ExitsKept config s s :=
   ⟨Nat.le_refl _, fun _ v found assigned => ⟨v, found, assigned, .inl rfl⟩⟩
@@ -573,15 +573,11 @@ private theorem exitsKept_upgradeNext {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (due : upgradeDue config pre = true) (computed : upgradeNext config checks pre = .ok post) :
     ExitsKept config pre.state post.val.state := by
-  by_cases beforeIzar : post.val.fork < .izar
+  by_cases beforeIzar : post.val.fork < .pq
   · exact .of_lifecycle
       (registryLifecycle_upgradeNext computed beforeIzar)
   -- Any other upgrade is the direct one from Heze, due at the first slot of the Izar fork epoch.
-  have pq : .pq ≤ post.val.fork := by
-    have outside := upgradeNext_fork_ne_izar computed
-    revert beforeIzar outside
-    generalize post.val.fork = f
-    cases f <;> decide
+  have pq : .pq ≤ post.val.fork := Nat.le_of_not_lt beforeIzar
   have life := registryLifecycleTo_upgradeNext_pq computed pq
   obtain ⟨state, _, rfl, -, -⟩ := upgradeNext_toPq computed pq
   have epoch : getCurrentEpoch state = config.IZAR_FORK_EPOCH := upgradeDue_izar_epoch due
@@ -631,8 +627,8 @@ private theorem exitsKept_run {x y : ForkedBeaconState preset}
 
 /-- An exit lowered to the Izar fork epoch is outside the queue. -/
 private theorem pqUnqueuedExit_of_lowered {h : Fork} {v : Validator}
-    (lowered : .izar ≤ h ∧ v.exitEpoch = config.IZAR_FORK_EPOCH) :
-    .izar ≤ h ∧ PqUnqueuedExit config v :=
+    (lowered : .pq ≤ h ∧ v.exitEpoch = config.IZAR_FORK_EPOCH) :
+    .pq ≤ h ∧ PqUnqueuedExit config v :=
   ⟨lowered.1, .inr (.inl lowered.2)⟩
 
 /-- Every recorded charge names an exit that is still assigned at the endpoint, at every fork. -/
@@ -663,7 +659,7 @@ private theorem departure_charge_exit_assigned {x y : ForkedBeaconState preset}
 
 /-- Before Izar, every recorded charge names an exit that remains assigned at the endpoint. -/
 private theorem departure_charge_exit_of_beforeIzar {x y : ForkedBeaconState preset}
-    (tail : Run config checks x y) (beforeIzar : y.fork < .izar) (charge : DepartureCharge)
+    (tail : Run config checks x y) (beforeIzar : y.fork < .pq) (charge : DepartureCharge)
     (member : charge ∈ tail.departureCharges) :
     ∃ v, y.state.validators.data[charge.index]? = some v ∧
       v.exitEpoch ≠ FAR_FUTURE_EPOCH ∧ v.exitEpoch.toNat = charge.epoch := by
@@ -699,7 +695,8 @@ theorem departure_charge_of_assigned_lowered
     (assigned : current.exitEpoch ≠ FAR_FUTURE_EPOCH) :
     ∃ charge ∈ tail.departureCharges, charge.index = i ∧
       (charge.epoch = current.exitEpoch.toNat ∨
-        (.izar ≤ y.fork ∧ current.exitEpoch = config.IZAR_FORK_EPOCH)) := by
+        -- The upgrade can assign the fork epoch itself.
+        (.pq ≤ y.fork ∧ current.exitEpoch = config.IZAR_FORK_EPOCH)) := by
   induction tail generalizing current with
   | nil =>
     have same : old = current := Option.some.inj (before.symm.trans after)
@@ -746,7 +743,7 @@ theorem _root_.EthLib.Consensus.Run.departure_charge_of_assigned
     ∃ charge ∈ tail.departureCharges, charge.index = i ∧
       -- The charge is at the exit epoch of `current`, or from Izar that exit is outside the queue.
       (charge.epoch = current.exitEpoch.toNat ∨
-        (.izar ≤ y.fork ∧ PqUnqueuedExit config current)) := by
+        (.pq ≤ y.fork ∧ PqUnqueuedExit config current)) := by
   obtain ⟨charge, member, index, epoch⟩ :=
     departure_charge_of_assigned_lowered (config := config) tail i old current before after unset
       assigned
@@ -760,11 +757,11 @@ theorem _root_.EthLib.Consensus.Run.departure_charge_exit
     (charge : DepartureCharge) (member : charge ∈ tail.departureCharges) :
     ∃ v, y.state.validators.data[charge.index]? = some v ∧
       v.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
-      (v.exitEpoch.toNat = charge.epoch ∨ (.izar ≤ y.fork ∧ PqUnqueuedExit config v)) := by
+      (v.exitEpoch.toNat = charge.epoch ∨ (.pq ≤ y.fork ∧ PqUnqueuedExit config v)) := by
   suffices strong : ∃ v, y.state.validators.data[charge.index]? = some v ∧
       v.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
       (v.exitEpoch.toNat = charge.epoch ∨
-        (.izar ≤ y.fork ∧ v.exitEpoch = config.IZAR_FORK_EPOCH)) by
+        (.pq ≤ y.fork ∧ v.exitEpoch = config.IZAR_FORK_EPOCH)) by
     obtain ⟨v, found, assigned, epoch⟩ := strong
     exact ⟨v, found, assigned, epoch.imp_right pqUnqueuedExit_of_lowered⟩
   induction tail with
@@ -887,13 +884,13 @@ private theorem _root_.EthLib.Consensus.Run.departure_origin_of_fresh
     --
     -- Or from Izar the exit moved to the fork epoch.
     (∃ old, x.state.validators.data[i]? = some old ∧
-      (old.exitEpoch = v.exitEpoch ∨ (.izar ≤ y.fork ∧ v.exitEpoch = config.IZAR_FORK_EPOCH))) ∨
+      (old.exitEpoch = v.exitEpoch ∨ (.pq ≤ y.fork ∧ v.exitEpoch = config.IZAR_FORK_EPOCH))) ∨
       -- Or some departure charge of the run is at position `i` and at that exit epoch.
       --
       -- From Izar the exit may since have moved to the fork epoch.
       ∃ charge ∈ tail.departureCharges, charge.index = i ∧
         (charge.epoch = v.exitEpoch.toNat ∨
-          (.izar ≤ y.fork ∧ v.exitEpoch = config.IZAR_FORK_EPOCH)) := by
+          (.pq ≤ y.fork ∧ v.exitEpoch = config.IZAR_FORK_EPOCH)) := by
   induction tail generalizing v with
   | nil => exact Or.inl ⟨v, found, .inl rfl⟩
   | @snoc middle last pre step ih =>
@@ -944,13 +941,13 @@ private theorem _root_.EthLib.Consensus.Run.departure_origin
     -- Either `x` holds a validator `old` at the position.
     (∃ old, x.state.validators.data[i]? = some old ∧
       -- It has the exit epoch of `v`, or from Izar `v` exits at the Izar fork epoch.
-      (old.exitEpoch = v.exitEpoch ∨ (.izar ≤ y.fork ∧ v.exitEpoch = config.IZAR_FORK_EPOCH))) ∨
+      (old.exitEpoch = v.exitEpoch ∨ (.pq ≤ y.fork ∧ v.exitEpoch = config.IZAR_FORK_EPOCH))) ∨
       -- Or the run has a departure charge of the position.
       ∃ charge ∈ tail.departureCharges, charge.index = i ∧
         -- The charge has the exit epoch of `v`.
         (charge.epoch = v.exitEpoch.toNat ∨
           -- Or, from Izar, `v` exits at the Izar fork epoch.
-          (.izar ≤ y.fork ∧ v.exitEpoch = config.IZAR_FORK_EPOCH)) :=
+          (.pq ≤ y.fork ∧ v.exitEpoch = config.IZAR_FORK_EPOCH)) :=
   -- The registry never shrinks, so no step of the run appends at the position.
   tail.departure_origin_of_fresh i (fun step member _ large _ => by
     obtain ⟨pre, -, -⟩ := tail.contains_split step member
@@ -973,10 +970,10 @@ theorem _root_.EthLib.Consensus.Run.departure_baseline
     match tail.departureCharges.find? (fun c => c.index == i) with
     -- With such a charge, it is at position `i` and at the exit epoch of `v`.
     | some charge => charge.index = i ∧
-        (charge.epoch = v.exitEpoch.toNat ∨ (.izar ≤ y.fork ∧ PqUnqueuedExit config v))
+        (charge.epoch = v.exitEpoch.toNat ∨ (.pq ≤ y.fork ∧ PqUnqueuedExit config v))
     -- Without one, `x` holds a validator at position `i` with the exit epoch of `v`.
     | none => ∃ old, x.state.validators.data[i]? = some old ∧
-        (old.exitEpoch = v.exitEpoch ∨ (.izar ≤ y.fork ∧ PqUnqueuedExit config v)) := by
+        (old.exitEpoch = v.exitEpoch ∨ (.pq ≤ y.fork ∧ PqUnqueuedExit config v)) := by
   cases selected : tail.departureCharges.find? (fun c => c.index == i) with
   | some charge =>
     have index : charge.index = i := by simpa using List.find?_some selected
@@ -1000,10 +997,10 @@ From Izar a new validator may enter with an exit, and the upgrade to Izar may mo
 theorem _root_.EthLib.Consensus.Run.exit_inherited_or_charged
     {x y : ForkedBeaconState preset} (tail : Run config checks x y) (i : Nat) (v : Validator)
     (found : y.state.validators.data[i]? = some v)
-    (assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH) (beforeIzar : y.fork < .izar) :
+    (assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH) (beforeIzar : y.fork < .pq) :
     (∃ old, x.state.validators.data[i]? = some old ∧ old.exitEpoch = v.exitEpoch) ∨
       ∃ charge ∈ tail.departureCharges, charge.index = i ∧ charge.epoch = v.exitEpoch.toNat := by
-  have notIzar : ¬ .izar ≤ y.fork := Nat.not_le_of_lt beforeIzar
+  have notIzar : ¬ .pq ≤ y.fork := Nat.not_le_of_lt beforeIzar
   -- A step before Izar gives each validator that it appends no exit.
   rcases tail.departure_origin_of_fresh i (fun step member w large read => by
       obtain ⟨-, post, -⟩ := tail.contains_split step member

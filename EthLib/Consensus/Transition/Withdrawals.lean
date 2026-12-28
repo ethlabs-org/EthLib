@@ -63,7 +63,7 @@ Before Electra only the execution address prefix names one.
 
 From Izar it is a nonzero execution address (izar/beacon-chain.md:1690, :1724 at 1880af939). -/
 def hasWithdrawalAddress (fork : Base.Fork) (validator : Validator) : Bool :=
-  if .izar ≤ fork then hasExecutionAddress validator
+  if .pq ≤ fork then hasExecutionAddress validator
   -- From Electra the prefix `0x01` or `0x02`, before it `0x01` only.
   else if .pectra ≤ fork then hasExecutionWithdrawalCredential validator
   else hasEth1WithdrawalCredential validator

@@ -103,7 +103,7 @@ theorem epochFloor {g m n : ForkedBeaconState preset} (shared : Run config check
     -- The run starts at `m`, reached from genesis, and ends at `n`.
     (r : Run config checks m n)
     -- It ends before Izar.
-    (hn : n.fork < .izar)
+    (hn : n.fork < .pq)
     -- It starts from Electra, or it stays in one fork from Altair.
     (fits : .pectra ≤ m.fork ∨ (.altair ≤ m.fork ∧ n.fork ≤ m.fork))
     -- From Gloas the registry at `n` has at most `2^40` keys.
@@ -222,7 +222,7 @@ theorem epochFloor {g m n : ForkedBeaconState preset} (shared : Run config check
       have crossed : getCurrentEpoch m.state < getCurrentEpoch n.state :=
         UInt64.lt_iff_toNat_lt.mpr (by omega)
       have hzn : (getCurrentEpoch z.state).toNat = (getCurrentEpoch m.state).toNat := by rw [hz]
-      have bound := lastPass_debit_le pre ok (Nat.lt_trans hn (by decide)) altair
+      have bound := lastPass_debit_le pre ok hn altair
         ((shared.append (pre.snoc (Step.slot ok))).invariant genesis.invariant).registryIndexable
         hz (by omega) endEpoch inside replayed
       by_cases found : ∃ total, getTotalActiveBalance z.state = .ok total
@@ -251,7 +251,7 @@ theorem epochFloor {g m n : ForkedBeaconState preset} (shared : Run config check
         refine ⟨Or.inl ?_, ⟨fun clean => ?_, fun slashed => ?_⟩, ?_,
           fun evs hevs => no_crossing_of_regime_any_fork shared pre' genesis caps step regime
             (Nat.lt_of_le_of_lt (fork_le_of_chainSteps post'.chainSteps)
-              (Nat.lt_trans hn (by decide))) hevs⟩
+              hn) hevs⟩
         · obtain ⟨w', found', life⟩ :=
             (post'.registryLifecycle hn).validators iv.toNat w found
           have kept := hexit w' found'

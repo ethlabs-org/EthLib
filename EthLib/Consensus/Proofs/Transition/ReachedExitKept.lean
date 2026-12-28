@@ -211,12 +211,12 @@ theorem upgradeNext_reachedExitsKept {pre : ForkedBeaconState preset}
     ReachedExitsKeptAcross pre post.val := by
   have slot := (upgradeFrame_upgradeNext computed).slot
   refine ⟨Nat.le_of_eq (by rw [slot]), ?_⟩
-  by_cases beforePq : post.val.fork < .izar
+  by_cases beforePq : post.val.fork < .pq
   · have life := registryLifecycle_upgradeNext computed beforePq
     intro index validator found set _
     obtain ⟨later, laterFound, kept⟩ := life.validators index validator found
     exact ⟨later, laterFound, kept.exitEpoch set⟩
-  by_cases started : .izar ≤ pre.fork
+  by_cases started : .pq ≤ pre.fork
   · -- From Izar the upgrade to PQ carries the registry.
     have same := upgradeNext_validators_of_izar_le computed started
     intro index validator found _ _

@@ -141,7 +141,7 @@ def attesterSlashingsOpen (config : Config) (store : Store preset fork) (current
   if .fusaka ≤ fork then do
     let early ← store.isFutureEpoch config config.ATTESTER_SLASHINGS_DISABLED_EPOCH currentTimeMs
     -- The pause of an Izar topic ends when Izar starts; the pause of an earlier topic has no end.
-    if early = false ∧ .izar ≤ fork then
+    if early = false ∧ .pq ≤ fork then
       return !(← store.isFutureEpoch config config.IZAR_FORK_EPOCH currentTimeMs)
     return early
   else pure true

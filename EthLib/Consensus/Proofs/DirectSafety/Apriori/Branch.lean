@@ -500,7 +500,7 @@ private theorem stepBalanceEvents_deposits {checks : SignatureChecks}
           -- No validator of `u` becomes withdrawable before its exit epoch.
           ExitsOrdered u ∧
           -- Before Izar the registry of that state keeps its assigned epochs to the slot's end.
-          (y.fork < .izar → RegistryLifecycle u y.state) ∧
+          (y.fork < .pq → RegistryLifecycle u y.state) ∧
             -- The pass of pending deposits leads from `u` to `v`.
             processPendingDeposits config checks u electra = .ok v ∧
             -- The event runs from `u` to `v`.
@@ -556,14 +556,14 @@ private theorem stepBalanceEvents_deposits {checks : SignatureChecks}
       have exitsOrd : ExitsOrdered run.cached :=
         (frame_processSlot run.cachedOk).exitsOrdered
           (run_justified_separated shared genesis).1.exitsOrdered
-      have toEnd (beforeIzar : y.fork < .izar) : RegistryLifecycle middle y.state := by
+      have toEnd (beforeIzar : y.fork < .pq) : RegistryLifecycle middle y.state := by
         have epochedKept : RegistryLifecycle updated run.epoched :=
           .of_data (congrArg (·.data) updatedValidators.symm)
         have advancedKept : RegistryLifecycle run.epoched advanced := by
           rw [advancedEq]
           exact .of_data rfl
         have upgraded := processUpgrades_induction
-          (property := fun post => post.fork < .izar → RegistryLifecycle advanced post.state)
+          (property := fun post => post.fork < .pq → RegistryLifecycle advanced post.state)
           (fun {_ post} before ok late =>
             (before (Nat.lt_trans post.2 late)).trans (registryLifecycle_upgradeNext ok late))
           (fun _ => .refl advanced) upgrades beforeIzar
@@ -574,12 +574,8 @@ private theorem stepBalanceEvents_deposits {checks : SignatureChecks}
           run.cached := by
         obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
         rw [cachedEq]
-        -- No state of a run is at Izar.
-        have only : ∀ f : Fork, .izar ≤ f → f < .pq → f = .izar := by
-          intro f
-          cases f <;> decide
         exact shared.pendingConsolidationsOrdered genesis delay
-          fun izar => absurd (only _ izar beforePq) (shared.fork_ne_izar genesis)
+          (absurd · (Nat.not_le_of_lt beforePq))
       refine ⟨fun _ e mem deposit => ?_,
         fun across' same => ⟨fun e mem deposit => ?_, fun _ => ?_, ?_⟩⟩
       · rcases List.mem_append.mp mem with mem | mem
@@ -668,7 +664,7 @@ theorem Step.slot_deposit_site {checks : SignatureChecks} {g x y : ForkedBeaconS
         -- Before Izar the registry of `u` keeps its assigned epochs to the slot's end.
         --
         -- The upgrade to Izar can write new exit epochs.
-        (y.fork < .izar → RegistryLifecycle u y.state) ∧
+        (y.fork < .pq → RegistryLifecycle u y.state) ∧
         -- The pass of the pending deposits leads from `u` to `v`.
         processPendingDeposits config checks u electra = .ok v ∧
         -- The event runs from `u` to `v`.
@@ -1391,7 +1387,7 @@ theorem funding_le_ceiling {g v y : ForkedBeaconState preset}
     -- The withdrawability delay is at least two epochs.
     (delay : 2 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- When `y` is from Izar, the upgrade delays fit.
-    (delays : .izar ≤ y.fork → config.UpgradeDelayFits)
+    (delays : .pq ≤ y.fork → config.UpgradeDelayFits)
     -- The branch ends by epoch `high + 1`.
     (high : Nat) (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
     -- The replay of the branch records the balance events `events` of its steps.
@@ -1575,7 +1571,7 @@ theorem previousStake_le_ceiling {g z w : ForkedBeaconState preset}
     -- With the Gloas flag `gloas` off, the state `w` is before Gloas.
     (gloas : Bool) (flag : gloas = false → w.fork < .glamsterdam)
     -- The state `w` is before Izar.
-    (early : w.fork < .izar)
+    (early : w.fork < .pq)
     -- The withdrawability delay is at least two epochs.
     (delay : 2 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     {events : List (BalanceEvent preset)}
@@ -1592,7 +1588,7 @@ theorem previousStake_le_ceiling {g z w : ForkedBeaconState preset}
         (events.map fundingCredit).sum := by
   have zFlag : gloas = false → z.fork < .glamsterdam := fun unset =>
     Nat.lt_of_le_of_lt (Step.slot boundary).chainStep.fork_le (flag unset)
-  have zEarly : z.fork < .izar :=
+  have zEarly : z.fork < .pq :=
     Nat.lt_of_le_of_lt (Step.slot boundary).chainStep.fork_le early
   obtain ⟨advanced, advanceOk, upgrades⟩ := bind_ok_iff.mp boundary
   obtain ⟨run, advancedEq⟩ := advanceSlot_steps advanceOk
@@ -1630,7 +1626,7 @@ theorem previousStake_le_ceiling {g z w : ForkedBeaconState preset}
       getActiveValidatorIndices run.epoched (getCurrentEpoch run.epoched) :=
     (show ActiveKept (getCurrentEpoch run.epoched) run.epoched w.state from fun _ _ _ => by
       simp only [isActiveAt, registry]).getActiveValidatorIndices_eq (UInt64.le_refl _)
-      (Nat.lt_trans zEarly (by decide)) (Nat.lt_trans early (by decide))
+      zEarly early
   have unique : PubkeysDistinct run.epoched := by
     have distinct := (shared.snoc (.slot boundary)).pubkeysDistinct genesis early
     unfold PubkeysDistinct validatorKeys at distinct ⊢
@@ -1643,7 +1639,7 @@ theorem previousStake_le_ceiling {g z w : ForkedBeaconState preset}
   have active :
       ∑ i ∈ (getActiveValidatorIndices run.epoched (getCurrentEpoch run.epoched)).toFinset,
         effectiveAt ⟨z.fork, run.epoched⟩ i.toNat ≤ fundedStake ⟨z.fork, run.epoched⟩ :=
-    activeEffective_le_funded ⟨z.fork, run.epoched⟩ (.of_lt (Nat.lt_trans zEarly (by decide)) _)
+    activeEffective_le_funded ⟨z.fork, run.epoched⟩ (.of_lt zEarly _)
       (processEpoch_registryIndexable
       (by rw [cachedZEq]; exact (run_justified_separated shared genesis).1.registryIndexable)
       epochOk) unique

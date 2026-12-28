@@ -85,9 +85,9 @@ private theorem active_partials_le {gloas : Bool} {g x y : ForkedBeaconState pre
       Apriori.withdrawalBudgetWith (config := config) gloas x high := by
   obtain ⟨genesis, parameters, caps, aligned, flag, endEpoch, guard, small, early⟩ := id supported
   have xIndexable := (run_justified_separated shared genesis).1.registryIndexable
-  have xEarly : x.fork < .izar :=
+  have xEarly : x.fork < .pq :=
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early
-  have xBefore : x.fork < .pq := Nat.lt_trans xEarly (by decide)
+  have xBefore : x.fork < .pq := xEarly
   rw [active_sum_eq x xIndexable xBefore fun n =>
     (events.map (Apriori.Internal.floorPartialDebit (UInt64.ofNat n))).sum]
   refine (Apriori.Internal.stopped_partial_occurrences_any_fork shared genesis tail endEpoch
@@ -183,7 +183,7 @@ theorem lossCorrection_le_lossBudgetWith_of_guard {g x y : ForkedBeaconState pre
     -- Each largest effective balance of the preset is a whole number of increments.
     (aligned : MaxEffectiveBalancesAligned preset)
     -- The run ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- With the Gloas flag off, the run ends before Gloas.
     (gloas : Bool) (flag : gloas = false → y.fork < .glamsterdam)
     -- From Gloas, the registry at `y` has at most `2^40` keys, the flag of a builder index.

@@ -59,7 +59,7 @@ private theorem builderBalanceSum_deposit_le {gloas : .glamsterdam ≤ fork}
     (computed : processBuilderDepositRequest config checks state gloas request = .ok after) :
     builderBalanceSum after gloas ≤ builderBalanceSum state gloas + request.amount.toNat := by
   by_cases credential : isBuilderWithdrawalCredential request.withdrawalCredentials = true
-  · by_cases izar : .izar ≤ fork
+  · by_cases izar : .pq ≤ fork
     · rcases builderBalanceSum_processBuilderDepositRequest_pq izar credential computed with
         raised | ⟨rfl, -⟩
       · exact Nat.le_of_eq raised
@@ -212,7 +212,7 @@ private theorem builderBalanceSum_upgradeNext {pre : ForkedBeaconState preset}
     simp only [builderBalanceSum, builders, Array.toList_map, List.map_map]
     rfl
   -- No upgrade starts at Izar's own tag or after the complete Izar state.
-  case izar | pq =>
+  case pq =>
     simp only [upgradeNext] at computed
     cases computed
   all_goals

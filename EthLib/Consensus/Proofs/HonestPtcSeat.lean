@@ -94,7 +94,7 @@ theorem onPayloadAttestationMessage_of_getPtcAssignment {config : Config}
     -- The fork of the store is Gloas or later.
     {checks : SignatureChecks} {store : Store preset fork} {gloas : .glamsterdam ≤ fork}
     -- The fork of the store is before Izar, where a BLS key signs the message.
-    (before : fork < .izar)
+    (before : fork < .pq)
     -- The state of the duty is at Gloas or later.
     {base duty : ForkedBeaconState preset} {dutyGloas : .glamsterdam ≤ duty.fork}
     {state : BeaconState preset fork} {epoch : Epoch} {slot : Slot}
@@ -114,7 +114,7 @@ theorem onPayloadAttestationMessage_of_getPtcAssignment {config : Config}
     -- Chain steps reach the state of the duty from `base`.
     (toDuty : Relation.ReflTransGen (ChainStep config checks) base duty)
     -- The state of the duty is before Izar, whose upgrade draws new committees.
-    (dutyBefore : duty.fork < .izar)
+    (dutyBefore : duty.fork < .pq)
     -- Chain steps reach the state of the block from `base`.
     (toBlock : Relation.ReflTransGen (ChainStep config checks) base ⟨fork, state⟩)
     -- The epoch is at most the last epoch of the lookahead of `base`.
@@ -154,7 +154,7 @@ theorem onPayloadAttestationMessage_of_getPtcAssignment_xmss {config : Config}
     {state : BeaconState preset fork} {epoch : Epoch} {slot : Slot}
     {message : PayloadAttestationMessage fork} {leaves : KeyLeaves} {privkey : Bytes32}
     -- The common state is at Izar or later, since the upgrade to Izar draws new committees.
-    {leafIndex : UInt64} (baseIzar : .izar ≤ base.fork)
+    {leafIndex : UInt64} (baseIzar : .pq ≤ base.fork)
     -- Chain steps reach the duty state from the common state.
     (toDuty : Relation.ReflTransGen (ChainStep config checks) base duty)
     -- Chain steps reach the block state from the same state.
@@ -206,7 +206,7 @@ theorem onPayloadAttestationMessage_of_getPtcAssignment_of_dutySigned {config : 
     -- Assume the fork is Gloas or later.
     {checks : SignatureChecks} {store : Store preset fork} {gloas : .glamsterdam ≤ fork}
     -- Assume the fork is before Izar, where a BLS key signs the message.
-    (before : fork < .izar)
+    (before : fork < .pq)
     {base duty state : BeaconState preset fork} {epoch : Epoch} {slot : Slot}
     {message : PayloadAttestationMessage fork} {key : Signatures.SecretKey}
     {signature : BLSSignature}
@@ -253,7 +253,7 @@ theorem onPayloadAttestationMessage_of_getPtcAssignment_of_dutySigned {config : 
   have underBlock : getPayloadAttestationMessageSignature config state message key =
       .ok signature := by
     unfold getPayloadAttestationMessageSignature at signed ⊢
-    have beforeIzar : ¬.izar ≤ fork := Nat.not_le_of_lt before
+    have beforeIzar : ¬.pq ≤ fork := Nat.not_le_of_lt before
     rw [ite_eq_right beforeIzar] at signed ⊢
     rw [signAtEpoch_eq_of_versionAt (state := duty)
       (by rw [blockContext.forkVersions, dutyContext.forkVersions])
@@ -266,7 +266,7 @@ theorem onPayloadAttestationMessage_of_getPtcAssignment_of_dutySigned {config : 
 -- The two states read the same domain, so the same leaf signs the same root.
 private theorem payloadSignature_eq {config : Config} {base duty state : BeaconState preset fork}
     {message : PayloadAttestationMessage fork} {leaves : KeyLeaves} {privkey : Bytes32}
-    {leafIndex : UInt64} {izar : .izar ≤ fork}
+    {leafIndex : UInt64} {izar : .pq ≤ fork}
     (blockContext : SigningContextKept base state) (dutyContext : SigningContextKept base duty) :
     getPayloadAttestationMessageXmssSignature config state izar message leaves privkey leafIndex =
       getPayloadAttestationMessageXmssSignature config duty izar message leaves privkey
@@ -281,7 +281,7 @@ theorem onPayloadAttestationMessage_of_getPtcAssignment_of_dutySigned_xmss {conf
     {base duty state : BeaconState preset fork}
     {epoch : Epoch} {slot : Slot} {message : PayloadAttestationMessage fork}
     -- The fork is Izar or later, where a leanXMSS key signs.
-    {leaves : KeyLeaves} {privkey : Bytes32} {leafIndex : UInt64} (izar : .izar ≤ fork)
+    {leaves : KeyLeaves} {privkey : Bytes32} {leafIndex : UInt64} (izar : .pq ≤ fork)
     -- The validator found the slot of its committee in the state of its duty.
     (assigned : getPtcAssignment config duty (Nat.le_trans (by decide) izar) epoch
       message.validatorIndex = .ok (some slot))
@@ -397,7 +397,7 @@ theorem Store.ForwardReachableWith.onPayloadAttestationMessage_of_getPtcAssignme
     -- The fork is Gloas or later.
     {gloas : .glamsterdam ≤ fork}
     -- The fork is before Izar, where a BLS key signs the message.
-    (before : fork < .izar)
+    (before : fork < .pq)
     {dutyRoot dependent : Root} {dutyHeld duty state : BeaconState preset fork} {epoch : Epoch}
     {dutySlot : Slot} {message : PayloadAttestationMessage fork} {key : Signatures.SecretKey}
     {signature : BLSSignature}
@@ -440,7 +440,7 @@ theorem Store.ForwardReachableWith.onPayloadAttestationMessage_of_getPtcAssignme
     known atSlot ptcOk member ?_ found keyed current
   -- So the signature is the one under the state of the block.
   unfold getPayloadAttestationMessageSignature at signed ⊢
-  have beforeIzar : ¬.izar ≤ fork := Nat.not_le_of_lt before
+  have beforeIzar : ¬.pq ≤ fork := Nat.not_le_of_lt before
   rw [ite_eq_right beforeIzar] at signed ⊢
   rw [signAtEpoch_eq_of_versionAt (state := duty)
     (by rw [blockContext.forkVersions, dutyContext.forkVersions])
@@ -491,7 +491,7 @@ theorem Store.ForwardReachableWith.onPayloadAttestationMessage_of_getPtcAssignme
     -- The fork is Gloas or later.
     {gloas : .glamsterdam ≤ fork}
     -- The fork is before Izar, where a BLS key signs the message.
-    (before : fork < .izar)
+    (before : fork < .pq)
     {dutyRoot dependent : Root} {dutyHeld duty state : BeaconState preset fork} {epoch : Epoch}
     {dutySlot : Slot} {message : PayloadAttestationMessage fork} {key : Signatures.SecretKey}
     {signature : BLSSignature}
@@ -548,7 +548,7 @@ theorem
     -- The anchor block is at or before the slot of its state.
     (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
     -- The fork is Izar or later, where a leanXMSS key signs.
-    (izar : .izar ≤ fork)
+    (izar : .pq ≤ fork)
     {dutyRoot dependent : Root} {dutyHeld duty state : BeaconState preset fork} {epoch : Epoch}
     {dutySlot : Slot} {message : PayloadAttestationMessage fork}
     {leaves : KeyLeaves} {privkey : Bytes32} {leafIndex : UInt64}

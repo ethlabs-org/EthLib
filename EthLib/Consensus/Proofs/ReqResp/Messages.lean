@@ -96,7 +96,7 @@ theorem parse?_protocolIds {fork : Fork} {id : ProtocolId} (mem : id ∈ protoco
 
 Izar removes the light client protocols (`lightClientProtocols`). -/
 theorem mem_protocolIds_of_le {fork later : Fork} (le : fork ≤ later) {id : ProtocolId}
-    (mem : id ∈ protocolIds fork) (kept : id.protocol ∉ lightClientProtocols ∨ later < .izar) :
+    (mem : id ∈ protocolIds fork) (kept : id.protocol ∉ lightClientProtocols ∨ later < .pq) :
     id ∈ protocolIds later := by
   unfold protocolIds at mem ⊢
   simp only [List.mem_flatMap, List.mem_map] at mem ⊢
@@ -113,7 +113,7 @@ theorem mem_protocolIds_of_le {fork later : Fork} (le : fork ≤ later) {id : Pr
 /-- **Izar removes `light_client_bootstrap/1`, which Heze serves, so the ID does not persist.** -/
 theorem lightClientBootstrap_izar :
     (⟨.lightClientBootstrap, 1⟩ : ProtocolId) ∈ protocolIds .hegota ∧
-      (⟨.lightClientBootstrap, 1⟩ : ProtocolId) ∉ protocolIds .izar ∧
+      (⟨.lightClientBootstrap, 1⟩ : ProtocolId) ∉ protocolIds .pq ∧
       (⟨.lightClientBootstrap, 1⟩ : ProtocolId) ∉ protocolIds .pq := by
   decide
 
@@ -146,7 +146,6 @@ theorem metadataForkOfVersion_eq_some_iff {version : Nat} {fork : Fork} :
     have phase0 := first .phase0 (by decide)
     have altair := first .altair (by decide)
     have fulu := first .fusaka (by decide)
-    have izar := first .izar (by decide)
     have listed : version = 1 ∨ version = 2 ∨ version = 3 ∨ version = 4 := by
       simp only [ReqRespProtocol.versions] at member
       repeat' split at member
@@ -160,7 +159,6 @@ theorem metadataForkOfVersion_eq_some_iff {version : Nat} {fork : Fork} :
         | exact absurd phase0 (by decide)
         | exact absurd altair (by decide)
         | exact absurd fulu (by decide)
-        | exact absurd izar (by decide)
 
 /-- A goodbye code is recovered from the reason it names. -/
 theorem GoodbyeReason.toCode_ofCode (code : UInt64) :
@@ -187,7 +185,7 @@ instance {fork : Fork} : LawfulSszType (Status fork) :=
 
 /-- The field names of the metadata are distinct at every fork. -/
 theorem MetaData.names_nodup (fork : Fork) :
-    (["seq_number", "attnets"] ++ duringNames .altair .izar fork ["syncnets"] ++
+    (["seq_number", "attnets"] ++ duringNames .altair .pq fork ["syncnets"] ++
       sinceNames .fusaka fork ["custody_group_count"]).Nodup := by
   have all : (["seq_number", "attnets", "syncnets", "custody_group_count"] :
       List String).Nodup := by decide
@@ -202,7 +200,7 @@ instance {config : Config} {fork : Fork} [NeZero config.ATTESTATION_SUBNET_COUNT
   .container
     ⟨by
       by_cases altair : Fork.altair ≤ fork <;> by_cases fulu : Fork.fusaka ≤ fork <;>
-        by_cases izar : fork < Fork.izar <;>
+        by_cases izar : fork < Fork.pq <;>
         simp [sinceNames, duringNames, SszFields.descs, altair, fulu, izar],
      by simp,
      MetaData.names_nodup fork⟩

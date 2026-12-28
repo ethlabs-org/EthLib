@@ -53,7 +53,7 @@ theorem BeaconState.sized_of_counts [LawfulSszProjection (BeaconState preset for
       (state.builders gloas).data.size < 2 ^ 256 ∧
       (state.builderPendingWithdrawals gloas).data.size < 2 ^ 256)
     -- From Heze and before Izar, each list of registrations has fewer than 2^256 elements.
-    (registrations : ∀ heze : .hegota ≤ fork ∧ fork < .izar,
+    (registrations : ∀ heze : .hegota ≤ fork ∧ fork < .pq,
       (state.validatorPqRegistrations heze).data.size < 2 ^ 256 ∧
         (state.builderPqRegistrations heze).data.size < 2 ^ 256) :
     -- Then the state is sized.
@@ -86,14 +86,12 @@ theorem BeaconState.sized_of_counts [LawfulSszProjection (BeaconState preset for
     · exact commitmentSized_of_countsBounded bounded (each pair member)
     · have fitted := each pair member
       have before7 : (fork < Fork.hegota) = ¬Fork.hegota ≤ fork := propext Nat.not_le.symm
-      have before9 : (fork < Fork.izar) = ¬Fork.izar ≤ fork := propext Nat.not_le.symm
-      -- The fields that a state holds change at Heze, at Izar and at the tag of the direct upgrade.
-      by_cases heze : Fork.hegota ≤ fork <;> by_cases izar : Fork.izar ≤ fork <;>
-        by_cases pq : Fork.pq ≤ fork
-      any_goals exact absurd (Nat.le_trans (by decide) izar) heze
-      any_goals exact absurd (Nat.le_trans (by decide) pq) izar
+      have before9 : (fork < Fork.pq) = ¬Fork.pq ≤ fork := propext Nat.not_le.symm
+      -- Izar replaces Heze's registration lists with attesting sets and the core entry balance.
+      by_cases heze : Fork.hegota ≤ fork <;> by_cases izar : Fork.pq ≤ fork
+      on_goal 3 => exact absurd (Nat.le_trans (by decide) izar) heze
       all_goals
-        simp only [SszFields.descs, SszFields.toValues, gloas, heze, izar, pq, altair, bellatrix,
+        simp only [SszFields.descs, SszFields.toValues, gloas, heze, izar, altair, bellatrix,
           capella, electra, fulu, n1, n6, before7, before9, and_false, and_true, not_true_eq_false,
           not_false_eq_true, ↓reduceIte, ↓reduceDIte, List.zip_cons_cons, List.zip_nil_right,
           List.mem_cons, List.not_mem_nil, or_false] at member
@@ -136,7 +134,7 @@ theorem ChainHolds.sized_of_gloas [LawfulSszProjection (BeaconState preset fork)
     -- The state is at Gloas or later.
     (gloas : .glamsterdam ≤ fork)
     -- From Heze and before Izar, the builder registrations number fewer than 2^256.
-    (registered : ∀ heze : .hegota ≤ fork ∧ fork < .izar,
+    (registered : ∀ heze : .hegota ≤ fork ∧ fork < .pq,
       (state.builderPqRegistrations heze).data.size < 2 ^ 256) :
     -- Then the state is sized.
     SszType.Sized state := by
@@ -185,7 +183,7 @@ theorem ChainHolds.sized_of_gloas [LawfulSszProjection (BeaconState preset fork)
     ((getCurrentEpoch state).toNat - startEpoch)).builderWithdrawals
   have startBuilders := UInt64.toNat_lt (start.afterChain step blocks
     ((getCurrentEpoch state).toNat - startEpoch)).builders
-  have afterIzar : (if .izar ≤ fork then 2 * preset.SLOTS_PER_EPOCH.toNat else 0) ≤
+  have afterIzar : (if .pq ≤ fork then 2 * preset.SLOTS_PER_EPOCH.toNat else 0) ≤
       2 * preset.SLOTS_PER_EPOCH.toNat := by split <;> omega
   have counts : state.validators.data.size < 2 ^ 256 ∧ state.balances.data.size < 2 ^ 256 ∧
       (state.previousEpochParticipation altair).data.size < 2 ^ 256 ∧

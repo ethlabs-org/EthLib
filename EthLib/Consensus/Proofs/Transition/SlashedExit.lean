@@ -267,11 +267,11 @@ private theorem Step.assignedKept {a b : ForkedBeaconState preset}
     exact processUpgrades_induction (forked := ⟨_, advanced⟩) (property := fun z =>
         AssignedKept a.state z.state)
       (fun {pre post} prior step => by
-        by_cases started : .izar ≤ pre.fork
+        by_cases started : .pq ≤ pre.fork
         · -- From Izar the upgrade to PQ carries the registry.
           exact prior.trans (AssignedKept.of_life
             (RegistryLifecycle.of_data (upgradeNext_validators_of_izar_le step started)).finiteExit)
-        by_cases late : .izar ≤ post.val.fork
+        by_cases late : .pq ≤ post.val.fork
         · intro i v found exit active
           obtain ⟨u, middle, exit', active'⟩ := prior i v found exit active
           obtain ⟨w, read, same, -, assigned⟩ :=
@@ -570,7 +570,7 @@ theorem Run.newly_slashed_initial_exited_unwithdrawable {x y : ForkedBeaconState
     -- The effective-balance caps of the preset are in order.
     (caps : CapOrder preset)
     -- From Izar an unseated entrant exits at the current epoch, with this delay.
-    (delay : .izar ≤ y.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (delay : .pq ≤ y.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- The position is `i`, and `v` and `w` are validator records.
     (i : Nat) (v w : Validator)
     -- The position `i` holds `v` in `x`.

@@ -102,7 +102,7 @@ noncomputable def belowCapSurplus (s : ForkedBeaconState preset) : Nat :=
   ∑ i ∈ Finset.range s.state.validators.data.size, belowCapSurplusAt s i
 
 /-- From Izar, the surplus below the maximum is at most the whole opening surplus. -/
-theorem belowCapSurplus_le_openingSurplus {x : ForkedBeaconState preset} (izar : .izar ≤ x.fork) :
+theorem belowCapSurplus_le_openingSurplus {x : ForkedBeaconState preset} (izar : .pq ≤ x.fork) :
     belowCapSurplus x ≤ openingSurplus x := by
   unfold belowCapSurplus openingSurplus StakeFall.registrySurplus
   refine Finset.sum_le_sum fun i _ => ?_
@@ -295,7 +295,7 @@ The excess counts only a validator whose effective balance is above its stored m
 theorem Run.openingSweepExcessAt_eq_zero {g x : ForkedBeaconState preset}
     (history : Run config checks g x)
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
-    (izar : .izar ≤ x.fork) (i : Nat) : StakeFall.openingSweepExcessAt x i = 0 := by
+    (izar : .pq ≤ x.fork) (i : Nat) : StakeFall.openingSweepExcessAt x i = 0 := by
   have capped : effectiveAt x i ≤ StakeFall.capAt x i := by
     cases found : x.state.validators.data[i]? with
     | none => simp [effectiveAt, found]
@@ -388,7 +388,7 @@ theorem position_fall_between {g x s t : ForkedBeaconState preset}
   have noExcess := history.openingSweepExcessAt_eq_zero genesis caps
     (Nat.le_trans (by decide) pq) i
   have opening := StakeFall.opening_floor (s := x) (i := i)
-    (show .izar ≤ x.fork from Nat.le_trans (by decide) pq)
+    (show .pq ≤ x.fork from Nat.le_trans (by decide) pq)
     (d := preset.downwardBand + openingDeficitAt x i) (by unfold openingDeficitAt; omega)
   -- At `R` the floor is within the effective balance and the upward band.
   have matchedR :=

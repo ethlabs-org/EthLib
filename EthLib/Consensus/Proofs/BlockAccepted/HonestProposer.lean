@@ -35,7 +35,7 @@ theorem ValidBlock.of_izar (header : ValidHeader config checks state block)
     (bid : ValidBid config checks state (by decide) block.body)
     (votes : ValidVotes config checks state (by decide) block.body) :
     ValidBlock config checks state (by decide) block := by
-  have late : ¬Fork.pq < Fork.izar := by decide
+  have late : ¬Fork.pq < Fork.pq := by decide
   have exits : block.body.exits = #[] := by simp [BeaconBlockBody.exits, late]
   have changes : block.body.credentialChanges = #[] := by
     simp [BeaconBlockBody.credentialChanges, late]
@@ -139,8 +139,8 @@ With the real checks `.bls`, `verifyBlockSignature_of_getBlockSignature` gives i
 With those checks, `verifyBlockSignature_of_honestXmss` gives it from Izar. -/
 theorem ValidEnvelope.of_honest {fork : Fork} {engine : ExecutionEngine Preset.mainnet fork}
     {state after : BeaconState Preset.mainnet fork} {block : BeaconBlock Preset.mainnet fork}
-    {root : Root} {signature : Until .izar fork Cryptography.Bls.BLSSignature}
-    {xmssSignature : Since .izar fork XMSSSignature}
+    {root : Root} {signature : Until .pq fork Cryptography.Bls.BLSSignature}
+    {xmssSignature : Since .pq fork XMSSSignature}
     -- The steps of the block take the state to the state after.
     (processed : processBlock config checks engine state block = .ok after)
     -- The state root is that of the state after the block, which never reads it.

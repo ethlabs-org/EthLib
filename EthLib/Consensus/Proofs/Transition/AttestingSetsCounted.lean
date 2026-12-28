@@ -210,21 +210,6 @@ theorem upgradeToIzar1880_attestingSetsCounted {pre : BeaconState preset .hegota
   rw [eq]
   exact fun pq epoch attestingSet readOk => counted pq epoch attestingSet readOk
 
-/-- The upgrade to PQ gives attesting sets whose counts are within the registry. -/
-theorem upgradeToPq_attestingSetsCounted {pre : BeaconState preset .izar}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
-    AttestingSetsCounted post := by
-  obtain ⟨mid, _, midOk, -, rfl⟩ := upgradeToPq_redraw ok
-  unfold upgradeToPqLookahead at midOk
-  obtain ⟨sets, setsOk, midOk⟩ := bind_ok_iff.mp midOk
-  obtain ⟨lookahead, -, midOk⟩ := bind_ok_iff.mp midOk
-  simp only [pure, Except.pure, Except.ok.injEq] at midOk
-  subst midOk
-  rw [liftAccessor, mapError_ok_iff] at setsOk
-  -- The lookahead writes no read of a set and keeps the registry.
-  have sets := upgradeAttestingSets_attestingSetsCounted setsOk (fun _ => rfl)
-  exact fun pq epoch attestingSet readOk => sets pq epoch attestingSet readOk
-
 /-- One step of a run keeps the counts within the registry.
 
 Before PQ no set is read, and the upgrade to PQ writes sets within the registry. -/

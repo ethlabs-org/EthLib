@@ -243,7 +243,7 @@ structure BuilderDebtCovered (state : BeaconState preset fork) (gloas : .glamste
   -- It does so while they still owe queued withdrawals.
   --
   -- So from Izar only `exitedClear` holds there.
-  exitedClearBeforePq : fork < .izar → ∀ index builder,
+  exitedClearBeforePq : fork < .pq → ∀ index builder,
     (state.builders gloas).data[index.toNat]? = some builder →
       builder.withdrawableEpoch ≠ FAR_FUTURE_EPOCH →
         pendingBuilderTotal state gloas index + lateBidValue state gloas index = 0

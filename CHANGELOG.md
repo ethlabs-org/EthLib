@@ -7,6 +7,13 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Changed: one upgrade from Heze to Izar
+
+Use `.pq` for Izar and `IZAR_FORK_VERSION` for its version.
+The unscheduled `.izar` tag and `PQ_FORK_VERSION` are gone.
+Use `upgradeToIzar1880` instead of chaining `upgradeToIzar` and `upgradeToPq`.
+For single attestations use `validateSingleAttestationPq` instead of `validateSingleAttestationIzar`.
+
 ### Added: Izar payload votes, proposer preferences and late finality
 
 - Added: `validatePtcMessage_getPayloadAttestationMessageXmssSignature`, `onPayloadAttestationMessage_getPayloadAttestationMessageXmssSignature` and `getSignedProposerPreferencesXmss_ok` (`Consensus/Proofs/HonestXmssSigner.lean`), and `onPayloadAttestationMessage_of_getPtcAssignment_xmss`, `onPayloadAttestationMessage_of_getPtcAssignment_of_dutySigned_xmss` and `Store.ForwardReachableWith.onPayloadAttestationMessage_of_getPtcAssignment_of_dependentRoot_xmss` (`Consensus/Proofs/HonestPtcSeat.lean`).

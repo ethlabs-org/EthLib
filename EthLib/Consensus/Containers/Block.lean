@@ -109,9 +109,9 @@ Its RANDAO reveal becomes a VRF reveal of the slot, not a BLS signature, as [EIP
 -/
 structure BeaconBlockBody (preset : Preset) (fork : Fork) where
   /-- Before Izar: the proposer's signature of the epoch, which feeds the RANDAO mix. -/
-  randaoReveal : Until .izar fork BLSSignature
+  randaoReveal : Until .pq fork BLSSignature
   /-- From Izar: the proposer's VRF reveal of the slot, which feeds the RANDAO mix. -/
-  vrfReveal : Since .izar fork VRFProof
+  vrfReveal : Since .pq fork VRFProof
   /-- Before Heze: the proposer's vote on the deposit contract of the execution layer. -/
   eth1Data : Until .hegota fork Eth1Data
   /-- Free bytes that the proposer chooses. -/
@@ -125,13 +125,13 @@ structure BeaconBlockBody (preset : Preset) (fork : Fork) where
   /-- Before Heze: the deposits. -/
   deposits : Until .hegota fork (Deposits preset fork)
   /-- Before Izar: the voluntary exits. -/
-  voluntaryExits : Until .izar fork (VoluntaryExits preset fork)
+  voluntaryExits : Until .pq fork (VoluntaryExits preset fork)
   /-- From Altair to Heze: the signature of the sync committee on the parent block. -/
-  syncAggregate : During .altair .izar fork (SyncAggregate preset)
+  syncAggregate : During .altair .pq fork (SyncAggregate preset)
   /-- From Bellatrix to Fulu: the execution payload. -/
   executionPayload : During .bellatrix .glamsterdam fork (ExecutionPayload preset fork)
   /-- From Capella to Heze: the changes of withdrawal credentials. -/
-  blsToExecutionChanges : During .shapella .izar fork (BLSToExecutionChanges preset fork)
+  blsToExecutionChanges : During .shapella .pq fork (BLSToExecutionChanges preset fork)
   /-- From Deneb to Fulu: the commitments to the blobs of the block. -/
   blobKzgCommitments : During .dencun .glamsterdam fork (BlobKZGCommitments preset fork)
   /-- From Electra to Fulu: the requests of the execution payload. -/
@@ -139,7 +139,7 @@ structure BeaconBlockBody (preset : Preset) (fork : Fork) where
   /-- From Gloas: the bid of the builder whose payload the block takes. -/
   signedExecutionPayloadBid : Since .glamsterdam fork (SignedExecutionPayloadBid preset fork)
   /-- From Gloas to Heze: the payload votes on the parent block. -/
-  payloadAttestations : During .glamsterdam .izar fork (PayloadAttestations preset)
+  payloadAttestations : During .glamsterdam .pq fork (PayloadAttestations preset)
   /-- From Gloas: the requests of the payload of the parent block. -/
   parentExecutionRequests : Since .glamsterdam fork (ExecutionRequests preset fork)
 
@@ -149,14 +149,14 @@ namespace BeaconBlockBody
 def names (fork : Fork) : List String :=
   ["randao_reveal"] ++ untilNames .hegota fork ["eth1_data"] ++
   ["graffiti", "proposer_slashings", "attester_slashings", "attestations"] ++
-  untilNames .hegota fork ["deposits"] ++ untilNames .izar fork ["voluntary_exits"] ++
-  duringNames .altair .izar fork ["sync_aggregate"] ++
+  untilNames .hegota fork ["deposits"] ++ untilNames .pq fork ["voluntary_exits"] ++
+  duringNames .altair .pq fork ["sync_aggregate"] ++
   duringNames .bellatrix .glamsterdam fork ["execution_payload"] ++
-  duringNames .shapella .izar fork ["bls_to_execution_changes"] ++
+  duringNames .shapella .pq fork ["bls_to_execution_changes"] ++
   duringNames .dencun .glamsterdam fork ["blob_kzg_commitments"] ++
   duringNames .pectra .glamsterdam fork ["execution_requests"] ++
   sinceNames .glamsterdam fork ["signed_execution_payload_bid"] ++
-  duringNames .glamsterdam .izar fork ["payload_attestations"] ++
+  duringNames .glamsterdam .pq fork ["payload_attestations"] ++
   sinceNames .glamsterdam fork ["parent_execution_requests"]
 
 /-- From Gloas: the layout of a body, thirteen places in their order.
@@ -169,7 +169,7 @@ From Izar so do four more places.
 
 They are those of the voluntary exits, the sync aggregate, the credential changes and the votes. -/
 def activeFields (fork : Fork) : List Bool :=
-  if .izar ≤ fork then
+  if .pq ≤ fork then
     [true, false, true, true, true, true, false, false, false, false, true, false, true]
   else if .hegota ≤ fork then
     [true, false, true, true, true, true, false, true, true, true, true, true, true]
@@ -206,18 +206,18 @@ instance {preset : Preset} {fork : Fork} : SszType (BeaconBlockBody preset fork)
 /-- The voluntary exits of a body, and none at a fork without them. -/
 def exits (body : BeaconBlockBody preset fork) : Array SignedVoluntaryExit :=
   -- Before Izar the body holds them.
-  if before : fork < .izar then (body.voluntaryExits before).data else #[]
+  if before : fork < .pq then (body.voluntaryExits before).data else #[]
 
 /-- The changes of withdrawal credentials of a body, and none at a fork without them. -/
 def credentialChanges (body : BeaconBlockBody preset fork) : Array SignedBLSToExecutionChange :=
   -- From Capella to Heze the body holds them.
-  if during : .shapella ≤ fork ∧ fork < .izar then (body.blsToExecutionChanges during).data
+  if during : .shapella ≤ fork ∧ fork < .pq then (body.blsToExecutionChanges during).data
   else #[]
 
 /-- The payload votes of a body, and none at a fork without them. -/
 def payloadVotes (body : BeaconBlockBody preset fork) : Array (PayloadAttestation preset) :=
   -- From Gloas to Heze the body holds them.
-  if during : .glamsterdam ≤ fork ∧ fork < .izar then (body.payloadAttestations during).data
+  if during : .glamsterdam ≤ fork ∧ fork < .pq then (body.payloadAttestations during).data
   else #[]
 
 end BeaconBlockBody
@@ -263,9 +263,9 @@ structure SignedBeaconBlock (preset : Preset) (fork : Fork) where
   /-- The block. -/
   message : BeaconBlock preset fork
   /-- Before Izar: the BLS signature of the block by its proposer. -/
-  signature : Until .izar fork BLSSignature
+  signature : Until .pq fork BLSSignature
   /-- From Izar: the leanXMSS signature of the block by its proposer. -/
-  xmssSignature : Since .izar fork XMSSSignature
+  xmssSignature : Since .pq fork XMSSSignature
 
 instance {preset : Preset} {fork : Fork} : SszType (SignedBeaconBlock preset fork) :=
   .container ["message", "signature"]

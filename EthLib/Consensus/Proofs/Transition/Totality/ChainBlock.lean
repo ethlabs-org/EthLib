@@ -56,7 +56,7 @@ structure BlockLimits where
 
 /-- The limit at a fork on the validators that the slashings name. -/
 def BlockLimits.slashingsAt (limits : BlockLimits) (fork : Fork) : Nat :=
-  if .izar ≤ fork then limits.slashingsIzar else limits.slashings
+  if .pq ≤ fork then limits.slashingsIzar else limits.slashings
 
 /-- A block body within the limits. -/
 structure BlockBounded {fork : Fork} (limits : BlockLimits)
@@ -234,11 +234,11 @@ theorem ChainHolds.of_advanceSlotsAcross_stake {start : RunStart} {step : BlockS
       -- From PQ, each epoch end the slots cross meets the open assumption on the supply.
       PqEpochSupplyOpen config checks budget step.epochOrbit forked count →
       -- An upgrade to Izar on the way needs the delays to fit, so only a run reaching Izar does.
-      (.izar ≤ next.fork → config.UpgradeDelayFits) →
+      (.pq ≤ next.fork → config.UpgradeDelayFits) →
       -- A run that reaches Izar needs Izar's largest effective balance in whole increments.
       IzarAlignment preset next.fork →
       -- A run that crosses Izar needs Electra's largest effective balance to be at most Izar's.
-      (forked.fork < .izar → .izar ≤ next.fork →
+      (forked.fork < .pq → .pq ≤ next.fork →
         preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) →
       -- The run of `count` slots with their upgrades takes `forked` to `next`.
       advanceSlotsAcross config checks count forked = .ok next →
@@ -252,7 +252,7 @@ theorem ChainHolds.of_advanceSlotsAcross_stake {start : RunStart} {step : BlockS
       computed => by
     obtain ⟨reached, reachedOk, rest⟩ := bind_ok_iff.mp computed
     -- The rest of the run does not move the fork back, so a slot at PQ ends the run at PQ.
-    have reachedDelays : .izar ≤ reached.fork → config.UpgradeDelayFits := fun pq =>
+    have reachedDelays : .pq ≤ reached.fork → config.UpgradeDelayFits := fun pq =>
       delays (Nat.le_trans pq (fork_le_of_chainSteps (advanceSlotsAcross_chainSteps rest)))
     have stepAligned : IzarAlignment preset forked.fork := fun izar => izarAligned
       (Nat.le_trans izar (fork_le_of_chainSteps (advanceSlotsAcross_chainSteps computed)))
@@ -306,11 +306,11 @@ theorem ChainHolds.of_advanceSlotsAcross {start : RunStart} {step : BlockStep}
       -- From PQ, the open assumption on the supply holds at each epoch end.
       PqEpochSupplyOpen config checks budget step.epochOrbit forked count →
       -- An upgrade to Izar on the way needs the delays to fit, so only a run reaching Izar does.
-      (.izar ≤ next.fork → config.UpgradeDelayFits) →
+      (.pq ≤ next.fork → config.UpgradeDelayFits) →
       -- A run that reaches Izar needs Izar's largest effective balance in whole increments.
       IzarAlignment preset next.fork →
       -- A run that crosses Izar needs Electra's largest effective balance to be at most Izar's.
-      (forked.fork < .izar → .izar ≤ next.fork →
+      (forked.fork < .pq → .pq ≤ next.fork →
         preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) →
       -- The slots process and reach the next state.
       advanceSlotsAcross config checks count forked = .ok next →
@@ -595,7 +595,7 @@ private theorem RunBounded.of_processBlock
         ((start.afterChain step (blocks + 1) elapsed).spend
             (blockSpend block.body)).builderWithdrawals.toNat +
           elapsed * preset.SLOTS_PER_EPOCH.toNat + (after.latestBlockHeader.slot.toNat + 1) +
-            if .izar ≤ fork then 2 * preset.SLOTS_PER_EPOCH.toNat else 0 := fun gloas => by
+            if .pq ≤ fork then 2 * preset.SLOTS_PER_EPOCH.toNat else 0 := fun gloas => by
     obtain ⟨rise, slotUp⟩ := processBlock_lists gloas computed
     have := rise.withdrawals gloas
     have := holds.builderWithdrawals gloas
@@ -827,8 +827,8 @@ private theorem ChainCharge.of_processBlock
   have spentRewards : (step.spend (blockSpend block.body)).rewards = step.rewards := rfl
   have spentEpochOrbit : (step.spend (blockSpend block.body)).epochOrbit = step.epochOrbit := rfl
   -- The block moves its load into the start, so the rise of the upgrade to Izar stays covered.
-  have riseKept : (if .izar ≤ fork then izarPotentialRise preset start.load else 0) ≤
-      if .izar ≤ fork then izarPotentialRise preset (start.spend (blockSpend block.body)).load
+  have riseKept : (if .pq ≤ fork then izarPotentialRise preset start.load else 0) ≤
+      if .pq ≤ fork then izarPotentialRise preset (start.spend (blockSpend block.body)).load
         else 0 := by
     split
     · exact Nat.mul_le_mul_right _ (Nat.le_add_right _ _)
@@ -1123,8 +1123,7 @@ theorem ChainHolds.of_processBlock
     holds.orbitSizes.kept (setsKept_processBlock blockOk)
       (frame_processBlock blockOk).registryGrows,
     RingHolds.window_eq (by rw [epochEq])
-      (holds.ring.of_setsKept (setsKept_processBlock blockOk)),
-    holds.scheduled⟩
+      (holds.ring.of_setsKept (setsKept_processBlock blockOk))⟩
   rw [epochEq]
   exact afterBounded
 
@@ -1152,11 +1151,11 @@ theorem ChainHolds.of_stateTransitionAcross_stake
     -- The increment is at most the least balance to activate.
     (activationIncrement : preset.EFFECTIVE_BALANCE_INCREMENT ≤ preset.MIN_ACTIVATION_BALANCE)
     -- Only for a block from Izar, the upgrade on its slots needs the delays to fit.
-    (delays : .izar ≤ fork → config.UpgradeDelayFits)
+    (delays : .pq ≤ fork → config.UpgradeDelayFits)
     -- A block from Izar needs Izar's largest effective balance in whole increments.
     (izarAligned : IzarAlignment preset fork)
     -- A block past the upgrade that crosses Izar needs the two largest effective balances in order.
-    (order : forked.fork < .izar → .izar ≤ fork →
+    (order : forked.fork < .pq → .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- The state before the slots that lead to the block keeps the facts, after `blocks` blocks.
     (holds : ChainHolds config start step budget startEpoch blocks forked.state)
@@ -1236,11 +1235,11 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
     -- The increment is at most the least balance to activate.
     (activationIncrement : preset.EFFECTIVE_BALANCE_INCREMENT ≤ preset.MIN_ACTIVATION_BALANCE)
     -- Only for a block from Izar, the upgrade on its slots needs the delays to fit.
-    (delays : .izar ≤ fork → config.UpgradeDelayFits)
+    (delays : .pq ≤ fork → config.UpgradeDelayFits)
     -- A block from Izar needs Izar's largest effective balance in whole increments.
     (izarAligned : IzarAlignment preset fork)
     -- A block past the upgrade that crosses Izar needs the two largest effective balances in order.
-    (order : forked.fork < .izar → .izar ≤ fork →
+    (order : forked.fork < .pq → .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- The facts of the chain hold at the state before the slots that lead to the block.
     (holds : ChainHolds config start step budget startEpoch blocks forked.state)
@@ -1655,11 +1654,11 @@ theorem slashValidator_total_of_block
     {engine : ExecutionEngine preset fork}
     {block : BeaconBlock preset fork} {advanced turn : BeaconState preset fork} {j : Nat}
     -- Only for a block from Izar, the upgrade on its slots needs the delays to fit.
-    (delays : .izar ≤ fork → config.UpgradeDelayFits)
+    (delays : .pq ≤ fork → config.UpgradeDelayFits)
     -- A block from Izar needs Izar's largest effective balance in whole increments.
     (izarAligned : IzarAlignment preset fork)
     -- A block past the upgrade that crosses Izar needs the two largest effective balances in order.
-    (order : forked.fork < .izar → .izar ≤ fork →
+    (order : forked.fork < .pq → .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- The quotient of the first penalty is not zero at the fork of the block.
     (penalty : (parameters preset fork).MIN_SLASHING_PENALTY_QUOTIENT ≠ 0)

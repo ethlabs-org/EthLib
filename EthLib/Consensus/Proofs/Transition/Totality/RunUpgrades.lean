@@ -510,7 +510,7 @@ private theorem RunBounded.of_carried
     -- The slashed balances stay.
     (slashings : after.slashings = state.slashings)
     -- The fork after is before Izar.
-    (before : post < .izar)
+    (before : post < .pq)
     -- The pending partial withdrawals keep their number.
     (partials : ∀ (later : .pectra ≤ post) (earlier : .pectra ≤ fork),
       (after.pendingPartialWithdrawals later).data.size =
@@ -525,7 +525,7 @@ private theorem RunBounded.of_carried
     -- The state after keeps the bounds of the run.
     RunBounded config start budget elapsed after := by
   have altair : Fork.altair ≤ fork := Nat.le_trans (by decide) electra
-  have notPq : ¬ Fork.izar ≤ post := Nat.not_le_of_lt before
+  have notPq : ¬ Fork.pq ≤ post := Nat.not_le_of_lt before
   have capella : Fork.shapella ≤ fork := Nat.le_trans (by decide) electra
   refine ⟨supply.trans holds.supply, holds.effective_of_le effective, load,
     fun later score member => ?_, exits,
@@ -540,7 +540,7 @@ private theorem RunBounded.of_carried
     fun later => by
       rw [pendingConsolidations later electra]; exact holds.consolidationQueue electra,
     (slashedBalanceSum_eq_of_slashings slashings).trans_le holds.slashed,
-    .of_lt (Nat.lt_trans before (by decide)) _,
+    .of_lt before _,
     fun gloas => by simpa [notPq] using (lists gloas).1, fun gloas => (lists gloas).2,
     fun later => by rw [partials later electra]; exact holds.partialWithdrawals electra⟩
   rw [scores later altair] at member
@@ -555,7 +555,7 @@ theorem RunBounded.withVersions {state : BeaconState preset .hegota} (versions :
     (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) rfl (by decide)
     (fun _ _ => rfl) (fun _ => by
       have bound := holds.builderWithdrawals (show Fork.glamsterdam ≤ .hegota by decide)
-      simp only [show ¬ Fork.izar ≤ Fork.hegota from by decide, ↓reduceIte, Nat.add_zero] at bound
+      simp only [show ¬ Fork.pq ≤ Fork.hegota from by decide, ↓reduceIte, Nat.add_zero] at bound
       exact ⟨bound, holds.builders (show Fork.glamsterdam ≤ .hegota by decide)⟩)
 
 /-- A Heze state keeps the bounds of a run when it does with other fork versions. -/
@@ -567,7 +567,7 @@ theorem RunBounded.ofVersions {state : BeaconState preset .hegota} {versions : F
     (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) rfl (by decide)
     (fun _ _ => rfl) (fun _ => by
       have bound := holds.builderWithdrawals (show Fork.glamsterdam ≤ .hegota by decide)
-      simp only [show ¬ Fork.izar ≤ Fork.hegota from by decide, ↓reduceIte, Nat.add_zero] at bound
+      simp only [show ¬ Fork.pq ≤ Fork.hegota from by decide, ↓reduceIte, Nat.add_zero] at bound
       exact ⟨bound, holds.builders (show Fork.glamsterdam ≤ .hegota by decide)⟩)
 
 /-- The upgrade to Altair keeps the bounds, with its inactivity scores at zero. -/
@@ -763,7 +763,7 @@ private theorem RunBounded.of_upgradeToIzar {start : RunStart} {budget elapsed :
       have bound := holds.builderWithdrawals (by decide)
       have grown := kept.withdrawals
       rw [kept.header]
-      simp only [show Fork.izar ≤ Fork.pq from by decide, show ¬ Fork.izar ≤ Fork.hegota from
+      simp only [show Fork.pq ≤ Fork.pq from by decide, show ¬ Fork.pq ≤ Fork.hegota from
         by decide, ↓reduceIte] at bound ⊢
       omega,
     fun _ => by rw [kept.builders, kept.header]; exact holds.builders (by decide),
@@ -856,7 +856,7 @@ theorem RunBounded.of_upgradeNext
       (fun _ _ => rfl) (fun gloas => by
         simp only [upgradeHezeFields]
         have bound := holds.builderWithdrawals (Nat.le_refl _)
-        simp only [show ¬ Fork.izar ≤ Fork.glamsterdam from by decide, ↓reduceIte,
+        simp only [show ¬ Fork.pq ≤ Fork.glamsterdam from by decide, ↓reduceIte,
           Nat.add_zero] at bound
         exact ⟨bound,
           holds.builders (Nat.le_refl _)⟩)
@@ -867,7 +867,7 @@ theorem RunBounded.of_upgradeNext
     -- At Heze, the alignment of Izar's cap says nothing.
     exact holds.of_upgradeToIzar invariant.balancesMatch
       (invariant.aligned aligned fun izar =>
-        absurd (show Fork.izar ≤ Fork.hegota from izar) (by decide)).1 first load upgraded
+        absurd (show Fork.pq ≤ Fork.hegota from izar) (by decide)).1 first load upgraded
   all_goals simp only [upgradeNext] at computed; cases computed
 
 /-- The upgrades due at a slot keep the bounds of a run, with the same number of epochs.

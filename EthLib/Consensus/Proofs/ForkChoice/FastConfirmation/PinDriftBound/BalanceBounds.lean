@@ -517,7 +517,7 @@ theorem c_ceiling_abstract {n y : ForkedBeaconState preset}
     -- A run `post` leads from `n` to `y`.
     (post : Run config checks n y)
     -- The run ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- Each position of the registry at the end fits a 64-bit index.
     (indexable : y.state.RegistryIndexable)
     -- The run starts at or after Electra, or it starts from Altair and its fork does not advance.
@@ -614,7 +614,7 @@ private theorem c_ceiling_abstract_flip {x m n y : ForkedBeaconState preset}
     -- The run splits at the step that makes the key compound.
     (pre : Run config checks x m) (step : Step config checks m n) (post : Run config checks n y)
     -- The run ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- Each position of the registry at the end fits a 64-bit index.
     (indexable : y.state.RegistryIndexable)
     -- The run starts at or after Electra.
@@ -1155,7 +1155,7 @@ From Izar the cap is the stored maximum, which the upgrade writes.
 
 A key absent from the first state has cap zero. -/
 theorem cap_le_cap_of_run (caps : CapOrder preset) {z y : ForkedBeaconState preset}
-    (post : Run config checks z y) (early : y.fork < .izar) (i : ℕ) :
+    (post : Run config checks z y) (early : y.fork < .pq) (i : ℕ) :
     PinTerms.capAt z i ≤ PinTerms.capAt y i := by
   unfold PinTerms.capAt
   cases found : z.state.validators.data[i]? with
@@ -1177,7 +1177,7 @@ From Izar, see `Run.effectiveBalance_le_maxEffectiveBalance`. -/
 theorem effective_le_cap_at {g z : ForkedBeaconState preset}
     (shared : Run config checks g z)
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
-    (early : z.fork < .izar) (i : ℕ) : effectiveAt z i ≤ PinTerms.capAt z i := by
+    (early : z.fork < .pq) (i : ℕ) : effectiveAt z i ≤ PinTerms.capAt z i := by
   cases found : z.state.validators.data[i]? with
   | none => simp [effectiveAt, found]
   | some w =>
@@ -1197,7 +1197,7 @@ theorem effective_le_max_pre {g z : ForkedBeaconState preset}
   have capped :=
     Internal.effective_le_cap_at shared genesis caps (Nat.lt_trans before (by decide)) i
   have notElectra : ¬ Fork.pectra ≤ z.fork := Nat.not_le_of_lt before
-  have notIzar : ¬ Fork.izar ≤ z.fork := Nat.not_le_of_lt (Nat.lt_trans before (by decide))
+  have notIzar : ¬ Fork.pq ≤ z.fork := Nat.not_le_of_lt (Nat.lt_trans before (by decide))
   cases found : z.state.validators.data[i]? with
   | none => simp [effectiveAt, found]
   | some w =>
@@ -1545,7 +1545,7 @@ The run stays at one fork, by `back`.
 
 Before Izar a key's cap does not fall along a run. -/
 theorem capCeil_path {c e : ForkedBeaconState preset} (tail : Run config checks c e)
-    (caps : CapOrder preset) (back : e.fork ≤ c.fork) (early : e.fork < .izar) (i : ℕ) :
+    (caps : CapOrder preset) (back : e.fork ≤ c.fork) (early : e.fork < .pq) (i : ℕ) :
     ∀ z ∈ tail.balancePath, PinTerms.capAt z i ≤ PinTerms.capAt e i := by
   intro z member
   obtain ⟨-, r2, -⟩ := Internal.balancePath_endpoint tail (Run.nil : Run config checks e e) back
@@ -2288,7 +2288,7 @@ theorem prefix_envelope
 
 /-- Before Izar, a key's cap is at most `MAX_EFFECTIVE_BALANCE_ELECTRA`. -/
 theorem capAt_le_electra {z : ForkedBeaconState preset} (caps : CapOrder preset)
-    (early : z.fork < .izar) (i : ℕ) :
+    (early : z.fork < .pq) (i : ℕ) :
     PinTerms.capAt z i ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
   have compounding := UInt64.le_iff_toNat_le.mp caps.compounding
   have activation := UInt64.le_iff_toNat_le.mp caps.activation
@@ -2296,7 +2296,7 @@ theorem capAt_le_electra {z : ForkedBeaconState preset} (caps : CapOrder preset)
   cases z.state.validators.data[i]? with
   | none => simp
   | some w =>
-    have notIzar : ¬ Fork.izar ≤ z.fork := Nat.not_le_of_lt early
+    have notIzar : ¬ Fork.pq ≤ z.fork := Nat.not_le_of_lt early
     simp only [Option.map_some, Option.getD_some, maxEffectiveBalanceAtFork,
       getMaxEffectiveBalance, notIzar, ↓reduceIte]
     split_ifs <;> omega
@@ -2580,7 +2580,7 @@ theorem charge_activated
     -- A run `tail` from `x` to `y`.
     (tail : Run config checks x y)
     -- The run ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- A departure charge.
     (charge : DepartureCharge)
     -- The run splits at a step from `a` to `b` that assigns the charged exit.
@@ -3905,7 +3905,7 @@ private theorem floorC_stay
       (fun _ late => absurd late (Nat.not_le_of_lt (Nat.lt_of_le_of_lt
         (fork_le_of_chainSteps r2.chainSteps) h.beforeIzar))) i.toNat val initial
     -- Before Izar the bound is the cap.
-    have pEarly : p.fork < .izar :=
+    have pEarly : p.fork < .pq :=
       Nat.lt_of_le_of_lt (fork_le_of_chainSteps r2.chainSteps) h.beforeIzar
     rw [capBoundAt_of_lt_izar h.beforeIzar, capBoundAt_of_lt_izar pEarly] at mono
     have := UInt64.le_iff_toNat_le.mp mono

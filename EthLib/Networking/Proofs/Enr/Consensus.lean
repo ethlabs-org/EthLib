@@ -34,7 +34,7 @@ theorem serialize_size {e : EnrForkId} {data : ByteArray} (h : SszType.serialize
 
 /-- A key persists at later forks unless Izar removes it. -/
 theorem keysAt_mono {f g : Fork} {k : ConsensusKey} (hfg : f ≤ g) (hk : k ∈ keysAt f)
-    (kept : k ≠ .syncnets ∨ g < .izar) :
+    (kept : k ≠ .syncnets ∨ g < .pq) :
     k ∈ keysAt g := by
   have known : k.atFork f := of_decide_eq_true (List.mem_filter.mp hk).2
   exact List.mem_filter.mpr ⟨(List.mem_filter.mp hk).1,
@@ -114,7 +114,7 @@ theorem readConsensusEntries_syncnets_of_pq {count : UInt64} {fork : Fork} {r : 
     {e : ConsensusEntries count}
     (h : readConsensusEntries count fork r = .ok e) (pq : .pq ≤ fork) : e.syncnets = none := by
   have read := (readConsensusEntries_ok h).1
-  have before : ¬ fork < Fork.izar := Nat.not_lt.mpr (Nat.le_trans (by decide) pq)
+  have before : ¬ fork < Fork.pq := Nat.not_lt.mpr (Nat.le_trans (by decide) pq)
   simpa [readAt, ConsensusKey.atFork, before, pure, Except.pure] using read.symm
 
 /-- From Fulu on, a record that a node accepts has a custody group count and a next fork digest.

@@ -461,8 +461,8 @@ private theorem eligibleKept_stage (pq : .pq ≤ fork) {k : EpochStage}
   have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) pq
   have fulu : .fusaka ≤ fork := Nat.le_trans (by decide) pq
   have capella : .shapella ≤ fork := Nat.le_trans (by decide) pq
-  have izar : .izar ≤ fork := Nat.le_trans (by decide) pq
-  have early : ¬ fork < .izar := Nat.not_lt_of_ge izar
+  have izar : .pq ≤ fork := Nat.le_trans (by decide) pq
+  have early : ¬ fork < .pq := Nat.not_lt_of_ge izar
   have late : ¬ fork < .hegota := Nat.not_lt_of_ge (Nat.le_trans (by decide) pq)
   have edge := EpochStage.action_cases.mp action
   cases k <;> simp only [EpochStage.Edge, pq, electra, altair, capella, gloas, fulu, early,

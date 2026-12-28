@@ -134,7 +134,7 @@ theorem processBuilderDepositRequest_exists_ok
   · -- A key that no builder has registers a builder.
     have le := getIndexForNewBuilder_le (state := state) (gloas := gloas)
     have small : getIndexForNewBuilder state gloas < 2 ^ 64 := by omega
-    by_cases izar : .izar ≤ fork
+    by_cases izar : .pq ≤ fork
     rotate_left
     · -- Before Izar the signature decides whether the key registers a builder.
       obtain ⟨verdict, verdictOk⟩ :=

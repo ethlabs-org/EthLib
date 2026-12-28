@@ -105,7 +105,7 @@ theorem quorum_without_slot_of_stakeMarginWith {g x w : ForkedBeaconState preset
     -- With the flag off, `w` is before Gloas.
     (flag : gloas = false → w.fork < .glamsterdam)
     -- The state `w` is before Izar.
-    (early : w.fork < .izar)
+    (early : w.fork < .pq)
     -- From Gloas, `w` has at most `2^40` validators, so no index carries the builder index flag.
     (room : .glamsterdam ≤ w.fork → w.state.validators.data.size ≤ 2 ^ 40) {high : ℕ}
     -- The epoch of `w` is at most `high + 1`.
@@ -148,7 +148,7 @@ theorem quorum_without_slot_of_stakeMarginWith {g x w : ForkedBeaconState preset
   -- The run fixes the activity of each epoch up to the seed lookahead after that of `x`.
   --
   -- So the active validators of the epoch of the slot are those of `x`.
-  have wBefore : w.fork < .pq := Nat.lt_trans early (by decide)
+  have wBefore : w.fork < .pq := early
   have same :=
     (activeKept_of_chainSteps_of_beforePq tail.chainSteps early)
     |>.getActiveValidatorIndices_eq fixed
@@ -250,7 +250,7 @@ theorem quorum_without_slot_of_forkStakeMargin {g x w : ForkedBeaconState preset
     -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     -- The state `w` is before Izar.
-    (early : w.fork < .izar)
+    (early : w.fork < .pq)
     -- From Gloas, `w` has at most `2^40` validators, so no index carries the builder index flag.
     (room : .glamsterdam ≤ w.fork → w.state.validators.data.size ≤ 2 ^ 40) {high : ℕ}
     -- The epoch of `w` is at most `high + 1`.

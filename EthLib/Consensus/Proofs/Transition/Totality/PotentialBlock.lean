@@ -242,7 +242,7 @@ theorem processBlock_supplyPotential_le {engine : ExecutionEngine preset fork}
   have sync : PotentialRise (getCurrentEpoch state).toNat (syncRewardCap preset state)
       run.operated run.result := by
     -- From PQ there is no sync aggregate, as before Altair.
-    by_cases altair : .altair ≤ fork ∧ fork < .izar
+    by_cases altair : .altair ≤ fork ∧ fork < .pq
     · have synced := run.syncedOk altair
       have same : syncRewardCap preset run.operated = syncRewardCap preset state := by
         unfold syncRewardCap

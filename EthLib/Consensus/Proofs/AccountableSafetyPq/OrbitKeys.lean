@@ -494,7 +494,7 @@ theorem orbit_keys_at
         obtain ⟨preI, postI, hsplitI⟩ := Run.contains_split preZ (Step.slot slotI) containsI
         obtain ⟨valX, foundX, activeX⟩ := active_of_heldCore wfX inC
         obtain ⟨valI, foundI, cycleI⟩ := (Run.registryLifecycle_of_pq (preI.snoc (Step.slot slotI))
-          (show Fork.izar ≤ Fork.pq by decide)).validators v.toNat valX foundX
+          (show Fork.pq ≤ Fork.pq by decide)).validators v.toNat valX foundX
         have nextNat : (getCurrentEpoch xs + 1).toNat = (getCurrentEpoch xs).toNat + 1 := by
           have := e.toNat_lt
           rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]
@@ -504,7 +504,7 @@ theorem orbit_keys_at
         rcases Run.split_order (preI.snoc (Step.slot slotI)) postI (preK.snoc (Step.slot slotK))
             postK (hsplitI.symm.trans hsplitK) with ⟨R, -, -⟩ | ⟨R, -, -⟩
         · obtain ⟨valK', foundK', cycleK⟩ := (Run.registryLifecycle_of_pq R
-            (show Fork.izar ≤ Fork.pq by decide)).validators v.toNat valI foundI
+            (show Fork.pq ≤ Fork.pq by decide)).validators v.toNat valI foundI
           change nK.validators.data[v.toNat]? = some valK' at foundK'
           rw [valsK, foundK] at foundK'
           cases foundK'

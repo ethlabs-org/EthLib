@@ -243,7 +243,7 @@ def blockBalanceReplay {fork : Fork} (early : fork < .glamsterdam)
           | some i => actualBalanceAt ⟨fork, s⟩ i.val - preset.MIN_ACTIVATION_BALANCE.toNat))
           (processConsolidationRequest config · electra request) pre) pre
     else pure pre
-  if during : .altair ≤ fork ∧ fork < .izar then
+  if during : .altair ≤ fork ∧ fork < .pq then
     recordBalance .sync syncAggregateLimits
       (processSyncAggregate config checks · during (block.body.syncAggregate during)) pre
   else pure pre
@@ -337,13 +337,13 @@ def gloasBlockBalanceReplay {fork : Fork} (gloas : .glamsterdam ≤ fork)
   -- From Izar the block holds no voluntary exit, credential change or payload attestation.
   --
   -- From Izar the block holds no sync aggregate either.
-  if before : fork < .izar then
+  if before : fork < .pq then
     let pre ← carryBalance (fun s => (block.body.voluntaryExits before).data.foldlM
       (processVoluntaryExit config checks) s) pre
     let pre ← carryBalance (processBlsToExecutionChanges config checks · block.body) pre
     let pre ← carryBalance (fun s => (block.body.payloadAttestations ⟨gloas, before⟩).data.foldlM
       (processPayloadAttestation config checks · gloas ·) s) pre
-    have during : .altair ≤ fork ∧ fork < .izar := ⟨Nat.le_trans (by decide) gloas, before⟩
+    have during : .altair ≤ fork ∧ fork < .pq := ⟨Nat.le_trans (by decide) gloas, before⟩
     recordBalance .sync syncAggregateLimits
       (processSyncAggregate config checks · during (block.body.syncAggregate during)) pre
   else pure pre
@@ -1138,7 +1138,7 @@ private theorem attestationCredit_result {fork : Fork} {s t : BeaconState preset
     exact ⟨0, rfl⟩
 
 private theorem syncAggregateLimits_result {fork : Fork} {s t : BeaconState preset fork}
-    {during : .altair ≤ fork ∧ fork < .izar} {aggregate : SyncAggregate preset}
+    {during : .altair ≤ fork ∧ fork < .pq} {aggregate : SyncAggregate preset}
     (ok : processSyncAggregate config checks s during aggregate = .ok t) :
     ∃ limit, syncAggregateLimits s = .ok limit := by
   obtain ⟨run, -⟩ := processSyncAggregate_ok ok
@@ -1311,14 +1311,14 @@ theorem blockBalanceReplay_result {fork : Fork} (s t : BeaconState preset fork)
     · simp only [pure, Except.pure, Except.ok.injEq] at requestsOk
       exact ⟨depositEvents, by simp only [h, ↓reduceDIte, requestsOk]; rfl⟩
   obtain ⟨requestEvents, requestsReplay⟩ := requestReplay
-  have syncedReplay : ∃ events, (if during : Fork.altair ≤ fork ∧ fork < .izar then
+  have syncedReplay : ∃ events, (if during : Fork.altair ≤ fork ∧ fork < .pq then
       recordBalance .sync syncAggregateLimits
         (processSyncAggregate config checks · during (block.body.syncAggregate during))
         (run.operated, requestEvents)
       else pure (run.operated, requestEvents)) =
         (Except.ok (t, events) : Except TransitionError _) := by
     rw [processed]
-    by_cases h : Fork.altair ≤ fork ∧ fork < .izar
+    by_cases h : Fork.altair ≤ fork ∧ fork < .pq
     · simp only [h]
       exact recordBalance_result
         (action := (processSyncAggregate config checks · h (block.body.syncAggregate h)))
@@ -1357,7 +1357,7 @@ The upgrade from Heze to Izar moves balances through its consolidations, and rec
 
 So the events cover the balance changes only of steps that do not cross into Izar.
 
-The other upgrades keep the balances, and no upgrade starts at the tag `.izar`. -/
+The other upgrades keep the balances, and no upgrade starts at the tag `.pq`. -/
 def upgradeBalanceReplay (s : ForkedBeaconState preset) :
     Except TransitionError (List (BalanceEvent preset)) := do
   if upgradeDue config s then
@@ -1373,7 +1373,7 @@ def upgradeBalanceReplay (s : ForkedBeaconState preset) :
                  creditLimit := 0
                  debitLimit := queued } :: rest
       else return rest
-    else if s.fork = .izar then
+    else if s.fork = .pq then
       return ⟨.crossing, s, next.val, 0, 0⟩ :: rest
     else return rest
   else return []
@@ -1475,9 +1475,9 @@ theorem gloasBlockBalanceReplay_result {fork : Fork} (s t : BeaconState preset f
   -- Before Izar the operations end with the exits, changes and payload attestations.
   --
   -- Before Izar the sync aggregate follows them, and from Izar the attestations end the block.
-  by_cases before : fork < .izar
-  · have notPq : ¬.pq ≤ fork := Nat.not_le_of_lt (Nat.lt_trans before (by decide))
-    have during : .altair ≤ fork ∧ fork < .izar := ⟨altair, before⟩
+  by_cases before : fork < .pq
+  · have notPq : ¬.pq ≤ fork := Nat.not_le_of_lt before
+    have during : .altair ≤ fork ∧ fork < .pq := ⟨altair, before⟩
     -- The sync aggregate runs, and gives the state after the block.
     have syncOk : processSyncAggregate config checks run.operated during
         (block.body.syncAggregate during) = .ok t := by
@@ -1531,7 +1531,7 @@ theorem gloasBlockBalanceReplay_result {fork : Fork} (s t : BeaconState preset f
     simp only [gloasBlockBalanceReplay, paidReplay, headerReplay, executionReplay, randaoReplay,
       eth1Replay, proposedReplay, slashedReplay, attestedReplay, before, ↓reduceDIte, exitReplay,
       changeReplay, payloadReplay, synced, bind, Except.bind]
-  · have notDuring : ¬(.altair ≤ fork ∧ fork < .izar) := fun h => before h.2
+  · have notDuring : ¬(.altair ≤ fork ∧ fork < .pq) := fun h => before h.2
     -- No sync aggregate runs, so the operations give the state after the block.
     rw [processed, run.result_of_no_syncAggregate notDuring]
     -- From PQ the orbit cap reads the state after the attestations and keeps it.
@@ -2008,7 +2008,7 @@ private theorem deposit_bounds {fork : Fork} {s t : BeaconState preset fork}
 /-- A sync aggregate credits and debits at most the committee size times a reward and its share. -/
 theorem sync_bounds_combined {fork : Fork} {s t : BeaconState preset fork}
     -- The fork is Altair or later.
-    (during : .altair ≤ fork ∧ fork < .izar)
+    (during : .altair ≤ fork ∧ fork < .pq)
     -- The sync aggregate of the block.
     (aggregate : SyncAggregate preset)
     -- The sync aggregate pass succeeds from `s` with `t`.
@@ -2483,7 +2483,7 @@ private theorem replayBounded_attestation {fork : Fork} {pre post : BalanceRepla
 
 /-- A recorded sync aggregate keeps a bounded replay bounded. -/
 private theorem replayBounded_sync {fork : Fork} {pre post : BalanceReplay preset fork}
-    {during : .altair ≤ fork ∧ fork < .izar} {aggregate : SyncAggregate preset}
+    {during : .altair ≤ fork ∧ fork < .pq} {aggregate : SyncAggregate preset}
     (initial : ReplayBounded pre)
     (ok : recordBalance .sync syncAggregateLimits
       (processSyncAggregate config checks · during aggregate) pre = .ok post) :
@@ -2710,11 +2710,11 @@ theorem upgradeBalanceReplay_bounded {s t : ForkedBeaconState preset}
       · have bound := electra_upgrade_debit state after upgraded
         exact ⟨bound.1.le, bound.2⟩
       · exact bounded event member
-    by_cases merge : s.fork = .izar
+    by_cases merge : s.fork = .pq
     · obtain ⟨fork, state⟩ := s
       dsimp only at merge
       subst fork
-      -- No upgrade starts at the tag `.izar`.
+      -- No upgrade starts at the tag `.pq`.
       simp only [upgradeNext] at nextOk
       cases nextOk
     · simpa only [crossing, merge, ↓reduceIte, pure, Except.pure, Except.ok.injEq,
@@ -3527,7 +3527,7 @@ private theorem coverage_block_gloas {fork : Fork} {s : BeaconState preset fork}
 private theorem coverage_upgrade_kept {s : ForkedBeaconState preset}
     {next : {t : ForkedBeaconState preset // s.fork < t.fork}}
     (ok : upgradeNext config checks s = .ok next)
-    (notElectra : s.fork ≠ .dencun) (early : next.val.fork < .izar) :
+    (notElectra : s.fork ≠ .dencun) (early : next.val.fork < .pq) :
     BalanceChain s next.val [] := by
   have same (s t : ForkedBeaconState preset) (h : t.state.balances.data = s.state.balances.data) :
       BalanceChain s t [] := by
@@ -3572,7 +3572,7 @@ private theorem coverage_upgrades {s t : ForkedBeaconState preset}
             ((next.val.state.pendingDeposits electra).data.toList.map
               fun (d : PendingDeposit) => d.amount.toNat).sum⟩ : BalanceEvent preset) :: tail)
         else pure tail
-      else if s.fork = Fork.izar then
+      else if s.fork = Fork.pq then
         pure ((⟨.crossing, s, next.val, 0, 0⟩ : BalanceEvent preset) ::
           tail)
       else pure tail) = .ok events at replayed
@@ -3592,7 +3592,7 @@ private theorem coverage_upgrades {s t : ForkedBeaconState preset}
         ⟨.crossing, ⟨.dencun, state⟩, ⟨.pectra, after⟩, 0,
           ((after.pendingDeposits (by decide)).data.toList.map
             fun d => d.amount.toNat).sum⟩) covered
-    by_cases merge : s.fork = .izar
+    by_cases merge : s.fork = .pq
     · simp only [merge, reduceCtorEq, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at last
       subst events
       exact balanceChain_append
@@ -3600,7 +3600,7 @@ private theorem coverage_upgrades {s t : ForkedBeaconState preset}
     · simp only [crossing, merge, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at last
       subst events
       -- The fork is not Izar, so an upgrade that starts at Izar or later does not exist.
-      have nextEarly : next.val.fork < .izar := by
+      have nextEarly : next.val.fork < .pq := by
         rcases within with early | late
         · exact Nat.lt_of_le_of_lt (processUpgrades_fork_le rest) early
         · have pq :=
@@ -4922,7 +4922,8 @@ private theorem funding_deposit_spending {fork : Fork} {s t : BeaconState preset
 
 private theorem funding_deposit_selection {fork : Fork} {s t : BeaconState preset fork}
     {deposit : PendingDeposit} {nextEpoch : Epoch}
-    (positive : .izar ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- From Izar a validator cannot withdraw in its exit epoch.
+    (positive : .pq ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (ok : applyPendingDeposit config checks s deposit = .ok t)
     (nextEq : nextEpoch.toNat = (getCurrentEpoch s).toNat + 1)
     (i : Nat) (selected : ∀ v, s.validators.data[i]? = some v →
@@ -5211,7 +5212,7 @@ private theorem funding_monotone_of_debits {fork : Fork} {s t : BeaconState pres
 /-- Before PQ, the original applicator gives the facts of the funding fold. -/
 private theorem fundingStep_applyPendingDeposit {fork : Fork} {s t : BeaconState preset fork}
     {deposit : PendingDeposit}
-    (positive : .izar ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (positive : .pq ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (nextEpoch : Epoch)
     (ok : applyPendingDeposit config checks s deposit = .ok t) :
     FundingStep nextEpoch s deposit t where
@@ -5659,7 +5660,7 @@ theorem funding_pending_funded_extra {fork : Fork} {s t : BeaconState preset for
     -- Each validator of `s` becomes withdrawable no earlier than it exits.
     (ordered : ExitsOrdered s)
     -- From Izar the withdrawal delay is positive.
-    (positive : .izar ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (positive : .pq ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- Extra supports that the potential also counts.
     (extra : List PendingConsolidation)
     -- No extra source is withdrawable yet, so its deposits are applied, not postponed.
@@ -5689,7 +5690,7 @@ private theorem funding_pending_funded {fork : Fork} {s t : BeaconState preset f
     -- Whether the deposit cap covers the Gloas activation cap, as it must from Gloas on.
     (gloas : Bool) (flag : gloas = false → fork < .glamsterdam)
     -- From Izar the withdrawal delay is positive.
-    (positive : .izar ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (positive : .pq ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- Each validator of `s` has one balance.
     (matched : BalancesMatch s)
     -- Each validator of `s` becomes withdrawable no earlier than it exits.
@@ -5940,7 +5941,7 @@ private theorem funding_pending_capacity {fork : Fork} {s t : BeaconState preset
     -- Whether the deposit cap covers the Gloas activation cap, as it must from Gloas on.
     {gloas : Bool} (flag : gloas = false → fork < .glamsterdam)
     -- From Izar the withdrawal delay is positive.
-    (withdrawal : .izar ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (withdrawal : .pq ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- The pending deposits pass succeeds from `s` with `t`.
     (ok : processPendingDeposits config checks s electra = .ok t)
     -- Each validator of `s` has one balance.
@@ -5970,7 +5971,7 @@ private theorem funding_pending_capacity_atFork {fork : Fork} {s t : BeaconState
     -- The fork is Electra or later.
     (electra : .pectra ≤ fork)
     -- From Izar the withdrawal delay is positive.
-    (withdrawal : .izar ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (withdrawal : .pq ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- The pending deposits pass succeeds from `s` with `t`.
     (ok : processPendingDepositsAtFork config checks s electra = .ok t)
     -- Each validator of `s` has one balance.
@@ -6013,7 +6014,7 @@ theorem _root_.EthLib.Consensus.Run.unassigned_assignment_resources
     -- The flag is set when the window reaches Gloas.
     (flag : gloas = false → u.fork < .glamsterdam)
     -- The state `u` is before Izar.
-    (early : u.fork < .izar) :
+    (early : u.fork < .pq) :
     -- A candidate is a position with no activation epoch at `x`, or past the registry of `x`.
     let candidate := fun i : Nat =>
       (x.state.validators.data[i]?.map (·.activationEpoch)).getD FAR_FUTURE_EPOCH =
@@ -6628,7 +6629,7 @@ private theorem funding_epoch_capacity_le {fork : Fork} {s t : BeaconState prese
     -- The fork is Electra or later.
     (electra : .pectra ≤ fork)
     -- From Izar the withdrawal delay is positive.
-    (withdrawal : .izar ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (withdrawal : .pq ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- The stages before the payments succeed from `s` with `t`.
     (ok : epochBeforePayments config checks s = .ok t)
     {events : List (BalanceEvent preset)}
@@ -6691,7 +6692,7 @@ private theorem funding_step_capacity_rate {x y : ForkedBeaconState preset}
     -- Each validator of `x` has one balance.
     (matched : BalancesMatch x.state)
     -- From Izar the withdrawal delay is positive.
-    (withdrawal : .izar ≤ x.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (withdrawal : .pq ≤ x.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     {events : List (BalanceEvent preset)}
     -- The step records the events `events`.
     (replayed : step.balanceEvents = .ok events)
@@ -6925,7 +6926,7 @@ theorem funding_deposit_run_rate {g x y : ForkedBeaconState preset}
     -- The branch records `events` for its steps that start by the epoch `high + 1`.
     (events : List (BalanceEvent preset)) (replayed : tail.balanceEvents high = .ok events)
     -- From Izar the withdrawal delay is positive.
-    (withdrawal : .izar ≤ y.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (withdrawal : .pq ≤ y.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- A rate of churn per epoch.
     (rate : Nat → Nat)
     -- The deposit churn at each branch step that starts by epoch `high + 1` is at most its rate.
@@ -6968,7 +6969,7 @@ private theorem funding_deposit_run {g x y : ForkedBeaconState preset}
     -- The branch records `events` for its steps that start by the epoch `high + 1`.
     (events : List (BalanceEvent preset)) (replayed : tail.balanceEvents high = .ok events)
     -- From Izar the withdrawal delay is positive.
-    (withdrawal : .izar ≤ y.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (withdrawal : .pq ≤ y.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- A rate of churn per epoch.
     (rate : Nat)
     -- The deposit churn at each branch step that starts by epoch `high + 1` is at most `rate`.
@@ -7001,7 +7002,7 @@ theorem funding_deposit_capacity_rate {g x y : ForkedBeaconState preset}
     -- The branch records `events` for its steps that start by the epoch `high + 1`.
     (events : List (BalanceEvent preset)) (replayed : tail.balanceEvents high = .ok events)
     -- From Izar the withdrawal delay is positive.
-    (withdrawal : .izar ≤ y.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (withdrawal : .pq ≤ y.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- A rate of churn per epoch.
     (rate : Nat)
     -- The deposit churn at each branch step that starts by epoch `high + 1` is at most `rate`.

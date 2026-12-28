@@ -696,7 +696,7 @@ private theorem builders_size_processParentExecutionPayload {gloas : .glamsterda
     exact grows
 
 /-- The sync aggregate keeps the builder fields, the slot and the slot of the latest block. -/
-theorem builderFrame_processSyncAggregate {during : .altair ≤ fork ∧ fork < .izar}
+theorem builderFrame_processSyncAggregate {during : .altair ≤ fork ∧ fork < .pq}
     {aggregate : SyncAggregate preset}
     (computed : processSyncAggregate config checks state during aggregate = .ok after) :
     BuilderFrame state after := by

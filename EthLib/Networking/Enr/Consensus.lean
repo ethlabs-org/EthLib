@@ -108,7 +108,7 @@ def since : ConsensusKey → Fork
 
 /-- Izar removes the sync committee bitfield (izar p2p-interface:904-909 at pq-orbit 9950691c4). -/
 def atFork (key : ConsensusKey) (fork : Fork) : Prop :=
-  key.since ≤ fork ∧ (key ≠ .syncnets ∨ fork < .izar)
+  key.since ≤ fork ∧ (key ≠ .syncnets ∨ fork < .pq)
 
 instance (key : ConsensusKey) (fork : Fork) : Decidable (key.atFork fork) :=
   inferInstanceAs (Decidable (_ ∧ _))

@@ -18,7 +18,7 @@ The only writer of the list overwrites or appends a registration by its index.
 
 So an index that a registration names stays named along a run from Heze that ends before PQ.
 
-Such a run stays before Izar, since no upgrade ends at the `.izar` tag.
+Such a run stays before Izar, since no upgrade ends at the `.pq` tag.
 
 That is `Run.registeredAt_kept`.
 
@@ -44,7 +44,7 @@ variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureCh
 
 /-- A PQ registration names the index. Before Heze and from Izar no index is registered. -/
 def RegisteredAt (s : BeaconState preset fork) (i : ValidatorIndex) : Prop :=
-  ∃ during : .hegota ≤ fork ∧ fork < .izar,
+  ∃ during : .hegota ≤ fork ∧ fork < .pq,
     (s.validatorPqRegistrations during).data.any (·.validatorIndex == i) = true
 
 /-! ## Steps that keep the list -/
@@ -88,7 +88,7 @@ private theorem registeredAt_blsChange {signed : SignedBLSToExecutionChange}
 /-! ## Blocks -/
 
 private theorem registeredAt_operations {body : BeaconBlockBody preset fork}
-    (heze : .hegota ≤ fork ∧ fork < .izar) {parent : Slot}
+    (heze : .hegota ≤ fork ∧ fork < .pq) {parent : Slot}
     (ok : processOperations config checks state body parent = .ok after)
     {i : ValidatorIndex} (registered : RegisteredAt state i) : RegisteredAt after i := by
   let R := fun s t : BeaconState preset fork => RegisteredAt s i → RegisteredAt t i
@@ -162,7 +162,7 @@ private theorem any_set_of_same {a : Array ValidatorPQRegistration} {j : Nat} (i
   · exact named
 
 /-- Writing a registration replaces the one of its index, or appends it: each index stays named. -/
-private theorem registeredAt_writeValidatorPqRegistration {heze : .hegota ≤ fork ∧ fork < .izar}
+private theorem registeredAt_writeValidatorPqRegistration {heze : .hegota ≤ fork ∧ fork < .pq}
     {registration : ValidatorPQRegistration} {i : ValidatorIndex}
     (registered : RegisteredAt state i) :
     RegisteredAt (writeValidatorPqRegistration state heze registration) i := by
@@ -177,7 +177,7 @@ private theorem registeredAt_writeValidatorPqRegistration {heze : .hegota ≤ fo
     rw [Array.any_push, any]
     rfl
 
-private theorem registeredAt_registrationRequest {heze : .hegota ≤ fork ∧ fork < .izar}
+private theorem registeredAt_registrationRequest {heze : .hegota ≤ fork ∧ fork < .pq}
     {request : ValidatorPQRegistrationRequest}
     (computed : processValidatorPqRegistrationRequest state heze request = .ok after)
     {i : ValidatorIndex} (registered : RegisteredAt state i) : RegisteredAt after i := by
@@ -185,7 +185,7 @@ private theorem registeredAt_registrationRequest {heze : .hegota ≤ fork ∧ fo
   · exact registered
   · exact registeredAt_writeValidatorPqRegistration registered
 
-private theorem registeredAt_parentRegistrations {heze : .hegota ≤ fork ∧ fork < .izar}
+private theorem registeredAt_parentRegistrations {heze : .hegota ≤ fork ∧ fork < .pq}
     {requests : ExecutionRequests preset fork}
     (computed : processParentPqRegistrations state requests = .ok after)
     {i : ValidatorIndex} (registered : RegisteredAt state i) : RegisteredAt after i := by
@@ -200,7 +200,7 @@ private theorem registeredAt_parentRegistrations {heze : .hegota ≤ fork ∧ fo
     exact old) first builders
 
 private theorem registeredAt_parent {gloas : .glamsterdam ≤ fork}
-    (heze : .hegota ≤ fork ∧ fork < .izar) {body : BeaconBlockBody preset fork}
+    (heze : .hegota ≤ fork ∧ fork < .pq) {body : BeaconBlockBody preset fork}
     (ok : processParentExecutionPayload config checks state gloas body = .ok after)
     {i : ValidatorIndex} (registered : RegisteredAt state i) : RegisteredAt after i := by
   rcases processParentExecutionPayload_ok ok with ⟨_, _, rfl⟩ |
@@ -227,7 +227,7 @@ private theorem registeredAt_parent {gloas : .glamsterdam ≤ fork}
 
 /-- A Heze block keeps each index named. -/
 theorem processBlock_registeredAt {engine : ExecutionEngine preset fork}
-    (heze : .hegota ≤ fork ∧ fork < .izar) {block : BeaconBlock preset fork}
+    (heze : .hegota ≤ fork ∧ fork < .pq) {block : BeaconBlock preset fork}
     (ok : processBlock config checks engine state block = .ok after)
     {i : ValidatorIndex} (registered : RegisteredAt state i) : RegisteredAt after i := by
   let R := fun s t : BeaconState preset fork => RegisteredAt s i → RegisteredAt t i
@@ -251,7 +251,7 @@ theorem processBlock_registeredAt {engine : ExecutionEngine preset fork}
 /-! ## Epochs and slots -/
 
 /-- Registry updates write validators, and ejection starts an exit: each keeps the list. -/
-private theorem registeredAt_registryUpdates (heze : .hegota ≤ fork ∧ fork < .izar)
+private theorem registeredAt_registryUpdates (heze : .hegota ≤ fork ∧ fork < .pq)
     (ok : EthLib.Consensus.processRegistryUpdates config state = .ok after)
     {i : ValidatorIndex} (registered : RegisteredAt state i) : RegisteredAt after i := by
   refine processRegistryUpdates_invariant_of_electra (Nat.le_trans (by decide) heze.1)
@@ -290,10 +290,10 @@ private theorem registeredAt_pendingConsolidations {electra : .pectra ≤ fork}
       obtain ⟨_, rfl⟩ := decreaseBalance_eq_ok_iff.mp lowered
       exact id) (fun _ _ => trivial) passed).2 registered
 
-private theorem registeredAt_epoch (heze : .hegota ≤ fork ∧ fork < .izar)
+private theorem registeredAt_epoch (heze : .hegota ≤ fork ∧ fork < .pq)
     (ok : processEpoch config checks state = .ok after)
     {i : ValidatorIndex} (registered : RegisteredAt state i) : RegisteredAt after i := by
-  have before : fork < .izar := heze.2
+  have before : fork < .pq := heze.2
   let R := fun s t : BeaconState preset fork => RegisteredAt s i → RegisteredAt t i
   apply (processEpoch_trace ok).transport R (fun _ => id) (fun a b => b ∘ a) _ registered
   intro stage _ s t action h
@@ -316,11 +316,11 @@ private theorem registeredAt_epoch (heze : .hegota ≤ fork ∧ fork < .izar)
   case attestingSetUpdate =>
     split at edge
     · rename_i pq
-      exact absurd pq (Nat.not_le_of_lt (Nat.lt_trans before (by decide : Fork.izar < .pq)))
+      exact absurd pq (Nat.not_le_of_lt before)
     · exact edge ▸ h
   case pendingDeposits =>
     rw [processPendingDepositsAtFork_of_before _ _ _ _
-      (Nat.lt_trans before (by decide : Fork.izar < .pq))] at edge
+      before] at edge
     exact processPendingDeposits_of R (fun _ => id) (fun a b => b ∘ a)
       (fun step => registeredAt_pendingDeposit step) (fun _ _ _ => id) edge h
   case pendingConsolidations => exact registeredAt_pendingConsolidations edge h
@@ -356,7 +356,7 @@ private theorem registeredAt_epoch (heze : .hegota ≤ fork ∧ fork < .izar)
     exact h
 
 /-- A Heze slot keeps each index named. -/
-theorem advanceSlot_registeredAt (heze : .hegota ≤ fork ∧ fork < .izar)
+theorem advanceSlot_registeredAt (heze : .hegota ≤ fork ∧ fork < .pq)
     (ok : advanceSlot config checks state = .ok after)
     {i : ValidatorIndex} (registered : RegisteredAt state i) : RegisteredAt after i := by
   obtain ⟨run, rfl⟩ := advanceSlot_steps ok
@@ -374,18 +374,18 @@ theorem advanceSlot_registeredAt (heze : .hegota ≤ fork ∧ fork < .izar)
 /-- From Heze an upgrade reaches Izar's `.pq` state, so no upgrade of a run stays before Izar. -/
 private theorem upgradeNext_registeredAt {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
-    (heze : .hegota ≤ pre.fork) (early : post.val.fork < .izar) {i : ValidatorIndex}
+    (heze : .hegota ≤ pre.fork) (early : post.val.fork < .pq) {i : ValidatorIndex}
     (_registered : RegisteredAt pre.state i) : RegisteredAt post.val.state i := by
   have later : pre.fork.ctorIdx < post.val.fork.ctorIdx := post.property
   have low : Fork.hegota.ctorIdx ≤ pre.fork.ctorIdx := heze
-  have high : post.val.fork.ctorIdx < Fork.izar.ctorIdx := early
-  have next : Fork.izar.ctorIdx = Fork.hegota.ctorIdx + 1 := by decide
+  have high : post.val.fork.ctorIdx < Fork.pq.ctorIdx := early
+  have next : Fork.pq.ctorIdx = Fork.hegota.ctorIdx + 1 := by decide
   exfalso
   omega
 
 /-- A run from Heze that stays before Izar keeps every registration's index named. -/
 private theorem registeredAt_kept_of_lt_izar {x y : ForkedBeaconState preset}
-    (run : Run config checks x y) (heze : .hegota ≤ x.fork) (before : y.fork < .izar)
+    (run : Run config checks x y) (heze : .hegota ≤ x.fork) (before : y.fork < .pq)
     {i : ValidatorIndex} (registered : RegisteredAt x.state i) : RegisteredAt y.state i := by
   induction run with
   | nil => exact registered
@@ -399,7 +399,7 @@ private theorem registeredAt_kept_of_lt_izar {x y : ForkedBeaconState preset}
       have advancedKept := advanceSlot_registeredAt ⟨mHeze, middle⟩ slot prior
       -- Before Izar no upgrade from Heze is due.
       exact (processUpgrades_induction (forked := ⟨m.fork, advanced⟩)
-        (property := fun z => .hegota ≤ z.fork ∧ (z.fork < .izar → RegisteredAt z.state i))
+        (property := fun z => .hegota ≤ z.fork ∧ (z.fork < .pq → RegisteredAt z.state i))
         (fun {_ post} ⟨low, kept⟩ _ => ⟨Nat.le_trans low (Nat.le_of_lt post.property),
           fun early => upgradeNext_registeredAt low early
             (kept (Nat.lt_trans post.property early))⟩)
@@ -408,44 +408,17 @@ private theorem registeredAt_kept_of_lt_izar {x y : ForkedBeaconState preset}
       obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
       exact processBlock_registeredAt ⟨mHeze, middle⟩ blockRun.processedOk prior
 
-/-- A run that starts outside Izar ends outside it.
-
-Blocks keep the tag, and no upgrade ends at Izar. -/
-private theorem fork_ne_izar_of_start {x y : ForkedBeaconState preset}
-    (run : Run config checks x y) (start : x.fork ≠ .izar) : y.fork ≠ .izar := by
-  induction run with
-  | nil => exact start
-  | snoc _ step before =>
-    cases step with
-    | block => exact before
-    | slot ok =>
-      obtain ⟨advanced, -, upgraded⟩ := bind_ok_iff.mp ok
-      exact processUpgrades_induction (property := fun s => s.fork ≠ .izar)
-        (forked := ⟨_, advanced⟩) (fun _ stepOk => upgradeNext_fork_ne_izar stepOk) before
-        upgraded
-
 /-- **A run from Heze that ends before PQ keeps every registration's index named.**
 
 It needs no fact about the run's start.
 
 A registration names an index only before Izar, so the run starts before Izar.
 
-No upgrade ends at the `.izar` tag (`upgradeNext_fork_ne_izar`), so the run also ends before Izar.
-
 Heze never removes a registration, whatever the exit of its validator. -/
 theorem _root_.EthLib.Consensus.Run.registeredAt_kept {x y : ForkedBeaconState preset}
     (run : Run config checks x y) (heze : .hegota ≤ x.fork) (before : y.fork < .pq)
     {i : ValidatorIndex} (registered : RegisteredAt x.state i) : RegisteredAt y.state i := by
-  obtain ⟨⟨-, early⟩, -⟩ := id registered
-  have start : x.fork ≠ .izar := fun same => by
-    rw [same] at early
-    exact absurd early (by decide)
-  have ended : y.fork < .izar := by
-    have outside := fork_ne_izar_of_start run start
-    revert before outside
-    generalize y.fork = f
-    cases f <;> decide
-  exact registeredAt_kept_of_lt_izar run heze ended registered
+  exact registeredAt_kept_of_lt_izar run heze before registered
 
 /-! ## H3: a registration across the direct upgrade -/
 

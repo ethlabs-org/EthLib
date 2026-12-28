@@ -82,12 +82,12 @@ def ValidatorKey.bytes : ValidatorKey → ByteArray
 /-- The key that the Beacon API names a validator by at a fork: its XMSS key from Izar. -/
 def _root_.EthLib.Consensus.Validator.apiKey (fork : Base.Fork) (validator : Validator) :
     ValidatorKey :=
-  if .izar ≤ fork then .xmss validator.xmssPubkey else .bls validator.pubkey
+  if .pq ≤ fork then .xmss validator.xmssPubkey else .bls validator.pubkey
 
 /-- The key that the Beacon API names a builder by at a fork: its XMSS key from Izar. -/
 def _root_.EthLib.Consensus.Builder.apiKey (fork : Base.Fork) (builder : Builder) :
     ValidatorKey :=
-  if .izar ≤ fork then .xmss builder.xmssPubkey else .bls builder.pubkey
+  if .pq ≤ fork then .xmss builder.xmssPubkey else .bls builder.pubkey
 
 /-- The name of a validator in a path: its index, or its public key. -/
 inductive ValidatorId where
@@ -158,7 +158,7 @@ def parseValidatorId (fork : Base.Fork) (text : String) : Except ErrorMessage Va
   | none => match parseHexBytes 48 text with
     | some pubkey => .ok (.pubkey (.bls ⟨pubkey⟩))
     -- Else, from Izar, an XMSS key: any 40 bytes.
-    | none => match (if .izar ≤ fork then parseHexBytes 40 text else none) with
+    | none => match (if .pq ≤ fork then parseHexBytes 40 text else none) with
       | some pubkey => .ok (.pubkey (.xmss pubkey))
       -- Else an invalid validator identifier: code 400.
       | none => .error (invalidId "validator" text)

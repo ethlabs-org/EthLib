@@ -342,7 +342,7 @@ def RunStart.potentialTop (start : RunStart) (preset : Preset) (step : BlockStep
   start.supply + step.allowance.deposits + preset.chainBlocks epochs * step.supply +
     (epochs + 1) * (step.rewards + step.epochOrbit + preset.epochIssuanceBeforeAltair budget) +
       step.departures + 2 * budget +
-        if .izar ≤ fork then izarPotentialRise preset (start.load + 2 * step.allowance.load) else 0
+        if .pq ≤ fork then izarPotentialRise preset (start.load + 2 * step.allowance.load) else 0
 
 /-- Spending part of the allowance moves it into the start, and keeps the top of the potential. -/
 theorem RunStart.potentialTop_spend (start : RunStart) (preset : Preset) (step : BlockStep)
@@ -535,7 +535,7 @@ private theorem departureReward_mono {first last : Fork} (le : first ≤ last) :
     apply Nat.div_le_div_right
     apply Nat.sub_le_sub_right
     apply Nat.add_le_add_right
-    by_cases izar : Fork.izar ≤ first
+    by_cases izar : Fork.pq ≤ first
     · rw [preset.largestCapAt_of_izar izar, preset.largestCapAt_of_izar (Nat.le_trans izar le)]
     · rw [preset.largestCapAt_of_lt_izar (Nat.lt_of_not_le izar), Nat.max_self]
       exact Nat.le_max_left _ _
@@ -593,7 +593,7 @@ structure ChainCharge (config : Config) (start : RunStart) (step : BlockStep)
   potential : 448 * (sharedPotential state (getCurrentEpoch state).toNat + raised +
       if fork < .pectra then budget else 0) ≤
     448 * ((start.afterBlocks step blocks).supply + 2 * budget +
-      (if .izar ≤ fork then izarPotentialRise preset start.load else 0) +
+      (if .pq ≤ fork then izarPotentialRise preset start.load else 0) +
       ((getCurrentEpoch state).toNat - startEpoch) *
         (step.rewards + step.epochOrbit + preset.epochIssuanceBeforeAltair budget) + whistled +
           preset.departureReward fork * departedSince state startEpoch) +
@@ -656,7 +656,7 @@ structure ChainHolds (config : Config) (start : RunStart) (step : BlockStep)
   /-- Each validator with a participation flag set is active at the epoch of the flag. -/
   flagged : FlagsActive state
   /-- At Heze each registration has execution credentials and each owner occurs once. -/
-  registrations : ∀ (heze : .hegota ≤ fork) (before : fork < .izar),
+  registrations : ∀ (heze : .hegota ≤ fork) (before : fork < .pq),
     RegistrationsReachable state ⟨heze, before⟩
   /-- From PQ the attesting sets are well formed:
 
@@ -668,12 +668,6 @@ structure ChainHolds (config : Config) (start : RunStart) (step : BlockStep)
   orbitSizes : OrbitSizes config state
   /-- From PQ the ring holds exactly the sets of the window around the current epoch. -/
   ring : RingHolds state (getCurrentEpoch state).toNat
-  /-- The state does not have the tag `.izar`.
-
-  No upgrade returns that tag (`upgradeNext_fork_ne_izar`), and genesis has the tag of Phase 0.
-
-  So this holds at every state that a run from genesis reaches. -/
-  scheduled : fork ≠ .izar
 
 /-- Each stored candidate count fits the registry. -/
 theorem ChainHolds.setsCounted
@@ -748,8 +742,8 @@ theorem ChainCharge.le_top
   have split := Nat.add_one_mul epochs
     (step.rewards + step.epochOrbit + preset.epochIssuanceBeforeAltair budget)
   -- The registry of the start is at most the largest registry of the chain.
-  have riseLe : (if .izar ≤ fork then izarPotentialRise preset start.load else 0) ≤
-      if .izar ≤ fork then izarPotentialRise preset (start.load + 2 * step.allowance.load)
+  have riseLe : (if .pq ≤ fork then izarPotentialRise preset start.load else 0) ≤
+      if .pq ≤ fork then izarPotentialRise preset (start.load + 2 * step.allowance.load)
         else 0 := by
     split
     · exact Nat.mul_le_mul_right _ (Nat.le_add_right _ _)
@@ -819,7 +813,7 @@ theorem ChainHolds.of_processSlot {start : RunStart} {step : BlockStep}
   exact ⟨holds.started, invariant, shaped, holds.wellFormed, resolved, early, voted, blocksLe,
     bounded, ⟨whistled, raised, charge.quotient, charge.slashed, charge.supply, charge.potential⟩,
     holds.exiting, holds.queued, holds.flagged, holds.registrations, sets.1, sets.2,
-    ring, holds.scheduled⟩
+    ring⟩
 
 /-- A state of a chain within its epochs counts at most the blocks of those epochs. -/
 theorem ChainHolds.blocks_le
@@ -904,7 +898,7 @@ private structure FreshCharge (start : RunStart) (step : BlockStep) (budget star
   potential : sharedPotential state (getCurrentEpoch state).toNat + raised +
       (if fork < .pectra then budget else 0) ≤
     (start.afterBlocks step blocks).supply + 2 * budget +
-      (if .izar ≤ fork then izarPotentialRise preset start.load else 0) +
+      (if .pq ≤ fork then izarPotentialRise preset start.load else 0) +
       ((getCurrentEpoch state).toNat - startEpoch) *
         (step.rewards + step.epochOrbit + preset.epochIssuanceBeforeAltair budget) + whistled +
           preset.departureReward fork * departedSince state startEpoch
@@ -928,21 +922,23 @@ The amount counts when the slot crosses Izar: the downward band of each validato
 The supply must be within the budget, which covers what the upgrade to Electra queues. -/
 private theorem processUpgrades_sharedPotential_le {forked after : ForkedBeaconState preset}
     {budget : Nat} (caps : CapOrder preset)
-    (order : forked.fork < .izar → .izar ≤ after.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (order : forked.fork < .pq → .pq ≤ after.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (shaped : Shaped forked.state)
     (budgeted : balanceSum forked.state + pendingDepositSum forked.state ≤ budget)
     (computed : processUpgrades config checks forked = .ok after) (epoch : Nat) :
     sharedPotential after.state epoch + (if after.fork < .pectra then budget else 0) ≤
       sharedPotential forked.state epoch + (if forked.fork < .pectra then budget else 0) +
-        if forked.fork < .izar ∧ .izar ≤ after.fork then
+        -- Separate the step that crosses into Izar.
+        if forked.fork < .pq ∧ .pq ≤ after.fork then
           izarPotentialRise preset after.state.validators.data.size else 0 := by
   refine ((processUpgrades_induction
     (property := fun state => forked.fork ≤ state.fork ∧ (state.fork ≤ after.fork →
       Shaped state.state ∧ balanceSum state.state + pendingDepositSum state.state ≤ budget ∧
       sharedPotential state.state epoch + (if state.fork < .pectra then budget else 0) ≤
         sharedPotential forked.state epoch + (if forked.fork < .pectra then budget else 0) +
-          if forked.fork < .izar ∧ .izar ≤ state.fork then
+          if forked.fork < .pq ∧ .pq ≤ state.fork then
             izarPotentialRise preset state.state.validators.data.size else 0))
     (fun {pre post} ⟨ordered, reached⟩ stepOk =>
       ⟨Nat.le_trans ordered (Nat.le_of_lt post.property), fun later => ?_⟩)
@@ -962,24 +958,24 @@ private theorem processUpgrades_sharedPotential_le {forked after : ForkedBeaconS
   · have after : Fork.hegota < post.val.fork := heze ▸ forward
     have later : ¬post.val.fork < .pectra := fun lt =>
       absurd (Nat.lt_trans after lt) (by decide)
-    have reached : Fork.izar ≤ post.val.fork := by
+    have reached : Fork.pq ≤ post.val.fork := by
       revert after
       generalize post.val.fork = fork
       cases fork <;> decide
-    have start : forked.fork < .izar := Nat.lt_of_le_of_lt ordered (by rw [heze]; decide)
+    have start : forked.fork < .pq := Nat.lt_of_le_of_lt ordered (by rw [heze]; decide)
     rw [ite_eq_right (by rw [heze]; decide), ite_eq_left heze] at rise
     rw [ite_eq_right (show ¬pre.fork < .pectra by rw [heze]; decide),
-      ite_eq_right (show ¬(forked.fork < .izar ∧ .izar ≤ pre.fork) from fun both =>
+      ite_eq_right (show ¬(forked.fork < .pq ∧ .pq ≤ pre.fork) from fun both =>
         absurd (heze ▸ both.2) (by decide))] at bound
     rw [ite_eq_right later, ite_eq_left
-      (show forked.fork < .izar ∧ .izar ≤ post.val.fork from ⟨start, reached⟩)]
+      (show forked.fork < .pq ∧ .pq ≤ post.val.fork from ⟨start, reached⟩)]
     have wider : izarPotentialRise preset pre.state.validators.data.size ≤
         izarPotentialRise preset post.val.state.validators.data.size :=
       Nat.mul_le_mul_right _ grows
     omega
-  have carried : (if forked.fork < .izar ∧ .izar ≤ pre.fork then
+  have carried : (if forked.fork < .pq ∧ .pq ≤ pre.fork then
         izarPotentialRise preset pre.state.validators.data.size else 0) ≤
-      if forked.fork < .izar ∧ .izar ≤ post.val.fork then
+      if forked.fork < .pq ∧ .pq ≤ post.val.fork then
         izarPotentialRise preset post.val.state.validators.data.size else 0 := by
     split
     · rename_i both
@@ -1182,20 +1178,14 @@ private theorem processUpgrades_departedSince {forked after : ForkedBeaconState 
     (fun {pre post} ⟨count, slot⟩ stepOk => by
       have slotNext := (upgradeFrame_upgradeNext stepOk).slot
       refine ⟨?_, slotNext.trans slot⟩
-      by_cases early : post.val.fork < .izar
+      by_cases early : post.val.fork < .pq
       · have epoch : getCurrentEpoch post.val.state = getCurrentEpoch pre.state := by
           simp only [getCurrentEpoch, slotNext]
         rw [← count]
         exact departedSince_of_activeKept (activeKept_upgradeNext stepOk early)
           (congrArg UInt64.toNat epoch)
           (UInt64.le_iff_toNat_le.mp (getCurrentEpoch_le_activityFixedEpoch pre.state)) first
-      have pq : .pq ≤ post.val.fork := by
-        have scheduled := upgradeNext_consensus stepOk
-        generalize post.val.fork = f at scheduled early ⊢
-        cases f <;> first
-          | decide
-          | exact absurd (by decide) early
-          | exact absurd scheduled (by decide)
+      have pq : .pq ≤ post.val.fork := Nat.le_of_not_lt early
       exact (departedSince_upgradeIzar stepOk pq slotNext first).trans count)
     ⟨rfl, rfl⟩ computed).1
 
@@ -1482,7 +1472,7 @@ private theorem ChainHolds.of_advanceSlot
   have exiting := (Internal.CapStep.advanceSlot computed).slashed_exit_assigned run.withdrawable
     holds.exiting
   have queued := holds.queued.advanceSlot computed
-  have registrations : ∀ (heze : .hegota ≤ fork) (before : fork < .izar),
+  have registrations : ∀ (heze : .hegota ≤ fork) (before : fork < .pq),
       RegistrationsReachable advanced ⟨heze, before⟩ := fun heze before =>
     advanceSlot_registrationsReachable computed (holds.registrations heze before)
   have sets : AttestingSetsWellFormed advanced := by
@@ -1663,7 +1653,7 @@ private theorem ChainHolds.of_advanceSlot
         omega
     refine ⟨⟨started, invariant, shaped, wellFormed, resolved, early, voted, counted, ?_,
       ⟨whistled, raised, fresh.charge⟩, exiting, queued, flagged, registrations, sets,
-      sizes, ring, holds.scheduled⟩, fun _ => ⟨⟨whistled, raised, fresh⟩, effectiveWithin⟩⟩
+      sizes, ring⟩, fun _ => ⟨⟨whistled, raised, fresh⟩, effectiveWithin⟩⟩
     rw [elapsed]
     -- The epoch raised the supply of the start by the epoch orbit term, one epoch's share.
     have raisedLe :
@@ -1700,7 +1690,7 @@ private theorem ChainHolds.of_advanceSlot
         { writes.apply state with slot := slotRun.next } := ActiveKept.of_validators rfl _
     refine ⟨⟨started, invariant, shaped, wellFormed, resolved, early, voted, counted, ?_,
       ⟨whistled, raised, ?_⟩, exiting, queued, flagged, registrations, sets, sizes,
-      ring, holds.scheduled⟩,
+      ring⟩,
       fun zero => absurd (by rw [← sum]; exact zero) insideNat⟩
     · rw [elapsed]
       exact cachedBounded.withSlot slotRun.next
@@ -1776,9 +1766,9 @@ private theorem ChainHolds.of_processUpgrades
       (∃ whistled raised, FreshCharge start step budget startEpoch blocks forked.state whistled
         raised) ∧ EffectiveWithinBalances forked.state)
     -- An upgrade to Izar needs a positive unregistered delay, at least the withdrawal delay.
-    (delays : .izar ≤ after.fork → config.UpgradeDelayFits)
+    (delays : .pq ≤ after.fork → config.UpgradeDelayFits)
     -- It also needs Electra's largest effective balance to be at most Izar's.
-    (order : forked.fork < .izar → .izar ≤ after.fork →
+    (order : forked.fork < .pq → .pq ≤ after.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- At the first slot of an epoch, no validator has signed in it yet.
     (quiet : forked.state.slot.toNat % preset.SLOTS_PER_EPOCH.toNat = 0 →
@@ -1835,17 +1825,17 @@ private theorem ChainHolds.of_processUpgrades
       (property := fun z => z.state.validators.data.size = forked.state.validators.data.size)
       (fun same ok => (upgradeNext_validators_size_eq ok).trans same) rfl computed).trans_le
       bounded.size_le
-  have room : (if .izar ≤ forked.fork then izarPotentialRise preset start.load else 0) +
-      (if forked.fork < .izar ∧ .izar ≤ after.fork then
+  have room : (if .pq ≤ forked.fork then izarPotentialRise preset start.load else 0) +
+      (if forked.fork < .pq ∧ .pq ≤ after.fork then
         izarPotentialRise preset after.state.validators.data.size else 0) ≤
-      if .izar ≤ after.fork then izarPotentialRise preset start.load else 0 := by
-    by_cases started : .izar ≤ forked.fork
+      if .pq ≤ after.fork then izarPotentialRise preset start.load else 0 := by
+    by_cases started : .pq ≤ forked.fork
     · rw [ite_eq_left started, ite_eq_left
-        (show .izar ≤ after.fork from Nat.le_trans started (processUpgrades_fork_le computed)),
+        (show .pq ≤ after.fork from Nat.le_trans started (processUpgrades_fork_le computed)),
         ite_eq_right fun both => absurd both.1 (Nat.not_lt_of_le started)]
       exact Nat.le_refl _
     · rw [ite_eq_right started, Nat.zero_add]
-      by_cases late : .izar ≤ after.fork
+      by_cases late : .pq ≤ after.fork
       · rw [ite_eq_left ⟨Nat.lt_of_not_le started, late⟩, ite_eq_left late]
         exact Nat.mul_le_mul_right _ size
       · rw [ite_eq_right fun both => late both.2]
@@ -1865,15 +1855,13 @@ private theorem ChainHolds.of_processUpgrades
       computed,
     holds.flagged.of_processUpgrades holds.wellFormed (fun _ _ => quiet first) computed,
     processUpgrades_induction
-      (property := fun z => ∀ (heze : .hegota ≤ z.fork) (before : z.fork < .izar),
+      (property := fun z => ∀ (heze : .hegota ≤ z.fork) (before : z.fork < .pq),
         RegistrationsReachable z.state ⟨heze, before⟩)
       (fun held stepOk late before => upgradeNext_registrationsReachable stepOk held late before)
       holds.registrations computed,
     (AttestingSetsWellFormed.of_processUpgrades ⟨holds.sets, holds.orbitSizes⟩ computed).1,
     (AttestingSetsWellFormed.of_processUpgrades ⟨holds.sets, holds.orbitSizes⟩ computed).2,
-    RingHolds.of_processUpgrades run.ring.2 holds.ring computed,
-    processUpgrades_induction (property := fun z => z.fork ≠ .izar)
-      (fun _ ok => upgradeNext_fork_ne_izar ok) holds.scheduled computed⟩
+    RingHolds.of_processUpgrades run.ring.2 holds.ring computed⟩
   · rw [epochEq]
     exact holds.started
   · rw [epochEq]
@@ -1916,9 +1904,9 @@ theorem ChainHolds.of_advanceSlotAcross_quiet
     (izarAligned : (forked.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
       IzarAlignment preset forked.fork)
     -- An upgrade to Izar needs a positive unregistered delay, at least the withdrawal delay.
-    (delays : .izar ≤ next.fork → config.UpgradeDelayFits)
+    (delays : .pq ≤ next.fork → config.UpgradeDelayFits)
     -- It also needs Electra's largest effective balance to be at most Izar's.
-    (order : forked.fork < .izar → .izar ≤ next.fork →
+    (order : forked.fork < .pq → .pq ≤ next.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- The slot and the upgrades due take `forked` to `next`.
     (computed : advanceSlotAcross config checks forked = .ok next) :
@@ -1979,9 +1967,9 @@ theorem ChainHolds.of_advanceSlotAcross {start : RunStart} {step : BlockStep}
     (izarAligned : (forked.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
       IzarAlignment preset forked.fork)
     -- An upgrade to Izar needs a positive unregistered delay, at least the withdrawal delay.
-    (delays : .izar ≤ next.fork → config.UpgradeDelayFits)
+    (delays : .pq ≤ next.fork → config.UpgradeDelayFits)
     -- It also needs Electra's largest effective balance to be at most Izar's.
-    (order : forked.fork < .izar → .izar ≤ next.fork →
+    (order : forked.fork < .pq → .pq ≤ next.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (computed : advanceSlotAcross config checks forked = .ok next) :
     ChainHolds config start step budget startEpoch blocks next.state :=
@@ -2283,8 +2271,8 @@ theorem IzarUpgradeIndices.of_genesis {g forked : ForkedBeaconState preset} {cou
 
 private theorem UpgradesPass.inside {x y : ForkedBeaconState preset}
     (pass : UpgradesPass config checks x y)
-    (held : x.fork < .izar → UpgradeIndicesInside x.state) :
-    y.fork < .izar → UpgradeIndicesInside y.state := by
+    (held : x.fork < .pq → UpgradeIndicesInside x.state) :
+    y.fork < .pq → UpgradeIndicesInside y.state := by
   induction pass with
   | refl => exact held
   | @step _ _ next _ ok _ ih =>
@@ -2294,12 +2282,12 @@ private theorem UpgradesPass.inside {x y : ForkedBeaconState preset}
 
 A checkpoint from Izar needs none. -/
 theorem IzarUpgradeIndices.of_start {forked : ForkedBeaconState preset} {count : Nat}
-    (inside : forked.fork < .izar → UpgradeIndicesInside forked.state)
+    (inside : forked.fork < .pq → UpgradeIndicesInside forked.state)
     (bounds : IzarUpgradeBounds preset config) :
     IzarUpgradeIndices config checks forked count := by
   intro steps _ reached reachedOk advanced advancedOk upgrading passes _ pre same
   subst upgrading
-  have kept : reached.fork < .izar → UpgradeIndicesInside reached.state := by
+  have kept : reached.fork < .pq → UpgradeIndicesInside reached.state := by
     have history := advanceSlotsAcross_chainSteps reachedOk
     clear passes advancedOk advanced reachedOk
     induction history with
@@ -2309,7 +2297,7 @@ theorem IzarUpgradeIndices.of_start {forked : ForkedBeaconState preset} {count :
       | slot ok => exact UpgradeIndicesInside.advanceSlotAcross ih ok
       | block _ _ _ ok => exact fun early => (ih early).applySignedBlock early ok
   exact ⟨passes.inside (fun early => .advanceSlot early (kept early) advancedOk)
-    (show Fork.hegota < .izar by decide), bounds⟩
+    (show Fork.hegota < .pq by decide), bounds⟩
 
 /-- At a due Heze state that meets the run bounds, enough validators register and the draws end. -/
 def IzarUpgradeInputsAt (config : Config) (checks : SignatureChecks)
@@ -2497,7 +2485,7 @@ theorem ChainHolds.advanceSlotAcross_exists_ok_quiet
     (upgradeDraws : ∀ advanced, advanceSlot config checks forked.state = .ok advanced →
       ∀ upgrading, UpgradesPass config checks ⟨forked.fork, advanced⟩ upgrading →
         upgradeDue config upgrading = true → upgrading.fork ≠ .hegota →
-          upgrading.fork ≠ .izar → UpgradeDrawsEnd upgrading)
+          upgrading.fork ≠ .pq → UpgradeDrawsEnd upgrading)
     -- The checkpoint or its history supplies the indices before the two open inputs.
     (indices : IzarUpgradeIndicesAt config checks forked)
     (izarInputs : IzarUpgradeInputsAt config checks forked)
@@ -2605,7 +2593,7 @@ theorem ChainHolds.advanceSlotAcross_exists_ok_quiet
                 RunStart.afterBlocks]; omega)
               cachedBounded elapsedLt cachedHolds.invariant cachedHolds.shaped cachedHolds.sets
               cachedHolds.orbitSizes cachedHolds.ring quiet
-        exact processEpoch_exists_ok_of_run run cachedHolds.scheduled cachedBounded
+        exact processEpoch_exists_ok_of_run run cachedBounded
           cachedHolds.invariant cachedHolds.shaped cachedHolds.wellFormed cachedHolds.resolved
           (by omega) (by omega) (by rwa [processSlot_slot cachedOk])
           (by rw [cachedEpoch]; exact run.first_le_ceilingAt fits holds.started)
@@ -2613,7 +2601,7 @@ theorem ChainHolds.advanceSlotAcross_exists_ok_quiet
           (fun before => cachedEpoch ▸ limit before)
           scale count bound
           (fun _ => inputs)
-      · exact processEpoch_exists_ok_of_run run cachedHolds.scheduled cachedBounded
+      · exact processEpoch_exists_ok_of_run run cachedBounded
           cachedHolds.invariant cachedHolds.shaped cachedHolds.wellFormed cachedHolds.resolved
           (by omega) (by omega) (by rwa [processSlot_slot cachedOk])
           (by rw [cachedEpoch]; exact run.first_le_ceilingAt fits holds.started)
@@ -2663,7 +2651,7 @@ theorem ChainHolds.advanceSlotAcross_exists_ok_quiet
             (by rw [epochEq]; omega) shaped
             (passes.invariant advancedHolds.invariant).finalized_le_currentEpoch inside bounds
           exact ⟨context.1, context.2, izarInputs advanced advancedOk _ passes due pre rfl context⟩
-        have izar : f ≠ .izar := by
+        have izar : f ≠ .pq := by
           intro same
           subst f
           simp [upgradeDue, Config.nextConsensusFork] at due
@@ -2671,7 +2659,7 @@ theorem ChainHolds.advanceSlotAcross_exists_ok_quiet
           (by rw [epochEq]; omega) (upgradeDraws advanced advancedOk _ passes due heze izar)
           due voted (fun _ => nonzero) heze
       -- Only the upgrade from Heze crosses Izar, and its bounds order the two maxima.
-      have order (early : reached.fork < .izar) (izar : .izar ≤ next.val.fork) :
+      have order (early : reached.fork < .pq) (izar : .pq ≤ next.val.fork) :
           preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR := by
         have heze := (upgradeNext_eq_pq_of_crossing nextOk early izar).1
         clear next nextOk izar
@@ -2728,7 +2716,7 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
     (upgradeDraws : ∀ advanced, advanceSlot config checks forked.state = .ok advanced →
       ∀ upgrading, UpgradesPass config checks ⟨forked.fork, advanced⟩ upgrading →
         upgradeDue config upgrading = true → upgrading.fork ≠ .hegota →
-          upgrading.fork ≠ .izar → UpgradeDrawsEnd upgrading)
+          upgrading.fork ≠ .pq → UpgradeDrawsEnd upgrading)
     -- The checkpoint or its history supplies the indices before the two open inputs.
     (indices : IzarUpgradeIndicesAt config checks forked)
     (izarInputs : IzarUpgradeInputsAt config checks forked)

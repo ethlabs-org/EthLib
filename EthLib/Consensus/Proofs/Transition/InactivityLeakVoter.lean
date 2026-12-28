@@ -504,7 +504,7 @@ theorem voterEpoch_processEpoch
       -- It keeps its key, its withdrawal credentials and, from Izar, its stored maximum.
       now.pubkey = validator.pubkey ∧
       now.withdrawalCredentials = validator.withdrawalCredentials ∧
-      (.izar ≤ fork → now.maxEffectiveBalance = validator.maxEffectiveBalance) := by
+      (.pq ≤ fork → now.maxEffectiveBalance = validator.maxEffectiveBalance) := by
   have altairRun : processEpochAltair config checks state altair = .ok after := by
     rwa [← processEpoch_of_altair altair]
   have epochOk := altairRun
@@ -766,13 +766,13 @@ theorem voterEpoch_processEpoch
   have keptKey : kept.pubkey = validator.pubkey :=
     (congrArg Validator.pubkey sameKept :).trans sameEntered.1
   -- The steps after the consolidations write no stored maximum, so the epoch gives it here.
-  have keptMaximum : .izar ≤ fork → kept.maxEffectiveBalance = validator.maxEffectiveBalance := by
+  have keptMaximum : .pq ≤ fork → kept.maxEffectiveBalance = validator.maxEffectiveBalance := by
     intro izar
     obtain ⟨_, written, -⟩ := processEffectiveBalanceUpdates_effectiveBalance updatedEq atKept owned
     rw [← (sameBalancesRegistryScores_tail altair trace).2.1] at written
     have same := stored_epoch epochOk found written izar
     exact same
-  have enteredMaximum : .izar ≤ fork →
+  have enteredMaximum : .pq ≤ fork →
       entered.maxEffectiveBalance = validator.maxEffectiveBalance := fun izar =>
     (congrArg Validator.maxEffectiveBalance sameKept :).symm.trans (keptMaximum izar)
   have capSame := maxEffectiveBalanceAtFork_of_credentials (preset := preset) (fork := fork)
@@ -855,7 +855,7 @@ theorem voterEpoch_advanceSlot
       now.pubkey = validator.pubkey ∧
       -- The withdrawal credentials stay.
       now.withdrawalCredentials = validator.withdrawalCredentials ∧
-      (.izar ≤ fork → now.maxEffectiveBalance = validator.maxEffectiveBalance) := by
+      (.pq ≤ fork → now.maxEffectiveBalance = validator.maxEffectiveBalance) := by
   obtain ⟨run, rfl⟩ := advanceSlot_steps computed
   have same : run.next = state.slot + 1 := by
     apply UInt64.toNat_inj.mp

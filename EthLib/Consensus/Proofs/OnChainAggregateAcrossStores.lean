@@ -224,7 +224,7 @@ Otherwise a gossip store and the proposer's store hold different blocks at one r
 Each signed aggregate names the store at which gossip accepted it. -/
 theorem Store.ForwardReachableWith.processAttestation_onChainAggregate_of_gossip
     -- The fork is Electra or later, and before Izar, which has no aggregators.
-    (electra : .pectra ≤ fork ∧ fork < .izar)
+    (electra : .pectra ≤ fork ∧ fork < .pq)
     {signedAggregates : List (SignedAggregateAndProof preset fork)}
     {gossipStore : SignedAggregateAndProof preset fork → Store preset fork}
     {data : AttestationData} {attestation : Attestation preset fork}
@@ -469,9 +469,9 @@ theorem Store.ForwardReachableWith.processAttestation_onChainAggregate_of_gossip
       (Nat.not_le_of_lt dencun)
   subst aggregateData
   exact processAttestation_exists_ok_of_lt (Nat.le_trans (by decide) electra.1)
-    (Nat.lt_trans electra.2 (by decide)) parentSlot roots window slotRoom increment scaled holds
+    electra.2 parentSlot roots window slotRoom increment scaled holds
     (fun late => absurd late (Nat.not_le_of_lt electra.2)) participation room
-    (fun late => absurd late (Nat.not_le_of_lt (Nat.lt_trans electra.2 (by decide)))) recent
+    (fun late => absurd late (Nat.not_le_of_lt electra.2)) recent
     slotEpoch past early deadline committees source payloadIndex paid valid proposer
 
 end EthLib.Consensus

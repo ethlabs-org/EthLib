@@ -50,7 +50,7 @@ def honestAttestation (config : Config) (state : BeaconState preset fork)
     (data : AttestationData) (committeeIndex : CommitteeIndex) :
     Except ValidatorDutyError (Attestation preset fork) :=
   -- From Izar no message is aggregated.
-  if pq : .izar ≤ fork then throw (.noMessages data.slot data.beaconBlockRoot)
+  if pq : .pq ≤ fork then throw (.noMessages data.slot data.beaconBlockRoot)
   else if electra : .pectra ≤ fork then do
     -- From Electra the committee is the given one.
     let committee ← (getBeaconCommittee state data.slot committeeIndex).mapError .accessor
@@ -86,7 +86,7 @@ private theorem exists_ok_of_not_error {ε α : Type} {result : Except ε α}
 
 It is the signing root of the data under the attester domain at its target epoch. -/
 private theorem getAttestationSignature_eq (config : Config) (state : BeaconState preset fork)
-    (data : AttestationData) (before : fork < .izar) : ∃ domain root,
+    (data : AttestationData) (before : fork < .pq) : ∃ domain root,
       getDomain config state DOMAIN_BEACON_ATTESTER (some data.target.epoch) = .ok domain ∧
       computeSigningRoot data domain = .ok root ∧
       ∀ key, getAttestationSignature config state data key =
@@ -99,7 +99,7 @@ private theorem getAttestationSignature_eq (config : Config) (state : BeaconStat
   -- The domain and the root have values, so the signature is that of their message.
   --
   -- Each costly step is replaced by its value before any step is unfolded.
-  simp only [getAttestationSignature, show ¬Fork.izar ≤ fork from Nat.not_le_of_lt before,
+  simp only [getAttestationSignature, show ¬Fork.pq ≤ fork from Nat.not_le_of_lt before,
     ↓reduceIte]
   rw [signAtEpoch, domained, mapError_ok_bind, rooted, mapError_ok_bind]
 
@@ -175,9 +175,9 @@ theorem lt_pq_of_honestAttestation {honest : Finset ValidatorIndex}
     {key : ValidatorIndex → Signatures.SecretKey} {data : AttestationData}
     {committeeIndex : CommitteeIndex} {attestation : Attestation preset fork}
     (built : honestAttestation config state honest key data committeeIndex = .ok attestation) :
-    fork < .izar := by
+    fork < .pq := by
   unfold honestAttestation at built
-  by_cases pq : .izar ≤ fork
+  by_cases pq : .pq ≤ fork
   · simp [pq, throw, throwThe, MonadExceptOf.throw] at built
   · exact Nat.lt_of_not_le pq
 
@@ -188,7 +188,7 @@ theorem honestAttestation_exists_ok {honest : Finset ValidatorIndex}
     -- The committee index `committeeIndex` and committee `committee`.
     {committeeIndex : CommitteeIndex} {committee : Array ValidatorIndex}
     -- The fork is before Izar, where the signatures are BLS.
-    (beforePq : fork < .izar)
+    (beforePq : fork < .pq)
     -- Before Electra the data names the committee.
     (indexed : ¬.pectra ≤ fork → data.index = committeeIndex)
     -- The committee of the index at the slot of the data has a value.
@@ -220,7 +220,7 @@ theorem honestAttestation_exists_ok {honest : Finset ValidatorIndex}
     obtain ⟨signature, made⟩ := Signatures.sign_ok (key index) message
     exact ⟨signature, by rw [signs, made]; rfl⟩
   unfold honestAttestation
-  rw [dite_eq_right (show ¬Fork.izar ≤ fork from Nat.not_le_of_lt beforePq)]
+  rw [dite_eq_right (show ¬Fork.pq ≤ fork from Nat.not_le_of_lt beforePq)]
   by_cases electra : .pectra ≤ fork
   · rw [dite_eq_left electra]
     obtain ⟨singles, mapped⟩ := mapM_exists_ok (xs := honestSigners honest committee)
@@ -343,7 +343,7 @@ theorem honestAttestation_spec
           .ok (attestation.signature.bls (lt_pq_of_honestAttestation built)) := by
   have beforePq := lt_pq_of_honestAttestation built
   unfold honestAttestation at built
-  rw [dite_eq_right (show ¬Fork.izar ≤ fork from Nat.not_le_of_lt beforePq),
+  rw [dite_eq_right (show ¬Fork.pq ≤ fork from Nat.not_le_of_lt beforePq),
     dite_eq_left electra] at built
   obtain ⟨committee, committeeOk, built⟩ := bind_ok_iff.mp built
   rw [mapError_ok_iff] at committeeOk
@@ -400,7 +400,7 @@ theorem honestAttestation_signers
             index ∈ committee := by
   have beforePq := lt_pq_of_honestAttestation built
   unfold honestAttestation at built
-  rw [dite_eq_right (show ¬Fork.izar ≤ fork from Nat.not_le_of_lt beforePq),
+  rw [dite_eq_right (show ¬Fork.pq ≤ fork from Nat.not_le_of_lt beforePq),
     dite_eq_right before] at built
   obtain ⟨committee, committeeOk, built⟩ := bind_ok_iff.mp built
   rw [mapError_ok_iff] at committeeOk
@@ -482,7 +482,7 @@ theorem processAttestation_honestAttestation {budget scoreBound : Nat}
       -- The registry holds a validator `validator` at that index.
       getValidator state index = .ok validator ∧
         -- Before Izar, the public key of `validator` is that of the secret key of that index.
-        (fork < .izar → validator.pubkey = Signatures.skToPk (key index)))
+        (fork < .pq → validator.pubkey = Signatures.skToPk (key index)))
     -- The secret keys of the honest members do not sum to zero.
     (sum : (((honestSigners honest committee).map key).map (·.val)).sum ≠ 0)
     -- The state has a proposer, inside the registry.
@@ -506,7 +506,7 @@ theorem processAttestation_honestAttestation {budget scoreBound : Nat}
   have described := fun electra => honestAttestation_spec (config := config) electra built
   have beforePq := lt_pq_of_honestAttestation built
   unfold honestAttestation at built
-  rw [dite_eq_right (show ¬Fork.izar ≤ fork from Nat.not_le_of_lt beforePq)] at built
+  rw [dite_eq_right (show ¬Fork.pq ≤ fork from Nat.not_le_of_lt beforePq)] at built
   by_cases electra : .pectra ≤ fork
   · -- The bits of the committee are set exactly at its honest members.
     obtain ⟨other, otherOk, -, -, bits, -⟩ := described electra
@@ -549,9 +549,9 @@ theorem processAttestation_honestAttestation {budget scoreBound : Nat}
       -- The count and the committee are replaced by their values before any step is unfolded.
       rw [getCommitteeCountPerSlotChecked_of_within holds.within
         (fun pq => absurd pq
-          (Nat.not_le_of_lt (Nat.lt_trans beforePq (by decide : Fork.izar < .pq))))
-        (AttestingSetsInRange.of_lt (Nat.lt_trans beforePq (by decide : Fork.izar < .pq)) state)
-        (AttestingSetHeld.of_lt (Nat.lt_trans beforePq (by decide : Fork.izar < .pq)) state _),
+          (Nat.not_le_of_lt beforePq))
+        (AttestingSetsInRange.of_lt beforePq state)
+        (AttestingSetHeld.of_lt beforePq state _),
         committeeOk]
       by_cases gloas : .glamsterdam ≤ fork
       · -- From Gloas the index is the payload vote, below 2.
@@ -569,11 +569,11 @@ theorem processAttestation_honestAttestation {budget scoreBound : Nat}
           not_false_eq_true, Nat.zero_add]
     subst sameData
     obtain ⟨after, processed, flags⟩ := processAttestation_exists_ok_of_lt altair
-      (Nat.lt_trans beforePq (by decide : Fork.izar < .pq))
+      beforePq
       parentSlot roots gloasRoots slotRoom increment scaled holds
       (fun izar => absurd izar (Nat.not_le_of_lt beforePq)) participation
       (by rw [preset.baseRewardCeilingAt_of_lt_izar beforePq]; exact room)
-      (fun pq => absurd (Nat.lt_trans beforePq (by decide : Fork.izar < .pq)) (Nat.not_lt_of_le pq))
+      (fun pq => absurd beforePq (Nat.not_lt_of_le pq))
       recent slotEpoch past early
       deadline committees source payloadIndex paid valid proposer
     refine ⟨after, processed, fun rooted index member honestMember =>
@@ -613,18 +613,18 @@ theorem processAttestation_honestAttestation {budget scoreBound : Nat}
       -- The count and the committee are replaced by their values before any step is unfolded.
       rw [getCommitteeCountPerSlotChecked_of_within holds.within
         (fun pq => absurd pq
-          (Nat.not_le_of_lt (Nat.lt_trans beforePq (by decide : Fork.izar < .pq))))
-        (AttestingSetsInRange.of_lt (Nat.lt_trans beforePq (by decide : Fork.izar < .pq)) state)
-        (AttestingSetHeld.of_lt (Nat.lt_trans beforePq (by decide : Fork.izar < .pq)) state _),
+          (Nat.not_le_of_lt beforePq))
+        (AttestingSetsInRange.of_lt beforePq state)
+        (AttestingSetHeld.of_lt beforePq state _),
         indexEq, committeeOk]
       simp only [liftAccessor, mapError_ok_bind, ensure, below, ↓reduceIte, ok_bind, sized]
     subst sameData
     obtain ⟨after, processed, flags⟩ := processAttestation_exists_ok_of_lt altair
-      (Nat.lt_trans beforePq (by decide : Fork.izar < .pq))
+      beforePq
       parentSlot roots gloasRoots slotRoom increment scaled holds
       (fun izar => absurd izar (Nat.not_le_of_lt beforePq)) participation
       (by rw [preset.baseRewardCeilingAt_of_lt_izar beforePq]; exact room)
-      (fun pq => absurd (Nat.lt_trans beforePq (by decide : Fork.izar < .pq)) (Nat.not_lt_of_le pq))
+      (fun pq => absurd beforePq (Nat.not_lt_of_le pq))
       recent slotEpoch past early
       deadline committees source payloadIndex paid valid proposer
     refine ⟨after, processed, fun rooted index member honestMember =>

@@ -539,9 +539,9 @@ theorem exists_forkedSets_of_split
     -- The right branch continuing from the fork state.
     (toRight : Run config checks x right)
     -- The left branch ends before Izar.
-    (leftBefore : left.fork < .izar)
+    (leftBefore : left.fork < .pq)
     -- The right branch ends before Izar.
-    (rightBefore : right.fork < .izar)
+    (rightBefore : right.fork < .pq)
     -- The starting state is a genesis state built from deposits.
     (genesis : Genesis config checks g)
     -- The preset seed lookahead is at least one epoch.
@@ -596,7 +596,7 @@ theorem accountable_safety_slack_of_forked_runs_recorded
     (shared : Run config checks g x) (toLeft : Run config checks x left)
     (toRight : Run config checks x right)
     -- Both branches end before Izar.
-    (leftBefore : left.fork < .izar) (rightBefore : right.fork < .izar)
+    (leftBefore : left.fork < .pq) (rightBefore : right.fork < .pq)
     -- The state `g` is a genesis state built from deposits.
     (genesis : Genesis config checks g)
     -- The fork of `x` is Electra or later.

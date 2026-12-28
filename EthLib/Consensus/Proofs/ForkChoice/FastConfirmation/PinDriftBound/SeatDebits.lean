@@ -109,18 +109,18 @@ private theorem NoSync.record {fork : Fork} {source : BalanceSource}
     exact notSync
 
 /-- Before Izar, the top cap of a fork is at most `MAX_EFFECTIVE_BALANCE_ELECTRA`. -/
-theorem capMaxAt_le_electra {fork : Fork} (caps : CapOrder preset) (early : fork < .izar) :
+theorem capMaxAt_le_electra {fork : Fork} (caps : CapOrder preset) (early : fork < .pq) :
     (capMaxAt preset fork).toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
   have activation := UInt64.le_iff_toNat_le.mp caps.activation
   have compounding := UInt64.le_iff_toNat_le.mp caps.compounding
-  have before : ¬ Fork.izar ≤ fork := Nat.not_le_of_lt early
+  have before : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt early
   simp only [capMaxAt, before, ↓reduceIte]
   split <;> omega
 
 /-- Before Izar, a key's effective balance on a run from genesis is at most the cap of Electra. -/
 theorem effectiveAt_le_electra {g m : ForkedBeaconState preset}
     (run : Run config checks g m) (genesis : Genesis (config := config) (checks := checks) g)
-    (caps : CapOrder preset) (early : m.fork < .izar) (v : ℕ) :
+    (caps : CapOrder preset) (early : m.fork < .pq) (v : ℕ) :
     effectiveAt m v ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
   cases found : m.state.validators.data[v]? with
   | none => simp [effectiveAt, found]
@@ -157,7 +157,7 @@ theorem blockReplay_sync_split {fork : Fork} {a t : BeaconState preset fork}
       -- The sync aggregate pass with that aggregate takes `c` to `t`.
       processSyncAggregate config checks c ⟨altair, Nat.lt_trans early (by decide)⟩ aggregate =
         .ok t := by
-  have beforePq : fork < .izar := Nat.lt_trans early (by decide)
+  have beforePq : fork < .pq := Nat.lt_trans early (by decide)
   have normalized := replay
   unfold blockBalanceReplay at normalized
   simp only [altair, beforePq, and_self, ↓reduceDIte] at normalized
@@ -223,9 +223,9 @@ private theorem gloasBlockReplay_operations {fork : Fork} {a t : BeaconState pre
     -- Some replay `attested` holds no sync event.
     ∃ attested : BalanceReplay preset fork, NoSync attested ∧
       -- From Izar it is the whole replay.
-      (¬ fork < .izar → attested = (t, events)) ∧
+      (¬ fork < .pq → attested = (t, events)) ∧
       -- Before Izar, a replay `present` without sync events follows it.
-      (∀ before : fork < .izar, ∃ present : BalanceReplay preset fork, NoSync present ∧
+      (∀ before : fork < .pq, ∃ present : BalanceReplay preset fork, NoSync present ∧
         -- The sync aggregate pass ends the replay.
         recordBalance .sync syncAggregateLimits
           (processSyncAggregate config checks · ⟨Nat.le_trans (by decide) gloas, before⟩
@@ -274,7 +274,7 @@ private theorem gloasBlockReplay_operations {fork : Fork} {a t : BeaconState pre
 
 /-- From Izar, the replay of a block records no sync event. -/
 private theorem gloasBlockReplay_noSync {fork : Fork} {a t : BeaconState preset fork}
-    (gloas : .glamsterdam ≤ fork) (izar : .izar ≤ fork)
+    (gloas : .glamsterdam ≤ fork) (izar : .pq ≤ fork)
     {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
     {events : List (BalanceEvent preset)}
     (replay : gloasBlockBalanceReplay (config := config) (checks := checks) gloas engine a block =
@@ -291,7 +291,7 @@ theorem gloasBlockReplay_sync_split {fork : Fork} {a t : BeaconState preset fork
     -- The fork is Altair or later.
     (altair : .altair ≤ fork)
     -- The fork is before Izar, which drops the sync aggregate.
-    (before : fork < .izar)
+    (before : fork < .pq)
     -- An execution engine, a block and a list of events.
     {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
     {events : List (BalanceEvent preset)}
@@ -336,7 +336,7 @@ theorem blockStep_sync_split {fork : Fork} {a t : BeaconState preset fork}
     -- The fork is Altair or later.
     (altair : .altair ≤ fork)
     -- The fork is before Izar, which drops the sync aggregate.
-    (before : fork < .izar)
+    (before : fork < .pq)
     -- A list of events.
     {events : List (BalanceEvent preset)}
     -- The events of the block step are `events`.
@@ -415,7 +415,7 @@ private theorem applySyncReward_moved_le {fork : Fork} {s t : BeaconState preset
 
 The proposer must not be in the second set. -/
 private theorem processSyncAggregate_moved_le {fork : Fork} {s t : BeaconState preset fork}
-    (during : .altair ≤ fork ∧ fork < .izar) (aggregate : SyncAggregate preset)
+    (during : .altair ≤ fork ∧ fork < .pq) (aggregate : SyncAggregate preset)
     (ok : processSyncAggregate config checks s during aggregate = .ok t)
     {debited moving : Finset ℕ} (apartSets : Disjoint debited moving)
     (apart : ∀ p, getBeaconProposerIndex s = .ok p → p.toNat ∉ moving) :
@@ -500,9 +500,9 @@ private theorem block_syncDebits_le {fork : Fork} {a t : BeaconState preset fork
       PinDrift.Internal.syncSeatMoves debited moving events ≤
         preset.SYNC_COMMITTEE_SIZE.toNat * PinTerms.syncEnvelope preset total) := by
   -- From Izar a block holds no sync aggregate, so no pass records a sync event.
-  by_cases before : fork < .izar
+  by_cases before : fork < .pq
   swap
-  · have izar : .izar ≤ fork := Nat.le_of_not_lt before
+  · have izar : .pq ≤ fork := Nat.le_of_not_lt before
     have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) izar
     have quiet : ∀ e ∈ events, e.source ≠ .sync :=
       gloasBlockReplay_noSync gloas izar (Step.balanceEvents_block_gloas gloas replayed)

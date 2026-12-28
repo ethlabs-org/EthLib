@@ -29,10 +29,10 @@ def pointAt (s : ForkedBeaconState preset) (i : Nat) : BalancePoint :=
 With `CapOrder` it is zero on a run from genesis (`Run.effectiveBalance_le_maxEffectiveBalance`).
 -/
 def openingSweepExcessAt (s : ForkedBeaconState preset) (i : Nat) : Nat :=
-  if .izar ≤ s.fork ∧ capAt s i < effectiveAt s i then actualBalanceAt s i - capAt s i else 0
+  if .pq ≤ s.fork ∧ capAt s i < effectiveAt s i then actualBalanceAt s i - capAt s i else 0
 
 /-- A deficit against the balance and the sweep excess cover the deficit against the floor. -/
-theorem opening_floor {s : ForkedBeaconState preset} (izar : .izar ≤ s.fork) {i d : Nat}
+theorem opening_floor {s : ForkedBeaconState preset} (izar : .pq ≤ s.fork) {i d : Nat}
     (down : effectiveAt s i ≤ actualBalanceAt s i + d) :
     effectiveAt s i ≤ min (actualBalanceAt s i) (capAt s i) + d + openingSweepExcessAt s i := by
   simp only [openingSweepExcessAt, izar, true_and]
@@ -43,7 +43,7 @@ theorem opening_floor {s : ForkedBeaconState preset} (izar : .izar ≤ s.fork) {
 From Izar a later rise can recover an intervening fall even at such a position. -/
 def _root_.EthLib.Consensus.DirectSafety.openingSurplusAt
     (s : ForkedBeaconState preset) (i : Nat) : Nat :=
-  if .izar ≤ s.fork then surplus preset (pointAt s i)
+  if .pq ≤ s.fork then surplus preset (pointAt s i)
   else if effectiveAt s i < capAt s i then
     actualBalanceAt s i - (effectiveAt s i + preset.upwardBand)
   else 0

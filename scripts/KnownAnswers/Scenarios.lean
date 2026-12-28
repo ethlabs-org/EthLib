@@ -185,7 +185,7 @@ def Suite.deadlines (s : Suite) (case : System.FilePath) : IO Unit := do
     | throw (IO.userError "deadlines.yaml is not a mapping")
   -- Izar has no aggregates and no sync committee, and the payload has deadlines from Gloas.
   let expected := ["get_proposer_reorg_cutoff_ms", "get_attestation_due_ms"] ++
-    (if .izar ≤ s.fork then [] else
+    (if .pq ≤ s.fork then [] else
       ["get_aggregate_due_ms", "get_sync_message_due_ms", "get_contribution_due_ms"]) ++
     (if .glamsterdam ≤ s.fork then ["get_payload_due_ms", "get_payload_attestation_due_ms"] else [])
   claim (deadlines.toArray.toList.map (·.1) |>.isPerm expected) "each deadline of the fork is there"
@@ -213,14 +213,14 @@ def Suite.signedProposerPreferences (s : Suite) (case : System.FilePath) : IO Un
   calls case fun call => do
     keysAre call (["name", "head_root", "proposal_slot", "validator_index", "fee_recipient",
       "target_gas_limit", "privkey", "signed"] ++
-      if .izar ≤ s.fork then ["leaf_index", "last_leaf"] else [])
+      if .pq ≤ s.fork then ["leaf_index", "last_leaf"] else [])
     let head ← value call "head_root" (fixedHex 32)
     let slot ← uint64 call "proposal_slot"
     let validator ← uint64 call "validator_index"
     let recipient ← value call "fee_recipient" (fixedHex 20)
     let gasLimit ← uint64 call "target_gas_limit"
     let privkey ← value call "privkey" (fixedHex 32)
-    let result ← if izar : .izar ≤ s.fork then do
+    let result ← if izar : .pq ≤ s.fork then do
         let leaf ← uint64 call "leaf_index"
         let last := (← uint64 call "last_leaf").toUInt32
         let leaves := { first := 0, last, ordered := UInt32.zero_le }

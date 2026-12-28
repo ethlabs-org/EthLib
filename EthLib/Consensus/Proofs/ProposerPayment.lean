@@ -511,7 +511,7 @@ private theorem PaymentOwed.processBlock {engine : ExecutionEngine preset fork}
   have last : KeepsOwed gloas slot withdrawal proposer run.input.voted run.result :=
     (KeepsOwed.of_operations run.operatedOk).trans <| by
       -- From Izar no sync aggregate runs, so the operations give the result.
-      by_cases during : .altair ≤ fork ∧ fork < .izar
+      by_cases during : .altair ≤ fork ∧ fork < .pq
       · exact .of_frame (.of_frame (frame_processSyncAggregate (run.syncedOk during)).toFrame)
           (builderFrame_processSyncAggregate (run.syncedOk during))
       · rw [run.result_of_no_syncAggregate during]

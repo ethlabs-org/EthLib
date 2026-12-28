@@ -169,9 +169,9 @@ theorem AccountableOrHashEvidence.aprioriWith_of_any {g x a b : ForkedBeaconStat
     -- With the Gloas flag off, the right run ends before Gloas.
     (flagB : gloas = false → b.fork < .glamsterdam)
     -- The left run ends before Izar.
-    (earlyA : a.fork < .izar)
+    (earlyA : a.fork < .pq)
     -- The right run ends before Izar.
-    (earlyB : b.fork < .izar)
+    (earlyB : b.fork < .pq)
     -- Assume that from Gloas the registry at the end of the left run has at most `2^40` keys.
     (roomA : .glamsterdam ≤ a.fork → a.state.validators.data.size ≤ 2 ^ 40)
     -- Assume that from Gloas the registry at the end of the right run has at most `2^40` keys.

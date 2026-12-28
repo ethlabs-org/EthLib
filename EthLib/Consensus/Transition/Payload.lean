@@ -58,7 +58,7 @@ def verifyExecutionPayloadBidSignature (config : Config) (checks : SignatureChec
     (signed : SignedExecutionPayloadBid preset fork) : Except TransitionError Bool := do
   -- The signature verifies under the key of the builder of the bid.
   let signingRoot ← builderSigningRoot config state signed.message
-  if izar : .izar ≤ fork then
+  if izar : .pq ≤ fork then
     let key ← liftAccessor (getBuilderXmssPubkey state (Nat.le_trans (by decide) izar)
       signed.message.builderIndex)
     return checks.xmssVerify key (pqSigningMessage signingRoot) (signed.xmssSignature izar)
@@ -85,7 +85,7 @@ Its leanXMSS signature verifies under the proposer's XMSS key for a self-build, 
 def verifyExecutionPayloadEnvelopeSignature (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)
     (signed : SignedExecutionPayloadEnvelope preset fork) : Except TransitionError Bool := do
-  if izar : .izar ≤ fork then
+  if izar : .pq ≤ fork then
     -- The XMSS key of the proposer of the latest block for a self-build, else of the builder.
     let heze : .hegota ≤ fork := Nat.le_trans (by decide) izar
     let builderIndex := signed.message.builderIndex
@@ -208,7 +208,7 @@ Before Izar it is the point at infinity, from Izar the leanXMSS signature of zer
 def SignedExecutionPayloadBid.signatureEmpty (signed : SignedExecutionPayloadBid preset fork) :
     Bool :=
   -- Before Izar: the BLS point at infinity, as EIP-7732 specifies.
-  if before : fork < .izar then signed.signature before == Signatures.G2_POINT_AT_INFINITY
+  if before : fork < .pq then signed.signature before == Signatures.G2_POINT_AT_INFINITY
   -- From Izar: the leanXMSS signature of zero bytes only.
   --
   -- The 2,264 bytes are compared through their lists, which the kernel reduces cheaply.

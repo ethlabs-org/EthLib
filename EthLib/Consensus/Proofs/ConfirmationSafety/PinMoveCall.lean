@@ -122,7 +122,7 @@ theorem inside_of_core (setup : Setup history state) {y : BeaconState preset .pq
   have seed := setup.seed
   have small := UInt64.toNat_lt t
   have active := PinBranchDrift.active_of_coreSetAt (Nat.le_refl _) (setup.wellFormed run) member
-  have kept := activeKept_of_chainSteps_of_pq run.chainSteps (show Fork.izar ≤ Fork.pq by decide)
+  have kept := activeKept_of_chainSteps_of_pq run.chainSteps (show Fork.pq ≤ Fork.pq by decide)
     t (by rw [UInt64.le_iff_toNat_le, activityFixedEpoch_toNat]; dsimp only; omega) v.toNat
   dsimp only at kept
   rw [kept] at active

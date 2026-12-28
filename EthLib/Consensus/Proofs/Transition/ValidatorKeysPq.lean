@@ -145,93 +145,6 @@ theorem upgradePqData_eq_some {pre : BeaconState preset .hegota} {index : Nat}
   simp at avoid
   exact avoid v inside same
 
-/-- After the upgrade of a filtered Heze state to PQ, no two validators share a key.
-
-Otherwise two BLS keys of the registry derive one XMSS key.
-
-The self-registrations of the filtered state hold distinct keys.
-
-A registered key is the derived key of no validator, so a registered and a derived key differ. -/
-theorem upgradeToIzarMerged_pubkeysDistinct {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .izar} (ok : upgradeToIzarMerged config pre = .ok post)
-    (distinct : PubkeysDistinct pre)
-    (keys : (validatorPqKeys pre (by decide)).Nodup) :
-    PubkeysDistinct post ∨ LegacyKeyCollision (validatorKeys pre) := by
-  by_cases collision : LegacyKeyCollision (validatorKeys pre)
-  · exact .inr collision
-  refine .inl ?_
-  obtain ⟨size, each⟩ := computeValidators_spec (upgradeToIzarMerged_validators ok)
-  -- The key field after the upgrade is the request form of the registered or derived key.
-  have keyAt : ∀ i (hi : i < pre.validators.data.size) (ho : i < post.validators.data.size),
-      post.validators.data[i].pubkey = requestPubkey (match upgradePqData pre i with
-        | some data => pqKey data
-        | none => computeLegacyXmssPubkey pre.validators.data[i].pubkey.bytes) := by
-    intro i hi ho
-    obtain ⟨w, role, eq⟩ := each i hi ho
-    rw [eq, upgradePqKeys_pubkey, upgradePqKeys_xmssPubkey, upgradePqValidator_pubkey role]
-  unfold PubkeysDistinct validatorKeys
-  rw [List.Nodup, List.pairwise_iff_getElem]
-  intro p q hp hq lt equal
-  simp only [List.length_map, Array.length_toList] at hp hq
-  simp only [List.getElem_map, Array.getElem_toList] at equal
-  have hp' : p < pre.validators.data.size := size ▸ hp
-  have hq' : q < pre.validators.data.size := size ▸ hq
-  rw [keyAt p hp' hp, keyAt q hq' hq] at equal
-  have inner := requestPubkey_injective equal
-  -- Two positions before the upgrade hold different BLS keys.
-  have before : pre.validators.data[p].pubkey ≠ pre.validators.data[q].pubkey := by
-    have := List.pairwise_iff_getElem.mp distinct p q (by simpa [validatorKeys] using hp')
-      (by simpa [validatorKeys] using hq') lt
-    simpa [validatorKeys] using this
-  cases dp : upgradePqData pre p <;> cases dq : upgradePqData pre q <;>
-    simp only [dp, dq] at inner
-  · -- Two derived keys meet only on a collision.
-    exact collision ⟨_, List.mem_map.mpr ⟨_, Array.getElem_mem_toList hp', rfl⟩, _,
-      List.mem_map.mpr ⟨_, Array.getElem_mem_toList hq', rfl⟩, before, inner⟩
-  · obtain ⟨-, -, -, -, -, notLegacy⟩ := upgradePqData_eq_some dq
-    exact notLegacy _ (Array.getElem_mem hp') inner
-  · obtain ⟨-, -, -, -, -, notLegacy⟩ := upgradePqData_eq_some dp
-    exact notLegacy _ (Array.getElem_mem hq') inner.symm
-  · -- Two registered keys are the keys of two registrations with different owners.
-    obtain ⟨rp, memberP, indexP, rfl, selfP, -⟩ := upgradePqData_eq_some dp
-    obtain ⟨rq, memberQ, indexQ, rfl, selfQ, -⟩ := upgradePqData_eq_some dq
-    have sameR := eq_of_nodup_map keys (List.mem_filter.mpr ⟨memberP, by simp [selfP]⟩)
-      (List.mem_filter.mpr ⟨memberQ, by simp [selfQ]⟩) inner
-    subst sameR
-    omega
-
-/-- After the upgrade to Izar, no two validators share a key.
-
-Otherwise two BLS keys of the registry before it derive one XMSS key.
-
-The Heze state must hold distinct keys, and registrations with distinct keys and owners. -/
-theorem upgradeToIzar_pubkeysDistinct {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post)
-    (distinct : PubkeysDistinct pre) (keys : PqKeysDistinct pre (by decide)) :
-    PubkeysDistinct post ∨ LegacyKeyCollision (validatorKeys pre) := by
-  obtain ⟨merged, mid, merge, upgraded, midPost⟩ := upgradeToIzar_merged ok
-  -- The filter keeps the key at every position.
-  have positions := removeUnfinalizedPqRegistrations_positions merge
-  have sameKeys : validatorKeys merged = validatorKeys pre := by
-    refine List.ext_getElem (by simp [validatorKeys, positions.1]) fun i inMerged inPre => ?_
-    simp only [validatorKeys, List.length_map, Array.length_toList] at inMerged inPre
-    obtain ⟨w, found, keep⟩ := positions.2.2 i _ (Array.getElem?_eq_getElem inPre)
-    simp only [validatorKeys, List.getElem_map, Array.getElem_toList,
-      Option.some.inj ((Array.getElem?_eq_getElem inMerged).symm.trans found)]
-    exact keep.1
-  -- The filter keeps a sublist of the registrations.
-  have regs : (validatorPqKeys merged (by decide)).Nodup := by
-    rw [← merge]
-    exact keys.removeUnfinalizedPqRegistrations.1
-  have mergedDistinct : PubkeysDistinct merged := by
-    unfold PubkeysDistinct
-    rw [sameKeys]
-    exact distinct
-  subst midPost
-  rcases upgradeToIzarMerged_pubkeysDistinct upgraded mergedDistinct regs with done | collision
-  · exact .inl done
-  · exact .inr (sameKeys ▸ collision)
-
 /-! ## The direct upgrade -/
 
 /-- No applied self-registration names another validator's derived key.
@@ -248,7 +161,7 @@ Otherwise A could register unregistered B's derived key and both would hold it a
 
 The premise excludes later registrations because the upgrade ignores them. -/
 def RegistrationsPossessed (state : BeaconState preset fork)
-    (heze : .hegota ≤ fork ∧ fork < .izar) : Prop :=
+    (heze : .hegota ≤ fork ∧ fork < .pq) : Prop :=
   ∀ finalizedSlot, computeStartSlotAtEpoch preset state.finalizedCheckpoint.epoch =
       .ok finalizedSlot →
     ∀ r ∈ (state.validatorPqRegistrations heze).data.toList,
@@ -466,11 +379,14 @@ theorem upgradeToIzar1880_pubkeysDistinct {pre : BeaconState preset .hegota}
 The registrations before it must hold distinct keys and owners, and be held by their owners. -/
 theorem upgradeNext_pubkeysDistinct_of_pq {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
-    (ok : upgradeNext config checks pre = .ok post) (late : .izar ≤ post.val.fork)
+    -- The Izar rules apply at this fork.
+    (ok : upgradeNext config checks pre = .ok post) (late : .pq ≤ post.val.fork)
     (distinct : PubkeysDistinct pre.state)
-    (registrations : ∀ heze : .hegota ≤ pre.fork ∧ pre.fork < .izar,
+    -- Registrations are available at Heze, before the Izar upgrade.
+    (registrations : ∀ heze : .hegota ≤ pre.fork ∧ pre.fork < .pq,
       PqKeysDistinct pre.state heze)
-    (possessed : ∀ heze : .hegota ≤ pre.fork ∧ pre.fork < .izar,
+    -- Registrations are available at Heze, before the Izar upgrade.
+    (possessed : ∀ heze : .hegota ≤ pre.fork ∧ pre.fork < .pq,
       RegistrationsPossessed pre.state heze) :
     PubkeysDistinct post.val.state ∨ LegacyKeyCollision (validatorKeys pre.state) := by
   obtain ⟨fork, state⟩ := pre
@@ -480,7 +396,7 @@ theorem upgradeNext_pubkeysDistinct_of_pq {pre : ForkedBeaconState preset}
     obtain ⟨_, upgraded, rfl⟩ := ok
   case hegota =>
     -- The direct upgrade goes from Heze to the complete Izar state, tagged PQ.
-    have heze : Fork.hegota ≤ Fork.hegota ∧ Fork.hegota < Fork.izar := ⟨by decide, by decide⟩
+    have heze : Fork.hegota ≤ Fork.hegota ∧ Fork.hegota < Fork.pq := ⟨by decide, by decide⟩
     exact upgradeToIzar1880_pubkeysDistinct upgraded distinct (registrations heze)
       (possessed heze)
   all_goals exact absurd late (by dsimp; decide)
@@ -493,7 +409,7 @@ No other step derives a key. -/
 def Step.legacyKeys {before after : ForkedBeaconState preset} :
     Step config checks before after → List BLSPubkey
   | .slot _ =>
-    if before.fork < .izar ∧ .izar ≤ after.fork then
+    if before.fork < .pq ∧ .pq ≤ after.fork then
       match advanceSlot config checks before.state with
       | .ok advanced => validatorKeys advanced ++
           (if gloas : .glamsterdam ≤ before.fork then builderKeys advanced gloas else [])
@@ -509,20 +425,20 @@ def Run.legacyKeys {first last : ForkedBeaconState preset} :
 
 /-- A run that ends before Izar derives no key. -/
 theorem Run.legacyKeys_eq_nil {first last : ForkedBeaconState preset}
-    (run : Run config checks first last) (early : last.fork < .izar) : run.legacyKeys = [] := by
+    (run : Run config checks first last) (early : last.fork < .pq) : run.legacyKeys = [] := by
   induction run with
   | nil => rfl
   | snoc pre step ih =>
     have middle := Nat.lt_of_le_of_lt step.chainStep.fork_le early
-    have late : ¬ (Fork.izar ≤ _) := Nat.not_le_of_lt early
+    have late : ¬ (Fork.pq ≤ _) := Nat.not_le_of_lt early
     cases step <;> simp [Run.legacyKeys, Step.legacyKeys, ih middle, late]
 
 /-- Only the Izar crossing requires `RegistrationsPossessed` on the advanced Heze state. -/
 def Step.RegistrationsPossessed {before after : ForkedBeaconState preset} :
     Step config checks before after → Prop
-  | .slot _ => before.fork < .izar → .izar ≤ after.fork → ∀ advanced,
+  | .slot _ => before.fork < .pq → .pq ≤ after.fork → ∀ advanced,
       advanceSlot config checks before.state = .ok advanced →
-      ∀ heze : .hegota ≤ before.fork ∧ before.fork < .izar,
+      ∀ heze : .hegota ≤ before.fork ∧ before.fork < .pq,
         EthLib.Consensus.RegistrationsPossessed advanced heze
   | .block (fork := _fork) .. => True
 
@@ -565,7 +481,7 @@ private theorem upgradeToHeze_registrationsPossessed {pre : BeaconState preset .
 private theorem upgradeNext_registrationsPossessed {x : ForkedBeaconState preset}
     {y : {post : ForkedBeaconState preset // x.fork < post.fork}}
     (ok : upgradeNext config checks x = .ok y) (late : .hegota ≤ y.val.fork)
-    (before : y.val.fork < .izar) : RegistrationsPossessed y.val.state ⟨late, before⟩ := by
+    (before : y.val.fork < .pq) : RegistrationsPossessed y.val.state ⟨late, before⟩ := by
   obtain ⟨fork, s⟩ := x
   cases fork <;>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
@@ -589,7 +505,7 @@ theorem Run.pubkeysDistinct_or_legacyKeyCollision {g a : ForkedBeaconState prese
   | nil =>
     obtain ⟨fork, state⟩ := g
     obtain ⟨_, _, _, phase0, initialized⟩ := genesis
-    have early : fork < .izar := by
+    have early : fork < .pq := by
       change fork = .phase0 at phase0
       rw [phase0]; decide
     exact .inl (validatorKeys_prefix_and_distinct_of_genesis_chainSteps initialized .refl early).2
@@ -606,23 +522,23 @@ theorem Run.pubkeysDistinct_or_legacyKeyCollision {g a : ForkedBeaconState prese
       obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed
       obtain ⟨-, advancedDistinct⟩ := keys_advanceSlot advancedOk
       -- Whether the Heze state after the slot, if any, has its registrations held.
-      let held : Prop := ∀ heze : .hegota ≤ middle.fork ∧ middle.fork < .izar,
+      let held : Prop := ∀ heze : .hegota ≤ middle.fork ∧ middle.fork < .pq,
         EthLib.Consensus.RegistrationsPossessed advanced heze
       -- Before Izar an upgrade keeps the keys and the registrations.
       --
       -- The upgrade to Izar keeps the keys distinct, or two keys derive one XMSS key.
       obtain ⟨-, -, result⟩ := processUpgrades_induction (forked := ⟨middle.fork, advanced⟩)
         (property := fun s => middle.fork ≤ s.fork ∧
-          (s.fork < .izar → validatorKeys s.state = validatorKeys advanced ∧
-            (∀ heze : .hegota ≤ s.fork ∧ s.fork < .izar, PqKeysDistinct s.state heze) ∧
-            (held → ∀ heze : .hegota ≤ s.fork ∧ s.fork < .izar,
+          (s.fork < .pq → validatorKeys s.state = validatorKeys advanced ∧
+            (∀ heze : .hegota ≤ s.fork ∧ s.fork < .pq, PqKeysDistinct s.state heze) ∧
+            (held → ∀ heze : .hegota ≤ s.fork ∧ s.fork < .pq,
               EthLib.Consensus.RegistrationsPossessed s.state heze)) ∧
           (PubkeysDistinct s.state ∨
-            (LegacyKeyCollision (validatorKeys advanced) ∧ middle.fork < .izar ∧ .izar ≤ s.fork) ∨
-            (¬ held ∧ middle.fork < .izar ∧ .izar ≤ s.fork)))
+            (LegacyKeyCollision (validatorKeys advanced) ∧ middle.fork < .pq ∧ .pq ≤ s.fork) ∨
+            (¬ held ∧ middle.fork < .pq ∧ .pq ≤ s.fork)))
         (fun {s t} ⟨forward, kept, carried⟩ stepOk => by
           refine ⟨Nat.le_trans forward (Nat.le_of_lt t.property), ?_⟩
-          by_cases start : s.fork < .izar
+          by_cases start : s.fork < .pq
           · obtain ⟨keys, regs, owned⟩ := kept start
             have frame := upgradeFrame_upgradeNext stepOk
             refine ⟨fun early => ?_, ?_⟩
@@ -631,7 +547,7 @@ theorem Run.pubkeysDistinct_or_legacyKeyCollision {g a : ForkedBeaconState prese
                 fun _ heze => upgradeNext_registrationsPossessed stepOk heze.1 early⟩
               exact upgradeNext_pqKeysDistinct stepOk (fun l b => regs ⟨l, b⟩) heze.1 early
             · rcases carried with sDistinct | ⟨-, -, sLate⟩ | ⟨-, -, sLate⟩
-              · by_cases early : t.val.fork < .izar
+              · by_cases early : t.val.fork < .pq
                 · exact .inl (frame.pubkeysDistinct early sDistinct)
                 · by_cases ownedHere : held
                   · rcases upgradeNext_pubkeysDistinct_of_pq stepOk (Nat.le_of_not_lt early)
@@ -690,7 +606,7 @@ theorem NoLegacyKeyCollision.of_append {first middle last : ForkedBeaconState pr
 
 /-- A run that ends before Izar has no collision: it derives no key. -/
 theorem NoLegacyKeyCollision.of_lt_pq {first last : ForkedBeaconState preset}
-    (run : Run config checks first last) (early : last.fork < .izar) :
+    (run : Run config checks first last) (early : last.fork < .pq) :
     NoLegacyKeyCollision run := by
   intro collision
   rw [run.legacyKeys_eq_nil early] at collision
@@ -703,101 +619,5 @@ theorem Run.pubkeysDistinct_of_noLegacyKeyCollision {g a : ForkedBeaconState pre
     (possessed : run.RegistrationsPossessed)
     (clear : NoLegacyKeyCollision run) : PubkeysDistinct a.state :=
   (run.pubkeysDistinct_or_legacyKeyCollision genesis possessed).resolve_right clear
-
-/-- **A pending deposit for a validator still tops it up after the upgrade.**
-
-Take a pending deposit of the filtered Heze state whose key is first held by validator `position`.
-
-After the upgrade the queue holds it with only its key changed.
-
-Its key is the request form of that validator's XMSS key.
-
-If the keys after the upgrade are distinct, `position` is the first validator with that key. -/
-theorem upgradeToIzarMerged_pendingDeposit_topUp {config : Config}
-    {pre : BeaconState preset .hegota} {post : BeaconState preset .izar}
-    (ok : upgradeToIzarMerged config pre = .ok post) (distinct : PubkeysDistinct post)
-    {position : Nat} {deposit : PendingDeposit}
-    (queued : deposit ∈ (pre.pendingDeposits (by decide)).data)
-    (first : pre.validators.data.findIdx? (·.pubkey == deposit.pubkey) = some position) :
-    ∃ after ∈ (post.pendingDeposits (by decide)).data,
-      { after with pubkey := deposit.pubkey } = deposit ∧
-      post.validators.data.findIdx? (·.pubkey == after.pubkey) = some position := by
-  have size := (computeValidators_spec (upgradeToIzarMerged_validators ok)).1
-  obtain ⟨inPre, found, before⟩ := Array.findIdx?_eq_some_iff_getElem.mp first
-  have inside : position < post.validators.data.size := size ▸ inPre
-  have firstFin : pre.validators.data.findFinIdx? (·.pubkey == deposit.pubkey) =
-      some ⟨position, inPre⟩ :=
-    Array.findFinIdx?_eq_some_iff.mpr ⟨found, fun j earlier => by simpa using before j earlier⟩
-  refine ⟨{ deposit with pubkey := requestPubkey post.validators.data[position].xmssPubkey },
-    ?_, rfl, ?_⟩
-  · rw [upgradeToIzarMerged_pendingDeposits ok, computePendingDeposits,
-      computePendingDepositsWith_eq_scan, Array.mem_filterMap]
-    refine ⟨deposit, queued, ?_⟩
-    simp only [firstFin, Fin.getElem_fin, upgradePqDataMap_getElem?]
-    rw [upgradeToIzarMerged_pendingKey ok inPre, upgradeToIzarMerged_pubkey ok inside]
-  · rw [← upgradeToIzarMerged_pubkey ok inside]
-    refine Array.findIdx?_eq_some_iff_getElem.mpr ⟨inside, by simp, fun j before same => ?_⟩
-    -- Distinct keys put the key at one position only.
-    have equal := distinct.index_eq (Array.getElem?_eq_getElem (Nat.lt_trans before inside))
-      (Array.getElem?_eq_getElem inside) (by simpa using same)
-    omega
-
-/-- **After the upgrade to Izar a pending top-up still tops up its validator.**
-
-Take a pending deposit of the Heze state whose key is first held by validator `position`.
-
-The filter keeps the pending deposits and the keys of the validators.
-
-The upgrade then keeps the deposit with only its key changed, whatever its credentials.
-
-If the keys after the upgrade are distinct, it reaches `position` with any credentials.
-
-So `applyPendingDeposit` adds its amount to `position`. -/
-theorem upgradeToIzar_pendingDeposit_topUp {config : Config} {checks : SignatureChecks}
-    {pre : BeaconState preset .hegota} {post : BeaconState preset .izar}
-    (ok : upgradeToIzar config pre = .ok post) (distinct : PubkeysDistinct post)
-    {position : Nat} {deposit : PendingDeposit}
-    (queued : deposit ∈ (pre.pendingDeposits (by decide)).data)
-    (first : pre.validators.data.findIdx? (·.pubkey == deposit.pubkey) = some position) :
-    ∃ after ∈ (post.pendingDeposits (by decide)).data,
-      { after with pubkey := deposit.pubkey } = deposit ∧
-      (∀ withdrawalCredentials : Bytes32,
-        depositTargetPosition post after.pubkey withdrawalCredentials = some position) ∧
-      applyPendingDeposit config checks post after = liftAccessor (do
-        increaseBalance post (← liftArith (Uint64.ofNatChecked position)) deposit.amount) := by
-  obtain ⟨merged, mid, merge, upgraded, rfl⟩ := upgradeToIzar_merged ok
-  -- The filter keeps the pending deposits.
-  have pending :
-      (merged.pendingDeposits (by decide)).data = (pre.pendingDeposits (by decide)).data := by
-    obtain ⟨_, _, _, _, _, _, shape⟩ := removeUnfinalizedPqRegistrations_shape merge
-    rw [shape]
-  -- The filter keeps the key of each validator, so the first holder of the key stays.
-  have firstMerged :
-      merged.validators.data.findIdx? (·.pubkey == deposit.pubkey) = some position := by
-    have keys : merged.validators.data.map (·.pubkey) = pre.validators.data.map (·.pubkey) :=
-      Array.toList_inj.mp (by simpa using removeUnfinalizedPqRegistrations_pubkeys merge)
-    have found := congrArg (Array.findIdx? (· == deposit.pubkey)) keys
-    simp only [Array.findIdx?_map, Function.comp_def] at found
-    exact found.trans first
-  obtain ⟨after, found, same, holder⟩ :=
-    upgradeToIzarMerged_pendingDeposit_topUp upgraded distinct (pending ▸ queued) firstMerged
-  have amount : after.amount = deposit.amount := by rw [← same]
-  -- The deposit names its validator by the request form of its XMSS key, whatever its credentials.
-  have target : ∀ withdrawalCredentials : Bytes32,
-      depositTargetPosition mid after.pubkey withdrawalCredentials = some position := by
-    intro withdrawalCredentials
-    obtain ⟨inside, named, -⟩ := Array.findIdx?_eq_some_iff_getElem.mp holder
-    -- Each key after the upgrade is the request form of its XMSS key.
-    have request : after.pubkey = requestPubkey mid.validators.data[position].xmssPubkey := by
-      rw [← upgradeToIzarMerged_pubkey upgraded inside]
-      exact (beq_iff_eq.mp named).symm
-    unfold depositTargetPosition validatorDepositRecordPubkey
-    rw [ite_eq_left (show Fork.izar ≤ Fork.izar from Nat.le_refl _),
-      congrArg (fun key : Cryptography.Bls.BLSPubkey => requestPubkey
-        (computeValidatorDepositPubkey key.bytes withdrawalCredentials)) request,
-      computeValidatorDepositPubkey_requestPubkey, ← request]
-    exact holder
-  refine ⟨after, found, same, target, ?_⟩
-  simp only [applyPendingDeposit, target, amount]
 
 end EthLib.Consensus

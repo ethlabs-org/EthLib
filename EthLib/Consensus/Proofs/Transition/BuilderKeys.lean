@@ -183,7 +183,7 @@ theorem initiateBuilderExit {state after : BeaconState preset fork}
 /-- A builder deposit request keeps a law of new keys. -/
 theorem processBuilderDepositRequest (lawful : BuilderKeyLaw config checks law)
     -- From Izar a new key joins with no signature.
-    (unsigned : .izar ≤ fork → ∀ key, JoinsLaw law key)
+    (unsigned : .pq ≤ fork → ∀ key, JoinsLaw law key)
     {state after : BeaconState preset fork} (held : BuilderKeysHold law state)
     {gloas : .glamsterdam ≤ fork} {request : BuilderDepositRequest}
     (computed : processBuilderDepositRequest config checks state gloas request = .ok after) :
@@ -241,7 +241,7 @@ theorem processBuilderExitRequest {state after : BeaconState preset fork}
 /-- The payload of the parent keeps a law of new keys. -/
 theorem processParentExecutionPayload (lawful : BuilderKeyLaw config checks law)
     -- From Izar a new key joins with no signature.
-    (unsigned : .izar ≤ fork → ∀ key, JoinsLaw law key)
+    (unsigned : .pq ≤ fork → ∀ key, JoinsLaw law key)
     {state after : BeaconState preset fork} (held : BuilderKeysHold law state)
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
@@ -263,7 +263,7 @@ theorem processParentExecutionPayload (lawful : BuilderKeyLaw config checks law)
 /-- A block keeps a law of new keys. -/
 theorem processBlock (lawful : BuilderKeyLaw config checks law)
     -- From Izar a new key joins with no signature.
-    (unsigned : .izar ≤ fork → ∀ key, JoinsLaw law key)
+    (unsigned : .pq ≤ fork → ∀ key, JoinsLaw law key)
     {state after : BeaconState preset fork} (held : BuilderKeysHold law state)
     {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
     (computed : Consensus.processBlock config checks engine state block = .ok after) :
@@ -342,7 +342,7 @@ theorem upgradeToGloas (lawful : BuilderKeyLaw config checks law)
 /-- An upgrade to a fork before Izar keeps a law of new keys. -/
 theorem upgradeNext (lawful : BuilderKeyLaw config checks law) {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
-    (early : post.val.fork < .izar)
+    (early : post.val.fork < .pq)
     (held : BuilderKeysHold law pre.state) (computed : upgradeNext config checks pre = .ok post) :
     BuilderKeysHold law post.val.state := by
   obtain ⟨fork, state⟩ := pre
@@ -369,14 +369,14 @@ theorem upgradeNext (lawful : BuilderKeyLaw config checks law) {pre : ForkedBeac
     exact held (show Fork.glamsterdam ≤ .glamsterdam by decide)
   · -- The upgrade from Heze ends at PQ, which comes after Izar.
     obtain ⟨_, -, rfl⟩ := computed
-    exact absurd early (show ¬ Fork.pq < .izar by decide)
+    exact absurd early (show ¬ Fork.pq < .pq by decide)
 
 /-- A step that does not cross into Izar keeps a law of new keys. -/
 theorem step (lawful : BuilderKeyLaw config checks law) {x y : ForkedBeaconState preset}
     -- The step ends before Izar, or starts from Izar on.
     (uncrossed : IzarUncrossed x.fork y.fork)
     -- From Izar a new key joins with no signature.
-    (unsigned : .izar ≤ x.fork → ∀ key, JoinsLaw law key)
+    (unsigned : .pq ≤ x.fork → ∀ key, JoinsLaw law key)
     (step : Step config checks x y) (held : BuilderKeysHold law x.state) :
     BuilderKeysHold law y.state := by
   cases step with
@@ -387,7 +387,7 @@ theorem step (lawful : BuilderKeyLaw config checks law) {x y : ForkedBeaconState
       held.of_keys fun gloas _ => by rw [advanceSlot_builders gloas advancedOk]
     rcases uncrossed with early | late
     · exact processUpgrades_induction
-        (property := fun u => u.fork < .izar → BuilderKeysHold law u.state)
+        (property := fun u => u.fork < .pq → BuilderKeysHold law u.state)
         (fun {_ post} before stepOk early =>
           (before (Nat.lt_trans post.property early)).upgradeNext lawful early stepOk)
         (fun _ => slot) upgraded early
@@ -414,7 +414,7 @@ theorem Run.builderKeysHold {law : List BLSPubkey → Prop}
     -- The run ends before Izar, or starts from Izar on.
     (uncrossed : IzarUncrossed x.fork y.fork)
     -- From Izar a new key joins with no signature.
-    (unsigned : .izar ≤ x.fork → ∀ key, JoinsLaw law key)
+    (unsigned : .pq ≤ x.fork → ∀ key, JoinsLaw law key)
     (start : BuilderKeysHold law x.state) : BuilderKeysHold law y.state := by
   induction run with
   | nil => exact start
@@ -515,7 +515,7 @@ theorem addBuilderToRegistry {state after : BeaconState preset fork} (held : Bui
     · exact valid
 
 /-- With the BLS checks, before Izar, a builder deposit request keeps the validity. -/
-theorem processBuilderDepositRequest (early : fork < .izar) {state after : BeaconState preset fork}
+theorem processBuilderDepositRequest (early : fork < .pq) {state after : BeaconState preset fork}
     (held : BuilderKeysValid state) {gloas : .glamsterdam ≤ fork} {request : BuilderDepositRequest}
     (computed : processBuilderDepositRequest config .bls state gloas request = .ok after) :
     BuilderKeysValid after :=
@@ -530,7 +530,7 @@ theorem processBuilderExitRequest {state after : BeaconState preset fork}
   BuilderKeysHold.processBuilderExitRequest held computed
 
 /-- With the BLS checks, before Izar, the payload of the parent keeps the validity. -/
-theorem processParentExecutionPayload (early : fork < .izar) {state after : BeaconState preset fork}
+theorem processParentExecutionPayload (early : fork < .pq) {state after : BeaconState preset fork}
     (held : BuilderKeysValid state) {gloas : .glamsterdam ≤ fork}
     {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config .bls state gloas body = .ok after) :
@@ -539,7 +539,7 @@ theorem processParentExecutionPayload (early : fork < .izar) {state after : Beac
     (fun late => absurd late (Nat.not_le_of_lt early)) held computed
 
 /-- With the BLS checks, before Izar, a block keeps the validity. -/
-theorem processBlock (early : fork < .izar) {state after : BeaconState preset fork}
+theorem processBlock (early : fork < .pq) {state after : BeaconState preset fork}
     (held : BuilderKeysValid state)
     {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
     (computed : Consensus.processBlock config .bls engine state block = .ok after) :
@@ -563,13 +563,13 @@ theorem upgradeToGloas {pre : BeaconState preset .fusaka} {after : BeaconState p
 /-- With the BLS checks, an upgrade to a fork before Izar keeps the validity. -/
 theorem upgradeNext {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
-    (early : post.val.fork < .izar) (held : BuilderKeysValid pre.state)
+    (early : post.val.fork < .pq) (held : BuilderKeysValid pre.state)
     (computed : upgradeNext config .bls pre = .ok post) :
     BuilderKeysValid post.val.state :=
   BuilderKeysHold.upgradeNext BuilderKeyLaw.keysPassValidation early held computed
 
 /-- With the BLS checks, a step to a fork before Izar keeps the validity. -/
-theorem step {x y : ForkedBeaconState preset} (early : y.fork < .izar) (step : Step config .bls x y)
+theorem step {x y : ForkedBeaconState preset} (early : y.fork < .pq) (step : Step config .bls x y)
     (held : BuilderKeysValid x.state) : BuilderKeysValid y.state :=
   BuilderKeysHold.step BuilderKeyLaw.keysPassValidation (.inl early)
     (fun late => absurd (Nat.le_trans late step.chainStep.fork_le) (Nat.not_le_of_lt early))
@@ -581,7 +581,7 @@ end BuilderKeysValid
 
 Its start must have valid builder keys, as every state before Gloas has. -/
 theorem Run.builderKeysValid {x y : ForkedBeaconState preset} (run : Run config .bls x y)
-    (early : y.fork < .izar) (start : BuilderKeysValid x.state) : BuilderKeysValid y.state :=
+    (early : y.fork < .pq) (start : BuilderKeysValid x.state) : BuilderKeysValid y.state :=
   run.builderKeysHold BuilderKeyLaw.keysPassValidation (.inl early) (fun late => absurd
     (Nat.le_trans late (fork_le_of_chainSteps run.chainSteps)) (Nat.not_le_of_lt early)) start
 
@@ -623,7 +623,7 @@ There it relies on the proof of possession that the registration contract checks
 
 For builders we rely on the same check, which EIP-8483 asks of their registrations too. -/
 def BuilderRegistrationsPossessed (state : BeaconState preset fork)
-    (heze : .hegota ≤ fork ∧ fork < .izar) : Prop :=
+    (heze : .hegota ≤ fork ∧ fork < .pq) : Prop :=
   ∀ r ∈ (state.builderPqRegistrations heze).data,
     ∀ b ∈ (state.builders (Nat.le_trans (by decide) heze.1)).data,
       b.pubkey ≠ r.builderPubkey → r.pqData ≠ computeLegacyXmssPubkey b.pubkey.bytes
@@ -631,9 +631,9 @@ def BuilderRegistrationsPossessed (state : BeaconState preset fork)
 /-- Only a step that crosses from Heze into Izar asks it, of the state after the slot. -/
 def Step.BuilderRegistrationsPossessed {before after : ForkedBeaconState preset} :
     Step config checks before after → Prop
-  | .slot _ => .izar ≤ after.fork → ∀ advanced,
+  | .slot _ => .pq ≤ after.fork → ∀ advanced,
       advanceSlot config checks before.state = .ok advanced →
-      ∀ heze : .hegota ≤ before.fork ∧ before.fork < .izar,
+      ∀ heze : .hegota ≤ before.fork ∧ before.fork < .pq,
         EthLib.Consensus.BuilderRegistrationsPossessed advanced heze
   | .block (fork := _fork) .. => True
 
@@ -747,19 +747,19 @@ private structure BuildersReach (config : Config) {f : Fork} (advanced : BeaconS
   /-- No two builders share a key. -/
   distinct : BuilderKeysDistinct s.state
   /-- The registrations hold distinct keys. -/
-  registered : ∀ heze : .hegota ≤ s.fork ∧ s.fork < .izar, PqKeysDistinct s.state heze
+  registered : ∀ heze : .hegota ≤ s.fork ∧ s.fork < .pq, PqKeysDistinct s.state heze
   /-- No registration names the key derived for another builder. -/
-  possessed : ∀ heze : .hegota ≤ s.fork ∧ s.fork < .izar,
+  possessed : ∀ heze : .hegota ≤ s.fork ∧ s.fork < .pq,
     EthLib.Consensus.BuilderRegistrationsPossessed s.state heze
   /-- From Gloas the builder keys are those after the slot, or Gloas started at this slot. -/
-  keys : ∀ gloas : .glamsterdam ≤ s.fork, s.fork < .izar →
+  keys : ∀ gloas : .glamsterdam ≤ s.fork, s.fork < .pq →
     (∃ before : .glamsterdam ≤ f, builderKeys s.state gloas = builderKeys advanced before) ∨
       (f < .glamsterdam ∧ computeEpochAtSlot preset advanced.slot = config.GLOAS_FORK_EPOCH)
 
 /-- An upgrade into Heze starts with no registration of a builder. -/
 private theorem upgradeNext_builderRegistrationsPossessed {x : ForkedBeaconState preset}
     {y : {post : ForkedBeaconState preset // x.fork < post.fork}}
-    (ok : upgradeNext config checks x = .ok y) (heze : .hegota ≤ y.val.fork ∧ y.val.fork < .izar) :
+    (ok : upgradeNext config checks x = .ok y) (heze : .hegota ≤ y.val.fork ∧ y.val.fork < .pq) :
     EthLib.Consensus.BuilderRegistrationsPossessed y.val.state heze := by
   obtain ⟨fork, s⟩ := x
   cases fork <;>
@@ -783,7 +783,7 @@ private theorem upgradeNext_builderRegistrationsPossessed {x : ForkedBeaconState
 private theorem BuildersReach.upgradeNext {f : Fork} {advanced : BeaconState preset f}
     {s : ForkedBeaconState preset} {t : {t : ForkedBeaconState preset // s.fork < t.fork}}
     (reach : BuildersReach config advanced s) (due : upgradeDue config s = true)
-    (ok : Consensus.upgradeNext config checks s = .ok t) (early : t.val.fork < .izar) :
+    (ok : Consensus.upgradeNext config checks s = .ok t) (early : t.val.fork < .pq) :
     BuildersReach config advanced t.val where
   forward := Nat.le_trans reach.forward (Nat.le_of_lt t.property)
   slot := (upgradeFrame_upgradeNext ok).slot.trans reach.slot
@@ -830,14 +830,14 @@ theorem Run.builderKeysDistinct {x y : ForkedBeaconState preset} (run : Run conf
     -- No two builders share a key at the start, as at every state before Gloas.
     (start : BuilderKeysDistinct x.state)
     -- A run from Heze into Izar starts with distinct registered keys, as runs from genesis have.
-    (registered : .izar ≤ y.fork →
-      ∀ heze : .hegota ≤ x.fork ∧ x.fork < .izar, PqKeysDistinct x.state heze)
+    (registered : .pq ≤ y.fork →
+      ∀ heze : .hegota ≤ x.fork ∧ x.fork < .pq, PqKeysDistinct x.state heze)
     -- At the upgrade to Izar, no registration names the key derived for another builder.
     (possessed : run.BuilderRegistrationsPossessed)
     -- No two BLS keys that the upgrade reads derive one key.
     (clear : NoLegacyKeyCollision run)
     -- Gloas and Izar do not start at the same slot of a run from before Gloas.
-    (separate : x.fork < .glamsterdam → .izar ≤ y.fork →
+    (separate : x.fork < .glamsterdam → .pq ≤ y.fork →
       config.GLOAS_FORK_EPOCH ≠ config.IZAR_FORK_EPOCH) :
     -- No two builders share a key at the end.
     BuilderKeysDistinct y.state := by
@@ -851,8 +851,8 @@ theorem Run.builderKeysDistinct {x y : ForkedBeaconState preset} (run : Run conf
       fun early late => separate early (Nat.le_trans late back)
     by_cases uncrossed : IzarUncrossed middle.fork last.fork
     · exact BuilderKeysHold.step BuilderKeyLaw.nodup uncrossed (fun _ => JoinsLaw.nodup) step here
-    have early : middle.fork < .izar := Nat.lt_of_not_le fun late => uncrossed (.inr late)
-    have late : .izar ≤ last.fork := Nat.le_of_not_lt fun early => uncrossed (.inl early)
+    have early : middle.fork < .pq := Nat.lt_of_not_le fun late => uncrossed (.inr late)
+    have late : .pq ≤ last.fork := Nat.le_of_not_lt fun early => uncrossed (.inl early)
     cases step with
     | block => exact absurd late (Nat.not_le_of_lt early)
     | slot computed =>
@@ -868,8 +868,8 @@ theorem Run.builderKeysDistinct {x y : ForkedBeaconState preset} (run : Run conf
           possessed := fun heze => possessed.2 late advanced advancedOk heze
           keys := fun gloas _ => .inl ⟨gloas, rfl⟩ }
       refine (processUpgrades_induction_due (forked := ⟨middle.fork, advanced⟩)
-        (property := fun s => (s.fork < .izar → BuildersReach config advanced s) ∧
-          (.izar ≤ s.fork → BuilderKeysDistinct s.state))
+        (property := fun s => (s.fork < .pq → BuildersReach config advanced s) ∧
+          (.pq ≤ s.fork → BuilderKeysDistinct s.state))
         (fun {s t} due held ok => ⟨fun tEarly =>
           (held.1 (Nat.lt_trans t.property tEarly)).upgradeNext due ok tEarly, fun tLate => ?_⟩)
         ⟨fun _ => first, fun late => absurd late (Nat.not_le_of_lt early)⟩ upgraded).2 late
@@ -881,7 +881,7 @@ theorem Run.builderKeysDistinct {x y : ForkedBeaconState preset} (run : Run conf
           throw, throwThe, MonadExceptOf.throw, reduceCtorEq] at ok
       case hegota =>
         obtain ⟨post, izar, rfl⟩ := ok
-        have reach := reached (show Fork.hegota < .izar by decide)
+        have reach := reached (show Fork.hegota < .pq by decide)
         refine (upgradeToIzar1880_builderKeysDistinct izar reach.distinct
           (reach.registered (by dsimp; decide)) (reach.possessed (by dsimp; decide))).resolve_right
             fun collision => ?_

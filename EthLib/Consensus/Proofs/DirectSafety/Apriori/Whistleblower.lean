@@ -68,7 +68,7 @@ private theorem slashing_step_support {config : Config} {checks : SignatureCheck
     -- `MIN_ACTIVATION_BALANCE` is at most `MAX_EFFECTIVE_BALANCE_ELECTRA`.
     (caps : CapOrder preset)
     -- The state `y` is before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- The balance events of the step are `events`.
     {events : List (BalanceEvent preset)} (replayed : step.balanceEvents = .ok events)
     -- The event `e` is one of them.
@@ -290,7 +290,7 @@ private theorem slashing_credits_le_newly_slashed {config : Config} {checks : Si
     -- The effective-balance caps of the preset are in order.
     (caps : CapOrder preset)
     -- The state `y` is before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- The window runs through epoch `high + 1`, and the epoch of `y` is in it.
     (high : Nat) (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
     -- The events of the steps of the branch that start by epoch `high + 1` are `events`.
@@ -326,7 +326,7 @@ private theorem slashing_credits_le_newly_slashed {config : Config} {checks : Si
           (Nat.le_trans step.chainStep.fork_le (fork_le_of_chainSteps post.chainSteps))
             before) atSite).elim
     · exact fun electra => Nat.le_trans electra (fork_le_of_chainSteps pre.chainSteps)
-  have aEarly : a.fork < .izar := Nat.lt_of_le_of_lt
+  have aEarly : a.fork < .pq := Nat.lt_of_le_of_lt
     (Nat.le_trans step.chainStep.fork_le (fork_le_of_chainSteps post.chainSteps)) early
   have flags : (a.state.validators.data[i]?.map (·.slashed)).getD false = false ∧
       (b.state.validators.data[i]?.map (·.slashed)).getD false = true := by
@@ -364,7 +364,7 @@ private theorem slashing_credits_le_newly_slashed {config : Config} {checks : Si
           (if .pectra ≤ x.fork then preset.MAX_EFFECTIVE_BALANCE_ELECTRA
             else preset.MAX_EFFECTIVE_BALANCE) := by
         -- Before Izar the largest cap is that of the regime, which `x` shares.
-        have notIzar : ¬ Fork.izar ≤ a.fork := Nat.not_le_of_lt aEarly
+        have notIzar : ¬ Fork.pq ≤ a.fork := Nat.not_le_of_lt aEarly
         unfold capMaxAt
         by_cases electra : .pectra ≤ x.fork
         · simp only [notIzar, sameRegime.mpr electra, electra, ↓reduceIte]
@@ -391,7 +391,7 @@ private theorem slashing_credits_le_allowance {g x y : ForkedBeaconState preset}
     -- The Gloas flag must be set when `y` is from Gloas.
     (gloas : Bool) (flag : gloas = false → y.fork < .glamsterdam)
     -- The state `y` is before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- The branch keeps one cap regime: `x` is from Electra, or `y` is before Electra.
     (regime : .pectra ≤ x.fork ∨ y.fork < .pectra)
     -- The epoch of `y` is before the far-future epoch.
@@ -475,7 +475,7 @@ private theorem slashing_credits_le_allowance_of_guard {g x y : ForkedBeaconStat
     -- The Gloas flag must be set when `y` is from Gloas.
     (gloas : Bool) (flag : gloas = false → y.fork < .glamsterdam)
     -- The state `y` is before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     -- The window runs through epoch `high + 1`, and the epoch of `y` is in it.
@@ -521,7 +521,7 @@ theorem otherCredit_le_allowanceWith_electra {g x y : ForkedBeaconState preset}
     -- The Gloas flag must be set when `y` is from Gloas.
     (gloas : Bool) (flag : gloas = false → y.fork < .glamsterdam)
     -- The state `y` is before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     -- The window runs through epoch `high + 1`, and the epoch of `y` is in it.
@@ -539,7 +539,7 @@ theorem otherCredit_le_allowanceWith_electra {g x y : ForkedBeaconState preset}
   have allowance := slashing_credits_le_allowance_of_guard shared genesis tail caps aligned
     gloas flag early twoSlots high endEpoch guard replayed
   obtain ⟨-, -, -, -, -, -, -, -, -, delay, -, -, -, -⟩ := guard
-  rw [otherCredit_sum_electra shared tail genesis (Nat.lt_trans early (by decide)) electra
+  rw [otherCredit_sum_electra shared tail genesis early electra
     (by omega) replayed]
   exact allowance
 
@@ -629,7 +629,7 @@ private theorem step_weight {g u v : ForkedBeaconState preset}
     -- A run from the genesis state `g` to `u`.
     (shared : Run config checks g u) (genesis : Genesis (config := config) (checks := checks) g)
     -- A step from `u` to `v`, which ends before Izar.
-    (step : Step config checks u v) (early : v.fork < .izar)
+    (step : Step config checks u v) (early : v.fork < .pq)
     -- The step does not cross the upgrade to Izar.
     (within : IzarUncrossed u.fork v.fork)
     -- The withdrawability delay is positive.
@@ -650,11 +650,11 @@ private theorem step_weight {g u v : ForkedBeaconState preset}
   unfold weight
   split
   · rename_i present
-    have gain := effective_gain_from_balance_of_lt run i present (Nat.lt_trans early (by decide))
+    have gain := effective_gain_from_balance_of_lt run i present early
     omega
   · rename_i absent
     have join := joining_growth_from_admission_of_lt shared run genesis delay i (by omega)
-      (Nat.lt_trans early (by decide))
+      early
     have matched := (run_justified_separated shared genesis).1.balancesMatch
     have none : actualBalanceAt u i = 0 := by
       have outside : u.state.balances.data[i]? = none :=
@@ -670,7 +670,7 @@ private theorem pooled_of_step {u v : ForkedBeaconState preset}
     (holds : Invariant u.state) (i : Nat) (w : Validator)
     (found : u.state.validators.data[i]? = some w) (unslashed : w.slashed = false)
     (later : pooled v i = true ∨ (v.state.validators.data[i]?.map (·.slashed)).getD false = true)
-    (early : v.fork < .izar) :
+    (early : v.fork < .pq) :
     pooled u i = true := by
   simp only [pooled, found, Option.map_some, Option.getD_some, unslashed, Bool.not_false,
     Bool.true_and, decide_eq_true_eq]
@@ -718,7 +718,7 @@ private theorem step_base_split {g u v : ForkedBeaconState preset}
     -- The effective-balance caps of the preset are in order.
     (caps : CapOrder preset)
     -- The state `v` is before Izar.
-    (early : v.fork < .izar)
+    (early : v.fork < .pq)
     -- The withdrawability delay is positive.
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- The balance events of the step are `events`.
@@ -783,7 +783,7 @@ private theorem step_slashing_le {g u v : ForkedBeaconState preset}
     -- A run from the genesis state `g` to `u`.
     (shared : Run config checks g u) (genesis : Genesis (config := config) (checks := checks) g)
     -- A step from `u` to `v` before Izar, with the caps of the preset in order.
-    (step : Step config checks u v) (caps : CapOrder preset) (early : v.fork < .izar)
+    (step : Step config checks u v) (caps : CapOrder preset) (early : v.fork < .pq)
     -- The state `u` is from Electra.
     (electra : .pectra ≤ u.fork)
     -- The balance events of the step are `events`.
@@ -909,7 +909,7 @@ private theorem kept_credits_le_fund (e : BalanceEvent preset) (n : Nat)
 /-- The events of one step are within their limits, and their credits have five sources. -/
 private theorem step_event_limits {g u v : ForkedBeaconState preset}
     (shared : Run config checks g u) (genesis : Genesis (config := config) (checks := checks) g)
-    (step : Step config checks u v) (early : v.fork < .izar)
+    (step : Step config checks u v) (early : v.fork < .pq)
     {events : List (BalanceEvent preset)} (replayed : step.balanceEvents = .ok events) :
     ∀ e ∈ events, e.credits ≤ e.creditLimit ∧ u.fork ≤ e.before.fork ∧
       (0 < e.creditLimit → e.source = .rewards ∨ e.source = .sync ∨
@@ -925,7 +925,7 @@ private theorem step_event_limits {g u v : ForkedBeaconState preset}
   -- Only the crossing into PQ is another source with a credit.
   rcases sources.2 positive with kind | kind | kind | kind | kind | ⟨pq, -⟩
   iterate 5 simp [kind]
-  exact absurd pq (Nat.not_le_of_lt (Nat.lt_trans early (by decide)))
+  exact absurd pq (Nat.not_le_of_lt early)
 
 /-- From Electra, a block credits the slashable base at most its fund credits. -/
 private theorem block_credits_le {g : ForkedBeaconState preset} {fork : Fork}
@@ -942,7 +942,7 @@ private theorem block_credits_le {g : ForkedBeaconState preset} {fork : Fork}
     -- `MIN_ACTIVATION_BALANCE` is at most `MAX_EFFECTIVE_BALANCE_ELECTRA`.
     (caps : CapOrder preset)
     -- The fork is before Izar.
-    (beforeIzar : fork < .izar)
+    (beforeIzar : fork < .pq)
     -- The fork is Electra or later.
     (electra : .pectra ≤ fork)
     {events : List (BalanceEvent preset)}
@@ -1049,7 +1049,7 @@ private theorem pooled_before {g u v : ForkedBeaconState preset}
     (shared : Run config checks g u) (genesis : Genesis (config := config) (checks := checks) g)
     (step : Step config checks u v) (caps : CapOrder preset)
     (i : Nat) (present : i < u.state.validators.data.size) (member : pooled v i = true)
-    (early : v.fork < .izar) :
+    (early : v.fork < .pq) :
     pooled u i = true := by
   have found : u.state.validators.data[i]? = some u.state.validators.data[i] := by
     simp [present]
@@ -1073,7 +1073,7 @@ private theorem deposit_le_funding {g u v : ForkedBeaconState preset}
     -- The effective-balance caps of the preset are in order.
     (caps : CapOrder preset)
     -- The state `v` is before Izar.
-    (early : v.fork < .izar)
+    (early : v.fork < .pq)
     -- The state `u` is from Electra.
     (electra : .pectra ≤ u.fork)
     -- The balance events of the step are `events`.
@@ -1102,7 +1102,7 @@ private theorem deposit_le_funding {g u v : ForkedBeaconState preset}
            creditLimit := consumedDeposits reset deposited electra
            debitLimit := 0 } : BalanceEvent preset) := by
   obtain ⟨size, sameEpoch, kept⟩ := prefix_withdrawable electra
-    (Nat.lt_trans (Nat.lt_of_le_of_lt step.chainStep.fork_le early) (by decide)) cachedOk epoch
+    (Nat.lt_of_le_of_lt step.chainStep.fork_le early) cachedOk epoch
   obtain ⟨-, -, -, -, matched, -, -⟩ := replay_event_provenance_any_fork shared
     (Run.nil.snoc step) genesis _ (Nat.le_succ _) events (single_balanceEvents step replayed) _
     member
@@ -1156,7 +1156,7 @@ private theorem pass_le_freed {g u v : ForkedBeaconState preset}
     -- `MIN_ACTIVATION_BALANCE` is at most `MAX_EFFECTIVE_BALANCE_ELECTRA`.
     (caps : CapOrder preset)
     -- The state `v` is before Izar.
-    (early : v.fork < .izar)
+    (early : v.fork < .pq)
     -- The state `u` is from Electra.
     (electra : .pectra ≤ u.fork)
     -- The withdrawal delay is positive.
@@ -1197,8 +1197,8 @@ private theorem pass_le_freed {g u v : ForkedBeaconState preset}
       -- The bound is the weight at `u` of the positions in the slashable base at `u`, not at `v`.
       ∑ i ∈ Finset.range u.state.validators.data.size,
         if pooled u i && !pooled v i then weight u i else 0 := by
-  have uEarly : u.fork < .izar := Nat.lt_of_le_of_lt step.chainStep.fork_le early
-  have uBefore : ¬.izar ≤ u.fork := Nat.not_le_of_lt uEarly
+  have uEarly : u.fork < .pq := Nat.lt_of_le_of_lt step.chainStep.fork_le early
+  have uBefore : ¬.pq ≤ u.fork := Nat.not_le_of_lt uEarly
   have invariant := Run.pendingConsolidation_invariant shared genesis electra delay
     (absurd · uBefore)
   have ordered :=
@@ -1210,7 +1210,7 @@ private theorem pass_le_freed {g u v : ForkedBeaconState preset}
     (Run.nil.snoc step) genesis _ (Nat.le_succ _) events (single_balanceEvents step replayed) _
     member
   have passedValidators := (processPendingConsolidations_kept passOk).1.1
-    (Nat.lt_trans uEarly (by decide))
+    uEarly
   let freed (i : Nat) : Nat := if pooled u i && !pooled v i then weight u i else 0
   let p := fun c : PendingConsolidation =>
     deposited.validators.data[c.sourceIndex.toNat]?.any fun source =>
@@ -1338,7 +1338,7 @@ private theorem slot_credits_le {g u v : ForkedBeaconState preset}
     -- The effective-balance caps of the preset are in order.
     (caps : CapOrder preset)
     -- The state `v` is before Izar.
-    (early : v.fork < .izar)
+    (early : v.fork < .pq)
     -- The state `u` is from Electra.
     (electra : .pectra ≤ u.fork)
     -- The withdrawability delay is positive.
@@ -1410,7 +1410,7 @@ private theorem slot_credits_le {g u v : ForkedBeaconState preset}
     stages depMember
   -- The pass reads the queue, the effective balances and the epoch at the start of the slot.
   obtain ⟨_, epochReset, _⟩ := prefix_withdrawable electra
-    (Nat.lt_trans (Nat.lt_of_le_of_lt step.chainStep.fork_le early) (by decide)) cachedOk stages
+    (Nat.lt_of_le_of_lt step.chainStep.fork_le early) cachedOk stages
   have cachedSame : cached.validators = u.state.validators ∧
       cached.pendingConsolidations = u.state.pendingConsolidations := by
     obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
@@ -1435,10 +1435,10 @@ private theorem slot_credits_le {g u v : ForkedBeaconState preset}
       effectiveAt ⟨u.fork, deposited⟩ i = effectiveAt u i := by
     intro i present
     have kept := effectiveKept_epochBeforePayments_of_lt beforeOk
-      (Nat.lt_trans (Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le early) (by decide)) i
+      (Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le early) i
       (by rw [cachedSame.1]; exact present)
     have passed := (processPendingConsolidations_kept consolidatedOk).1.1
-      (Nat.lt_trans (Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le early) (by decide))
+      (Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le early)
     have sameDeposited : effectiveAt ⟨u.fork, deposited⟩ i = effectiveAt ⟨u.fork, middle⟩ i := by
       simp [effectiveAt, passed]
     have sameCached : effectiveAt ⟨u.fork, cached⟩ i = effectiveAt u i := by
@@ -1496,7 +1496,7 @@ private theorem step_base_bound {g u v : ForkedBeaconState preset}
     -- A run from the genesis state `g` to `u`.
     (shared : Run config checks g u) (genesis : Genesis (config := config) (checks := checks) g)
     -- A step from `u` to `v` before Izar, with the caps of the preset in order.
-    (step : Step config checks u v) (caps : CapOrder preset) (early : v.fork < .izar)
+    (step : Step config checks u v) (caps : CapOrder preset) (early : v.fork < .pq)
     -- The state `u` is from Electra.
     (electra : .pectra ≤ u.fork)
     -- The withdrawability delay is positive.
@@ -1537,7 +1537,7 @@ private theorem run_base_bound {g x y : ForkedBeaconState preset}
     -- The effective-balance caps of the preset are in order.
     (caps : CapOrder preset)
     -- The state `y` is before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- The state `x` is from Electra.
     (electra : .pectra ≤ x.fork)
     -- The withdrawability delay is positive.
@@ -1578,7 +1578,7 @@ private theorem slashingCredits_le_base {g x y : ForkedBeaconState preset}
     -- The effective-balance caps of the preset are in order.
     (caps : CapOrder preset)
     -- The state `y` is before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- The state `x` is from Electra.
     (electra : .pectra ≤ x.fork)
     -- The withdrawability delay is positive.
@@ -1622,7 +1622,7 @@ theorem otherCredit_le_allowanceAtWith_electra {g x y : ForkedBeaconState preset
     -- The Gloas flag must be set when `y` is from Gloas.
     (gloas : Bool) (flag : gloas = false → y.fork < .glamsterdam)
     -- The state `y` is before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     -- The window runs through epoch `high + 1`, and the epoch of `y` is in it.
@@ -1653,7 +1653,7 @@ theorem otherCredit_le_allowanceAtWith_electra {g x y : ForkedBeaconState preset
     obtain ⟨-, -, -, -, -, -, -, -, -, delay, -, -, -, -⟩ := guard
     have base := slashingCredits_le_base shared genesis tail caps early electra (by omega) high
       endEpoch replayed
-    rw [otherCredit_sum_electra shared tail genesis (Nat.lt_trans early (by decide)) electra
+    rw [otherCredit_sum_electra shared tail genesis early electra
       (by omega) replayed]
     apply (Nat.le_div_iff_mul_le (by omega)).mpr
     rw [Nat.mul_comm]

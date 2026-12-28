@@ -22,7 +22,7 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 theorem increment_le_ceiling_of_guard {g x : ForkedBeaconState preset} {high : Nat}
     (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
     (caps : CapOrder preset) (aligned : MaxEffectiveBalancesAligned preset)
-    (beforeIzar : x.fork < .izar) (guard : aprioriGuardAt config x high) :
+    (beforeIzar : x.fork < .pq) (guard : aprioriGuardAt config x high) :
     preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ stakeCeilingAt config x high 0 := by
   by_cases electra : .pectra ≤ x.fork
   · exact ceiling_unit_of_guard shared genesis aligned electra beforeIzar guard
@@ -45,7 +45,7 @@ theorem increment_le_ceiling_of_guard {g x : ForkedBeaconState preset} {high : N
   rw [first]
   exact (increment_le_reference shared genesis
     (shared.registrationsPossessed_of_uncrossed (.inl beforeIzar)) (.of_lt_pq shared beforeIzar)
-    aligned (izarAlignment_of_run_of_lt_pq shared genesis (Nat.lt_trans beforeIzar (by decide)))
+    aligned (izarAlignment_of_run_of_lt_pq shared genesis beforeIzar)
     guard).trans
     (reference.trans (cap.trans scheduled))
 

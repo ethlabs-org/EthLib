@@ -156,9 +156,9 @@ structure BeaconState (preset : Preset) (fork : Fork) where
   /-- From Altair: the inactivity score of each validator. -/
   inactivityScores : Since .altair fork (InactivityScores preset fork)
   /-- From Altair: the sync committee of the current period, with its root. -/
-  currentSyncCommittee : During .altair .izar fork (Rooted (SyncCommittee preset))
+  currentSyncCommittee : During .altair .pq fork (Rooted (SyncCommittee preset))
   /-- From Altair: the sync committee of the next period, with its root. -/
-  nextSyncCommittee : During .altair .izar fork (Rooted (SyncCommittee preset))
+  nextSyncCommittee : During .altair .pq fork (Rooted (SyncCommittee preset))
   /-- From Bellatrix to Fulu: the header of the latest execution payload. -/
   latestExecutionPayloadHeader :
     During .bellatrix .glamsterdam fork (ExecutionPayloadHeader preset fork)
@@ -210,9 +210,9 @@ structure BeaconState (preset : Preset) (fork : Fork) where
   /-- From Gloas: the payload committees of the previous, current and lookahead epochs. -/
   ptcWindow : Since .glamsterdam fork (PayloadTimelinessCommitteeWindow preset fork)
   /-- In Heze: the PQ data that validators registered. Izar removes it (EIP-8530). -/
-  validatorPqRegistrations : During .hegota .izar fork ValidatorPQRegistrations
+  validatorPqRegistrations : During .hegota .pq fork ValidatorPQRegistrations
   /-- In Heze: the PQ data that builders registered. Izar removes it (EIP-8530). -/
-  builderPqRegistrations : During .hegota .izar fork BuilderPQRegistrations
+  builderPqRegistrations : During .hegota .pq fork BuilderPQRegistrations
   /-- From PQ: the attesting sets of the previous, current and next epochs.
 
   Each sits at the position of its epoch modulo `ATTESTING_SET_EPOCHS`.
@@ -235,7 +235,7 @@ def names (fork : Fork) : List String :=
   ["justification_bits", "previous_justified_checkpoint", "current_justified_checkpoint",
     "finalized_checkpoint"] ++
   sinceNames .altair fork ["inactivity_scores"] ++
-  duringNames .altair .izar fork ["current_sync_committee", "next_sync_committee"] ++
+  duringNames .altair .pq fork ["current_sync_committee", "next_sync_committee"] ++
   duringNames .bellatrix .glamsterdam fork ["latest_execution_payload_header"] ++
   sinceNames .glamsterdam fork ["latest_block_hash"] ++
   sinceNames .shapella fork
@@ -250,7 +250,7 @@ def names (fork : Fork) : List String :=
     ["builders", "next_withdrawal_builder_index", "execution_payload_availability",
       "builder_pending_payments", "builder_pending_withdrawals", "latest_execution_payload_bid",
       "payload_expected_withdrawals", "ptc_window"] ++
-  duringNames .hegota .izar fork ["validator_pq_registrations", "builder_pq_registrations"] ++
+  duringNames .hegota .pq fork ["validator_pq_registrations", "builder_pq_registrations"] ++
   sinceNames .pq fork ["attesting_sets", "core_entry_balance"]
 
 /-- From Gloas: the layout of a state, forty-six places in their order.
@@ -268,10 +268,10 @@ The direct Izar upgrade uses `.pq`, with attesting sets and core entry balance a
 Source: 1880af939, izar/beacon-chain.md:645–699.
 -/
 def activeFields (fork : Fork) : List Bool :=
-  if .izar ≤ fork then
+  if .pq ≤ fork then
     List.replicate 8 true ++ List.replicate 3 false ++ List.replicate 11 true ++ [false, false] ++
       List.replicate 4 true ++ [false] ++ List.replicate 17 true ++
-      (if .pq ≤ fork then [false, false, true, true] else [])
+      [false, false, true, true]
   else if .hegota ≤ fork then
     List.replicate 8 true ++ List.replicate 3 false ++ List.replicate 17 true ++ [false] ++
       List.replicate 19 true

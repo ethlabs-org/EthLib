@@ -69,14 +69,14 @@ private theorem split_first_unique {α : Type} {a : α} :
 /-! ## Targets of deposits -/
 
 /-- From Izar the record key of a deposit is the one Izar computes. -/
-theorem validatorDepositRecordPubkey_of_izar_le {fork : Fork} (izar : .izar ≤ fork) :
+theorem validatorDepositRecordPubkey_of_izar_le {fork : Fork} (izar : .pq ≤ fork) :
     validatorDepositRecordPubkey fork = validatorDepositRecordPubkey .pq := by
-  have atPq : Fork.izar ≤ Fork.pq := by decide
+  have atPq : Fork.pq ≤ Fork.pq := by decide
   funext pubkey withdrawalCredentials
   simp only [validatorDepositRecordPubkey, izar, atPq, ↓reduceIte]
 
 /-- From Izar the record key of a deposit is a request form, which names no BLS key. -/
-theorem isLegacyPubkey_validatorDepositRecordPubkey_izar {fork : Fork} (izar : .izar ≤ fork)
+theorem isLegacyPubkey_validatorDepositRecordPubkey_izar {fork : Fork} (izar : .pq ≤ fork)
     (pubkey : BLSPubkey) (withdrawalCredentials : Bytes32) :
     isLegacyPubkey (validatorDepositRecordPubkey fork pubkey withdrawalCredentials).bytes =
       false := by
@@ -189,7 +189,7 @@ structure BoundKeyView {fork : Fork} (p : BeaconState preset .pq) (d : PendingDe
 
 The view of `BoundKeyView` with the queue of the state and nothing postponed. -/
 def BoundKeyProvenance {fork : Fork} (p : BeaconState preset .pq) (d : PendingDeposit)
-    (s : BeaconState preset fork) (izar : .izar ≤ fork) : Prop :=
+    (s : BeaconState preset fork) (izar : .pq ≤ fork) : Prop :=
   BoundKeyView p d s (s.pendingDeposits (Nat.le_trans (by decide) izar)).data.toList []
 
 namespace BoundKeyView
@@ -254,7 +254,7 @@ A validator it adds holds the record key of the deposit, at the end of the regis
 If that is the bound key of `d`, the deposit names a BLS key.
 
 An XMSS-named one would be ahead of `d` with no validator to reach. -/
-theorem apply (carried : CarriedLegacyDeposit p d) (izar : .izar ≤ fork)
+theorem apply (carried : CarriedLegacyDeposit p d) (izar : .pq ≤ fork)
     {s t : BeaconState preset fork}
     {e : PendingDeposit} {pending postponed : List PendingDeposit}
     (view : BoundKeyView p d s (e :: pending) postponed)
@@ -367,7 +367,7 @@ end BoundKeyView
 
 namespace BoundKeyProvenance
 
-variable {fork : Fork} {izar : .izar ≤ fork} {p : BeaconState preset .pq} {d : PendingDeposit}
+variable {fork : Fork} {izar : .pq ≤ fork} {p : BeaconState preset .pq} {d : PendingDeposit}
 
 /-- A step that keeps the registry and only appends to the queue keeps the provenance.
 
@@ -510,7 +510,7 @@ theorem upgradeToIzar1880_pendingDeposit_reaches {pre : BeaconState preset .hego
       (Array.getElem?_eq_getElem bound)).1
     refine .inr ?_
     unfold depositTargetPosition validatorDepositRecordPubkey
-    simp only [show Fork.izar ≤ Fork.pq by decide, ↓reduceIte,
+    simp only [show Fork.pq ≤ Fork.pq by decide, ↓reduceIte,
       computeValidatorDepositPubkey_requestPubkey]
     rw [← key, Ne, Array.findIdx?_eq_none_iff]
     exact fun absent => by simpa using absent _ (Array.getElem_mem bound)
@@ -550,7 +550,7 @@ theorem Run.boundKeyProvenance {pre : BeaconState preset .hegota} {p : BeaconSta
     (upgraded : upgradeToIzar1880 config pre = .ok p) {d : PendingDeposit}
     (carried : CarriedLegacyDeposit p d) :
     ∀ {a : ForkedBeaconState preset}, Run config checks ⟨.pq, p⟩ a →
-      ∃ izar : .izar ≤ a.fork, BoundKeyProvenance p d a.state izar
+      ∃ izar : .pq ≤ a.fork, BoundKeyProvenance p d a.state izar
   | _, .nil => ⟨by dsimp only; decide, upgradeToIzar1880_boundKeyProvenance upgraded d⟩
   | _, .snoc pre step => by
     obtain ⟨izar, holds⟩ := Run.boundKeyProvenance upgraded carried pre
@@ -649,7 +649,7 @@ theorem PendingDepositsInput.boundKeyProvenance {pre : BeaconState preset .hegot
     {p : BeaconState preset .pq} {fork : Fork} {s : BeaconState preset fork}
     (upgraded : upgradeToIzar1880 config pre = .ok p) {d : PendingDeposit}
     (carried : CarriedLegacyDeposit p d) (input : PendingDepositsInput config checks p s) :
-    ∃ izar : .izar ≤ fork, BoundKeyProvenance p d s izar := by
+    ∃ izar : .pq ≤ fork, BoundKeyProvenance p d s izar := by
   obtain ⟨state, slotRun, ⟨run⟩, -, trace⟩ := input
   obtain ⟨izar, holds⟩ := Run.boundKeyProvenance upgraded carried run
   have cached := BoundKeyProvenance.recordsKept carried holds
@@ -688,7 +688,7 @@ theorem BoundKeyHolder.executionAddress_eq {pre : BeaconState preset .hegota}
           LEGACY_DEPOSIT_PUBKEY_DOMAIN) := by
   have bound : validatorDepositRecordPubkey .pq d.pubkey d.withdrawalCredentials =
       requestPubkey (computeValidatorDepositPubkey d.pubkey.bytes d.withdrawalCredentials) := by
-    simp only [validatorDepositRecordPubkey, show Fork.izar ≤ Fork.pq by decide, ↓reduceIte]
+    simp only [validatorDepositRecordPubkey, show Fork.pq ≤ Fork.pq by decide, ↓reduceIte]
   rcases holder with ⟨w, atP, key, -⟩ | ⟨origin, -, legacy, record, address⟩
   · -- The upgrade gives the holder a registered key or the key derived from a BLS key.
     obtain ⟨finalizedSlot, old, slot, -, -, ⟨r, member, applied, -, registered⟩ | derived⟩ :=
@@ -702,7 +702,7 @@ theorem BoundKeyHolder.executionAddress_eq {pre : BeaconState preset .hegota}
       refine .inr ⟨_, .of_keccakBytes40 (fun equal => ?_) same⟩
       have sizes := congrArg ByteArray.size equal
       simp [bytesOfVector, ByteArray.size] at sizes
-  · rcases validatorDepositRecordPubkey_legacy_eq (by decide : Fork.izar ≤ .pq) legacy
+  · rcases validatorDepositRecordPubkey_legacy_eq (by decide : Fork.pq ≤ .pq) legacy
         carried.legacy (record.trans named) with ⟨-, credentials⟩ | collision
     · exact .inl (credentials ▸ address)
     · exact .inr ⟨_, collision⟩
@@ -720,7 +720,8 @@ private theorem carriedLegacyDeposit_view {pre : BeaconState preset .hegota}
       (s.pendingDeposits electra).data.toList pass read applied moved statuses)
     {before after : List PendingDeposit} (split : applied = before ++ d :: after)
     (reached : before.foldlM (applyPendingDeposit config checks) s = .ok u) :
-    .izar ≤ fork ∧ ∃ pending postponed, BoundKeyView p d u (d :: pending) postponed := by
+    -- The bound record exists in the Izar queue.
+    .pq ≤ fork ∧ ∃ pending postponed, BoundKeyView p d u (d :: pending) postponed := by
   obtain ⟨izar, holds⟩ := input.boundKeyProvenance upgraded carried
   exact ⟨izar, (facts.walk (walk := BoundKeyView p d) (fun view status => view.move status)
     (fun view ok => view.apply carried izar ok) holds).1 before d after u split reached⟩

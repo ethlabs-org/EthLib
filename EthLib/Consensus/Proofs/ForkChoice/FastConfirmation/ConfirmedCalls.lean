@@ -1711,7 +1711,7 @@ structure StepCtx {g : ForkedBeaconState preset}
   pqFits : .pq ≤ fork →
     4 * preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat < 2 ^ 64
   -- From Izar the cap of Izar is at least that of Electra.
-  izarCap : .izar ≤ fork →
+  izarCap : .pq ≤ fork →
     preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR
   -- From PQ the near receivers' committee windows read, an open assumption on the run.
   --

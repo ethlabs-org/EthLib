@@ -33,7 +33,7 @@ theorem _root_.EthLib.Consensus.Run.exited_cap_effective {x y : ForkedBeaconStat
   -- Every validator keeps its maximum, with an exit or without one.
   have _ := set
   have inside : i < x.state.validators.data.size := (Array.getElem?_eq_some_iff.mp found).1
-  have izar : .izar ≤ x.fork := Nat.le_trans (by decide) pq
+  have izar : .pq ≤ x.fork := Nat.le_trans (by decide) pq
   refine ⟨run.capAt_eq_of_izar izar inside, ?_⟩
   induction run with
   | nil => exact Nat.le_max_right _ _

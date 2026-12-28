@@ -171,7 +171,7 @@ theorem processConsolidationRequest_replay_noop {electra : .pectra ≤ fork}
       simpa using read
     obtain ⟨limit, limitOk, -⟩ := accepted.churn
     have churn := getConsolidationChurnLimit_of_queueConsolidation computed queued limitOk
-    by_cases izar : .izar ≤ fork
+    by_cases izar : .pq ≤ fork
     · -- From Izar the cap reads the same two balances, and the target is the same validator.
       obtain ⟨sourceBalance, targetBalance, sourceRead, targetRead, fit, capFits⟩ :=
         accepted.capped izar

@@ -346,11 +346,11 @@ theorem attesterSlashingsOpen_of_paused
     (started : store.isFutureEpoch config config.ATTESTER_SLASHINGS_DISABLED_EPOCH
       currentTimeMs = .ok false)
     -- On a topic from Izar, the clock is before `IZAR_FORK_EPOCH`, up to the disparity.
-    (early : .izar ≤ fork →
+    (early : .pq ≤ fork →
       store.isFutureEpoch config config.IZAR_FORK_EPOCH currentTimeMs = .ok true) :
     -- The topic takes no attester slashing.
     attesterSlashingsOpen config store currentTimeMs = .ok false := by
-  by_cases izar : .izar ≤ fork
+  by_cases izar : .pq ≤ fork
   · simp [attesterSlashingsOpen, fulu, started, izar, early izar, bind, Except.bind, pure,
       Except.pure]
   · simp [attesterSlashingsOpen, fulu, started, izar, bind, Except.bind, pure, Except.pure]
@@ -364,12 +364,12 @@ theorem attesterSlashingsAllowed_mainnet {fork : Fork} {block : BeaconBlock Pres
     -- The fork is Fulu or later.
     (fulu : .fusaka ≤ fork)
     -- The fork is before Izar, where the pause ends.
-    (beforeIzar : fork < .izar)
+    (beforeIzar : fork < .pq)
     -- The block carries an attester slashing.
     (carries : block.body.attesterSlashings.data.isEmpty = false) :
     -- The rule allows the block exactly when its slot is before the pause.
     attesterSlashingsAllowed Config.mainnet block = true ↔ block.slot < 16039936 := by
-  have notIzar : ¬ .izar ≤ fork := Nat.not_le_of_lt beforeIzar
+  have notIzar : ¬ .pq ≤ fork := Nat.not_le_of_lt beforeIzar
   simp only [attesterSlashingsAllowed, fulu, notIzar, carries, decide_true, decide_false,
     Bool.not_true, Bool.false_or, Bool.or_false, decide_eq_true_eq]
   rw [UInt64.lt_iff_toNat_lt, UInt64.lt_iff_toNat_lt, computeEpochAtSlot, UInt64.toNat_div]
@@ -390,14 +390,14 @@ theorem attesterSlashingsOpen_mainnet {fork : Fork} {store : Store Preset.mainne
     -- The fork is Fulu or later.
     (fulu : .fusaka ≤ fork)
     -- The fork is before Izar, where the pause ends.
-    (beforeIzar : fork < .izar)
+    (beforeIzar : fork < .pq)
     -- The store has the genesis time of mainnet.
     (genesis : store.genesisTimeMs = 1606824023000) :
     -- One millisecond before that instant, the topic takes attester slashings.
     attesterSlashingsOpen Config.mainnet store 1799303254499 = .ok true ∧
       -- At that instant, it takes none.
       attesterSlashingsOpen Config.mainnet store 1799303254500 = .ok false := by
-  have notIzar : ¬ .izar ≤ fork := Nat.not_le_of_lt beforeIzar
+  have notIzar : ¬ .pq ≤ fork := Nat.not_le_of_lt beforeIzar
   constructor
   · refine attesterSlashingsOpen_of_early ?_
     simp only [Store.isFutureEpoch, genesis]
@@ -409,7 +409,7 @@ theorem attesterSlashingsOpen_mainnet {fork : Fork} {store : Store Preset.mainne
 /-- Once Izar starts, a topic from Izar takes attester slashings again. -/
 theorem attesterSlashingsOpen_of_izar_started
     -- The fork is Izar or later.
-    (izar : .izar ≤ fork)
+    (izar : .pq ≤ fork)
     -- The clock is at `ATTESTER_SLASHINGS_DISABLED_EPOCH` or later, up to the disparity.
     (disabled : store.isFutureEpoch config config.ATTESTER_SLASHINGS_DISABLED_EPOCH
       currentTimeMs = .ok false)
@@ -438,7 +438,7 @@ theorem validateAttesterSlashing_of_closed
 This is the first check, so nothing else about the slashing or the store is read. -/
 theorem validateAttesterSlashing_of_early
     -- The fork is Izar or later.
-    (izar : .izar ≤ fork)
+    (izar : .pq ≤ fork)
     -- The clock is at `ATTESTER_SLASHINGS_DISABLED_EPOCH` or later, up to the disparity.
     (started : store.isFutureEpoch config config.ATTESTER_SLASHINGS_DISABLED_EPOCH
       currentTimeMs = .ok false)

@@ -124,13 +124,13 @@ theorem ChainHolds.of_chainReaches
     -- The increment is at most the least balance to activate.
     (activationIncrement : preset.EFFECTIVE_BALANCE_INCREMENT ≤ preset.MIN_ACTIVATION_BALANCE)
     -- Only a chain that reaches PQ needs the delays of the upgrade to PQ to fit.
-    (delays : .izar ≤ reached.fork → config.UpgradeDelayFits)
+    (delays : .pq ≤ reached.fork → config.UpgradeDelayFits)
     -- A chain that reaches Izar needs Izar's largest effective balance in whole increments.
     --
     -- The increment must be below `2^48`.
     (izarAligned : IzarAlignment preset reached.fork)
     -- A chain that crosses Izar needs Electra's largest effective balance to be at most Izar's.
-    (order : forked.fork < .izar → .izar ≤ reached.fork →
+    (order : forked.fork < .pq → .pq ≤ reached.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- The state at the start keeps the facts of the chain, after `blocks` blocks.
     (holds : ChainHolds config start step budget startEpoch blocks forked.state)
@@ -300,7 +300,7 @@ theorem ChainHolds.of_run
     -- A run of slot steps and block steps from `first` to `last`.
     (run : Run config checks first last)
     -- The run ends before Izar.
-    (early : last.fork < .izar)
+    (early : last.fork < .pq)
     -- Each block of the run stays within the limits.
     (bounded : run.BlocksBounded limits)
     -- What the blocks of the run spend is within the allowance.
@@ -324,7 +324,7 @@ theorem ChainHolds.of_run
       have moved := (advanceSlotAcross_cases ok).1
       -- The slot does not move the fork back, so the run so far is before Izar too.
       have forkLe := fork_le_of_chainSteps (.single (ChainStep.slot ok))
-      have middleEarly : middle.fork < .izar := Nat.lt_of_le_of_lt forkLe early
+      have middleEarly : middle.fork < .pq := Nat.lt_of_le_of_lt forkLe early
       -- The slot keeps the facts, with the same count of blocks and nothing more spent.
       have priorHolds := ih (fun fork le => covers fork (Nat.le_trans le forkLe)) middleEarly
         (fun other member => bounded other (.earlier member _)) priorLe
@@ -335,7 +335,7 @@ theorem ChainHolds.of_run
       exact ChainHolds.of_advanceSlotAcross (conditions.spend priorLe) fits priorHolds
         (by rw [← moved]; exact within) (signers (.slot ok) (.last pre _))
         -- The run is before Izar, so the premises on Izar and PQ are empty.
-        (fun _ _ _ pq => absurd (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq)
+        (fun _ _ _ pq => absurd (Nat.le_trans (by decide : Fork.pq ≤ .pq) pq)
           (Nat.not_le_of_lt middleEarly))
         (fun _ izar => absurd izar (Nat.not_le_of_lt middleEarly))
         (fun izar => absurd izar (Nat.not_le_of_lt early))
@@ -373,7 +373,7 @@ theorem ChainHolds.of_run
         ((covers fork (Nat.le_refl _)).spend priorLe) inclusion withdrawable activationIncrement
         priorHolds
         -- Before PQ the block pays no uplift of the orbit.
-        (fun pq => absurd (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq)
+        (fun pq => absurd (Nat.le_trans (by decide : Fork.pq ≤ .pq) pq)
           (Nat.not_le_of_lt early))
         (bounded (.block engine signed due ok) (.last pre _)) blockLe
         (by rw [← afterSlot]; exact within) counted blockOk
@@ -416,7 +416,7 @@ theorem advanceSlotAcross_exists_ok_of_run
     -- A run of slot steps and block steps from `first` to `last`.
     (run : Run config checks first last)
     -- The run ends before Izar.
-    (early : last.fork < .izar)
+    (early : last.fork < .pq)
     -- Each block of the run stays within the limits.
     (bounded : run.BlocksBounded limits)
     -- What the blocks of the run spend is within the allowance.
@@ -437,7 +437,7 @@ theorem advanceSlotAcross_exists_ok_of_run
     (upgradeDraws : ∀ advanced, advanceSlot config checks last.state = .ok advanced →
       ∀ upgrading, UpgradesPass config checks ⟨last.fork, advanced⟩ upgrading →
         upgradeDue config upgrading = true → upgrading.fork ≠ .hegota →
-          upgrading.fork ≠ .izar → UpgradeDrawsEnd upgrading)
+          upgrading.fork ≠ .pq → UpgradeDrawsEnd upgrading)
     -- At a due upgrade from Heze, each stored index names an entry and the preset meets the bounds.
     (indices : IzarUpgradeIndicesAt config checks last)
     -- At a due upgrade from Heze, enough validators are registered and the draws end.
@@ -453,7 +453,7 @@ theorem advanceSlotAcross_exists_ok_of_run
       ((Nat.div_le_div_right (Nat.le_succ _)).trans within))
     sized within (fun ends cached cachedOk _ => signersLast ends cached cachedOk)
     -- The run is before Izar, so the premises on Izar and PQ are empty.
-    (fun _ _ _ pq => absurd (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq)
+    (fun _ _ _ pq => absurd (Nat.le_trans (by decide : Fork.pq ≤ .pq) pq)
       (Nat.not_le_of_lt early))
     (fun _ izar => absurd izar (Nat.not_le_of_lt early))
     draws upgradeDraws indices izarInputs limit
@@ -491,7 +491,7 @@ theorem advanceSlotAcross_exists_ok_of_run_of_noExitAtBoundary
     -- A run of slot steps and block steps from `first` to `last`.
     (run : Run config checks first last)
     -- The run ends before Izar.
-    (early : last.fork < .izar)
+    (early : last.fork < .pq)
     -- Each block of the run stays within the limits.
     (bounded : run.BlocksBounded limits)
     -- What the blocks of the run spend is within the allowance.
@@ -515,7 +515,7 @@ theorem advanceSlotAcross_exists_ok_of_run_of_noExitAtBoundary
     (upgradeDraws : ∀ advanced, advanceSlot config checks last.state = .ok advanced →
       ∀ upgrading, UpgradesPass config checks ⟨last.fork, advanced⟩ upgrading →
         upgradeDue config upgrading = true → upgrading.fork ≠ .hegota →
-          upgrading.fork ≠ .izar → UpgradeDrawsEnd upgrading)
+          upgrading.fork ≠ .pq → UpgradeDrawsEnd upgrading)
     -- At a due upgrade from Heze, each stored index names an entry and the preset meets the bounds.
     (indices : IzarUpgradeIndicesAt config checks last)
     -- At a due upgrade from Heze, enough validators are registered and the draws end.
@@ -529,10 +529,10 @@ theorem advanceSlotAcross_exists_ok_of_run_of_noExitAtBoundary
   advanceSlotAcross_exists_ok_of_run conditions fits covers inclusion withdrawable
     activationIncrement holds room run early bounded spentLe
     (run.signersAtEnds_of_noExitAtBoundary (fun _ => inclusion) holds.wellFormed noExit
-      (Nat.lt_trans early (by decide)))
+      early)
     sized within
     (fun ends _ cachedOk => (noExitLast ends).signersWithinActive_of_processSlot
-      (Nat.lt_trans early (by decide))
+      early
       (pendingWellFormed_of_chainSteps inclusion run.chainSteps holds.wellFormed) cachedOk)
     draws upgradeDraws indices izarInputs limit
 
@@ -593,7 +593,7 @@ private theorem advanceSlotsAcross_chain
       (∀ advanced, advanceSlot config checks f.state = .ok advanced →
         ∀ upgrading, UpgradesPass config checks ⟨f.fork, advanced⟩ upgrading →
           upgradeDue config upgrading = true → upgrading.fork ≠ .hegota →
-            upgrading.fork ≠ .izar →
+            upgrading.fork ≠ .pq →
             UpgradeDrawsEnd upgrading) ∧
       (.glamsterdam ≤ f.fork → Serialization.Ssz.SszType.Sized f.state) ∧
       IzarUpgradeIndicesAt config checks f ∧ IzarUpgradeInputsAt config checks f ∧
@@ -803,7 +803,7 @@ theorem processSlotsAcross_exists_ok_of_chain
     (izarAligned : ∀ steps < slot.toNat - reached.state.slot.toNat, ∀ state,
       advanceSlotsAcross config checks steps reached = .ok state → IzarAlignment preset state.fork)
     -- Only blocks that cross Izar need Electra's largest effective balance to be at most Izar's.
-    (order : forked.fork < .izar → .izar ≤ reached.fork →
+    (order : forked.fork < .pq → .pq ≤ reached.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- The orbit bound of the chain's blocks is within that of the step.
     --
@@ -971,7 +971,7 @@ theorem blockStep_covers_mainnet (startEpoch : Nat) {last fork : Fork} (le : for
   have largest : Preset.mainnet.largestEffectiveBalance = 2048 * 10 ^ 9 := by decide
   -- From Izar a slashing takes at most Izar's cap, and the upgrade raises the potential once.
   have slashable (fork : Fork) : Preset.mainnet.largestCapAt fork =
-      if .izar ≤ fork then 8192 * 10 ^ 9 else 2048 * 10 ^ 9 := by
+      if .pq ≤ fork then 8192 * 10 ^ 9 else 2048 * 10 ^ 9 := by
     cases fork <;> decide
   have band : izarPotentialRise Preset.mainnet (2 ^ 22 + 2 * 2 ^ 23) = 5242880000000000 := by
     decide
@@ -1004,7 +1004,7 @@ theorem blockStep_covers_mainnet (startEpoch : Nat) {last fork : Fork} (le : for
     rw [root57, perIncrement]
     cases fork <;> decide
   have departure : Preset.mainnet.departureReward fork =
-      (if .pq ≤ fork then 2072480768 else if .izar ≤ fork then 1998463598 else 499615900) := by
+      (if .pq ≤ fork then 2072480768 else if .pq ≤ fork then 1998463598 else 499615900) := by
     unfold Preset.departureReward Preset.departureWeight
     rw [largest, slashable, increment, perIncrement]
     cases fork <;> decide
@@ -1289,11 +1289,11 @@ def BlockStep.pqMainnet : BlockStep :=
 Before Izar it keeps the smaller whistle and orbit bounds, since nothing there reads Izar's cap. -/
 def BlockStep.pqMainnetAt (last : Fork) : BlockStep :=
   { pqMainnet with
-    orbit := if .izar ≤ last then pqMainnet.orbit else 348307515637760
-    whistle := if .izar ≤ last then pqMainnet.whistle else 791 * 10 ^ 12 }
+    orbit := if .pq ≤ last then pqMainnet.orbit else 348307515637760
+    whistle := if .pq ≤ last then pqMainnet.whistle else 791 * 10 ^ 12 }
 
 /-- A chain that reaches Izar uses the step of a PQ chain. -/
-@[simp] theorem BlockStep.pqMainnetAt_of_izar {last : Fork} (reached : .izar ≤ last) :
+@[simp] theorem BlockStep.pqMainnetAt_of_izar {last : Fork} (reached : .pq ≤ last) :
     pqMainnetAt last = pqMainnet := by
   simp only [pqMainnetAt, reached, ↓reduceIte]
 
@@ -1304,7 +1304,7 @@ theorem blockStep_covers_pqMainnet (startEpoch : Nat) (fork : Fork) :
   have largest : Preset.mainnet.largestEffectiveBalance = 2048 * 10 ^ 9 := by decide
   -- From Izar a slashing takes at most Izar's cap, and the upgrade raises the potential once.
   have slashable (fork : Fork) : Preset.mainnet.largestCapAt fork =
-      if .izar ≤ fork then 8192 * 10 ^ 9 else 2048 * 10 ^ 9 := by
+      if .pq ≤ fork then 8192 * 10 ^ 9 else 2048 * 10 ^ 9 := by
     cases fork <;> decide
   have band : izarPotentialRise Preset.mainnet (2 ^ 22 + 2 * 2 ^ 23) = 5242880000000000 := by
     decide
@@ -1335,7 +1335,7 @@ theorem blockStep_covers_pqMainnet (startEpoch : Nat) (fork : Fork) :
     rw [root57, perIncrement]
     cases fork <;> decide
   have departure (fork : Fork) : Preset.mainnet.departureReward fork =
-      (if .pq ≤ fork then 2072480768 else if .izar ≤ fork then 1998463598 else 499615900) := by
+      (if .pq ≤ fork then 2072480768 else if .pq ≤ fork then 1998463598 else 499615900) := by
     unfold Preset.departureReward Preset.departureWeight
     rw [largest, slashable, increment, perIncrement]
     cases fork <;> decide
@@ -1369,10 +1369,10 @@ theorem blockStep_covers_pqMainnetAt (startEpoch : Nat) {last fork : Fork} (le :
     (BlockStep.pqMainnetAt last).Covers Preset.mainnet BlockLimits.mainnet
       (RunStart.mainnet startEpoch) (2 ^ 57) 1894 fork := by
   have covers := blockStep_covers_pqMainnet startEpoch fork
-  by_cases reached : .izar ≤ last
+  by_cases reached : .pq ≤ last
   · rwa [BlockStep.pqMainnetAt_of_izar reached]
   -- Before Izar a slashing takes at most Electra's cap, and no upgrade raises the potential.
-  have early : ¬.izar ≤ fork := fun late => reached (Nat.le_trans late le)
+  have early : ¬.pq ≤ fork := fun late => reached (Nat.le_trans late le)
   have slashable : Preset.mainnet.largestCapAt fork = 2048 * 10 ^ 9 := by
     revert early
     cases fork <;> decide
@@ -1382,7 +1382,7 @@ theorem blockStep_covers_pqMainnetAt (startEpoch : Nat) {last fork : Fork} (le :
     rw [root]
     decide
   have blocks : Preset.mainnet.chainBlocks 1894 = 60640 := by decide
-  have smaller : (if .izar ≤ last then BlockStep.pqMainnet.whistle else 791 * 10 ^ 12) ≤
+  have smaller : (if .pq ≤ last then BlockStep.pqMainnet.whistle else 791 * 10 ^ 12) ≤
       BlockStep.pqMainnet.whistle := by
     split <;> decide
   refine covers.with_whistle (fun pq => early (Nat.le_trans (by decide) pq)) smaller ?_

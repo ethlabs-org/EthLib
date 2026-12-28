@@ -200,9 +200,9 @@ def consensusForkUpTo (last : Fork) (name : ByteArray) : Result Fork := do
 
 The name `izar` is refused, as `EthLib.Exports.forkOfName` explains.
 
-So an export that reads its fork with `forkOf` or `forkUpTo .izar` reaches Heze. -/
+So an export that reads its fork with `forkOf` or `forkUpTo .hegota` reaches Heze. -/
 def forkOf (name : ByteArray) : Result Fork :=
-  consensusForkUpTo .izar name
+  consensusForkUpTo .hegota name
 
 /-- The configuration of a name, as JSON. -/
 def configJson (config : Config) : Json := entriesJson (BeaconApi.configEntries config)

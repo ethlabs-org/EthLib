@@ -160,9 +160,9 @@ theorem finality_after_leakRun
         -- No voter is slashable among the old votes and the votes of the run.
         ∀ i ∈ voters.toFinset, ¬SlashableIn (old ∪ run.votes) i := by
   -- The empty run from the end meets the conditions, which put the fork before Izar.
-  have beforeIzar : fork < .izar := (continuation _ .nil (Run.honest_of_blockCount .nil rfl)
+  have beforeIzar : fork < .pq := (continuation _ .nil (Run.honest_of_blockCount .nil rfl)
     (Run.blocksAt_of_blockCount .nil rfl) (Nat.le_add_right _ _)).beforeIzar
-  refine (twoThirdsMargin_of_leakRun altair (Nat.lt_trans beforeIzar (by decide)) apart bands
+  refine (twoThirdsMargin_of_leakRun altair beforeIzar apart bands
     biasPos quotientPos compounding aligned run covered removedLe strong).imp_right fun held => ?_
   exact plausible_liveness_beacon_fork safety caps aligned roots periodFits increment scaled
     incrementLe inclusion committeesPositive lookahead seedLookahead shared genesis altair late

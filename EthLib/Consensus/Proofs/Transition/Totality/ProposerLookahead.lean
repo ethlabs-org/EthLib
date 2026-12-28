@@ -192,7 +192,7 @@ theorem ProposersDrawEnd.of_atCap {state : BeaconState preset fork} {epoch : Epo
 
 /-- The proposer search is the same at two forks on the same side of Electra and of Izar. -/
 private theorem proposerSearch_eq_of_electra_iff {fork' : Fork}
-    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (izar : .izar ≤ fork' ↔ .izar ≤ fork)
+    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (izar : .pq ≤ fork' ↔ .pq ≤ fork)
     (validators : Array Validator)
     (indices : Array ValidatorIndex) (order : Nat → Nat) (seed : Bytes32) :
     ∀ left, ∀ {i : Nat}, left = 2 ^ 64 - i →
@@ -214,7 +214,7 @@ The two forks must be on the same side of Electra, of Izar and of Gloas. -/
 private theorem computeSlotProposer_eq_of_eq {fork' : Fork}
     {state : BeaconState preset fork} {other : BeaconState preset fork'}
     (validators : other.validators.data = state.validators.data)
-    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (izar : .izar ≤ fork' ↔ .izar ≤ fork)
+    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (izar : .pq ≤ fork' ↔ .pq ≤ fork)
     (gloas : .glamsterdam ≤ fork' ↔ .glamsterdam ≤ fork)
     (indices : Array ValidatorIndex) (seed : Bytes32) :
     computeSlotProposer other indices seed = computeSlotProposer state indices seed := by
@@ -248,11 +248,11 @@ theorem getBeaconProposerIndices_eq_of_eq_of_fork {fork' : Fork}
     -- Both forks are Gloas or later, or neither is.
     (gloas : .glamsterdam ≤ fork' ↔ .glamsterdam ≤ fork)
     -- Both forks are before Izar.
-    (early : fork < .izar := by decide) (early' : fork' < .izar := by decide) :
+    (early : fork < .pq := by decide) (early' : fork' < .pq := by decide) :
     -- The two states give the same proposer indices for the epoch.
     getBeaconProposerIndices other epoch = getBeaconProposerIndices state epoch := by
-  have beforeIzar : ¬.izar ≤ fork := Nat.not_le_of_lt early
-  have beforeIzar' : ¬.izar ≤ fork' := Nat.not_le_of_lt early'
+  have beforeIzar : ¬.pq ≤ fork := Nat.not_le_of_lt early
+  have beforeIzar' : ¬.pq ≤ fork' := Nat.not_le_of_lt early'
   -- Before PQ the active indices read the registry, not the attesting sets.
   have beforePq : ¬.pq ≤ fork := fun pq => beforeIzar (Nat.le_trans (by decide) pq)
   have beforePq' : ¬.pq ≤ fork' := fun pq => beforeIzar' (Nat.le_trans (by decide) pq)
@@ -269,7 +269,7 @@ theorem ProposersDrawEnd.of_eq {fork' : Fork}
     {state : BeaconState preset fork} {other : BeaconState preset fork'} {epoch : Epoch}
     (validators : other.validators.data = state.validators.data)
     (mixes : other.randaoMixes.elements = state.randaoMixes.elements)
-    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (izar : .izar ≤ fork' ↔ .izar ≤ fork)
+    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (izar : .pq ≤ fork' ↔ .pq ≤ fork)
     (gloas : .glamsterdam ≤ fork' ↔ .glamsterdam ≤ fork) (pq : .pq ≤ fork' ↔ .pq ≤ fork)
     (ends : ProposersDrawEnd state epoch) : ProposersDrawEnd other epoch := by
   intro seed seedOk slot inEpoch candidates candidatesOk
@@ -307,7 +307,7 @@ theorem ProposersDrawable.of_eq {fork' : Fork}
     {state : BeaconState preset fork} {other : BeaconState preset fork'} {epoch : Epoch}
     (validators : other.validators.data = state.validators.data)
     (mixes : other.randaoMixes.elements = state.randaoMixes.elements)
-    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (izar : .izar ≤ fork' ↔ .izar ≤ fork)
+    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (izar : .pq ≤ fork' ↔ .pq ≤ fork)
     (gloas : .glamsterdam ≤ fork' ↔ .glamsterdam ≤ fork) (pq : .pq ≤ fork' ↔ .pq ≤ fork)
     (drawable : ProposersDrawable state epoch) : ProposersDrawable other epoch :=
   ⟨validators ▸ drawable.few, drawable.ends.of_eq validators mixes electra izar gloas pq⟩

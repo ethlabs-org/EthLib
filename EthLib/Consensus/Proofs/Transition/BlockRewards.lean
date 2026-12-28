@@ -168,7 +168,7 @@ theorem syncParticipantReward_mul_lt {reward : Gwei}
 /-- The sync aggregate step, from Altair and before Izar, at each balance. -/
 theorem processSyncAggregate_balance {config : Config} {checks : SignatureChecks}
     -- The fork is Altair or later, and before Izar.
-    {altair : .altair ≤ fork ∧ fork < .izar}
+    {altair : .altair ≤ fork ∧ fork < .pq}
     {aggregate : SyncAggregate preset}
     -- The sync aggregate step takes `state` to `after`.
     (computed : processSyncAggregate config checks state altair aggregate = .ok after) :
@@ -258,7 +258,7 @@ private theorem le_foldl_syncReward_of_signed (reward proposerReward : Gwei)
 
 It needs a positive reward, and every member of the committee to have signed. -/
 theorem processSyncAggregate_replay_ne {checks : SignatureChecks}
-    {during : .altair ≤ fork ∧ fork < .izar} {aggregate : SyncAggregate preset}
+    {during : .altair ≤ fork ∧ fork < .pq} {aggregate : SyncAggregate preset}
     (run : SyncAggregateRun config checks state during aggregate) (positive : 0 < run.reward)
     (signed : ∀ m ∈ (run.members.zip aggregate.syncCommitteeBits.bits.toArray).toList,
       m.2 = true) :

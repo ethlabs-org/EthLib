@@ -537,7 +537,7 @@ private theorem block_credits_generic {f : Fork} {b t : BeaconState preset f}
   have normalized := replay
   unfold blockBalanceReplay at normalized
   -- Before PQ the block carries a sync aggregate.
-  have syncPre : f < .izar := Nat.lt_trans early (by decide)
+  have syncPre : f < .pq := Nat.lt_trans early (by decide)
   simp only [altair, syncPre, true_and, ↓reduceDIte] at normalized
   simp only [← bind_assoc, except_dite_bind] at normalized
   simp only [bind_assoc] at normalized
@@ -552,7 +552,7 @@ private theorem block_credits_generic {f : Fork} {b t : BeaconState preset f}
   obtain ⟨reward, rewardOk, proposer, proposerOk, rfl, rfl⟩ := limitsOk
   have reads := rewardOk
   simp only [syncParticipantReward,
-    show ¬Fork.pq ≤ f from Nat.not_le_of_lt (Nat.lt_trans syncPre (by decide)),
+    show ¬Fork.pq ≤ f from Nat.not_le_of_lt syncPre,
     ↓reduceIte, bind_ok_iff, liftAccessor_ok] at reads
   obtain ⟨total, totalEnd, perIncrement, per, _⟩ := reads
   refine ⟨total, perIncrement, totalEnd, per, ?_⟩
@@ -648,7 +648,7 @@ private theorem block_credits_generic {f : Fork} {b t : BeaconState preset f}
       show (WEIGHT_DENOMINATOR - PROPOSER_WEIGHT).toNat = 56 from rfl]
     omega
   obtain ⟨bound, positive⟩ :=
-    syncCredit_le (Nat.lt_trans syncPre (by decide)) rewardOk share totalEnd
+    syncCredit_le syncPre rewardOk share totalEnd
   refine ⟨?_, ?_, ?_, positive⟩
   · calc _ = flagPotential previous current base ⟨f, b⟩ +
           448 * sourceCredits .rewards consolidated.2 := by
@@ -709,7 +709,7 @@ private theorem gloas_block_credits {f : Fork} {b t : BeaconState preset f}
     -- The fork is Gloas or later.
     (gloas : .glamsterdam ≤ f)
     -- The fork is before Izar, whose block has no sync aggregate.
-    (beforeIzar : f < .izar)
+    (beforeIzar : f < .pq)
     {engine : ExecutionEngine preset f} {block : BeaconBlock preset f}
     {events : List (BalanceEvent preset)}
     -- The Gloas balance replay of the block from `b` ends at `t` with the list `events`.
@@ -766,7 +766,7 @@ private theorem gloas_block_credits {f : Fork} {b t : BeaconState preset f}
   obtain ⟨reward, rewardOk, proposer, proposerOk, rfl, rfl⟩ := limitsOk
   have reads := rewardOk
   simp only [syncParticipantReward,
-    show ¬Fork.pq ≤ f from Nat.not_le_of_lt (Nat.lt_trans beforeIzar (by decide)),
+    show ¬Fork.pq ≤ f from Nat.not_le_of_lt beforeIzar,
     ↓reduceIte, bind_ok_iff, liftAccessor_ok] at reads
   obtain ⟨total, totalEnd, perIncrement, per, _⟩ := reads
   refine ⟨total, perIncrement, totalEnd, per, ?_⟩
@@ -847,7 +847,7 @@ private theorem gloas_block_credits {f : Fork} {b t : BeaconState preset f}
       show (WEIGHT_DENOMINATOR - PROPOSER_WEIGHT).toNat = 56 from rfl]
     omega
   obtain ⟨bound, positive⟩ :=
-    syncCredit_le (Nat.lt_trans beforeIzar (by decide)) rewardOk share totalEnd
+    syncCredit_le beforeIzar rewardOk share totalEnd
   refine ⟨?_, ?_, ?_, positive⟩
   · calc _ = flagPotential previous current base ⟨f, b⟩ +
           448 * sourceCredits .rewards attended.2 := by
@@ -954,7 +954,7 @@ private theorem step_credits_generic {r m l : ForkedBeaconState preset}
     -- The fork of `r` is Altair or later.
     (altairR : .altair ≤ r.fork)
     -- The fork of `l` is before Izar.
-    (early : l.fork < .izar)
+    (early : l.fork < .pq)
     -- The current epoch of `l` is the one of `r`.
     (same : getCurrentEpoch l.state = getCurrentEpoch r.state)
     -- Each position of the registry of `r` has the same effective balance at `m` as at `r`.
@@ -1047,7 +1047,7 @@ private theorem step_credits_generic {r m l : ForkedBeaconState preset}
     have whole := pre.snoc (.block engine signed due ok)
     refine ⟨effectiveEnd, ?_⟩
     -- The run stays before Izar, so before PQ.
-    have mPre : f < .pq := Nat.lt_trans early (by decide)
+    have mPre : f < .pq := early
     have rPre : r.fork < .pq :=
       Nat.lt_of_le_of_lt (fork_le_of_chainSteps pre.chainSteps) mPre
     have rootRead : getTotalActiveBalance r.state = .ok read :=
@@ -1146,7 +1146,7 @@ private theorem epoch_credits_generic {r s : ForkedBeaconState preset}
     -- The fork of `r` is Altair or later.
     (altairR : .altair ≤ r.fork)
     -- The fork of `s` is before Izar.
-    (early : s.fork < .izar)
+    (early : s.fork < .pq)
     -- The current epoch of `s` is the one of `r`.
     (same : getCurrentEpoch s.state = getCurrentEpoch r.state)
     (high : Nat) {events : List (BalanceEvent preset)}
@@ -1193,7 +1193,7 @@ private theorem epoch_credits_generic {r s : ForkedBeaconState preset}
     effectiveAt r i.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * perIncrement.toNat
   -- The potential rises by the proposer credits, and the blocks are at most one per slot.
   have key : ∀ {u : ForkedBeaconState preset} (tail : Run config checks r u),
-      u.fork < .izar → getCurrentEpoch u.state = getCurrentEpoch r.state →
+      u.fork < .pq → getCurrentEpoch u.state = getCurrentEpoch r.state →
       ∀ found, tail.balanceEvents high = .ok found →
       (∀ i, i < r.state.validators.data.size → effectiveAt u i = effectiveAt r i) ∧
       ((∃ total perIncrement, getTotalActiveBalance r.state = .ok total ∧
@@ -1348,7 +1348,7 @@ theorem epoch_credits_data_of_altair {r s : ForkedBeaconState preset}
     -- The run starts at Altair or later.
     (altair : .altair ≤ r.fork)
     -- The run ends before Izar.
-    (early : s.fork < .izar)
+    (early : s.fork < .pq)
     -- The run ends in the epoch where it starts.
     (same : getCurrentEpoch s.state = getCurrentEpoch r.state)
     -- A horizon, and the events of the steps that start by epoch `high + 1`.
@@ -1393,7 +1393,7 @@ theorem epoch_credits_data {r s : ForkedBeaconState preset}
     -- The run starts at Electra or later.
     (electra : .pectra ≤ r.fork)
     -- The run ends before Izar.
-    (early : s.fork < .izar)
+    (early : s.fork < .pq)
     -- The run ends in the epoch where it starts.
     (same : getCurrentEpoch s.state = getCurrentEpoch r.state)
     -- A horizon, and the events of the steps that start by epoch `high + 1`.
@@ -1438,7 +1438,7 @@ theorem epoch_sync_data {r s : ForkedBeaconState preset}
     -- The run starts at Altair or later.
     (altair : .altair ≤ r.fork)
     -- The run ends before Izar.
-    (early : s.fork < .izar)
+    (early : s.fork < .pq)
     -- The run ends in the epoch where it starts.
     (same : getCurrentEpoch s.state = getCurrentEpoch r.state)
     -- A horizon, and the events of the steps that start by epoch `high + 1`.
@@ -1473,7 +1473,7 @@ theorem epoch_total_transport {r s : ForkedBeaconState preset}
     -- A run leads from `r` to `s`, and the fork of `r` is Altair or later.
     (inner : Run config checks r s) (altair : .altair ≤ r.fork)
     -- The run ends before Izar.
-    (early : s.fork < .izar)
+    (early : s.fork < .pq)
     -- The two states are in the same epoch.
     (same : getCurrentEpoch s.state = getCurrentEpoch r.state)
     (high : Nat) {events : List (BalanceEvent preset)}
@@ -1485,7 +1485,7 @@ theorem epoch_total_transport {r s : ForkedBeaconState preset}
     getTotalActiveBalance r.state = .ok total := by
   have effective := (epoch_credits_generic inner altair early same high replayed).1
   -- The run stays before PQ, so its active indices are the active validators.
-  have sPre : s.fork < .pq := Nat.lt_trans early (by decide)
+  have sPre : s.fork < .pq := early
   have rPre : r.fork < .pq :=
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps inner.chainSteps) sPre
   exact (total_active_congr

@@ -165,9 +165,9 @@ theorem reservedReplay_epochNext_lowered {fork : Fork}
     -- The registry and the balances of `s` have one entry for each validator.
     (matched : BalancesMatch s)
     -- The epoch runs before Izar.
-    (early : fork < .izar)
+    (early : fork < .pq)
     -- The window starts before Izar as well.
-    (startBeforeIzar : x.fork < .izar)
+    (startBeforeIzar : x.fork < .pq)
     -- The stages before the pending deposits take `s` to `reset`, with the rewards replayed.
     (epoch : ReplayedPrefix config checks s reset)
     -- The pending deposits take `reset` to `deposited`.
@@ -212,7 +212,7 @@ theorem reservedReplay_epochNext_lowered {fork : Fork}
     (delayTwo : 2 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- From Izar a pending deposit may create a key exited before it activates.
     (activationOrder : ∀ v ∈ s.validators.data,
-      v.activationEpoch ≤ v.exitEpoch ∨ (.izar ≤ fork ∧ PqUnqueuedExit config v))
+      v.activationEpoch ≤ v.exitEpoch ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v))
     -- The epoch `next` is the current epoch of `s` plus one, without overflow.
     (nextOk : Uint64.addChecked (getCurrentEpoch s) 1 = .ok next)
     -- An epoch has at least two slots.
@@ -320,9 +320,9 @@ theorem reservedReplay_epochNext_lowered {fork : Fork}
     -- The prefix keeps effective balances and caps up to the consolidation output.
     have prefixOk := epoch.epochBeforePayments depositsOk consolidationsOk
     have kept :=
-      effectiveKept_epochBeforePayments_of_lt prefixOk (Nat.lt_trans early (by decide))
+      effectiveKept_epochBeforePayments_of_lt prefixOk early
     -- Before Izar the bound that the epoch keeps is the cap.
-    have beforeIzar : fork < .izar := early
+    have beforeIzar : fork < .pq := early
     have capsC : ∀ v ∈ consolidated.validators.data,
         v.effectiveBalance ≤ maxEffectiveBalanceAtFork preset fork v := fun v member =>
       capBoundAt_of_lt_izar beforeIzar v ▸ capped_epochBeforePayments prefixOk

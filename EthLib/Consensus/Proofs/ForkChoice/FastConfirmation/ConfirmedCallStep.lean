@@ -1464,14 +1464,14 @@ private theorem Execution.stepCtx_good_of_run [DecidablePred (· ∈ J)] {Δ : �
     (pqFits : .pq ≤ fork →
       4 * preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat < 2 ^ 64)
     -- From Izar the cap of Izar is at least that of Electra.
-    (izarCap : .izar ≤ fork →
+    (izarCap : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- The increment is positive and at most the upward band of the hysteresis.
     (band : preset.IncrementWithinUpwardBand)
     -- `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` is at least one epoch.
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- From Izar the upgrade delays fit.
-    (delays : .izar ≤ fork → config.UpgradeDelayFits)
+    (delays : .pq ≤ fork → config.UpgradeDelayFits)
     -- The effective-balance caps of the preset are in order.
     (caps : CapOrder preset)
     -- `MIN_ACTIVATION_BALANCE` is at most `MAX_EFFECTIVE_BALANCE`.
@@ -1722,10 +1722,10 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     -- An assumption on the run before Altair and from Izar: each call's justification is pinned.
     --
     -- Only the calls of the caller's list up to this one are read.
-    (pinned : ¬ (.altair ≤ fork ∧ fork < .izar) →
+    (pinned : ¬ (.altair ≤ fork ∧ fork < .pq) →
       WalkPinned (e := e) anchorEpoch margin 0 limit u events i)
     -- An assumption on the run from Altair up to Izar: the pin, or the guard and preset facts.
-    (pinOrGuard : .altair ≤ fork → fork < .izar →
+    (pinOrGuard : .altair ≤ fork → fork < .pq →
       -- Each call's justification is pinned.
       JustifiedPinned (e := e) anchorEpoch margin 0 limit ∨
         -- Or the guard holds, which gives the pin with the preset facts and the other premises.
@@ -1761,14 +1761,14 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     (pqFits : .pq ≤ fork →
       4 * preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat < 2 ^ 64)
     -- From Izar the cap of Izar is at least that of Electra.
-    (izarCap : .izar ≤ fork →
+    (izarCap : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- The increment is positive and at most the upward band of the hysteresis.
     (band : preset.IncrementWithinUpwardBand)
     -- `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` is at least one epoch.
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- From Izar the upgrade delays fit.
-    (delays : .izar ≤ fork → config.UpgradeDelayFits)
+    (delays : .pq ≤ fork → config.UpgradeDelayFits)
     -- The effective-balance caps of the preset are in order.
     (caps : CapOrder preset)
     -- `MIN_ACTIVATION_BALANCE` is at most `MAX_EFFECTIVE_BALANCE`.
@@ -1835,7 +1835,7 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
   · exact .inr bad
   -- From Altair up to Izar, the voters of each call pin its justification.
   have pinnedRun : WalkPinned (e := e) anchorEpoch margin 0 limit u events i := by
-    by_cases window : .altair ≤ fork ∧ fork < .izar
+    by_cases window : .altair ≤ fork ∧ fork < .pq
     · rcases pinOrGuard window.1 window.2 with held | ⟨guarded, facts, wide⟩
       · exact held.walk caller events i
       -- Each honest finalized checkpoint is on each honest justified chain.
@@ -1954,10 +1954,10 @@ theorem Execution.justified_descends_of_run [DecidablePred (· ∈ J)] {Δ : ℕ
     -- An assumption on the run before Altair and from Izar: each call's justification is pinned.
     --
     -- Only the calls of the caller's list up to this one are read.
-    (pinned : ¬ (.altair ≤ fork ∧ fork < .izar) →
+    (pinned : ¬ (.altair ≤ fork ∧ fork < .pq) →
       WalkPinned (e := e) anchorEpoch margin 0 limit u events i)
     -- An assumption on the run from Altair up to Izar: the pin, or the guard and preset facts.
-    (pinOrGuard : .altair ≤ fork → fork < .izar →
+    (pinOrGuard : .altair ≤ fork → fork < .pq →
       -- Each call's justification is pinned.
       JustifiedPinned (e := e) anchorEpoch margin 0 limit ∨
         -- Or the guard holds, which gives the pin with the preset facts and the other premises.
@@ -1993,14 +1993,14 @@ theorem Execution.justified_descends_of_run [DecidablePred (· ∈ J)] {Δ : ℕ
     (pqFits : .pq ≤ fork →
       4 * preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat < 2 ^ 64)
     -- From Izar the cap of Izar is at least that of Electra.
-    (izarCap : .izar ≤ fork →
+    (izarCap : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- The increment is positive and at most the upward band of the hysteresis.
     (band : preset.IncrementWithinUpwardBand)
     -- `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` is at least one epoch.
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- From Izar the upgrade delays fit.
-    (delays : .izar ≤ fork → config.UpgradeDelayFits)
+    (delays : .pq ≤ fork → config.UpgradeDelayFits)
     -- The effective-balance caps of the preset are in order.
     (caps : CapOrder preset)
     -- `MIN_ACTIVATION_BALANCE` is at most `MAX_EFFECTIVE_BALANCE`.
@@ -2088,7 +2088,7 @@ theorem Execution.justified_descends_of_run [DecidablePred (· ∈ J)] {Δ : ℕ
   · exact .inr bad
   -- From Altair up to Izar, the voters of each call pin its justification.
   have pinnedRun : WalkPinned (e := e) anchorEpoch margin 0 limit u events i := by
-    by_cases window : .altair ≤ fork ∧ fork < .izar
+    by_cases window : .altair ≤ fork ∧ fork < .pq
     · rcases pinOrGuard window.1 window.2 with held | ⟨guarded, facts, wide⟩
       · exact held.walk caller events i
       -- Each honest finalized checkpoint is on each honest justified chain.
@@ -2222,14 +2222,14 @@ theorem Execution.segmentMembers_cover_of_run [DecidablePred (· ∈ J)] {Δ : �
     (pqFits : .pq ≤ fork →
       4 * preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat < 2 ^ 64)
     -- From Izar the cap of Izar is at least that of Electra.
-    (izarCap : .izar ≤ fork →
+    (izarCap : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- The increment is positive and at most the upward band of the hysteresis.
     (band : preset.IncrementWithinUpwardBand)
     -- `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` is at least one epoch.
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- From Izar the upgrade delays fit.
-    (delays : .izar ≤ fork → config.UpgradeDelayFits)
+    (delays : .pq ≤ fork → config.UpgradeDelayFits)
     -- The effective-balance caps of the preset are in order.
     (caps : CapOrder preset)
     -- `MIN_ACTIVATION_BALANCE` is at most `MAX_EFFECTIVE_BALANCE`.
@@ -2451,10 +2451,10 @@ theorem Execution.confirmedRoot_covers [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     -- Up to the limit, no honest store holds the anchor's parent.
     (absent : AnchorParentAbsent (e := e) limit)
     -- An assumption on the run before Altair and from Izar: each call's justification is pinned.
-    (pinned : ¬ (.altair ≤ fork ∧ fork < .izar) →
+    (pinned : ¬ (.altair ≤ fork ∧ fork < .pq) →
       JustifiedPinned (e := e) anchorEpoch margin 0 limit)
     -- An assumption on the run from Altair up to Izar: the pin, or the guard and preset facts.
-    (pinOrGuard : .altair ≤ fork → fork < .izar →
+    (pinOrGuard : .altair ≤ fork → fork < .pq →
       -- Each call's justification is pinned.
       JustifiedPinned (e := e) anchorEpoch margin 0 limit ∨
         -- Or the guard holds, which gives the pin with the preset facts and the other premises.
@@ -2490,14 +2490,14 @@ theorem Execution.confirmedRoot_covers [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     (pqFits : .pq ≤ fork →
       4 * preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat < 2 ^ 64)
     -- From Izar the cap of Izar is at least that of Electra.
-    (izarCap : .izar ≤ fork →
+    (izarCap : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- The increment is positive and at most the upward band of the hysteresis.
     (band : preset.IncrementWithinUpwardBand)
     -- `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` is at least one epoch.
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- From Izar the upgrade delays fit.
-    (delays : .izar ≤ fork → config.UpgradeDelayFits)
+    (delays : .pq ≤ fork → config.UpgradeDelayFits)
     -- The effective-balance caps of the preset are in order.
     (caps : CapOrder preset)
     -- `MIN_ACTIVATION_BALANCE` is at most `MAX_EFFECTIVE_BALANCE`.
@@ -2605,7 +2605,7 @@ Every up-to-date honest head descends from it, from the slot after the last call
 
 The alternatives are a collision of two honest stores and four kinds of accountable-safety evidence.
 
-No state of the run to the anchor is at Izar (`Run.fork_ne_izar`).
+Izar has the tag `.pq`.
 
 So the run reads no upgrade delay and derives no legacy key.
 -/
@@ -2746,12 +2746,8 @@ theorem Execution.confirmedRoot_covers_of_lt_pq [DecidablePred (· ∈ J)] {Δ :
       CrossStoreDirectSafetyEvidence (e := e) pre limit ∨
       CrossStoreJustifiedEvidence (e := e) pre limit ∨
         HeldStateFinalityEvidence (e := e) pre limit := by
-  -- No state of the run to the anchor is at Izar, so a state from Izar is at PQ.
-  have atPq : .izar ≤ fork → .pq ≤ fork := fun izar => pre.pq_le_of_izar_le genesis izar
-  -- With the anchor before PQ, the anchor is then before Izar.
-  have before : fork < .izar := Nat.lt_of_not_le fun izar => Nat.not_le_of_lt early (atPq izar)
   exact (e.confirmedRoot_covers pre
-      (pre.registrationsPossessed_of_uncrossed (.of_lt_izar before)) bls anchorGenesis sync
+      (pre.registrationsPossessed_of_uncrossed (.of_lt_izar early)) bls anchorGenesis sync
       slots minLookahead exitWindow ring
     room weights supply ringWindow
     -- The windows are given for every parent, those from the anchor on among them.
@@ -2759,15 +2755,15 @@ theorem Execution.confirmedRoot_covers_of_lt_pq [DecidablePred (· ∈ J)] {Δ :
     admitted half long maxAligned params votes fits prompt windows fit anchored
     anchorSlot anchorBoundary start anchorEpochOk increment bounded roots unslashed ceiling
     scoreFits parameters genesis enough terminal absent
-    (fun window => pinned fun altair => window ⟨altair, before⟩) (fun altair _ => pinOrGuard altair)
+    (fun window => pinned fun altair => window ⟨altair, early⟩) (fun altair _ => pinOrGuard altair)
     anchorHeader anchorZero delay byzantine (fun pq => absurd pq (Nat.not_le_of_lt early))
     (fun pq => absurd pq (Nat.not_le_of_lt early))
     (fun pq => absurd pq (Nat.not_le_of_lt early))
-    (fun izar => absurd izar (Nat.not_le_of_lt before)) band withdrawDelay
-    (fun izar => absurd izar (Nat.not_le_of_lt before)) caps activation
+    (fun izar => absurd izar (Nat.not_le_of_lt early)) band withdrawDelay
+    (fun izar => absurd izar (Nat.not_le_of_lt early)) caps activation
     forkWindow included (fun _ => stale) reference caller confirmationEpoch anchorEpochBefore
     upToDate atSlots folded
     obligations lastEvent slotOk nextOk followingOk followingLe).resolve_right
-    (NoLegacyKeyCollision.of_lt_pq pre before)
+    (NoLegacyKeyCollision.of_lt_pq pre early)
 
 end EthLib.Consensus.Models.Network

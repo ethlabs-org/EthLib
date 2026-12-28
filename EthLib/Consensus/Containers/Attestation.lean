@@ -53,10 +53,10 @@ So a length that is not a whole number of signatures does not decode. -/
 abbrev XMSSSignatures (preset : Preset) := LimitedProgressiveList XMSSSignature
   (preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat)
 
-/-- Whether an attestation carries a signature at a fork: before Izar and from PQ.
+/-- The two forms of a signed attestation.
 
-Izar removes it (EIP-8530), and PQ adds the list of XMSS signatures (EIP-8558). -/
-abbrev AttestationSigned (fork : Fork) : Prop := fork < .izar ∨ .pq ≤ fork
+Before Izar it carries a BLS signature and from Izar a list of XMSS signatures (EIP-8558). -/
+abbrev AttestationSigned (fork : Fork) : Prop := fork < .pq ∨ .pq ≤ fork
 
 /-- The signature that an attestation carries where it carries one.
 
@@ -71,7 +71,7 @@ instance {preset : Preset} {fork : Fork} : SszType (AttestationSignatureValue pr
 
 /-- The signature of an attestation and of its indexed form at a fork.
 
-It is present before Izar and from PQ, and absent at Izar (`AttestationSigned`). -/
+The fork selects the form of the signature (`AttestationSigned`). -/
 abbrev AttestationSignature (preset : Preset) (fork : Fork) : Type :=
   AttestationSigned fork → AttestationSignatureValue preset fork
 
@@ -85,9 +85,9 @@ instance {preset : Preset} {fork : Fork} : SszFields (AttestationSignature prese
   presentFields (AttestationSigned fork) (AttestationSignatureValue preset fork)
 
 /-- Before Izar: the aggregate BLS signature that an attestation signature is. -/
-def AttestationSignature.bls {preset : Preset} {fork : Fork} (before : fork < .izar)
+def AttestationSignature.bls {preset : Preset} {fork : Fork} (before : fork < .pq)
     (signature : AttestationSignature preset fork) : BLSSignature :=
-  cast (ite_eq_right (fun pq => Nat.not_le_of_lt (Nat.lt_trans before (by decide)) pq))
+  cast (ite_eq_right (fun pq => Nat.not_le_of_lt before pq))
     (signature (.inl before))
 
 /-- From PQ: the list of XMSS signatures that an attestation signature is. -/
@@ -96,23 +96,15 @@ def AttestationSignature.xmss {preset : Preset} {fork : Fork} (pq : .pq ≤ fork
   cast (ite_eq_left pq) (signature (.inr pq))
 
 /-- Before Izar: an aggregate BLS signature as an attestation signature. -/
-def AttestationSignature.ofBls {preset : Preset} {fork : Fork} (before : fork < .izar)
+def AttestationSignature.ofBls {preset : Preset} {fork : Fork} (before : fork < .pq)
     (signature : BLSSignature) : AttestationSignature preset fork :=
   fun _ => cast (ite_eq_right
-    (fun pq => Nat.not_le_of_lt (Nat.lt_trans before (by decide)) pq)).symm signature
+    (fun pq => Nat.not_le_of_lt before pq)).symm signature
 
 /-- From PQ: a list of XMSS signatures as an attestation signature. -/
 def AttestationSignature.ofXmss {preset : Preset} {fork : Fork} (pq : .pq ≤ fork)
     (signatures : XMSSSignatures preset) : AttestationSignature preset fork :=
   fun _ => cast (ite_eq_left pq).symm signatures
-
-/-- At Izar: the absent signature of an attestation. -/
-def AttestationSignature.none {preset : Preset} {fork : Fork} (izar : .izar ≤ fork)
-    (before : fork < .pq) : AttestationSignature preset fork :=
-  fun signed => absurd signed (by
-    rintro (lt | le)
-    · exact Nat.not_le_of_lt lt izar
-    · exact Nat.not_le_of_lt before le)
 
 /-- An aggregate vote of validators, with one bit for each validator that signed. -/
 structure Attestation (preset : Preset) (fork : Fork) where
@@ -141,7 +133,7 @@ def names (fork : Fork) : List String :=
 
 The Gloas beacon chain specification gives this layout, §Attestation.
 
-At Izar the place of the signature stays empty (izar beacon-chain.md:433). -/
+At Izar the signature field holds the list of XMSS signatures. -/
 def activeFields (fork : Fork) : List Bool :=
   if AttestationSigned fork then [true, true, true, true] else [true, true, false, true]
 
@@ -167,7 +159,7 @@ structure IndexedAttestation (preset : Preset) (fork : Fork) where
 
 The Gloas beacon chain specification gives this layout, §IndexedAttestation.
 
-At Izar it has two fields, with no signature (izar beacon-chain.md:635). -/
+At Izar the signature field holds the list of XMSS signatures. -/
 def IndexedAttestation.activeFields (fork : Fork) : List Bool :=
   if AttestationSigned fork then [true, true, true] else [true, true]
 

@@ -351,7 +351,7 @@ theorem stateTransition_of_computeNewStateRoot {config : Config} {checks : Signa
     {block : BeaconBlock preset fork} {root : Root}
     -- The new state root of the block is `root`.
     (computed : computeNewStateRoot config checks engine state block = .ok root)
-    {signature : Until .izar fork BLSSignature} {xmssSignature : Since .izar fork XMSSSignature}
+    {signature : Until .pq fork BLSSignature} {xmssSignature : Since .pq fork XMSSSignature}
     -- The signature passes the check of the block signature, on the state at the slot of the block.
     (signed : ∀ slotted, processSlots config checks state block.slot = .ok slotted →
       verifyBlockSignature config checks slotted
@@ -466,7 +466,7 @@ theorem committee_le_total (a b : CommitteeIndex × Attestation preset fork) :
 /-- The on-chain aggregate joins the network aggregates in the order of their committees. -/
 theorem computeOnChainAggregate_spec
     -- The fork is Electra or later.
-    {electra : .pectra ≤ fork ∧ fork < .izar}
+    {electra : .pectra ≤ fork ∧ fork < .pq}
     {networkAggregates : List (Attestation preset fork)} {attestation : Attestation preset fork}
     -- The on-chain aggregate of the network aggregates is `attestation`.
     (joined : computeOnChainAggregate electra networkAggregates = .ok (some attestation)) :
@@ -526,7 +526,7 @@ theorem computeOnChainAggregate_spec
 /-- From Electra, the on-chain aggregate is none only at the point at infinity. -/
 theorem computeOnChainAggregate_eq_ok_none
     -- The fork is Electra or later.
-    {electra : .pectra ≤ fork ∧ fork < .izar}
+    {electra : .pectra ≤ fork ∧ fork < .pq}
     {networkAggregates : List (Attestation preset fork)}
     -- The network aggregates give no on-chain aggregate.
     (joined : computeOnChainAggregate electra networkAggregates = .ok none) :
@@ -563,7 +563,7 @@ theorem computeOnChainAggregate_eq_ok_none
 /-- The committee bits of the on-chain aggregate mark the committees of the network aggregates. -/
 theorem committeeBits_computeOnChainAggregate
     -- The fork is Electra or later.
-    {electra : .pectra ≤ fork ∧ fork < .izar}
+    {electra : .pectra ≤ fork ∧ fork < .pq}
     {networkAggregates : List (Attestation preset fork)} {attestation : Attestation preset fork}
     -- The on-chain aggregate of the network aggregates is `attestation`.
     (joined : computeOnChainAggregate electra networkAggregates = .ok (some attestation))
@@ -601,7 +601,7 @@ theorem committeeBits_computeOnChainAggregate
   · simp [throw, throwThe, MonadExceptOf.throw] at joined
 
 /-- From Electra, the on-chain aggregate of network aggregates of one data has that data. -/
-theorem computeOnChainAggregate_data {electra : .pectra ≤ fork ∧ fork < .izar}
+theorem computeOnChainAggregate_data {electra : .pectra ≤ fork ∧ fork < .pq}
     {networkAggregates : List (Attestation preset fork)} {attestation : Attestation preset fork}
     {data : AttestationData}
     -- Assume that the network aggregates share the data.

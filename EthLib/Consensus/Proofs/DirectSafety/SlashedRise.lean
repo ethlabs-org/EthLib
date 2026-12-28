@@ -51,7 +51,7 @@ def slashedRiseBudget (x : ForkedBeaconState preset) (high : Nat) : Nat :=
 private theorem effectiveAt_le_drawCap {g x y : ForkedBeaconState preset}
     (shared : Run config checks g x) (tail : Run config checks x y)
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
-    (regime : .pectra ≤ x.fork ∨ y.fork < .pectra) (early : y.fork < .izar) (i : Nat) :
+    (regime : .pectra ≤ x.fork ∨ y.fork < .pectra) (early : y.fork < .pq) (i : Nat) :
     effectiveAt y i ≤ drawCap preset x.fork := by
   cases found : y.state.validators.data[i]? with
   | none => simp [effectiveAt, found]
@@ -59,7 +59,7 @@ private theorem effectiveAt_le_drawCap {g x y : ForkedBeaconState preset}
     have bounded := (shared.append tail).effectiveBalance_capped genesis caps
       (fun late => absurd late (Nat.not_le_of_lt early)) w (Array.mem_of_getElem? found)
     have forkLe := fork_le_of_chainSteps tail.chainSteps
-    have notIzar : ¬ .izar ≤ y.fork := Nat.not_le_of_lt early
+    have notIzar : ¬ .pq ≤ y.fork := Nat.not_le_of_lt early
     have largest : capMaxAt preset y.fork ≤
         (if .pectra ≤ x.fork then preset.MAX_EFFECTIVE_BALANCE_ELECTRA
           else preset.MAX_EFFECTIVE_BALANCE) := by
@@ -71,7 +71,7 @@ private theorem effectiveAt_le_drawCap {g x y : ForkedBeaconState preset}
       · have before : ¬ .pectra ≤ y.fork := Nat.not_le_of_lt (regime.resolve_left electra)
         simp [notIzar, electra, before]
     have capped := UInt64.le_iff_toNat_le.mp (UInt64.le_trans bounded largest)
-    have startNotIzar : ¬ .izar ≤ x.fork := fun late => notIzar (Nat.le_trans late forkLe)
+    have startNotIzar : ¬ .pq ≤ x.fork := fun late => notIzar (Nat.le_trans late forkLe)
     unfold drawCap
     rw [ite_eq_right startNotIzar]
     split <;> simp_all [effectiveAt]
@@ -87,7 +87,7 @@ theorem slashedRiseCorrection_le_budget {g x y : ForkedBeaconState preset}
     -- Either `x` is from Electra, or `y` is before Electra.
     (regime : .pectra ≤ x.fork ∨ y.fork < .pectra)
     -- The state `y` is before Izar.
-    (early : y.fork < .izar) {high : Nat}
+    (early : y.fork < .pq) {high : Nat}
     -- The epoch of `y` is at most `high + 1`.
     (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
     -- The epoch of `y` is at most the epoch of `x` plus the seed lookahead.

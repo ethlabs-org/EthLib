@@ -43,8 +43,8 @@ instance : ExportError ValidatorDutyError where
   message := toString
 
 /-- The proof that a fork has sync committees, Altair to Izar, or code 0. -/
-def altairOf (fork : Fork) : Result (PLift (.altair ≤ fork ∧ fork < .izar)) :=
-  if altair : .altair ≤ fork ∧ fork < .izar then return ⟨altair⟩
+def altairOf (fork : Fork) : Result (PLift (.altair ≤ fork ∧ fork < .pq)) :=
+  if altair : .altair ≤ fork ∧ fork < .pq then return ⟨altair⟩
   else rejectArgument none s!"no sync committee at {fork.name}"
 
 /-- The proof that a fork is at least Gloas, or code 0. -/
@@ -173,7 +173,7 @@ def blsDutySignatureOf {preset : Preset} {fork : Fork} (config : Config)
 
 The key's leaves are every leaf, or the range that `keyLeaves` gives for a pruned key. -/
 def xmssDutySignatureOf {preset : Preset} {fork : Fork} (config : Config)
-    (state : BeaconState preset fork) (izar : .izar ≤ fork) (duty : String)
+    (state : BeaconState preset fork) (izar : .pq ≤ fork) (duty : String)
     (object seed : ByteArray)
     (leafIndex : Option UInt64) (keyLeaves : Option (UInt64 × UInt64)) : Result ByteArray := do
   let privkey ← toResult none ((exactBytes 32 seed id).mapError fun size =>
@@ -215,7 +215,7 @@ def getValidatorSignatureOf
   let fork ← consensusForkUpTo .pq fork.toUTF8
   let config ← configWithValue name replacements
   let state ← decodeInput (BeaconState preset fork) state
-  if izar : .izar ≤ fork then
+  if izar : .pq ≤ fork then
     xmssDutySignatureOf config state izar duty object secretKey leafIndex keyLeaves
   else
     -- A BLS signature has no leaf.

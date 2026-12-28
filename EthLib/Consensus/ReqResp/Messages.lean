@@ -131,13 +131,13 @@ def ReqRespProtocol.versions (fork : Fork) : ReqRespProtocol → List Nat
   | .beaconBlocksByRange | .beaconBlocksByRoot => if .altair ≤ fork then [1, 2] else [1]
   | .metadata =>
     -- GetMetaData v4 is new in Izar (izar p2p-interface:880 at 9950691c4).
-    if .izar ≤ fork then [1, 2, 3, 4] else if .fusaka ≤ fork then [1, 2, 3]
+    if .pq ≤ fork then [1, 2, 3, 4] else if .fusaka ≤ fork then [1, 2, 3]
     else if .altair ≤ fork then [1, 2] else [1]
   -- Izar removes the light client protocol with the sync committees.
   --
   -- That is izar p2p-interface:51-52 at pq-orbit b73d7584e.
   | .lightClientBootstrap | .lightClientUpdatesByRange | .lightClientFinalityUpdate
-  | .lightClientOptimisticUpdate => if .altair ≤ fork ∧ fork < .izar then [1] else []
+  | .lightClientOptimisticUpdate => if .altair ≤ fork ∧ fork < .pq then [1] else []
   | .blobSidecarsByRange | .blobSidecarsByRoot => if .dencun ≤ fork then [1] else []
   | .dataColumnSidecarsByRange | .dataColumnSidecarsByRoot | .beaconBlocksByHead =>
     if .fusaka ≤ fork then [1] else []
@@ -214,13 +214,13 @@ structure MetaData (config : Config) (fork : Fork) where
   /-- From Altair until Izar: the sync committee subnets that the node subscribes to.
 
   Izar removes them (izar p2p-interface:121-133 at pq-orbit 9950691c4). -/
-  syncnets : During .altair .izar fork Syncnets
+  syncnets : During .altair .pq fork Syncnets
   /-- From Fulu: the number of custody groups of the node. -/
   custodyGroupCount : Since .fusaka fork UInt64
 
 instance {config : Config} {fork : Fork} : SszType (MetaData config fork) :=
   .container
-    (["seq_number", "attnets"] ++ duringNames .altair .izar fork ["syncnets"] ++
+    (["seq_number", "attnets"] ++ duringNames .altair .pq fork ["syncnets"] ++
       sinceNames .fusaka fork ["custody_group_count"])
     (fun m => (m.seqNumber, m.attnets, m.syncnets, m.custodyGroupCount))
     (fun (s, a, y, c) => { seqNumber := s, attnets := a, syncnets := y, custodyGroupCount := c })
@@ -233,7 +233,7 @@ def metadataForkOfVersion : Nat → Option Fork
   | 1 => some .phase0
   | 2 => some .altair
   | 3 => some .fusaka
-  | 4 => some .izar
+  | 4 => some .pq
   | _ => none
 
 /-- The reason in a goodbye message.

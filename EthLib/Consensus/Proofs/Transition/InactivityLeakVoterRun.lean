@@ -58,7 +58,7 @@ theorem sweepMaxEffectiveBalance_between {entry validator : Validator}
     -- They have the same withdrawal credentials.
     (sameCredentials : entry.withdrawalCredentials = validator.withdrawalCredentials)
     -- From Izar, they have the same stored maximum effective balance.
-    (stored : .izar ≤ fork → entry.maxEffectiveBalance = validator.maxEffectiveBalance) :
+    (stored : .pq ≤ fork → entry.maxEffectiveBalance = validator.maxEffectiveBalance) :
     -- The cap of `entry` is at least the lesser of the cap and the balance of `validator`.
     min (maxEffectiveBalanceAtFork preset fork validator) validator.effectiveBalance ≤
         maxEffectiveBalanceAtFork preset fork entry ∧
@@ -169,7 +169,7 @@ theorem effectiveBalance_ge_of_voterBounds {early : Prop}
         (slotted t).validators.data[index]? = some now ∧ now.effectiveBalance = effective ∧
         now.pubkey = current.pubkey ∧
         now.withdrawalCredentials = current.withdrawalCredentials ∧
-        (.izar ≤ fork → now.maxEffectiveBalance = current.maxEffectiveBalance))
+        (.pq ≤ fork → now.maxEffectiveBalance = current.maxEffectiveBalance))
     -- The later steps keep the key and the effective balance of the voter.
     --
     -- They keep the lesser of its balance, its largest effective balance and its effective balance.
@@ -467,7 +467,7 @@ theorem twoThirds_of_leakRun_start
       -- Its balance at the start is at most the common limit `start`.
       balance.toNat ≤ start)
     -- From Izar the stored maximum of each one is a whole number of increments at the start.
-    (maxAligned : .izar ≤ fork → ∀ j ∈ absents, ∀ validator,
+    (maxAligned : .pq ≤ fork → ∀ j ∈ absents, ∀ validator,
       (states 0).validators.data[j]? = some validator →
         validator.maxEffectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0)
     -- The threshold is a whole number of increments.

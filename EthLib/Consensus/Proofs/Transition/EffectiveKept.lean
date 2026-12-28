@@ -175,7 +175,7 @@ theorem Run.validatorCap_mono_of_mem_balancePath {x y : ForkedBeaconState preset
     -- A run leads from `x` to `y`, and the caps of the preset are in order.
     (run : Run config checks x y) (caps : CapOrder preset)
     -- A run that crosses Izar needs Electra's largest effective balance to be at most Izar's.
-    (order : x.fork < .izar → .izar ≤ y.fork →
+    (order : x.fork < .pq → .pq ≤ y.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) (i : Nat)
     -- The state `p` is on the balance path of the run.
     {p : ForkedBeaconState preset} (member : p ∈ run.balancePath) (u : Validator)
@@ -828,7 +828,7 @@ theorem balanceDrift_late {f : Fork} {s t : BeaconState preset f}
 /-- Every upgrade starts before Izar. -/
 private theorem fork_lt_izar_of_upgradeNext {s : ForkedBeaconState preset}
     {t : {t : ForkedBeaconState preset // s.fork < t.fork}}
-    (ok : upgradeNext config checks s = .ok t) : s.fork < .izar := by
+    (ok : upgradeNext config checks s = .ok t) : s.fork < .pq := by
   obtain ⟨fork, state⟩ := s
   cases fork <;> first
     | (dsimp only; decide)
@@ -836,36 +836,13 @@ private theorem fork_lt_izar_of_upgradeNext {s : ForkedBeaconState preset}
 
 /-- From Izar no upgrade follows. -/
 private theorem processUpgrades_eq_of_izar_le {s t : ForkedBeaconState preset}
-    (izar : .izar ≤ s.fork) (ok : processUpgrades config checks s = .ok t) : t = s := by
+    (izar : .pq ≤ s.fork) (ok : processUpgrades config checks s = .ok t) : t = s := by
   rw [processUpgrades] at ok
   split at ok
   · obtain ⟨next, nextOk, -⟩ := bind_ok_iff.mp ok
     exact absurd (fork_lt_izar_of_upgradeNext nextOk) (Nat.not_lt_of_le izar)
   · cases ok
     rfl
-
-/-- An upgrade that does not stay before Izar reaches PQ. -/
-private theorem pq_le_of_upgradeNext {s : ForkedBeaconState preset}
-    {t : {t : ForkedBeaconState preset // s.fork < t.fork}}
-    (ok : upgradeNext config checks s = .ok t) (late : ¬ t.val.fork < .izar) :
-    .pq ≤ t.val.fork := by
-  have outside := upgradeNext_fork_ne_izar ok
-  revert late outside
-  generalize t.val.fork = f
-  cases f <;> decide
-
-/-- A run that starts outside the tag `.izar` ends outside it. -/
-private theorem Run.fork_ne_izar_of_start {x y : ForkedBeaconState preset}
-    (tail : Run config checks x y) (start : x.fork ≠ .izar) : y.fork ≠ .izar := by
-  induction tail with
-  | nil => exact start
-  | snoc _ step before =>
-    cases step with
-    | block => exact before
-    | slot ok =>
-      obtain ⟨advanced, -, upgraded⟩ := bind_ok_iff.mp ok
-      exact processUpgrades_induction (property := fun s => s.fork ≠ .izar)
-        (forked := ⟨_, advanced⟩) (fun _ stepOk => upgradeNext_fork_ne_izar stepOk) before upgraded
 
 /-! ## The bands of hysteresis at the start of an epoch -/
 
@@ -952,8 +929,8 @@ theorem hysteresis_of_run_slot {g middle last : ForkedBeaconState preset}
     Hysteresis last.state := by
   obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
   have kept : last.state.slot = advanced.slot := processUpgrades_slot upgraded
-  by_cases early : middle.fork < .izar
-  · have before (late : Fork.izar ≤ middle.fork) {p : Prop} : p :=
+  by_cases early : middle.fork < .pq
+  · have before (late : Fork.pq ≤ middle.fork) {p : Prop} : p :=
       absurd early (Nat.not_lt_of_le late)
     exact Hysteresis.upgrade (forked := ⟨middle.fork, advanced⟩)
       (hysteresis_of_advanceSlot bands advancedOk (kept ▸ first))
@@ -1655,7 +1632,7 @@ theorem processUpgrades_effectiveAt_le {s t : ForkedBeaconState preset}
     (i : Nat) :
     effectiveAt t i ≤ effectiveAt s i := by
   rcases within with early | izar
-  · exact balanceDrift_upgrades_upper_of_lt_pq ok (Nat.lt_trans early (by decide)) i
+  · exact balanceDrift_upgrades_upper_of_lt_pq ok early i
   · rw [processUpgrades_eq_of_izar_le izar ok]
 
 /-- A slot inside one epoch only caches the slot.
@@ -2234,11 +2211,11 @@ private theorem balanceDrift_upgrades_cut {s t : ForkedBeaconState preset}
   | case1 s due ih =>
     obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp ok
     have before := fork_lt_izar_of_upgradeNext nextOk
-    by_cases early : next.val.fork < .izar
+    by_cases early : next.val.fork < .pq
     · -- Before Izar the upgrade keeps the activation and the effective balance.
       obtain ⟨w, located, lifecycle⟩ :=
         (registryLifecycle_upgradeNext nextOk early).validators i v found
-      have kept := balanceDrift_upgrade_active nextOk (Nat.lt_trans early (by decide)) i v found
+      have kept := balanceDrift_upgrade_active nextOk early i v found
         activated
       rcases ih next rest w located (by rwa [lifecycle.activationEpoch activated]) with
         same | ⟨crossed, c, after, post, last, held, rest⟩
@@ -2246,7 +2223,7 @@ private theorem balanceDrift_upgrades_cut {s t : ForkedBeaconState preset}
       · refine .inr ⟨fun within => crossed ?_, c, after, post, last, held.trans kept, rest⟩
         exact within.imp_right fun izar => absurd before (Nat.not_lt_of_le izar)
     · -- The upgrade to Izar is the last one.
-      have late := pq_le_of_upgradeNext nextOk early
+      have late := Nat.le_of_not_lt early
       rw [processUpgrades_eq_of_pq late rest]
       obtain ⟨state, upgraded, rfl, reached, upgradedOk⟩ := upgradeNext_toPq nextOk late
       rw [reached]
@@ -2274,26 +2251,26 @@ theorem balanceDrift_upgrades_active {s t : ForkedBeaconState preset}
 
 From Izar the stored maximum stays fixed for an existing validator. -/
 theorem _root_.EthLib.Consensus.Run.capAt_balancePath_of_lt_pq {x y : ForkedBeaconState preset}
-    (tail : Run config checks x y) (caps : CapOrder preset) (early : y.fork < .izar)
+    (tail : Run config checks x y) (caps : CapOrder preset) (early : y.fork < .pq)
     {i : Nat} {v : Validator} (found : x.state.validators.data[i]? = some v) :
     ∀ p ∈ tail.balancePath, (maxEffectiveBalanceAtFork preset x.fork v).toNat ≤ capAt p i := by
   intro p member
   rcases tail.mem_balancePath_split member with
     ⟨rp, rest, -⟩ | ⟨q, n, rq, ok, rest, adv, -, advanced, rfl, -⟩
-  · have pEarly : p.fork < .izar :=
+  · have pEarly : p.fork < .pq :=
       Nat.lt_of_le_of_lt (fork_le_of_chainSteps rest.chainSteps) early
     obtain ⟨w, read, mono⟩ := rp.validatorCap_mono caps
       (fun _ late => absurd pEarly (Nat.not_lt_of_le late)) i v found
-    have xEarly : x.fork < .izar :=
+    have xEarly : x.fork < .pq :=
       Nat.lt_of_le_of_lt (fork_le_of_chainSteps rp.chainSteps) pEarly
     rw [capBoundAt_of_lt_izar xEarly, capBoundAt_of_lt_izar pEarly] at mono
     simpa [capAt, read] using UInt64.le_iff_toNat_le.mp mono
-  · have qEarly : q.fork < .izar := Nat.lt_of_le_of_lt
+  · have qEarly : q.fork < .pq := Nat.lt_of_le_of_lt
       (fork_le_of_chainSteps ((Run.nil.snoc (Step.slot ok)).append rest).chainSteps) early
     obtain ⟨w, read, mono⟩ := rq.validatorCap_mono caps
       (fun _ late => absurd qEarly (Nat.not_lt_of_le late)) i v found
     obtain ⟨z, readZ, mono'⟩ := (Internal.CapStep.slot advanced).1.monotone i w read
-    have xEarly : x.fork < .izar :=
+    have xEarly : x.fork < .pq :=
       Nat.lt_of_le_of_lt (fork_le_of_chainSteps rq.chainSteps) qEarly
     rw [capBoundAt_of_lt_izar xEarly, capBoundAt_of_lt_izar qEarly] at mono
     rw [capBoundAt_of_lt_izar qEarly, capBoundAt_of_lt_izar qEarly] at mono'
@@ -2468,7 +2445,7 @@ theorem _root_.EthLib.Consensus.Run.effectiveAt_ge_of_balanceFloor_of_lt_pq
     -- It is also at most the largest effective balance of `v` at the fork of `x`.
     (cap : reference ≤ maxEffectiveBalanceAtFork preset x.fork v)
     -- The branch ends before Izar.
-    (early : y.fork < .izar) :
+    (early : y.fork < .pq) :
     -- The effective balance at `y` is at least the reference.
     reference.toNat ≤ effectiveAt y i := by
   rcases tail.effectiveAt_ge_of_balanceFloor i v found activated reference aligned floor previous
@@ -2555,12 +2532,7 @@ theorem effective_loss_from_floor_of_lt_pq {g x y : ForkedBeaconState preset}
     bound | ⟨p, member, low⟩
   · exact bound
   -- Before Izar no cap on the path is below the cap at `x`, which bounds the effective balance.
-  · have outside := (shared.append tail).fork_ne_izar_of_start (by rw [genesis.phase0]; decide)
-    have early : y.fork < .izar := by
-      revert early outside
-      generalize y.fork = f
-      cases f <;> decide
-    have xEarly : x.fork < .izar := Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early
+  · have xEarly : x.fork < .pq := Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early
     have capped := UInt64.le_iff_toNat_le.mp
       (shared.effectiveBalance_capped_of_lt_pq genesis caps xEarly v (Array.mem_of_getElem? found))
     have path := tail.capAt_balancePath_of_lt_pq caps early found p member
@@ -3066,11 +3038,11 @@ theorem _root_.EthLib.Consensus.Run.effectiveAt_ge_of_noEscape_of_lt
       -- Then the balance at `q` is at least the effective balance at `x`.
       effectiveAt x i ≤ actualBalanceAt q i)
     -- The branch ends before Izar.
-    (early : y.fork < .izar) :
+    (early : y.fork < .pq) :
     -- The effective balance at `y` is at least that at `x`.
     effectiveAt x i ≤ effectiveAt y i :=
   (balanceDrift_escape_run tail i v found
-    (tail.outsideAll_of_lt (Nat.lt_trans early (by decide)) i) activated aligned
+    (tail.outsideAll_of_lt early i) activated aligned
     (fun p member => cap.trans (tail.capAt_balancePath_of_lt_pq caps early found p member))
     low escape).1
 
@@ -3198,7 +3170,7 @@ private theorem balanceDrift_old_key {f h : Fork} {s : BeaconState preset f}
     exact ⟨j, by simpa [validatorKeys] using inside, v, found, by simpa [found] using later⟩
 
 private theorem admissionFunded_sync {f : Fork} {s t : BeaconState preset f}
-    {n : Nat} {altair : .altair ≤ f ∧ f < .izar} {aggregate : SyncAggregate preset}
+    {n : Nat} {altair : .altair ≤ f ∧ f < .pq} {aggregate : SyncAggregate preset}
     (holds : AdmissionFunded n s)
     (old : ∀ key ∈ (s.currentSyncCommittee altair).value.pubkeys.toArray,
       ∀ index, validatorIndexOfPubkey s key = .ok index → index.toNat < n)
@@ -3508,13 +3480,13 @@ The sync aggregate then pays only validators whose keys were in the registry bef
 private theorem admissionFunded_block {f : Fork} {s t : BeaconState preset f}
     {engine : ExecutionEngine preset f} {block : BeaconBlock preset f}
     (matched : BalancesMatch s)
-    (keys : ∀ altair : .altair ≤ f ∧ f < .izar,
+    (keys : ∀ altair : .altair ≤ f ∧ f < .pq,
       ∀ key ∈ (s.currentSyncCommittee altair).value.pubkeys.toList, key ∈ validatorKeys s)
     (ok : processBlock config checks engine s block = .ok t) :
     AdmissionFunded s.validators.data.size t := by
   obtain ⟨run, rfl⟩ := processBlock_ok ok
   have started := OperationsInput.of_run run.input
-  have head (altair : .altair ≤ f ∧ f < .izar) :
+  have head (altair : .altair ≤ f ∧ f < .pq) :
       run.input.result.currentSyncCommittee altair = s.currentSyncCommittee altair :=
     OperationsInput.step_of (fun a b : BeaconState preset f =>
         b.currentSyncCommittee altair = a.currentSyncCommittee altair) (fun _ => rfl)
@@ -3530,7 +3502,7 @@ private theorem admissionFunded_block {f : Fork} {s t : BeaconState preset f}
   have frame := frame_operationsInput started
   have funded := admissionFunded_operations (frame.balancesMatch matched) run.operatedOk
   rw [started.validators_size_eq] at funded
-  by_cases altair : .altair ≤ f ∧ f < .izar
+  by_cases altair : .altair ≤ f ∧ f < .pq
   · apply admissionFunded_sync funded ?_ (run.syncedOk altair)
     intro key member index indexed
     apply balanceDrift_indexOfPubkey_lt ?_ indexed

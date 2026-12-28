@@ -1830,7 +1830,7 @@ private theorem parentPayload_sites {fork : Fork}
     -- The fork is Electra or later.
     (electra : .pectra ≤ fork)
     -- The fork is Gloas or later.
-    (gloas : .glamsterdam ≤ fork) (early : fork < .izar) {s parented : BeaconState preset fork}
+    (gloas : .glamsterdam ≤ fork) (early : fork < .pq) {s parented : BeaconState preset fork}
     -- A block body, and each position of the registry of `s` fits a 64-bit validator index.
     {body : BeaconBlockBody preset fork} (indexable : s.RegistryIndexable)
     -- The parent payload of the body takes `s` to `parented`.
@@ -1886,7 +1886,7 @@ private theorem parentPayload_sites {fork : Fork}
   obtain ⟨sites, replayed⟩ := consolidationRequestsSites_result consolidatedOk
   obtain ⟨exits, cons, covered, exitTrace, consTrace, appended, entries, consSites, prefixed,
     exitSites⟩ :=
-    executionRequests_sites electra (Nat.lt_trans early (by decide : Fork.izar < .pq))
+    executionRequests_sites electra early
       settledIndexable depositedOk withdrawnOk consolidatedOk
       replayed
   obtain ⟨depositedFrame, withdrawnFrame, consolidatedEpoch, consolidatedBalance⟩ :=
@@ -2029,7 +2029,7 @@ private theorem block_departure_sites_gloas {fork : Fork}
     -- The fork is Electra or later.
     (electra : .pectra ≤ fork)
     -- The fork is Gloas or later.
-    (gloas : .glamsterdam ≤ fork) (early : fork < .izar) {engine : ExecutionEngine preset fork}
+    (gloas : .glamsterdam ≤ fork) (early : fork < .pq) {engine : ExecutionEngine preset fork}
     {s t : BeaconState preset fork} {block : BeaconBlock preset fork}
     -- Each position of the registry of `s` fits a 64-bit validator index.
     (indexable : s.RegistryIndexable)
@@ -2148,7 +2148,7 @@ private theorem block_departure_sites_gloas {fork : Fork}
   have combined := parentCoverage.append_of_effectiveKept
     (opCoverage.of_eq_data (congrArg (·.data) headData.symm) (congrArg (·.data) tailData))
     (registryLifecycle_processParentExecutionPayload
-      (Nat.lt_trans early (by decide : Fork.izar < .pq)) parentedOk)
+      early parentedOk)
     opLife parentPrefix.effective
   refine ⟨sites, parentExits ++ opExits, cons, ⟨?_, ?_, ?_, ?_, consSites, consEntries, ?_, ?_,
     consPrefixes, ?_⟩⟩
@@ -2321,7 +2321,8 @@ private theorem block_departure_sites_early {fork : Fork}
 
 Before Gloas its execution requests run last; from Gloas those of its parent run first. -/
 private theorem block_departure_sites {fork : Fork} (electra : .pectra ≤ fork)
-    (early : fork < .izar)
+    -- The fork precedes the switch to Izar.
+    (early : fork < .pq)
     {engine : ExecutionEngine preset fork} {s t : BeaconState preset fork}
     {block : BeaconBlock preset fork} (indexable : s.RegistryIndexable)
     (ok : processBlock config checks engine s block = .ok t) :
@@ -2335,7 +2336,8 @@ private theorem block_departure_sites {fork : Fork} (electra : .pectra ≤ fork)
 private theorem block_indexedTrace_sites {fork : Fork}
     -- The fork is Electra or later.
     (electra : .pectra ≤ fork)
-    (early : fork < .izar)
+    -- The fork precedes the switch to Izar.
+    (early : fork < .pq)
     {engine : ExecutionEngine preset fork}
     {s t : BeaconState preset fork} {block : BeaconBlock preset fork}
     -- Each position of the registry of `s` fits a 64-bit validator index.
@@ -2384,7 +2386,7 @@ private theorem block_indexedTrace_sites {fork : Fork}
   obtain ⟨sites, exits, consolidations, witnessed⟩ :=
     block_departure_sites electra early indexable ok
   obtain ⟨exitFrom, exitRates⟩ :=
-    exit_sites_bounds (Nat.lt_trans early (by decide : Fork.izar < .pq)) exitCap below
+    exit_sites_bounds early exitCap below
       witnessed.exitSources
   have consolidationFrom := callsFrom_of_sites (s := s) (calls := consolidations) fun called mem =>
     let ⟨site, _, slot, _, first⟩ := witnessed.consolidationSources called mem
@@ -2603,7 +2605,7 @@ It does so at every fork from Electra, when the step ends before Izar.
 
 From Izar an admission or a refill of the epoch books consolidation churn. -/
 theorem advanceSlotAcross_consolidationQueue {u v : ForkedBeaconState preset}
-    (electra : .pectra ≤ u.fork) (target : .pectra ≤ v.fork) (early : v.fork < .izar)
+    (electra : .pectra ≤ u.fork) (target : .pectra ≤ v.fork) (early : v.fork < .pq)
     (ok : advanceSlotAcross config checks u = .ok v) :
     v.state.earliestConsolidationEpoch target = u.state.earliestConsolidationEpoch electra ∧
       v.state.consolidationBalanceToConsume target =
@@ -2614,7 +2616,7 @@ theorem advanceSlotAcross_consolidationQueue {u v : ForkedBeaconState preset}
   have both := (congrArg (fun q => q.2.2) frame).trans
     (slot_consolidationFrame electra
       (Nat.lt_of_le_of_lt (processUpgrades_fork_le (forked := ⟨u.fork, advanced⟩) upgraded)
-        (Nat.lt_trans early (by decide : Fork.izar < .pq)))
+        early)
       advancedOk)
   exact ⟨congrArg Prod.fst both, congrArg (fun q => q.2.1) both⟩
 
@@ -2762,7 +2764,8 @@ private theorem step_indexedTrace_sites_cap {x y : ForkedBeaconState preset}
     (indexable : x.state.RegistryIndexable)
     -- The fork of `y` is Electra or later, and `cap` and `exitCap` are two bounds on rates.
     (targetElectra : .pectra ≤ y.fork)
-    (targetEarly : y.fork < .izar) (cap exitCap : Nat)
+    -- The final state is still before Izar.
+    (targetEarly : y.fork < .pq) (cap exitCap : Nat)
     -- The exit churn limit of `x`, when it is computed, is at most `exitCap`.
     (below : ExitRateBelow config exitCap x.state)
     -- The consolidation churn limit of each consolidation site of the step is at most `cap`.
@@ -2806,14 +2809,14 @@ private theorem step_indexedTrace_sites_cap {x y : ForkedBeaconState preset}
     obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
     obtain ⟨frame, data, _, _⟩ := upgrades_departureQueues (s := ⟨x.fork, advanced⟩)
       electra upgraded targetElectra targetEarly
-    have early : x.fork < .izar :=
+    have early : x.fork < .pq :=
       Nat.lt_of_le_of_lt (processUpgrades_fork_le (forked := ⟨x.fork, advanced⟩) upgraded)
         targetEarly
     obtain ⟨calls, firsts, trace, covered, exitRates, appended⟩ :=
-      slot_indexedTrace electra (Nat.lt_trans early (by decide : Fork.izar < .pq)) indexable
+      slot_indexedTrace electra early indexable
         exitCap below advancedOk
     have consolidationFrame :=
-      slot_consolidationFrame electra (Nat.lt_trans early (by decide : Fork.izar < .pq)) advancedOk
+      slot_consolidationFrame electra early advancedOk
     have first := congrArg Prod.fst frame
     have left := congrArg (fun q => q.2.1) frame
     change y.state.earliestExitEpoch targetElectra = advanced.earliestExitEpoch electra at first
@@ -2911,7 +2914,7 @@ private theorem run_indexedTrace_sites_cap {x y : ForkedBeaconState preset}
     -- A run from `x` to `y`, and the fork of `x` is Electra or later.
     (tail : Run config checks x y) (electra : .pectra ≤ x.fork)
     -- The fork of `y` is Electra or later, and `cap` and `exitCap` are two bounds on rates.
-    (targetElectra : .pectra ≤ y.fork) (targetEarly : y.fork < .izar) (cap exitCap : Nat)
+    (targetElectra : .pectra ≤ y.fork) (targetEarly : y.fork < .pq) (cap exitCap : Nat)
     -- Where each step of the run starts, each registry position fits a 64-bit validator index.
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → u.state.RegistryIndexable)
@@ -3095,7 +3098,7 @@ private theorem run_indexedTrace_sites {x y : ForkedBeaconState preset}
 
 It holds when the run ends before Izar and each step starts with 64-bit registry positions. -/
 private theorem run_departureCharges_epoch_ge_start_electra {x y : ForkedBeaconState preset}
-    (tail : Run config checks x y) (electra : .pectra ≤ x.fork) (beforeIzar : y.fork < .izar)
+    (tail : Run config checks x y) (electra : .pectra ≤ x.fork) (beforeIzar : y.fork < .pq)
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → u.state.RegistryIndexable) :
     ∀ c ∈ tail.departureCharges,
@@ -3119,7 +3122,7 @@ It holds when each step starts with 64-bit registry positions.
 
 Each step charges at least that far after its own epoch, which only grows along the run. -/
 theorem Run.departureCharges_epoch_ge_start_of_indexable {x y : ForkedBeaconState preset}
-    (tail : Run config checks x y) (beforeIzar : y.fork < .izar)
+    (tail : Run config checks x y) (beforeIzar : y.fork < .pq)
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → u.state.RegistryIndexable) :
     ∀ c ∈ tail.departureCharges,
@@ -3198,7 +3201,7 @@ It is no earlier than the run's first epoch.
 
 In that epoch it reads the total active balance of the run's first state. -/
 theorem consolidationSite_epoch_total_any_fork {x y : ForkedBeaconState preset}
-    (tail : Run config checks x y) (electra : .pectra ≤ x.fork) (beforeIzar : y.fork < .izar)
+    (tail : Run config checks x y) (electra : .pectra ≤ x.fork) (beforeIzar : y.fork < .pq)
     (site : ForkedBeaconState preset) (member : site ∈ tail.consolidationSites) :
     .pectra ≤ site.fork ∧ site.fork ≤ y.fork ∧
       getCurrentEpoch x.state ≤ getCurrentEpoch site.state ∧
@@ -3234,12 +3237,12 @@ theorem consolidationSite_epoch_total_any_fork {x y : ForkedBeaconState preset}
               (epoch.symm.trans same)
               (run_same_epoch_effective pre (epoch.symm.trans same))
               (Nat.lt_of_le_of_lt (fork_le_of_chainSteps pre.chainSteps)
-                (Nat.lt_trans middleEarly (by decide)))
-              (Nat.lt_trans middleEarly (by decide))
+                middleEarly)
+              middleEarly
             have second := total_active_congr
               (kept.active.2.mono (getCurrentEpoch_le_activityFixedEpoch before)) epoch
-              kept.effective (Nat.lt_trans middleEarly (by decide))
-              (Nat.lt_trans middleEarly (by decide))
+              kept.effective middleEarly
+              middleEarly
             exact second.trans first
 
 /-- A request step keeps what the total active balance reads besides the registry entries.

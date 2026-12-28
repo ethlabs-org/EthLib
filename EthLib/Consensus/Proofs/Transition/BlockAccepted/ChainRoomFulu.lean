@@ -79,7 +79,7 @@ theorem FuluRoom.advanceSlotAcross (positive : preset.PaymentQuorumPositive)
   subst fulu
   have facts := ForkedPaymentFacts.advanceSlotAcross positive
     (fun gloas => absurd gloas (by dsimp only; decide)) computed
-  have committees : next.fork < .izar → PtcMembersInside next.state := fun _ =>
+  have committees : next.fork < .pq → PtcMembersInside next.state := fun _ =>
     PtcMembersInside.advanceSlotAcross (fun gloas => absurd gloas (by dsimp only; decide))
       computed
   obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed

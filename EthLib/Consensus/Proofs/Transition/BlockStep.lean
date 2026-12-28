@@ -239,7 +239,7 @@ theorem processBlock_parts_of
     -- The third relation is reflexive.
     (tailRefl : ∀ s, Tail s s)
     -- A successful sync aggregate, from Altair, keeps the third relation.
-    (sync : ∀ {s t} {during : .altair ≤ fork ∧ fork < .izar} {aggregate : SyncAggregate preset},
+    (sync : ∀ {s t} {during : .altair ≤ fork ∧ fork < .pq} {aggregate : SyncAggregate preset},
       processSyncAggregate config checks s during aggregate = .ok t → Tail s t)
     -- The block takes `state` to `after`.
     (computed : processBlock config checks engine state block = .ok after) :
@@ -250,7 +250,7 @@ theorem processBlock_parts_of
       -- The operations, with the slot of the latest header of `state`, take `first` to `last`.
       processOperations config checks first block.body state.latestBlockHeader.slot = .ok last ∧
       -- From Altair the sync aggregate takes `last` to `after`; before, `after` is `last`.
-      (if during : .altair ≤ fork ∧ fork < .izar then
+      (if during : .altair ≤ fork ∧ fork < .pq then
         processSyncAggregate config checks last during (block.body.syncAggregate during)
       else pure last) = .ok after ∧
       -- The first relation holds from `state` to `first`.
@@ -273,7 +273,7 @@ theorem BlockOperationLaws.processBlock
     -- The steps that lead to the input of the operations keep the relation.
     (input : ∀ {s t}, OperationsInput config checks engine s block t → R s t)
     -- A successful sync aggregate, from Altair, keeps the relation.
-    (sync : ∀ {s t} {during : .altair ≤ fork ∧ fork < .izar} {aggregate : SyncAggregate preset},
+    (sync : ∀ {s t} {during : .altair ≤ fork ∧ fork < .pq} {aggregate : SyncAggregate preset},
       processSyncAggregate config checks s during aggregate = .ok t → R s t)
     -- The block takes `state` to `after`.
     (computed : processBlock config checks engine state block = .ok after) :

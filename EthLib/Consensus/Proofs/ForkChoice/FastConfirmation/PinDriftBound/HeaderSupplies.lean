@@ -33,7 +33,7 @@ theorem Step.slashed_activated_any_fork {a b : ForkedBeaconState preset}
     -- The start is at Altair or later.
     (altair : .altair ≤ a.fork)
     -- The step ends before Izar.
-    (early : b.fork < .izar)
+    (early : b.fork < .pq)
     -- The effective-balance caps of the preset are in order.
     (caps : CapOrder preset)
     -- The minimum withdrawability delay is positive.
@@ -2569,7 +2569,7 @@ theorem earlier_charge
     DirectSafety.Apriori.Internal.Run.contains_step_split_epoch member
   have aFork : a.fork ≤ fork :=
     Nat.le_trans step.chainStep.fork_le (fork_le_of_chainSteps post.chainSteps)
-  have aIzar : a.fork < .izar := Nat.lt_of_le_of_lt aFork h.beforeIzar
+  have aIzar : a.fork < .pq := Nat.lt_of_le_of_lt aFork h.beforeIzar
   -- the key is absent at the split, so it has a charge on the run before `a`
   have unset : ∀ v, (⟨fork, split⟩ : ForkedBeaconState preset).state.validators.data[i]? =
       some v → v.exitEpoch = FAR_FUTURE_EPOCH := fun v found =>
@@ -2607,7 +2607,7 @@ theorem earlier_charge
   have splitP : (getCurrentEpoch split).toNat ≤ (getCurrentEpoch p.state).toNat :=
     UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre'.chainSteps)
   have pBound := (getCurrentEpoch p.state).toNat_lt
-  have pEarly : p.fork < .izar := Nat.lt_of_le_of_lt
+  have pEarly : p.fork < .pq := Nat.lt_of_le_of_lt
     (fork_le_of_chainSteps ((Run.nil.snoc step').append post').chainSteps) aIzar
   -- so the run from the split crosses an epoch boundary before it
   have splitLt : (getCurrentEpoch split).toNat < (getCurrentEpoch p.state).toNat := by

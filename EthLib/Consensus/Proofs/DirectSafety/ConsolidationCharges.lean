@@ -253,7 +253,7 @@ Its consolidation credits are at most the dropped sources' effective balances at
 
 That holds when the queue names only sources of the registry. -/
 private theorem slot_queue {m m' : ForkedBeaconState preset}
-    (ok : advanceSlotAcross config checks m = .ok m') (early : m'.fork < .izar)
+    (ok : advanceSlotAcross config checks m = .ok m') (early : m'.fork < .pq)
     (present : ∀ c ∈ pendingQueue m, c.sourceIndex.toNat < m.state.validators.data.size) :
     ∃ n, pendingQueue m' = (pendingQueue m).drop n ∧
       ∀ events, (Step.slot ok).balanceEvents = .ok events →
@@ -261,7 +261,7 @@ private theorem slot_queue {m m' : ForkedBeaconState preset}
           (((pendingQueue m).take n).map fun c => effectiveAt m c.sourceIndex.toNat).sum := by
   obtain ⟨advanced, advancedOk, upgradesOk⟩ := bind_ok_iff.mp ok
   have before : m.fork < .pq :=
-    Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le (Nat.lt_trans early (by decide))
+    Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le early
   have upgraded : pendingQueue m' = pendingQueue ⟨m.fork, advanced⟩ :=
     processUpgrades_fundingSources upgradesOk (.inl early)
   obtain ⟨run, advancedEq⟩ := advanceSlot_steps advancedOk
@@ -559,7 +559,7 @@ private theorem Ledger.slot {m m' : ForkedBeaconState preset}
     -- The state `w` keeps the invariant of the chain.
     (holds : Invariant w.state)
     -- The state `m'` is before Izar.
-    (early : m'.fork < .izar)
+    (early : m'.fork < .pq)
     -- Either the events `events'` have the same consolidation credits as `events`.
     (credits : consolidationCredits events' = consolidationCredits events ∨
       -- Or they are `events` followed by the balance events of the slot.
@@ -622,7 +622,7 @@ private theorem Ledger.run {y : ForkedBeaconState preset} (tail : Run config che
     (high : Nat) {events : List (BalanceEvent preset)}
     (replayed : tail.balanceEvents high = .ok events)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (sources : PendingSources w.state) (holds : Invariant w.state) (early : y.fork < .izar) :
+    (sources : PendingSources w.state) (holds : Invariant w.state) (early : y.fork < .pq) :
     Ledger tail events := by
   induction tail generalizing events with
   | nil =>
@@ -671,7 +671,7 @@ theorem _root_.EthLib.Consensus.Run.consolidationCredits_le_charges
     -- The state `w` keeps the invariant of the chain.
     (holds : Invariant w.state)
     -- The run ends before Izar, whose upgrade rewrites the queue.
-    (early : y.fork < .izar) :
+    (early : y.fork < .pq) :
     -- The consolidation credits of the events are at most the sum of two parts.
     consolidationCredits events ≤
       -- An entry pending at `w` adds the larger of its source's effective and actual balance there.

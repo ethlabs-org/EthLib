@@ -69,7 +69,7 @@ inductive QuietStep (config : Config) (checks : SignatureChecks) (index : Nat)
       -- From Altair until PQ no member that signs its sync aggregate has the key.
       --
       -- From PQ a block carries no sync aggregate.
-      (unsigned : ∀ altair : .altair ≤ fork ∧ fork < .izar,
+      (unsigned : ∀ altair : .altair ≤ fork ∧ fork < .pq,
         ∀ member ∈ ((state.currentSyncCommittee altair).value.pubkeys.toArray.zip
           (block.body.syncAggregate altair).syncCommitteeBits.bits.toArray).toList,
           member.2 = true → member.1 ≠ key)
@@ -289,7 +289,7 @@ theorem switch_processBlock
     -- The proposer of the block sits at another position.
     (notProposer : block.proposerIndex.toNat ≠ index)
     -- From Altair until Izar, no member that signs the sync aggregate has the key of `validator`.
-    (unsigned : ∀ altair : .altair ≤ fork ∧ fork < .izar,
+    (unsigned : ∀ altair : .altair ≤ fork ∧ fork < .pq,
       ∀ member ∈ ((state.currentSyncCommittee altair).value.pubkeys.toArray.zip
         (block.body.syncAggregate altair).syncCommitteeBits.bits.toArray).toList,
         member.2 = true → member.1 ≠ validator.pubkey)

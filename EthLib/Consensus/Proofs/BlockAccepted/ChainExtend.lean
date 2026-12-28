@@ -34,7 +34,7 @@ structure ChainRoom (builders index budget : Nat) (state : BeaconState Preset.ma
   /-- The payments, the queues and the committees have room. -/
   pending : PendingRoom builders index budget ⟨fork, state⟩
   /-- From Izar each effective balance is at most the maximum that its validator stores. -/
-  stored : .izar ≤ fork → ∀ v ∈ state.validators.data, v.effectiveBalance ≤ v.maxEffectiveBalance
+  stored : .pq ≤ fork → ∀ v ∈ state.validators.data, v.effectiveBalance ≤ v.maxEffectiveBalance
 
 /-- **The facts of a chain give a block within the limits all its room**, on a mainnet schedule. -/
 theorem ChainHolds.blockRoom {engine : ExecutionEngine Preset.mainnet fork}
@@ -164,9 +164,9 @@ theorem ChainHolds.blockRoom {engine : ExecutionEngine Preset.mainnet fork}
       rewards := rewards.aggregate }
 
 /-- From Gloas each fork but the tag of Izar is a consensus fork. -/
-private theorem consensus_eq_of_gloas (gloas : .glamsterdam ≤ fork) (named : fork ≠ .izar) :
+private theorem consensus_eq_of_gloas (gloas : .glamsterdam ≤ fork) :
     fork.consensus = fork := by
-  revert gloas named
+  revert gloas
   cases fork <;> decide
 
 /-- The conditions on the envelope of a block: its signature and its state root.
@@ -283,7 +283,7 @@ theorem ScenarioChainAboveFloor.exists_block_of_valid {gloas : .glamsterdam ≤ 
   have ok : stateTransitionAcross config checks engine reached signed validateResult =
       .ok after := by
     -- Only the tag of Izar itself is not a consensus fork from Gloas on.
-    have consensus := consensus_eq_of_gloas gloas advancedHolds.scheduled
+    have consensus := consensus_eq_of_gloas gloas
     simp only [stateTransitionAcross, advancedOk, consensus, and_self, ↓reduceDIte, bind,
       Except.bind]
     exact applied

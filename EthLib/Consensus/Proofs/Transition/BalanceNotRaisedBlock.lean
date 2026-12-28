@@ -792,7 +792,7 @@ private theorem down_addValidatorToRegistry {pubkey : Cryptography.Bls.BLSPubkey
 
 /-- Before Izar, a deposit to another key does not raise the balance at a validator's position. -/
 private theorem down_applyPendingDeposit {index : Nat} {validator : Validator}
-    {deposit : PendingDeposit} (before : fork < .izar)
+    {deposit : PendingDeposit} (before : fork < .pq)
     (computed : applyPendingDeposit config checks state deposit = .ok after)
     (found : state.validators.data[index]? = some validator)
     (other : deposit.pubkey ≠ validator.pubkey) : BalanceDown index state after := by
@@ -1265,7 +1265,7 @@ theorem signers_elsewhere_of_unseated {n : Nat}
 /-- The sync aggregate raises no balance other than the proposer's, whose key never signs. -/
 private theorem down_processSyncAggregate
     -- The fork is Altair or later, and before Izar.
-    {altair : .altair ≤ fork ∧ fork < .izar}
+    {altair : .altair ≤ fork ∧ fork < .pq}
     {aggregate : SyncAggregate preset} {proposer : ValidatorIndex} {index : Nat}
     {validator : Validator}
     -- The sync aggregate takes `state` to `after`.
@@ -1315,7 +1315,7 @@ theorem down_processBlock_parts
     -- The proposer of the block is not at `index`.
     (notProposer : block.proposerIndex.toNat ≠ index)
     -- From Altair until PQ, no member with a set bit has the key of the validator.
-    (unsigned : ∀ altair : .altair ≤ fork ∧ fork < .izar,
+    (unsigned : ∀ altair : .altair ≤ fork ∧ fork < .pq,
       ∀ member ∈ ((state.currentSyncCommittee altair).value.pubkeys.toArray.zip
         (block.body.syncAggregate altair).syncCommitteeBits.bits.toArray).toList,
         member.2 = true → member.1 ≠ validator.pubkey)
@@ -1363,7 +1363,7 @@ theorem down_processBlock_parts
     (by rw [sameKey]; exact undeposited))
   refine ⟨paid.1, kept.1, ?_⟩
   -- Until PQ the sync aggregate reads the committee and proposer of the state before.
-  by_cases during : .altair ≤ fork ∧ fork < .izar
+  by_cases during : .altair ≤ fork ∧ fork < .pq
   · obtain ⟨final, atFinal, finalKey⟩ :=
       validators_getElem?_of_validatorKeys_prefix (paid.2.2.trans kept.2.2) found
     have committee : run.operated.currentSyncCommittee = state.currentSyncCommittee :=
@@ -1388,7 +1388,7 @@ private theorem down_processBlock
     -- The proposer of the block is not at `index`.
     (notProposer : block.proposerIndex.toNat ≠ index)
     -- From Altair until PQ, no member with a set bit has the key of the validator.
-    (unsigned : ∀ altair : .altair ≤ fork ∧ fork < .izar,
+    (unsigned : ∀ altair : .altair ≤ fork ∧ fork < .pq,
       ∀ member ∈ ((state.currentSyncCommittee altair).value.pubkeys.toArray.zip
         (block.body.syncAggregate altair).syncCommitteeBits.bits.toArray).toList,
         member.2 = true → member.1 ≠ validator.pubkey)
@@ -1415,7 +1415,7 @@ theorem balanceNotRaised_processBlock
     -- The validator is not the proposer, who earns the attestation, slashing and sync rewards.
     (notProposer : block.proposerIndex.toNat ≠ index)
     -- From Altair until PQ, no member that signs the sync aggregate has the key of the validator.
-    (unsigned : ∀ altair : .altair ≤ fork ∧ fork < .izar,
+    (unsigned : ∀ altair : .altair ≤ fork ∧ fork < .pq,
       ∀ member ∈ ((state.currentSyncCommittee altair).value.pubkeys.toArray.zip
         (block.body.syncAggregate altair).syncCommitteeBits.bits.toArray).toList,
         -- A member with its bit set, which earns a reward, does not hold the key of the validator.
@@ -1443,7 +1443,7 @@ theorem balance_lt_size_processBlock
     -- The proposer of the block is not at `index`.
     (notProposer : block.proposerIndex.toNat ≠ index)
     -- From Altair until PQ, no member with a set bit has the key of the validator.
-    (unsigned : ∀ altair : .altair ≤ fork ∧ fork < .izar,
+    (unsigned : ∀ altair : .altair ≤ fork ∧ fork < .pq,
       ∀ member ∈ ((state.currentSyncCommittee altair).value.pubkeys.toArray.zip
         (block.body.syncAggregate altair).syncCommitteeBits.bits.toArray).toList,
         member.2 = true → member.1 ≠ validator.pubkey)

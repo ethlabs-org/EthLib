@@ -162,11 +162,11 @@ The 48-byte key field reads back as the request form of the XMSS key. -/
 
 /-- The layout of a validator in the registry: the PQ one from Izar, the Phase 0 one before. -/
 @[instance_reducible] def sszAt (fork : Fork) : SszType Validator :=
-  if .izar ≤ fork then sszPq else sszPhase0
+  if .pq ≤ fork then sszPq else sszPhase0
 
 /-- At each fork a validator has only fixed-size fields, so it mixes in no count. -/
 instance {fork : Fork} : @SszType.CountsBounded Validator (sszAt fork) := by
-  by_cases izar : .izar ≤ fork
+  by_cases izar : .pq ≤ fork
   · rw [show sszAt fork = sszPq from ite_eq_left izar]
     exact @SszType.CountsBounded.mk Validator sszPq (by decide)
   · rw [show sszAt fork = sszPhase0 from ite_eq_right izar]
@@ -186,7 +186,7 @@ Before Izar, the XMSS key, the VRF root and the execution address are zero.
 
 So are the largest effective balance and the version. -/
 def KeysAt (fork : Fork) (validator : Validator) : Prop :=
-  if .izar ≤ fork then
+  if .pq ≤ fork then
     validator.pubkey = requestPubkey validator.xmssPubkey ∧
       validator.withdrawalCredentials = zeroCredentials
   else validator.xmssPubkey = zeroKey ∧ validator.vrfRoot = zeroKey ∧
@@ -375,9 +375,9 @@ structure SignedBeaconBlockHeader (fork : Fork) where
   /-- The header. -/
   message : BeaconBlockHeader
   /-- Before Izar: the BLS signature of the header by its proposer. -/
-  signature : Until .izar fork BLSSignature
+  signature : Until .pq fork BLSSignature
   /-- From Izar: the leanXMSS signature of the header by its proposer. -/
-  xmssSignature : Since .izar fork XMSSSignature
+  xmssSignature : Since .pq fork XMSSSignature
   deriving DecidableEq
 
 instance {fork : Fork} : SszType (SignedBeaconBlockHeader fork) :=
@@ -389,7 +389,7 @@ instance {fork : Fork} : SszType (SignedBeaconBlockHeader fork) :=
 
 The two forks have the same signature field, so the header keeps its signature. -/
 def SignedBeaconBlockHeader.congr {a b : Fork} (signed : SignedBeaconBlockHeader a)
-    (same : a < .izar ↔ b < .izar) : SignedBeaconBlockHeader b where
+    (same : a < .pq ↔ b < .pq) : SignedBeaconBlockHeader b where
   message := signed.message
   signature := fun before => signed.signature (same.mpr before)
   xmssSignature := signed.xmssSignature.congr
@@ -398,13 +398,13 @@ def SignedBeaconBlockHeader.congr {a b : Fork} (signed : SignedBeaconBlockHeader
 
 /-- Reading a signed header at another fork keeps its header. -/
 @[simp] theorem SignedBeaconBlockHeader.congr_message {a b : Fork}
-    (signed : SignedBeaconBlockHeader a) (same : a < .izar ↔ b < .izar) :
+    (signed : SignedBeaconBlockHeader a) (same : a < .pq ↔ b < .pq) :
     (signed.congr same).message = signed.message :=
   rfl
 
 /-- Reading a signed header at another fork keeps its BLS signature. -/
 @[simp] theorem SignedBeaconBlockHeader.congr_signature {a b : Fork}
-    (signed : SignedBeaconBlockHeader a) (same : a < .izar ↔ b < .izar) (before : b < .izar) :
+    (signed : SignedBeaconBlockHeader a) (same : a < .pq ↔ b < .pq) (before : b < .pq) :
     (signed.congr same).signature before = signed.signature (same.mpr before) :=
   rfl
 

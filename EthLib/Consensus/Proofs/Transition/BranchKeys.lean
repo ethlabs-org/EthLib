@@ -106,7 +106,7 @@ private theorem validatorKeys_applyPendingDeposit_eq {state after : BeaconState 
     {deposit : PendingDeposit} (early : fork < .hegota)
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     validatorKeys after = registerKey config checks (validatorKeys state) deposit := by
-  have beforeIzar : fork < .izar := Nat.lt_trans early (by decide)
+  have beforeIzar : fork < .pq := Nat.lt_trans early (by decide)
   have target := depositTargetPosition_of_lt_pq beforeIzar state deposit.pubkey
     deposit.withdrawalCredentials
   cases found : state.validators.data.findIdx? (·.pubkey == deposit.pubkey) with
@@ -126,7 +126,7 @@ private theorem validatorKeys_applyPendingDeposit_eq {state after : BeaconState 
       simpa [validatorKeys, List.mem_map] using found
     unfold applyPendingDeposit at computed
     have notHeze : ¬ .hegota ≤ fork := Nat.not_le_of_lt early
-    have notIzar : ¬ .izar ≤ fork := Nat.not_le_of_lt beforeIzar
+    have notIzar : ¬ .pq ≤ fork := Nat.not_le_of_lt beforeIzar
     simp only [target, found, notHeze, notIzar, false_and,
       ↓reduceIte, bind_ok_iff] at computed
     obtain ⟨verdict, checked, computed⟩ := computed
@@ -226,7 +226,7 @@ private theorem queuedKeys_processPendingDeposits (early : fork < .hegota)
   obtain ⟨nextEpoch, _, _, waitSlot, pass, _, _, _, waitSlotOk, passed, validators, _, queue, _⟩ :=
     processPendingDeposits_pass computed
   obtain ⟨read, applied, moved, statuses, facts⟩ := passPendingDeposits_applied passed
-  have beforeIzar : fork < .izar := Nat.lt_trans early (by decide)
+  have beforeIzar : fork < .pq := Nat.lt_trans early (by decide)
   -- Before Izar the pass reads the two tests of each deposit as they are at its start.
   have start (test : Bool × Bool → Bool) : selectByStatus test read statuses =
       read.filter fun deposit => ((depositTargetStatus state nextEpoch deposit.pubkey
@@ -434,7 +434,7 @@ private theorem QueuedKeysGrow.foldlM {α : Type}
     (fun s => (KeysQueueKept.refl s).queuedKeysGrow) .trans each computed
 
 /-- A deposit request puts a deposit of the current slot at the end of the queue. -/
-private theorem queuedKeysGrow_processDepositRequest (early : fork < .izar)
+private theorem queuedKeysGrow_processDepositRequest (early : fork < .pq)
     {request : DepositRequest}
     (computed : processDepositRequest state electra request = .ok after) :
     QueuedKeysGrow config checks ready electra state after := by
@@ -544,7 +544,7 @@ private theorem queuedKeysGrow_processBlock {engine : ExecutionEngine preset for
     QueuedKeysGrow config checks ready electra state after := by
   have notGloas : ¬ .glamsterdam ≤ fork := Nat.not_le_of_lt early
   have beforeHeze : fork < .hegota := Nat.lt_trans early (by decide)
-  have beforeIzar : fork < .izar := Nat.lt_trans early (by decide)
+  have beforeIzar : fork < .pq := Nat.lt_trans early (by decide)
   obtain ⟨run, rfl⟩ := processBlock_ok computed
   -- The steps before the operations are quiet.
   have head : KeysQueueKept state run.input.result :=

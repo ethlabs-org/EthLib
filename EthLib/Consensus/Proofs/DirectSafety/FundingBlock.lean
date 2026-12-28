@@ -243,7 +243,7 @@ private theorem funding_block_deposit {fork : Fork} {s t : BeaconState preset fo
   have notElectra : ¬ .pectra ≤ fork := Nat.not_le_of_lt early
   simp only [notElectra, ↓reduceIte]
   -- Before Electra no PQ arm applies: a new key registers its validator and nothing else.
-  have before : fork < .izar := Nat.lt_of_lt_of_le early (by decide)
+  have before : fork < .pq := Nat.lt_of_lt_of_le early (by decide)
   rcases applyPendingDeposit_cases_of_lt_pq before applied with rfl | ⟨index, raised⟩ |
     ⟨-, added⟩
   · exact Nat.le_add_right _ _
@@ -606,7 +606,7 @@ private theorem funding_block_replay {fork : Fork} {s : BeaconState preset fork}
     · cases action; exact ⟨matched, Nat.le_refl _⟩
   -- The sync aggregate, which runs from Altair on, ends the replay.
   have synced {requested : BalanceReplay preset fork} (initial : FundingReplay extra s requested)
-      (ok : (if during : .altair ≤ fork ∧ fork < .izar then
+      (ok : (if during : .altair ≤ fork ∧ fork < .pq then
         recordBalance .sync syncAggregateLimits
           (processSyncAggregate config checks · during (block.body.syncAggregate during)) requested
         else pure requested) = .ok post) : FundingReplay extra s post := by

@@ -43,7 +43,7 @@ def syncCommitteeOfPeriod (state : BeaconState preset fork) (altair : .altair �
   -- Let `q` be the period of the current epoch.
   let currentPeriod := computeSyncCommitteePeriod preset (getCurrentEpoch state)
   -- Before Izar the state holds the two committees.
-  if before : fork < .izar then
+  if before : fork < .pq then
     -- The current committee in period `q`.
     if period = currentPeriod then some (state.currentSyncCommittee ⟨altair, before⟩).value
     -- The next committee in period `q + 1`.

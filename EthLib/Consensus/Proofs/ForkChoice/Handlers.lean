@@ -1247,7 +1247,7 @@ theorem notifyPtcMessages_onlyPtcVotes {checks : SignatureChecks}
     OnlyPtcVotes store after := by
   unfold notifyPtcMessages at notified
   -- From Izar the handler fails.
-  by_cases izar : .izar ≤ fork
+  by_cases izar : .pq ≤ fork
   · simp [izar, throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at notified
   simp only [izar, ↓reduceIte] at notified
   refine foldlM_ok_invariant (OnlyPtcVotes store) (fun other attestation next held step => ?_)
@@ -1403,7 +1403,7 @@ theorem validateOnBlock_attesterSlashings_empty {checks : SignatureChecks}
     -- The fork is Fulu or later.
     (fulu : .fusaka ≤ fork)
     -- The fork is before Izar, where the pause ends.
-    (beforeIzar : fork < .izar)
+    (beforeIzar : fork < .pq)
     -- The block is of the disabled epoch or later.
     (disabled : config.ATTESTER_SLASHINGS_DISABLED_EPOCH ≤
       computeEpochAtSlot preset signed.message.slot) :
@@ -2869,7 +2869,7 @@ theorem onPayloadAttestationMessage_of_other_slot {checks : SignatureChecks}
 
 From Izar blocks carry no vote, so every vote takes the checks of the wire. -/
 theorem onPayloadAttestationMessage_from_block {checks checks' : SignatureChecks}
-    {gloas : .glamsterdam ≤ fork} (before : fork < .izar)
+    {gloas : .glamsterdam ≤ fork} (before : fork < .pq)
     {message : PayloadAttestationMessage fork} :
     store.onPayloadAttestationMessage config checks gloas message true =
       store.onPayloadAttestationMessage config checks' gloas message true := by
@@ -2939,7 +2939,7 @@ theorem notifyPtcMessages_of_pq {checks : SignatureChecks} {gloas : .glamsterdam
     (pq : .pq ≤ fork) :
     store.notifyPtcMessages config checks gloas state attestations =
       .error (.accessor (.forkNotYetSpecified fork)) := by
-  have izar : .izar ≤ fork := Nat.le_trans (by decide) pq
+  have izar : .pq ≤ fork := Nat.le_trans (by decide) pq
   simp [notifyPtcMessages, izar, throw, throwThe, MonadExceptOf.throw, bind, Except.bind]
 
 /-- An accepted envelope names a block whose state the store holds, and the store keeps it. -/

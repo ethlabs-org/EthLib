@@ -75,16 +75,16 @@ theorem storedMaxima_slashed (started : OperationsInput config checks engine sta
     (slashedOk : block.body.attesterSlashings.data.toList.foldlM
       (processAttesterSlashing config checks) proposed = .ok first)
     -- From Izar, each stored maximum before the block is at most the Izar cap of the preset.
-    (bounded : .izar ≤ fork → ∀ v ∈ state.validators.data,
+    (bounded : .pq ≤ fork → ∀ v ∈ state.validators.data,
       v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- From Izar, each effective balance before the block is at most its stored maximum.
-    (within : .izar ≤ fork → ∀ v ∈ state.validators.data,
+    (within : .pq ≤ fork → ∀ v ∈ state.validators.data,
       v.effectiveBalance ≤ v.maxEffectiveBalance) :
     -- From Izar, each stored maximum after the slashings is at most the Izar cap of the preset.
-    (.izar ≤ fork → ∀ v ∈ first.validators.data,
+    (.pq ≤ fork → ∀ v ∈ first.validators.data,
       v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) ∧
       -- From Izar, each effective balance after the slashings is at most its stored maximum.
-      (.izar ≤ fork → ∀ v ∈ first.validators.data, v.effectiveBalance ≤ v.maxEffectiveBalance) := by
+      (.pq ≤ fork → ∀ v ∈ first.validators.data, v.effectiveBalance ≤ v.maxEffectiveBalance) := by
   have kept : Keeps state first :=
     (started.step_of Keeps Keeps.refl Keeps.trans
       (fun _ paid => keeps_processParentExecutionPayload paid) keeps_processBlockHeader
@@ -111,15 +111,15 @@ theorem effectiveBalance_capped_slashed (caps : CapOrder preset)
     -- Before the block, each effective balance is within the bound of its validator.
     (capped : EffectiveBalancesCapped state)
     -- From Izar, each stored maximum before the block is at most the Izar cap of the preset.
-    (bounded : .izar ≤ fork → ∀ v ∈ state.validators.data,
+    (bounded : .pq ≤ fork → ∀ v ∈ state.validators.data,
       v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- From Izar, each effective balance before the block is at most its stored maximum.
-    (within : .izar ≤ fork → ∀ v ∈ state.validators.data,
+    (within : .pq ≤ fork → ∀ v ∈ state.validators.data,
       v.effectiveBalance ≤ v.maxEffectiveBalance) :
     -- After the slashings, each effective balance is at most its validator's cap at the fork.
     ∀ v ∈ first.validators.data,
       v.effectiveBalance ≤ maxEffectiveBalanceAtFork preset fork v := by
-  by_cases izar : .izar ≤ fork
+  by_cases izar : .pq ≤ fork
   · have kept := (storedMaxima_slashed started proposedOk slashedOk bounded within).2
     intro v member
     simp only [maxEffectiveBalanceAtFork, izar, ↓reduceIte]

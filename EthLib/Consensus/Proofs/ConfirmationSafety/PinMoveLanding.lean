@@ -268,7 +268,7 @@ theorem landing_target (setup : Setup history state) {m z : ForkedBeaconState pr
       obtain ⟨vF, readF, -, -, exited⟩ := (history.pendingConsolidation_invariant setup.genesis
         (show Fork.pectra ≤ Fork.pq by decide) (by omega) (fun _ => setup.delays)).2 e inFin
       have kept := Run.registryKept (history.invariant setup.genesis.invariant) pre
-        (.inr (show Fork.izar ≤ Fork.pq by decide))
+        (.inr (show Fork.pq ≤ Fork.pq by decide))
       have earlier := UInt64.le_iff_toNat_le.mp (kept.withdrawable _ vF v readF read exited).1
       have clearF : vF.slashed = false := by
         cases flag : vF.slashed

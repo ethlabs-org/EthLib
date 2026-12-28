@@ -81,7 +81,7 @@ theorem effectiveBalanceAt_le_pq (caps : CapOrder preset)
     have top := (UInt64.le_iff_toNat_le.mp (capped validator (Array.mem_of_getElem? found))).trans
       (UInt64.le_iff_toNat_le.mp (capBoundAt_le_capMaxAt caps fork validator))
     -- From Izar the largest cap is the Izar one.
-    have izar : Fork.izar ≤ fork := Nat.le_trans (by decide) pq
+    have izar : Fork.pq ≤ fork := Nat.le_trans (by decide) pq
     simpa only [capMaxAt, izar, ↓reduceIte] using top
   · cases read
 
@@ -268,7 +268,7 @@ From PQ the update writes it from the effective balances alone, and the stages a
 theorem CoreEntryWithin.of_processEpoch (caps : CapOrder preset)
     {state after : BeaconState preset fork}
     (computed : processEpoch config checks state = .ok after)
-    (stored : .izar ≤ fork → ∀ v ∈ state.validators.data,
+    (stored : .pq ≤ fork → ∀ v ∈ state.validators.data,
       v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (capped : EffectiveBalancesCapped state) (within : CoreEntryWithin state) :
     CoreEntryWithin after := by
@@ -307,7 +307,7 @@ From Izar the stored maxima must be within Izar's. -/
 theorem CoreEntryWithin.of_advanceSlot (caps : CapOrder preset)
     {state after : BeaconState preset fork}
     (computed : advanceSlot config checks state = .ok after)
-    (stored : .izar ≤ fork → ∀ v ∈ state.validators.data,
+    (stored : .pq ≤ fork → ∀ v ∈ state.validators.data,
       v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (capped : EffectiveBalancesCapped state) (within : CoreEntryWithin state) :
     CoreEntryWithin after := by
@@ -320,7 +320,7 @@ theorem CoreEntryWithin.of_advanceSlot (caps : CapOrder preset)
   have cappedCached : EffectiveBalancesCapped run.cached := by
     rw [cachedEq]
     exact capped
-  have storedCached : .izar ≤ fork → ∀ v ∈ run.cached.validators.data,
+  have storedCached : .pq ≤ fork → ∀ v ∈ run.cached.validators.data,
       v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR := by
     rw [cachedEq]
     exact stored
@@ -329,22 +329,6 @@ theorem CoreEntryWithin.of_advanceSlot (caps : CapOrder preset)
     · exact CoreEntryWithin.of_processEpoch caps epochedOk storedCached cappedCached cached
     · exact same ▸ cached
   exact epoched
-
-/-- The upgrade from Izar to PQ writes a zero budget, and its writes of the sets keep it. -/
-theorem upgradeToPq_coreEntryWithin {pre : BeaconState preset .izar}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
-    CoreEntryWithin post := by
-  obtain ⟨mid, _, midOk, -, rfl⟩ := upgradeToPq_redraw ok
-  unfold upgradeToPqLookahead at midOk
-  obtain ⟨sets, setsOk, midOk⟩ := bind_ok_iff.mp midOk
-  obtain ⟨lookahead, -, midOk⟩ := bind_ok_iff.mp midOk
-  simp only [pure, Except.pure, Except.ok.injEq] at midOk
-  subst midOk
-  rw [liftAccessor, mapError_ok_iff] at setsOk
-  -- The writes of the sets keep the budget that the upgrade set to zero.
-  rw [upgradeAttestingSets_frame setsOk]
-  intro _
-  exact .inr rfl
 
 /-- The consolidations of the direct upgrade change only the balances. -/
 private theorem processConsolidations_coreEntryBalance {pre : BeaconState preset .hegota}

@@ -109,7 +109,8 @@ theorem applyPendingDeposit_exists_ok (config : Config) (checks : SignatureCheck
     (room : state.validators.data.size < preset.VALIDATOR_REGISTRY_LIMIT.toNat)
     -- The sum of the balances plus the amount of the deposit is below `2^64`.
     (funded : balanceSum state + deposit.amount.toNat < 2 ^ 64)
-    (exitRoom : .izar ≤ fork →
+    -- The withdrawal epoch assigned at Izar must fit in 64 bits.
+    (exitRoom : .pq ≤ fork →
       (getCurrentEpoch state).toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64) :
     -- The deposit succeeds with some `after`.
     ∃ after, applyPendingDeposit config checks state deposit = .ok after := by
@@ -585,7 +586,7 @@ theorem processPendingDeposits_total
     -- It does so even when a registration already names its index (838e0dff4).
     --
     -- Its withdrawable epoch must then fit in 64 bits.
-    (exitRoom : .izar ≤ fork →
+    (exitRoom : .pq ≤ fork →
       (getCurrentEpoch state).toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64) :
     -- The pending deposits succeed with some `after`.
     ∃ after, processPendingDeposits config checks state electra = .ok after ∧
@@ -754,7 +755,7 @@ theorem processPendingDeposits_total_of_inRange
     -- It does so even when a registration already names its index (838e0dff4).
     --
     -- Its withdrawable epoch must then fit in 64 bits.
-    (exitRoom : .izar ≤ fork →
+    (exitRoom : .pq ≤ fork →
       (getCurrentEpoch state).toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64) :
     ∃ after, processPendingDeposits config checks state electra = .ok after ∧
       registryLoad after ≤ preset.VALIDATOR_REGISTRY_LIMIT.toNat ∧
@@ -814,7 +815,7 @@ theorem processPendingBalances_total_of_beforePq
     -- The first slot of the finalized epoch must fit in 64 bits.
     (finalized : state.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
     -- From Izar a legacy deposit exits its new validator at once, at the withdrawable epoch.
-    (exitRoom : .izar ≤ fork →
+    (exitRoom : .pq ≤ fork →
       (getCurrentEpoch state).toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64) :
     -- The pending deposits and consolidations succeed with some `after`.
     ∃ after, processPendingBalances config checks state = .ok after ∧

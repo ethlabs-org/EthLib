@@ -606,7 +606,7 @@ theorem processBlock_shaped {fork : Fork} {engine : ExecutionEngine preset fork}
 private theorem advanceSlotsAcross_shaped
     (caps : CapOrder preset) :
     ∀ {count : Nat} {forked after : ForkedBeaconState preset},
-      (forked.fork < .izar → .izar ≤ after.fork →
+      (forked.fork < .pq → .pq ≤ after.fork →
         preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) →
       advanceSlotsAcross config checks count forked = .ok after → Shaped forked.state →
         Shaped after.state
@@ -637,7 +637,8 @@ theorem stateTransitionAcross_shaped {fork : Fork} {engine : ExecutionEngine pre
     {forked : ForkedBeaconState preset} {signed : SignedBeaconBlock preset fork}
     {validateResult : Bool} {after : BeaconState preset fork}
     (caps : CapOrder preset)
-    (order : forked.fork < .izar → .izar ≤ fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (order : forked.fork < .pq → .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (computed :
       stateTransitionAcross config checks engine forked signed validateResult = .ok after)
@@ -660,7 +661,7 @@ theorem Genesis.shaped {g : ForkedBeaconState preset} (genesis : Genesis config 
   subst phase0
   have notAltair : ¬ Fork.altair ≤ Fork.phase0 := by decide
   have notElectra : ¬ Fork.pectra ≤ Fork.phase0 := by decide
-  have notIzar : ¬ Fork.izar ≤ Fork.phase0 := by decide
+  have notIzar : ¬ Fork.pq ≤ Fork.phase0 := by decide
   exact ⟨genesis.invariant.balancesMatch, fun altair => absurd altair notAltair,
     fun altair => absurd altair notAltair, fun v member =>
       UInt64.le_trans (genesis.effectiveBalance_capped v member)
@@ -675,7 +676,7 @@ Each block keeps it (`processBlock_shaped`), and so does each slot with its upgr
 The comparison with the Izar cap applies only if the run reaches Izar. -/
 theorem Run.shaped {g x : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (caps : CapOrder preset)
-    (order : .izar ≤ x.fork →
+    (order : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (run : Run config checks g x) : Shaped x.state := by
   induction run with

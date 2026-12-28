@@ -36,13 +36,14 @@ theorem processDepositRequest_success_iff (electra : .pectra ≤ fork) (request 
             ⟨request.pubkey, request.withdrawalCredentials, request.amount, request.signature,
               state.slot⟩ = .ok pending ∧
           { recorded with pendingDeposits := fun _ => pending } = after
-      if .izar ≤ fork ∧ isLegacyPubkey request.pubkey.bytes = true then state = after
+      -- Izar ignores a request that uses the legacy key form.
+      if .pq ≤ fork ∧ isLegacyPubkey request.pubkey.bytes = true then state = after
       else appended state := by
   have slot (s : BeaconState preset fork) :
       (recordDepositRequestsStart s request.index).slot = s.slot := by
     unfold recordDepositRequestsStart
     split <;> first | rfl | split <;> rfl
-  by_cases pq : .izar ≤ fork
+  by_cases pq : .pq ≤ fork
   · cases legacy : isLegacyPubkey request.pubkey.bytes
     · simp [processDepositRequest, pq, legacy, liftAccessor, addPendingDeposit, bind_ok_iff, pure,
         Except.pure, slot]
@@ -55,13 +56,13 @@ theorem processDepositRequest_success_iff (electra : .pectra ≤ fork) (request 
 Its amount is not credited, and no deposit joins the queue.
 
 So from Izar only deposits pending at the upgrade name a legacy key. -/
-theorem processDepositRequest_of_legacy (electra : .pectra ≤ fork) (pq : .izar ≤ fork)
+theorem processDepositRequest_of_legacy (electra : .pectra ≤ fork) (pq : .pq ≤ fork)
     {request : DepositRequest} (legacy : isLegacyPubkey request.pubkey.bytes = true) :
     processDepositRequest state electra request = .ok state := by
   simp [processDepositRequest, pq, legacy, pure, Except.pure]
 
 /-- A validator PQ registration request writes only the registrations of validators. -/
-theorem processValidatorPqRegistrationRequest_eq {heze : .hegota ≤ fork ∧ fork < .izar}
+theorem processValidatorPqRegistrationRequest_eq {heze : .hegota ≤ fork ∧ fork < .pq}
     {request : ValidatorPQRegistrationRequest}
     (computed : processValidatorPqRegistrationRequest state heze request = .ok after) :
     ∃ registrations, after = { state with validatorPqRegistrations := registrations } := by
@@ -72,7 +73,7 @@ theorem processValidatorPqRegistrationRequest_eq {heze : .hegota ≤ fork ∧ fo
   all_goals first | (cases computed; exact ⟨_, rfl⟩) | cases computed
 
 /-- A builder PQ registration request writes only the registrations of builders. -/
-theorem processBuilderPqRegistrationRequest_eq {heze : .hegota ≤ fork ∧ fork < .izar}
+theorem processBuilderPqRegistrationRequest_eq {heze : .hegota ≤ fork ∧ fork < .pq}
     {request : BuilderPQRegistrationRequest}
     (computed : processBuilderPqRegistrationRequest state heze request = .ok after) :
     ∃ registrations, after = { state with builderPqRegistrations := registrations } := by
@@ -84,7 +85,7 @@ theorem processBuilderPqRegistrationRequest_eq {heze : .hegota ≤ fork ∧ fork
 
 /-- A validator PQ registration request succeeds when the positions of the registry fit 64 bits. -/
 private theorem processValidatorPqRegistrationRequest_exists_ok
-    {heze : .hegota ≤ fork ∧ fork < .izar} (request : ValidatorPQRegistrationRequest)
+    {heze : .hegota ≤ fork ∧ fork < .pq} (request : ValidatorPQRegistrationRequest)
     (few : state.validators.data.size ≤ 2 ^ 64) :
     ∃ after, processValidatorPqRegistrationRequest state heze request = .ok after := by
   have small : ∀ position : Fin state.validators.data.size, position.val < 2 ^ 64 :=
@@ -97,7 +98,7 @@ private theorem processValidatorPqRegistrationRequest_exists_ok
 
 /-- A builder PQ registration request succeeds when the positions of the builders fit 64 bits. -/
 private theorem processBuilderPqRegistrationRequest_exists_ok
-    {heze : .hegota ≤ fork ∧ fork < .izar} (request : BuilderPQRegistrationRequest)
+    {heze : .hegota ≤ fork ∧ fork < .pq} (request : BuilderPQRegistrationRequest)
     (few : (state.builders (Nat.le_trans (by decide) heze.1)).data.size ≤ 2 ^ 64) :
     ∃ after, processBuilderPqRegistrationRequest state heze request = .ok after := by
   have small : ∀ position : Fin (state.builders (Nat.le_trans (by decide) heze.1)).data.size,
@@ -217,7 +218,7 @@ private theorem nodup_map_push {α β : Type} [BEq β] [LawfulBEq β] {keys : α
 /-- From Heze, the keys of the validators registered for themselves, in list order.
 
 From spec af30c331f a consolidation's registration holds zero PQ data, so no key. -/
-def validatorPqKeys (state : BeaconState preset fork) (heze : .hegota ≤ fork ∧ fork < .izar) :
+def validatorPqKeys (state : BeaconState preset fork) (heze : .hegota ≤ fork ∧ fork < .pq) :
     List (XMSSPubkey) :=
   ((state.validatorPqRegistrations heze).data.toList.filter
     (fun r => r.targetIndex == r.validatorIndex)).map (pqKey ·.pqData)
@@ -301,7 +302,9 @@ private theorem registeredAt {pos : Fin state.validators.data.size} {idx : UInt6
 The registration names the validator checked by the request.
 
 A self-registration's key is held by no registration of another validator. -/
-theorem processValidatorPqRegistrationRequest_cases {heze : .hegota ≤ fork ∧ fork < .izar}
+theorem processValidatorPqRegistrationRequest_cases
+    -- Registrations are available at Heze, before the Izar upgrade.
+    {heze : .hegota ≤ fork ∧ fork < .pq}
     {request : ValidatorPQRegistrationRequest}
     (computed : processValidatorPqRegistrationRequest state heze request = .ok after) :
     after = state ∨ ∃ registration : ValidatorPQRegistration,
@@ -331,7 +334,7 @@ theorem processValidatorPqRegistrationRequest_cases {heze : .hegota ≤ fork ∧
     exact absurd (by rw [same]; exact beq_self_eq_true _) differ
 
 /-- After writing a validator's registration, each registration was there or is the written one. -/
-theorem mem_writeValidatorPqRegistration {heze : .hegota ≤ fork ∧ fork < .izar}
+theorem mem_writeValidatorPqRegistration {heze : .hegota ≤ fork ∧ fork < .pq}
     {registration r : ValidatorPQRegistration}
     (member : r ∈ ((writeValidatorPqRegistration state heze registration).validatorPqRegistrations
       heze).data) :
@@ -345,7 +348,9 @@ theorem mem_writeValidatorPqRegistration {heze : .hegota ≤ fork ∧ fork < .iz
 /-- Writing a validator's registration keeps the keys of self-registrations distinct.
 
 A self-registration needs a key that no self-registration of another validator holds. -/
-theorem writeValidatorPqRegistration_keys_nodup {heze : .hegota ≤ fork ∧ fork < .izar}
+theorem writeValidatorPqRegistration_keys_nodup
+    -- Registrations are available at Heze, before the Izar upgrade.
+    {heze : .hegota ≤ fork ∧ fork < .pq}
     {registration : ValidatorPQRegistration}
     (distinct : (validatorPqKeys state heze).Nodup)
     (indices : ((state.validatorPqRegistrations heze).data.toList.map (·.validatorIndex)).Nodup)
@@ -372,7 +377,7 @@ theorem writeValidatorPqRegistration_keys_nodup {heze : .hegota ≤ fork ∧ for
 So, from registrations with distinct keys, no two validators come to hold the same PQ key.
 
 A consolidation holds no key, so it is not counted. -/
-theorem processValidatorPqRegistrationRequest_keys_nodup {heze : .hegota ≤ fork ∧ fork < .izar}
+theorem processValidatorPqRegistrationRequest_keys_nodup {heze : .hegota ≤ fork ∧ fork < .pq}
     {request : ValidatorPQRegistrationRequest}
     (computed : processValidatorPqRegistrationRequest state heze request = .ok after)
     (distinct : (validatorPqKeys state heze).Nodup)
@@ -386,7 +391,7 @@ theorem processValidatorPqRegistrationRequest_keys_nodup {heze : .hegota ≤ for
       (owner := (·.validatorIndex)) (fresh self) y member differ
 
 /-- A builder PQ registration request keeps the registered data of builders distinct. -/
-theorem processBuilderPqRegistrationRequest_data_nodup {heze : .hegota ≤ fork ∧ fork < .izar}
+theorem processBuilderPqRegistrationRequest_data_nodup {heze : .hegota ≤ fork ∧ fork < .pq}
     {request : BuilderPQRegistrationRequest}
     (computed : processBuilderPqRegistrationRequest state heze request = .ok after)
     (distinct : ((state.builderPqRegistrations heze).data.toList.map (·.pqData)).Nodup) :
@@ -433,7 +438,7 @@ private theorem nodup_map_push_missing {α β : Type} [BEq β] [LawfulBEq β] {k
   exact miss list[index] (Array.getElem_mem inside.2.2.1) inside.2.2.2
 
 /-- Writing a validator's registration keeps at most one registration for each validator. -/
-theorem writeValidatorPqRegistration_indices_nodup {heze : .hegota ≤ fork ∧ fork < .izar}
+theorem writeValidatorPqRegistration_indices_nodup {heze : .hegota ≤ fork ∧ fork < .pq}
     {registration : ValidatorPQRegistration}
     (distinct : ((state.validatorPqRegistrations heze).data.toList.map (·.validatorIndex)).Nodup) :
     (((writeValidatorPqRegistration state heze registration).validatorPqRegistrations
@@ -447,7 +452,7 @@ theorem writeValidatorPqRegistration_indices_nodup {heze : .hegota ≤ fork ∧ 
       distinct (by assumption)
 
 /-- A validator PQ registration request keeps at most one registration for each validator. -/
-theorem processValidatorPqRegistrationRequest_indices_nodup {heze : .hegota ≤ fork ∧ fork < .izar}
+theorem processValidatorPqRegistrationRequest_indices_nodup {heze : .hegota ≤ fork ∧ fork < .pq}
     {request : ValidatorPQRegistrationRequest}
     (computed : processValidatorPqRegistrationRequest state heze request = .ok after)
     (distinct : ((state.validatorPqRegistrations heze).data.toList.map (·.validatorIndex)).Nodup) :
@@ -457,7 +462,7 @@ theorem processValidatorPqRegistrationRequest_indices_nodup {heze : .hegota ≤ 
   exact writeValidatorPqRegistration_indices_nodup distinct
 
 /-- A builder PQ registration request keeps at most one registration for each builder key. -/
-theorem processBuilderPqRegistrationRequest_pubkeys_nodup {heze : .hegota ≤ fork ∧ fork < .izar}
+theorem processBuilderPqRegistrationRequest_pubkeys_nodup {heze : .hegota ≤ fork ∧ fork < .pq}
     {request : BuilderPQRegistrationRequest}
     (computed : processBuilderPqRegistrationRequest state heze request = .ok after)
     (distinct : ((state.builderPqRegistrations heze).data.toList.map (·.builderPubkey)).Nodup) :
@@ -481,7 +486,9 @@ theorem processBuilderPqRegistrationRequest_pubkeys_nodup {heze : .hegota ≤ fo
 The entry holds the key and the data of the request (spec 621f48f1c).
 
 It replaces the entry of the same key, or joins the end when the key has none. -/
-theorem processBuilderPqRegistrationRequest_written {heze : .hegota ≤ fork ∧ fork < .izar}
+theorem processBuilderPqRegistrationRequest_written
+    -- Registrations are available at Heze, before the Izar upgrade.
+    {heze : .hegota ≤ fork ∧ fork < .pq}
     {request : BuilderPQRegistrationRequest}
     (computed : processBuilderPqRegistrationRequest state heze request = .ok after) :
     after = state ∨ ∃ registrations : Array BuilderPQRegistration,
@@ -511,7 +518,7 @@ theorem processBuilderPqRegistrationRequest_written {heze : .hegota ≤ fork ∧
 /-- Each entry that a builder PQ registration request writes holds the slot of the state.
 
 So does the entry of an overwrite, and that of an append (spec 621f48f1c). -/
-theorem processBuilderPqRegistrationRequest_slot {heze : .hegota ≤ fork ∧ fork < .izar}
+theorem processBuilderPqRegistrationRequest_slot {heze : .hegota ≤ fork ∧ fork < .pq}
     {request : BuilderPQRegistrationRequest}
     (computed : processBuilderPqRegistrationRequest state heze request = .ok after)
     {r : BuilderPQRegistration} (member : r ∈ (after.builderPqRegistrations heze).data)
@@ -593,7 +600,7 @@ theorem mem_swapRemoveRegistration_of_ne {α β : Type} [BEq β] [LawfulBEq β] 
     exact absurd (beq_iff_eq.mp hit) other
 
 /-- Removing the registration of a builder key keeps the data and the owners distinct. -/
-theorem removeBuilderPqRegistration_nodup {heze : .hegota ≤ fork ∧ fork < .izar}
+theorem removeBuilderPqRegistration_nodup {heze : .hegota ≤ fork ∧ fork < .pq}
     {pubkey : Cryptography.Bls.BLSPubkey} {β : Type} {keys : BuilderPQRegistration → β}
     (distinct : ((state.builderPqRegistrations heze).data.toList.map keys).Nodup) :
     (((removeBuilderPqRegistration state pubkey).builderPqRegistrations heze).data.toList.map
@@ -604,7 +611,7 @@ theorem removeBuilderPqRegistration_nodup {heze : .hegota ≤ fork ∧ fork < .i
 
 For validators the key is the first 32 bytes of the data, and for builders it is all of it. -/
 def PqRegistrationsDistinct (state : BeaconState preset fork) (heze : .hegota ≤ fork ∧ fork <
-  .izar) : Prop :=
+  .pq) : Prop :=
   (validatorPqKeys state heze).Nodup ∧
     ((state.validatorPqRegistrations heze).data.toList.map (·.validatorIndex)).Nodup ∧
     ((state.builderPqRegistrations heze).data.toList.map (·.pqData)).Nodup ∧
@@ -612,7 +619,7 @@ def PqRegistrationsDistinct (state : BeaconState preset fork) (heze : .hegota �
 
 /-- The PQ registration requests of a payload keep the keys and the owners distinct. -/
 theorem processParentPqRegistrations_distinct {requests : ExecutionRequests preset fork}
-    {heze : .hegota ≤ fork ∧ fork < .izar}
+    {heze : .hegota ≤ fork ∧ fork < .pq}
     (computed : processParentPqRegistrations state requests = .ok after)
     (distinct : PqRegistrationsDistinct state heze) : PqRegistrationsDistinct after heze := by
   let Keeps : BeaconState preset fork → BeaconState preset fork → Prop := fun s t =>
@@ -641,7 +648,7 @@ The validator may have started to exit since it registered.
 
 From Heze an exit and a consolidation keep the registration. -/
 def RegisteredValidatorsCredentialed (state : BeaconState preset fork)
-    (heze : .hegota ≤ fork ∧ fork < .izar) : Prop :=
+    (heze : .hegota ≤ fork ∧ fork < .pq) : Prop :=
   ∀ r ∈ (state.validatorPqRegistrations heze).data, ∃ v,
     state.validators.data[r.validatorIndex.toNat]? = some v ∧
     hasExecutionWithdrawalCredential v = true
@@ -654,7 +661,7 @@ theorem RegisteredValidatorsCredentialed.removeUnfinalizedPqRegistrations
   fun r member => held r (Array.mem_filter.mp member).1
 
 /-- A validator PQ registration request writes only a registration of a credentialed validator. -/
-theorem processValidatorPqRegistrationRequest_credentialed {heze : .hegota ≤ fork ∧ fork < .izar}
+theorem processValidatorPqRegistrationRequest_credentialed {heze : .hegota ≤ fork ∧ fork < .pq}
     {request : ValidatorPQRegistrationRequest}
     (computed : processValidatorPqRegistrationRequest state heze request = .ok after)
     (held : RegisteredValidatorsCredentialed state heze) :
@@ -668,7 +675,7 @@ theorem processValidatorPqRegistrationRequest_credentialed {heze : .hegota ≤ f
   · exact ⟨v, found, compound⟩
 
 /-- The PQ registration requests of a payload keep each registration's validator credentialed. -/
-theorem processParentPqRegistrations_credentialed {heze : .hegota ≤ fork ∧ fork < .izar}
+theorem processParentPqRegistrations_credentialed {heze : .hegota ≤ fork ∧ fork < .pq}
     {requests : ExecutionRequests preset fork}
     (computed : processParentPqRegistrations state requests = .ok after)
     (held : RegisteredValidatorsCredentialed state heze) :
@@ -685,7 +692,7 @@ theorem processParentPqRegistrations_credentialed {heze : .hegota ≤ fork ∧ f
     exact old) first builders
 
 /-- A payload's PQ registration requests keep at most one registration for each validator. -/
-theorem processParentPqRegistrations_indices_nodup {heze : .hegota ≤ fork ∧ fork < .izar}
+theorem processParentPqRegistrations_indices_nodup {heze : .hegota ≤ fork ∧ fork < .pq}
     {requests : ExecutionRequests preset fork}
     (computed : processParentPqRegistrations state requests = .ok after)
     (distinct : ((state.validatorPqRegistrations heze).data.toList.map (·.validatorIndex)).Nodup) :

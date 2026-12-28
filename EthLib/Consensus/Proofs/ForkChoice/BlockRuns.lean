@@ -725,7 +725,8 @@ The upgrade to Izar exits a validator that is not registered, so a slot step mus
 theorem Step.new_validators_unassigned_any_fork {checks : SignatureChecks}
     {m n : ForkedBeaconState preset} (step : Step config checks m n)
     (early : match step with
-      | .slot _ => n.fork < .izar
+      -- The slot step must stay before Izar.
+      | .slot _ => n.fork < .pq
       | .block .. => True) :
     ∀ (i : Nat) (w : Validator), m.state.validators.data.size ≤ i →
       n.state.validators.data[i]? = some w →

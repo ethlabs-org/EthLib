@@ -170,7 +170,7 @@ theorem selected_call_commonLedgerWith {g x y : ForkedBeaconState preset} {gloas
     -- From Gloas, the registry at the end of the tail has at most `2^40` keys.
     (small : .glamsterdam ≤ y.fork → y.state.validators.data.size ≤ 2 ^ 40)
     -- The tail ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- The epochs of the window run from `low` to `high`.
     (high low : Nat)
     -- The a priori guard with the flag holds at `x` through `high + 1`.
@@ -196,7 +196,7 @@ theorem selected_call_commonLedgerWith {g x y : ForkedBeaconState preset} {gloas
   -- The call's step and the rest of the tail lead from the call's input to the end.
   have steps := ((Run.nil.snoc (.slot call.advanced)).append post).chainSteps
   have cached := call.cached_frame x
-  have beforeEarly : call.before.fork < .izar :=
+  have beforeEarly : call.before.fork < .pq :=
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps steps) early
   have bounded : (getCurrentEpoch call.before.state).toNat ≤ high + 1 := by
     have target := call.currentEpoch_le
@@ -208,7 +208,7 @@ theorem selected_call_commonLedgerWith {g x y : ForkedBeaconState preset} {gloas
       fun later => (registryGrows_of_chainSteps steps).trans
         (small (Nat.le_trans later (fork_le_of_chainSteps steps))), beforeEarly⟩
   -- Before PQ the recent voters are the recent keys, at the call and at its input.
-  have cachedPq : call.before.fork < .pq := Nat.lt_trans beforeEarly (by decide)
+  have cachedPq : call.before.fork < .pq := beforeEarly
   rw [← recentRefKeys_of_lt _ cachedPq, cached.2.2.1, recentRefKeys_of_lt _ cachedPq] at absent
   have read := ledger call.before shared pre high support twoSlots cutoff absent cutoffLe
   simpa only [cached.2.2.2, commonSlashed, cached.2.1] using read
@@ -391,7 +391,7 @@ private theorem selected_call_absence {g x y : ForkedBeaconState preset}
 theorem cachedAbsence_proved :
     CachedAbsenceProducer (preset := preset) (config := config) (checks := checks) := by
   intro g x a b shared left right genesis parameters earlyA earlyB one two later
-  have startEarly : x.fork < .izar :=
+  have startEarly : x.fork < .pq :=
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps left.chainSteps) earlyA
   -- Before PQ every attesting set is well formed.
   have selected (call : EitherCall (shared.append left) (shared.append right))
@@ -401,15 +401,15 @@ theorem cachedAbsence_proved :
     | inl call =>
       obtain ⟨_, tail, _⟩ := call.toEpochCall.selected_prefix
       exact selected_call_absence shared left genesis parameters call
-        (.of_lt (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) earlyA)
-          (by decide)) _) (.inl earlyA)
+        (.of_lt (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) earlyA)
+           _) (.inl earlyA)
         (shared.registrationsPossessed_of_uncrossed (.inl startEarly)) (.of_lt_pq shared startEarly)
         _ later lower
     | inr call =>
       obtain ⟨_, tail, _⟩ := call.toEpochCall.selected_prefix
       exact selected_call_absence shared right genesis parameters call
-        (.of_lt (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) earlyB)
-          (by decide)) _) (.inl earlyB)
+        (.of_lt (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) earlyB)
+           _) (.inl earlyB)
         (shared.registrationsPossessed_of_uncrossed (.inl startEarly)) (.of_lt_pq shared startEarly)
         _ later lower
   exact ⟨selected one (Nat.min_le_left _ _), selected two (Nat.min_le_right _ _)⟩
@@ -453,7 +453,7 @@ theorem cachedAbsence_of_lookahead
 theorem reducedTransfer_proved :
     ReducedTransferProducer (preset := preset) (config := config) (checks := checks) := by
   intro g x a b shared left right parameters genesis earlyA earlyB enoughA enoughB ordered conflict
-  have startEarly : x.fork < .izar :=
+  have startEarly : x.fork < .pq :=
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps left.chainSteps) earlyA
   rcases DirectSafety.Internal.accountable_safety_at_calls_reference shared left right parameters
       genesis b.state.finalizedCheckpoint enoughA enoughB (.inr (.inr rfl)) ordered conflict
@@ -795,7 +795,7 @@ private theorem NewCohortCuts.boundary_keys {x y : ForkedBeaconState preset}
     -- The keys of the registry are distinct at `y`.
     (uniqueY : PubkeysDistinct y.state)
     -- The tail ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- The registry at `x` fits 64-bit indices.
     (indexable : x.state.RegistryIndexable) :
     -- Some set `keys` of keys carries the gains.
@@ -807,7 +807,7 @@ private theorem NewCohortCuts.boundary_keys {x y : ForkedBeaconState preset}
         ∑ k ∈ keys, (effectiveWeight y.state k - effectiveWeight x.state k) := by
   have kept := (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.inl early)).1
   have xPq : x.fork < .pq :=
-    Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early) (by decide)
+    (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early)
   have reads (i : Nat) (member : i ∈ cuts.boundary) : ∃ v w,
       x.state.validators.data[i]? = some v ∧ y.state.validators.data[i]? = some w ∧
       w.pubkey = v.pubkey ∧ isActiveValidator v (getCurrentEpoch x.state) = true ∧
@@ -869,7 +869,7 @@ theorem nonreference_boundary_leWith {x y : ForkedBeaconState preset}
     -- The keys of the registry are distinct at `y`.
     (uniqueY : PubkeysDistinct y.state)
     -- The tail ends before Izar.
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     -- The registry at `x` fits 64-bit indices.
     (indexable : x.state.RegistryIndexable)
     -- The budgets are those of the Gloas flag `gloas`.
@@ -966,8 +966,8 @@ private theorem scheduled_effective_le_cap {g x y : ForkedBeaconState preset}
     effectiveAt y i ≤ (maxEffectiveBalanceAtFork preset x.fork v).toNat := by
   obtain ⟨genesis, _, caps, _, _, endEpoch, guard, _, early⟩ := supported
   -- The window ends before Izar, so no cap reads a stored maximum.
-  have yNotIzar : ¬ Fork.izar ≤ y.fork := Nat.not_le_of_gt early
-  have xNotIzar : ¬ Fork.izar ≤ x.fork := fun izar =>
+  have yNotIzar : ¬ Fork.pq ≤ y.fork := Nat.not_le_of_gt early
+  have xNotIzar : ¬ Fork.pq ≤ x.fork := fun izar =>
     yNotIzar (Nat.le_trans izar (fork_le_of_chainSteps tail.chainSteps))
   obtain ⟨w, read, credentials⟩ :=
     tail.compounding_of_exit_assigned caps (fun _ izar => absurd izar yNotIzar) i v found assigned
@@ -1586,9 +1586,9 @@ theorem oldBoundary_leWith {g x y : ForkedBeaconState preset} {gloas : Bool}
   obtain ⟨genesis, _, _, _, _, endEpoch, guard, _, early⟩ := supported
   -- Each position of the registry of `x` fits 64 bits.
   have xIndexable := (run_justified_separated shared genesis).1.registryIndexable
-  have xEarly : x.fork < .izar :=
+  have xEarly : x.fork < .pq :=
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early
-  have xPq : x.fork < .pq := Nat.lt_trans xEarly (by decide)
+  have xPq : x.fork < .pq := xEarly
   have uniqueX := shared.pubkeysDistinct genesis xEarly
   have uniqueY := (shared.append tail).pubkeysDistinct genesis early
   have epochs := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps tail.chainSteps)

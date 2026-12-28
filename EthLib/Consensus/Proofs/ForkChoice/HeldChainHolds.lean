@@ -237,11 +237,11 @@ theorem Run.chainHolds_of_inputs {start : RunStart} {step : BlockStep} {limits :
     (inclusion : 0 < preset.MIN_ATTESTATION_INCLUSION_DELAY.toNat)
     (activationIncrement : preset.EFFECTIVE_BALANCE_INCREMENT ≤ preset.MIN_ACTIVATION_BALANCE)
     -- Only a run that reaches Izar needs the delays of the upgrade to fit.
-    (delays : .izar ≤ y.fork → config.UpgradeDelayFits)
+    (delays : .pq ≤ y.fork → config.UpgradeDelayFits)
     -- From Izar the stored maximum is a whole number of increments, and the increment is small.
     (izarAligned : IzarAlignment preset y.fork)
     -- A run that crosses Izar needs Electra's largest effective balance to be at most Izar's.
-    (order : x.fork < .izar → .izar ≤ y.fork →
+    (order : x.fork < .pq → .pq ≤ y.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (consensus : x.fork.consensus = x.fork)
     (fresh : x.state.latestBlockHeader.slot = x.state.slot)
@@ -297,7 +297,8 @@ theorem Store.Reachable.chainHolds_of_blockState {fork : Fork}
     (covers : ∀ f, f ≤ fork → step.Covers preset limits start budget epochs f)
     (inclusion : 0 < preset.MIN_ATTESTATION_INCLUSION_DELAY.toNat)
     (activationIncrement : preset.EFFECTIVE_BALANCE_INCREMENT ≤ preset.MIN_ACTIVATION_BALANCE)
-    (delays : .izar ≤ fork → config.UpgradeDelayFits)
+    -- The exit and withdrawal delays must fit at the Izar boundary.
+    (delays : .pq ≤ fork → config.UpgradeDelayFits)
     (params : IzarAlignment preset fork)
     (consensus : fork.consensus = fork)
     (fresh : anchorState.latestBlockHeader.slot = anchorState.slot)

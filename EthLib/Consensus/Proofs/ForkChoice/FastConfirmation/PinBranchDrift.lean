@@ -173,9 +173,7 @@ theorem pinEndRise_le_keptRise {g y : ForkedBeaconState preset}
   have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
   have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
   have capella : .shapella ≤ fork := Nat.le_trans (by decide) pq
-  have izar : .izar ≤ fork := Nat.le_trans (by decide) pq
-  have notEarly : ¬ fork < .pq := Nat.not_lt.mpr pq
-  have notIzar : ¬ fork < .izar := fun izar => notEarly (Nat.lt_trans izar (by decide))
+  have notIzar : ¬ fork < .pq := Nat.not_lt.mpr pq
   have genesisBefore : g.fork < .pq := by rw [genesis.phase0]; decide
   have wfS : AttestingSetsWellFormed start :=
     AttestingSetsWellFormed.of_run_of_lt window.seedRoom history genesisBefore
@@ -201,10 +199,10 @@ theorem pinEndRise_le_keptRise {g y : ForkedBeaconState preset}
   have bound := effectiveRise_le_pq_risers_inside genesis history toZ (toZ.snoc (Step.slot ok))
     caps withdrawDelay bands hysteresis (fun run same _ => by
       show _ ≤ _
-      rw [run.validators_size_of_same_epoch izar same,
-        ← toZ.validators_size_of_same_epoch izar zEpoch]
+      rw [run.validators_size_of_same_epoch pq same,
+        ← toZ.validators_size_of_same_epoch pq zEpoch]
       exact within) altair (fun _ => window.seedRoom) (fun _ => delays) (fun _ => order) zEpoch
-    next (.of_izar_le izar) toZ ok .nil rfl (congrArg UInt64.toNat zEpoch) next
+    next (.of_izar_le pq) toZ ok .nil rfl (congrArg UInt64.toNat zEpoch) next
     (n := z.slot.toNat - (getCurrentEpoch z).toNat * preset.SLOTS_PER_EPOCH.toNat + 1)
     debitedKeys keys (scale := pinOrbitScaleAt z) (attesterScale := attesterScaleAt z) orbitFit
     (fun _ _ _ which read _ member => le_attesterScaleAt pq which read member)
@@ -226,10 +224,10 @@ theorem pinEndRise_le_keptRise {g y : ForkedBeaconState preset}
     fun i => Nat.max_eq_right (one_le_pinOrbitScaleAt z i)
   have maxAttester : ∀ i, max 1 (attesterScaleAt z i) = attesterScaleAt z i :=
     fun i => Nat.max_eq_right (one_le_attesterScaleAt z i)
-  simp only [Nat.add_zero, pq, altair, electra, capella, izar, notIzar, and_false, ↓reduceIte,
+  simp only [Nat.add_zero, pq, altair, electra, capella, notIzar, and_false, ↓reduceIte,
     ↓reduceDIte, maxOrbit, maxAttester, capMaxAt, Nat.zero_mul, Nat.mul_zero] at bound
   unfold pinEndGainLoss reserveGainLoss reserveCredit
-  simp (config := { zetaDelta := true }) only [pq, altair, electra, capella, izar,
+  simp (config := { zetaDelta := true }) only [pq, altair, electra, capella,
     notIzar, and_false, ↓reduceIte, ↓reduceDIte, Nat.zero_mul, Nat.mul_zero, Nat.add_zero]
   exact bound
 
@@ -270,7 +268,7 @@ theorem pinEndFall_le_falls {g z' y : ForkedBeaconState preset}
       (pinEndGainLoss config z anc windowEnd).falls := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
   have notEarly : ¬ fork < .pq := Nat.not_lt.mpr pq
-  have notIzar : ¬ fork < .izar := fun izar => notEarly (Nat.lt_trans izar (by decide))
+  have notIzar : ¬ fork < .pq := notEarly
   have edge := Run.nil.snoc (Step.slot ok)
   have growsZ' := registryGrows_of_chainSteps edge.chainSteps
   have withinZ : z.RegistryWithinLimit := within

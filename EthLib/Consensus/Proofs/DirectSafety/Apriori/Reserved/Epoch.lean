@@ -1149,7 +1149,8 @@ private theorem covers_records_stage {x : ForkedBeaconState preset} {fork : Fork
 /-- The silent suffix of an epoch after the pending consolidations is a reserved frame. -/
 private theorem reservedFrame_epochSuffix_lifecycle {x : ForkedBeaconState preset} {high : Nat}
     {rounding : Nat → Nat} {fork : Fork} {s t : BeaconState preset fork} {epoch : Epoch}
-    (beforeIzar : fork < .izar)
+    -- The fork precedes the switch to Izar.
+    (beforeIzar : fork < .pq)
     {queue : List TaggedEntry} {owned : Ownership}
     -- The stages after the pending consolidations take `s` to `t`.
     (trace : EpochTrace (EpochStage.action config checks)
@@ -1179,7 +1180,7 @@ private theorem reservedFrame_epochSuffix_lifecycle {x : ForkedBeaconState prese
           FutureEffectiveCover x ⟨fork, t⟩ owned) ∧
       -- The registry of `t` extends that of `s`, with each assigned epoch kept.
       RegistryLifecycle s t := by
-  have beforePq : fork < .pq := Nat.lt_trans beforeIzar (by decide)
+  have beforePq : fork < .pq := beforeIzar
   -- The stages keep the validators, balances, queue and slot; the update moves effective balances.
   change EpochTrace _ (EpochStage.stagesAfter .pendingConsolidations) _ _ at trace
   -- The payments come right after the consolidations, and the update right after the payments.
@@ -1264,7 +1265,8 @@ private theorem supportedAt_next_exit {v : Validator} {c n : Epoch}
 private theorem reservedEvent_consolidations_suffix_retired {x : ForkedBeaconState preset}
     {high : Nat}
     {rounding : Nat → Nat} {fork : Fork} {next : Epoch} {eventPosition position : Nat}
-    (beforeIzar : fork < .izar)
+    -- The fork precedes the switch to Izar.
+    (beforeIzar : fork < .pq)
     {s t z : BeaconState preset fork} {queue : List TaggedEntry} {before : Ownership}
     -- The fork is Electra or later.
     (electra : .pectra ≤ fork)
@@ -1341,7 +1343,7 @@ private theorem reservedEvent_consolidations_suffix_retired {x : ForkedBeaconSta
       FutureEffectiveCover x ⟨fork, z⟩ after ∧
       -- Each retired source of `after` has an assigned activation at `z`.
       RetiredActivated z after.retired := by
-  have beforePq : fork < .pq := Nat.lt_trans beforeIzar (by decide)
+  have beforePq : fork < .pq := beforeIzar
   -- The consolidation event gives its ownership `after` and the reserve cut at `next`.
   --
   -- It also gives the endpoint cover and the future cover at the actual result `t`.
@@ -1396,7 +1398,8 @@ private theorem reservedEvent_consolidations_suffix_retired {x : ForkedBeaconSta
 
 /-- The epoch prefix up to the pending consolidations, as one reserved replay. -/
 private theorem reservedReplay_epochPrefixDeposits_owned {fork : Fork}
-    (beforeIzar : fork < .izar)
+    -- The fork precedes the switch to Izar.
+    (beforeIzar : fork < .pq)
     {s reset t : BeaconState preset fork}
     -- The fork is Electra or later.
     (electra : .pectra ≤ fork)
@@ -1483,7 +1486,7 @@ private theorem reservedReplay_epochPrefixDeposits_owned {fork : Fork}
         ∀ v ∈ t.validators.data, v.activationEpoch ≤ v.exitEpoch) ∧
       -- The original stakes stay.
       after.original = owned.original := by
-  have beforePq : fork < .pq := Nat.lt_trans beforeIzar (by decide)
+  have beforePq : fork < .pq := beforeIzar
   -- Each step hands its own output frame to the next.
   --
   -- The eth1 reset keeps the registry, the balances and the queue.
@@ -1623,7 +1626,8 @@ private theorem reservedReplay_epochPrefixDeposits_owned {fork : Fork}
       exact UInt64.le_refl _) (slashedFuture (rewardedFuture initial))
 
 theorem reservedReplay_epochPrefixDeposits_facts {fork : Fork}
-    (beforeIzar : fork < .izar)
+    -- The fork precedes the switch to Izar.
+    (beforeIzar : fork < .pq)
     {s reset t : BeaconState preset fork}
     -- The fork is Electra or later.
     (electra : .pectra ≤ fork)
@@ -1709,10 +1713,10 @@ theorem reservedReplay_epochPrefixDeposits_facts {fork : Fork}
       --
       -- An unqueued exit, which exists only from Izar, is let through on both sides.
       ((∀ v ∈ s.validators.data,
-          v.activationEpoch ≤ v.exitEpoch ∨ (.izar ≤ fork ∧ PqUnqueuedExit config v)) →
+          v.activationEpoch ≤ v.exitEpoch ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v)) →
         ∀ v ∈ t.validators.data,
-          v.activationEpoch ≤ v.exitEpoch ∨ (.izar ≤ fork ∧ PqUnqueuedExit config v)) := by
-  have beforePq : fork < .pq := Nat.lt_trans beforeIzar (by decide)
+          v.activationEpoch ≤ v.exitEpoch ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v)) := by
+  have beforePq : fork < .pq := beforeIzar
   obtain ⟨after, history, frame, erasureT, counters, matchedT, retiredT, cover, future, slotT,
       lifeT, exitsT, delayT, activationT, _⟩ :=
     reservedReplay_epochPrefixDeposits_owned beforeIzar (callPosition := callPosition) electra
@@ -1721,7 +1725,7 @@ theorem reservedReplay_epochPrefixDeposits_facts {fork : Fork}
       assignment erasure prior retired startLife startFinite ordered exits finite delayed delayTwo
   -- Before PQ no key is an unqueued PQ exit.
   have plain (order : ∀ v ∈ s.validators.data,
-      v.activationEpoch ≤ v.exitEpoch ∨ (.izar ≤ fork ∧ PqUnqueuedExit config v)) :
+      v.activationEpoch ≤ v.exitEpoch ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v)) :
       ∀ v ∈ s.validators.data, v.activationEpoch ≤ v.exitEpoch := fun v member =>
     (order v member).resolve_right fun pq => absurd pq.1 (Nat.not_le_of_lt beforeIzar)
   exact ⟨after, history, frame, erasureT, counters, matchedT, retiredT, cover, future, slotT, lifeT,
@@ -1730,7 +1734,8 @@ theorem reservedReplay_epochPrefixDeposits_facts {fork : Fork}
 /-- The pending consolidations and the silent suffix of the epoch, as one reserved replay. -/
 private theorem reservedReplay_consolidations_suffix {x : ForkedBeaconState preset} {high : Nat}
     {rounding : Nat → Nat} {fork : Fork} {next : Epoch}
-    (beforeIzar : fork < .izar)
+    -- The fork precedes the switch to Izar.
+    (beforeIzar : fork < .pq)
     {eventPosition position callPosition : Nat} {credit debit : Nat}
     {start : ForkedBeaconState preset} {startEpoch : Epoch}
     {s t z : BeaconState preset fork} {queue : List TaggedEntry} {owned before : Ownership}
@@ -1807,7 +1812,7 @@ private theorem reservedReplay_consolidations_suffix {x : ForkedBeaconState pres
       EndpointCoverAll x ⟨fork, z⟩ after ∧
       -- The future cover holds at `z` for `after`.
       FutureEffectiveCover x ⟨fork, z⟩ after := by
-  have beforePq : fork < .pq := Nat.lt_trans beforeIzar (by decide)
+  have beforePq : fork < .pq := beforeIzar
   -- The event is the one pass construction of the pending consolidations with the silent suffix.
   obtain ⟨u, suffix, consumed, payments, allocations, after, pass, validators, balances, event,
       -- It ends in the suffix frame at the event's ownership `after`.
@@ -1832,7 +1837,8 @@ private theorem reservedReplay_consolidations_suffix {x : ForkedBeaconState pres
 
 /-- The whole-epoch reserved replay, with the facts the prefix fixes at the consolidation input. -/
 private theorem reservedReplay_epoch_facts {fork : Fork}
-    (beforeIzar : fork < .izar)
+    -- The fork precedes the switch to Izar.
+    (beforeIzar : fork < .pq)
     {s reset deposited consolidated z : BeaconState preset fork}
     {next : Epoch}
     -- The fork is Electra or later.
@@ -1980,7 +1986,7 @@ private theorem reservedReplay_epoch_facts {fork : Fork}
           EndpointCoverAll x ⟨fork, z⟩ final ∧
           -- The future cover holds at `z` for `final`.
           FutureEffectiveCover x ⟨fork, z⟩ final) := by
-  have beforePq : fork < .pq := Nat.lt_trans beforeIzar (by decide)
+  have beforePq : fork < .pq := beforeIzar
   have deposits : processPendingDeposits config checks reset electra = .ok deposited := by
     -- Before PQ the executed stage is the original pass.
     have edge := depositsOk
@@ -2041,7 +2047,8 @@ private theorem reservedReplay_epoch_facts {fork : Fork}
 
 /-- The whole-epoch reserved replay, with the initial baselines from the start ownership. -/
 private theorem reservedReplay_epochReserved {fork : Fork}
-    (beforeIzar : fork < .izar)
+    -- The fork precedes the switch to Izar.
+    (beforeIzar : fork < .pq)
     {s reset deposited consolidated z : BeaconState preset fork}
     {next : Epoch}
     -- The fork is Electra or later.
@@ -2202,7 +2209,7 @@ private theorem reservedReplay_epochReserved {fork : Fork}
           EndpointCoverAll x ⟨fork, z⟩ final ∧
           -- The future cover holds at `z` for `final`.
           FutureEffectiveCover x ⟨fork, z⟩ final) := by
-  have beforePq : fork < .pq := Nat.lt_trans beforeIzar (by decide)
+  have beforePq : fork < .pq := beforeIzar
   -- The caps at the consolidation input come from those at `s`, kept by the steps before payments.
   have before := epoch.epochBeforePayments depositsOk consolidationsOk
   -- The pending consolidations keep the registry.
@@ -2402,7 +2409,7 @@ private theorem reserveCut_next_of_provenance {x : ForkedBeaconState preset} {fo
     -- The next epoch is within the window.
     (horizon : next.toNat ≤ horizonEnd x high)
     -- The fork of `x` is before Izar.
-    (startBeforeIzar : x.fork < .izar)
+    (startBeforeIzar : x.fork < .pq)
     -- Each validator of `u` withdraws no earlier than it exits.
     (exits : ExitsOrdered u)
     -- The current epoch of `x` is at most that of `u`.
@@ -2434,7 +2441,7 @@ private theorem reserveCut_next_of_provenance {x : ForkedBeaconState preset} {fo
     (reserve : ReserveCut x high ⟨fork, u⟩ (getCurrentEpoch u) (queue.map (·.entry)) owned) :
     -- The reserve cut holds at `u` for the next epoch, the queued entries and `owned`.
     ReserveCut x high ⟨fork, u⟩ next (queue.map (·.entry)) owned := by
-  have startBeforePq : x.fork < .pq := Nat.lt_trans startBeforeIzar (by decide)
+  have startBeforePq : x.fork < .pq := startBeforeIzar
   -- Every queued source that becomes due is bounded, so the cut moves to the next epoch.
   --
   -- The move asks for this bound in two cases: a source queued at `x`, and any other.
@@ -2507,8 +2514,10 @@ private theorem reserveCut_next_of_provenance {x : ForkedBeaconState preset} {fo
 
 /-- The whole-epoch reserved replay, with the reserve cut at the next epoch supplied. -/
 theorem reservedReplay_epochNext {fork : Fork}
-    (beforeIzar : fork < .izar)
-    (startBeforeIzar : x.fork < .izar)
+    -- The fork precedes the switch to Izar.
+    (beforeIzar : fork < .pq)
+    -- The starting state also uses the pre-Izar rules.
+    (startBeforeIzar : x.fork < .pq)
     {s reset deposited consolidated z : BeaconState preset fork}
     {next : Epoch}
     -- The fork is Electra or later.
@@ -2561,7 +2570,7 @@ theorem reservedReplay_epochNext {fork : Fork}
     (delayTwo : 2 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- Each validator of `s` activates no later than it exits, unless its exit is unqueued.
     (activationOrder : ∀ v ∈ s.validators.data,
-      v.activationEpoch ≤ v.exitEpoch ∨ (.izar ≤ fork ∧ PqUnqueuedExit config v))
+      v.activationEpoch ≤ v.exitEpoch ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v))
     -- The epoch `next` is the current epoch of `s` plus one, without overflow.
     (nextOk : Uint64.addChecked (getCurrentEpoch s) 1 = .ok next)
     -- An epoch has at least two slots.
@@ -2637,8 +2646,8 @@ theorem reservedReplay_epochNext {fork : Fork}
           EndpointCoverAll x ⟨fork, z⟩ final ∧
           -- The future cover holds at `z` for `final`.
           FutureEffectiveCover x ⟨fork, z⟩ final := by
-  have startBeforePq : x.fork < .pq := Nat.lt_trans startBeforeIzar (by decide)
-  have beforePq : fork < .pq := Nat.lt_trans beforeIzar (by decide)
+  have startBeforePq : x.fork < .pq := startBeforeIzar
+  have beforePq : fork < .pq := beforeIzar
   -- The composition gives several facts at the consolidation input and for its own ownership.
   --
   -- They are the current cut, the future cover, the exit order and the slot.
@@ -2675,7 +2684,7 @@ theorem run_queue_provenance_any_fork {g x outer : ForkedBeaconState preset}
     -- The state `g` is a genesis state built from deposits.
     (genesis : Genesis (config := config) (checks := checks) g)
     -- The run ends before Izar, whose upgrade can lower assigned exits.
-    (early : outer.fork < .izar)
+    (early : outer.fork < .pq)
     -- The run ends by the epoch `high + 1`.
     (endEpoch : (getCurrentEpoch outer.state).toNat ≤ high + 1)
     -- The run from `x` records its balance events, for the bound `high`, as `events`.

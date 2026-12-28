@@ -299,7 +299,7 @@ theorem step_balance {g x m n : ForkedBeaconState preset} {i last : ℕ}
         min (actualBalanceAt n i) (capAt x i) + stepLoss i step + stepDebit i step := by
   obtain ⟨events, eventsOk⟩ := step.balanceEvents_ok_any_fork
   have forkM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps run.chainSteps)
-  have izar : .izar ≤ x.fork := Nat.le_trans (by decide) pq
+  have izar : .pq ≤ x.fork := Nat.le_trans (by decide) pq
   have same : stepEvents step = events := by simp [stepEvents, eventsOk]
   have grows := UInt64.le_iff_toNat_le.mp
     (currentEpoch_le_of_chainSteps (Run.nil.snoc step).chainSteps)
@@ -344,7 +344,7 @@ theorem Followed.step {g x m z : ForkedBeaconState preset} {i last : ℕ}
       z.state.RegistryWithinLimit) :
     Followed (pre.snoc step) i := by
   have forkM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
-  have izar : .izar ≤ x.fork := Nat.le_trans (by decide) pq
+  have izar : .pq ≤ x.fork := Nat.le_trans (by decide) pq
   have insideM := Nat.lt_of_lt_of_le inside (registryGrows_of_chainSteps pre.chainSteps)
   have grows := currentEpoch_le_of_chainSteps (Run.nil.snoc step).chainSteps
   have start := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)

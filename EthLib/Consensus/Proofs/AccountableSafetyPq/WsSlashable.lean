@@ -39,7 +39,8 @@ theorem withdrawable_of_active {g y : ForkedBeaconState preset} (run : Run confi
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     {i : Nat} {v : Validator} (found : y.state.validators.data[i]? = some v) {e : Epoch}
     (active : isActiveValidator v e = true)
-    (fell : .izar ≤ y.fork → v.exitEpoch ≠ config.IZAR_FORK_EPOCH) :
+    -- Exclude exits assigned at the upgrade itself.
+    (fell : .pq ≤ y.fork → v.exitEpoch ≠ config.IZAR_FORK_EPOCH) :
     e.toNat + 1 + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤ v.withdrawableEpoch.toNat ∨
       v.withdrawableEpoch = FAR_FUTURE_EPOCH := by
   simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active

@@ -38,7 +38,7 @@ theorem mem_receivedAttestations {view : Set (Message preset fork)}
 noncomputable def proposalAttestation (view : Set (Message preset fork))
     (group : List (Attestation preset fork)) : Option (Attestation preset fork) :=
   let received := receivedAttestations view group
-  if electra : .pectra ≤ fork ∧ fork < .izar then
+  if electra : .pectra ≤ fork ∧ fork < .pq then
     -- An unsuccessful join supplies no candidate for the body.
     match computeOnChainAggregate electra received with
     | .ok result => result
@@ -49,7 +49,7 @@ noncomputable def proposalAttestation (view : Set (Message preset fork))
 def JoinsVotes (state : BeaconState preset fork) (view : Set (Message preset fork))
     (group : List (Attestation preset fork)) (data : AttestationData) : Prop :=
   let received := receivedAttestations view group
-  if electra : .pectra ≤ fork ∧ fork < .izar then
+  if electra : .pectra ≤ fork ∧ fork < .pq then
     -- An equal target alone does not give equal attestation data.
     (∀ a ∈ received, a.data = data) ∧
     -- Each aggregate names one committee and has a bit per seat.
