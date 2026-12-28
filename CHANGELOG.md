@@ -9,6 +9,12 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, from Tangerine Whistle, a transaction with at most 30,000,000 execution gas runs no frame deeper than 538, and one with at most 60,000,000 none deeper than 582.
+  `processTransactionWith_inv_of_gasAtDepth_lt` (new, `Execution/Proofs/Transactions/Depth.lean`) bounds the depth by any `D` at which a frame of `gasAtDepth` holds less than 100 gas.
+  `gasAtDepth_thirtyMillion` and `gasAtDepth_sixtyMillion` (new, same file) give that bound at those depths, and 109 gas one level higher, so the bound gives no smaller depth.
+  `processTransactionWith_inv_of_tangerineWhistle_depth` (same file) now follows from the new theorem; its statement does not change.
+  No existing statement changes.
+
 - In Lean, from Gloas, a strictly increasing selection of verified payload envelopes from a chain passes `isValidExecutionPayloadEnvelopesByRangeResponse` exactly when it fits the limits and the requested slots, every entry but the last is a kept payload, and no kept payload lies between two consecutive entries ([#7494](https://github.com/ethereum/EthLib/pull/7494)).
   `isValidExecutionPayloadEnvelopesByRangeResponse_iff_of_chain` (new, `Consensus/Proofs/ReqResp/EnvelopeServing.lean`) assumes that no kept payload between two consecutive entries has the bid hash of the earlier one.
   `isValidExecutionPayloadEnvelopesByRangeResponse_of_chain` (new, same file) gives the direction that passes without this hypothesis.
