@@ -357,6 +357,140 @@ At Izar it gives Izar's layouts of `Validator`, `Builder` and `SingleAttestation
 Python callers can't ask those exports for Izar's containers yet.
 Those exports reject the names `pq` and `izar`, since Izar is still a draft.
 
+## Scenarios that EthLib adds at df787fc2e
+
+`scenarios/` holds cases of rules that the specification's own tests leave out.
+The test functions of `generator/scenarios/` run on the specification at `df787fc2e`.
+They change no rule of it, and replace only what the specification leaves to the node: the request for data columns and the answer of the execution engine.
+Signature verification is on in every case that has a signature, except in `proposer_head`, where `bls_setting: 2` marks placeholders that nothing checks.
+Each expected value is an answer of the specification, or a verdict that a test states and the specification must give.
+No script imports EthLib.
+`scripts/KnownAnswers/Scenarios.lean` runs them in the family `izar-scenarios`.
+The `checks` of a step are compared as in a reference test.
+
+### Data columns before a payload
+
+`fork_choice/payload_columns/`, for Gloas, Heze and Izar, tests `is_data_available` in `on_execution_payload_envelope`.
+The specification leaves open how a node gets the columns, and by default its Python answers with no column.
+The vectors of its own tests keep that default, so none of them reaches the check of a column.
+
+Here the block has two blobs, and the node samples eight columns, which the custody functions select from one node ID.
+A step gives the envelope, the indices to sample in `sampled` and the columns that the node holds in `columns`.
+The request for the columns raises when one to sample is not held, as the specification asks.
+
+| Case | The columns that the node holds | Verdict |
+| --- | --- | --- |
+| `every_sampled_column` | the eight that it samples | accepted |
+| `one_column_missing` | seven of the eight, and another valid column | rejected |
+| `one_wrong_proof` | the fourth has the first cell's proof for its second cell | rejected |
+| `one_cell_short` | the fifth lacks the cell and the proof of the second blob | rejected |
+| `one_column_of_another_block` | the first is a valid column of another block | rejected |
+| `one_column_names_another_block` | the last has the right cells and names another block | accepted |
+| `wrong_proof_outside_the_sample` | the eight, and a column outside the sample with a wrong proof | accepted |
+
+A rejected envelope comes again with every column, and is then accepted, so nothing else rejected it.
+After each step the head has the status empty or full.
+`is_data_available` does not compare the block root of a column with the root that it asked for.
+So `one_column_names_another_block` is accepted.
+That says nothing of how a node asks its peers for columns, or of the gossip rules for them.
+
+### Envelopes that a node backfills
+
+`networking/backfilled_envelope/` tests the two checks that a node runs on an envelope from before its checkpoint.
+No test of the specification calls either one.
+`calls.yaml` lists the calls of a case, each with the files that it reads and its verdict in `valid`.
+
+`envelope` holds calls of `verify_backfilled_execution_payload_envelope`.
+One envelope agrees with its block and the block's child, and is accepted.
+Each of the other eleven calls fails one condition.
+These are the parent hash of the child, each of the nine fields that the envelope shares with its block, and the answer of the execution layer.
+For the block hash of the bid, the child changes too, so that it still builds on the payload.
+`requests_list.yaml` holds the list of requests that the specification gives the execution layer, and EthLib must give the same.
+
+`signature` holds calls of `verify_backfilled_execution_payload_envelope_signature`, with a block and a state of one fork.
+A proposer signs for its own payload, and a wrong key or a wrong domain is rejected.
+A builder's signature is checked only when its deposit is from an epoch before the block's.
+So a wrong signature is rejected for such a builder.
+It is accepted for a builder from the epoch of the block, and for an index past the registry.
+
+`signature_across_fork`, for Heze and Izar, has the fork at epoch 2 and a state at the first slot after it.
+One block is in the last slot before the fork, and one in the first slot from it.
+Heze checks the Gloas envelope under the version of Gloas, the fork of its block, so one signed under Heze's version is rejected.
+Izar's state holds no BLS key, so this check passes each Heze envelope, also with a wrong signature.
+The other check of a backfilled envelope does not depend on the signature.
+Both forks check the envelope of the first slot from the fork.
+
+### The node that a proposer builds on
+
+`fork_choice/proposer_head/`, from Gloas, holds calls of `get_proposer_head`, one in each case.
+The specification's own tests of it stop before Gloas, where the parent gets a payload status.
+
+In the baseline the head is late and weak, one slot after a strong parent and one slot before the proposal.
+The proposer then builds on the parent.
+The other cases depart from it, and the test states which conditions of the function must fail.
+A committee has 8 members, so the head stops being weak at two votes, and the parent is strong from 13 votes.
+In the two `proposer_*_cutoff` cases the cutoff is 2,000 ms, past the 1,500 ms at which votes are due.
+
+| Cases | Answer |
+| --- | --- |
+| `empty_parent`, `full_parent` | the parent, with the status that the head builds on |
+| `proposal_starts_epoch`, `finalized_two_epochs_ago`, `proposer_at_cutoff` | the parent |
+| `head_with_one_vote`, `parent_with_thirteen_votes`, `parent_votes_for_other_status` | the parent |
+| `head_on_time`, `full_head_on_time` | the head, with the status that the call gives |
+| `finalized_three_epochs_ago`, `proposer_after_cutoff` | the head |
+| `empty_slot_before_head`, `empty_slot_after_head`, `head_with_better_justification` | the head |
+| `head_with_two_votes`, `parent_with_twelve_votes`, `equivocating_voter` | the head |
+| `boosted_head` | none: the call raises while the head has the proposer boost |
+
+When the proposer of the head also proposed another block in its slot, only two conditions count after the boost has worn off.
+The head must be weak, and in the slot before the proposal.
+
+| Cases | Answer |
+| --- | --- |
+| `equivocation_on_time`, `equivocation_and_empty_slot_before_head`, `equivocation_and_weak_parent` | the parent |
+| `equivocation_and_late_proposer`, `equivocation_and_old_finality` | the parent |
+| `equivocation_with_better_justification` | the parent |
+| `equivocation_with_two_votes`, `equivocation_and_empty_slot` | the head |
+| `other_proposer_of_slot`, `proposer_of_two_slots` | the head: the two blocks differ in proposer or in slot |
+
+Four more cases run only at Izar, with a core of 40 and an orbit of 16.
+A voter of the core that equivocates counts for the head, so the answer is the head.
+A voter of the orbit does not count, so the answer is the parent.
+There 160% of a slot of the core is 8 votes, so the parent is not strong with 8 votes and is strong with 9.
+
+### Deadlines of a slot
+
+`fork_choice/deadlines/` holds each `get_*_due_ms` function and the cutoff of proposer reorgs, from Fulu to Izar on both presets.
+A deadline that the specification does not define at a fork is left out, such as that of an aggregate at Izar.
+Several duties share a deadline in the configurations of `configured`.
+In `distinct` each constant has its own value, so a function that reads another duty's constant gives another number.
+Some of these values round up to a millisecond and others round down.
+
+### Signed proposer preferences
+
+`fork_choice/signed_proposer_preferences/two_branches`, from Gloas, holds calls of `get_signed_proposer_preferences`.
+The store has blocks at slots 5, 6 and 9, and a branch from slot 5 with a block at slot 7.
+The five calls sign for slots of epochs 1 to 3, on both branches, and their dependent roots name four blocks.
+In `versions_of_two_forks` the fork is at epoch 2, so a call for epoch 1 signs under the version of the fork before.
+Its states have the layout of the later fork from genesis, which no real chain has.
+The signed preferences must be the same, byte for byte, with a BLS key before Izar and an XMSS key from it.
+
+### How the scenarios were produced
+
+In a checkout of `df787fc2e`, with `$ETHLIB` the root of an EthLib checkout and `$OUT` an empty directory:
+
+```bash
+make build
+tests=tests/core/pyspec/eth_consensus_specs/test
+ln -s "$ETHLIB/tests/consensus/pq/generator/scenarios" "$tests/ethlib_scenarios"
+PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovider --preset=minimal \
+  --reftests --reftests-output="$OUT" "$tests/ethlib_scenarios"
+PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovider --preset=mainnet \
+  --reftests --reftests-output="$OUT" "$tests/ethlib_scenarios/fork_choice/test_deadlines.py"
+```
+
+Then copy `$OUT/minimal` and `$OUT/mainnet` to `scenarios/`; two runs give the same bytes.
+
 ## XMSS cases of py-lean-pq 0.26.0
 
 `general/izar/xmss/` comes from py-lean-pq 0.26.0, which is built from leanVM `5693a0f899bf77f02e59c567e88c8ac22302555a` (`bindings-v0.26.0`).

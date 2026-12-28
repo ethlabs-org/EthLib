@@ -1,0 +1,6 @@
+preset: mainnet
+fork: heze
+runner: fork_choice
+handler: deadlines
+suite: pyspec_tests
+case: configured

@@ -1,0 +1,6 @@
+preset: minimal
+fork: gloas
+runner: networking
+handler: backfilled_envelope
+suite: pyspec_tests
+case: signature

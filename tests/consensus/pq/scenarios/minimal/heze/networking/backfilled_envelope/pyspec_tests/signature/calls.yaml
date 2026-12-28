@@ -1,0 +1,14 @@
+- {name: self_build, block: block, block_fork: heze, envelope: 
+    envelope_self_build, valid: true}
+- {name: self_build_wrong_key, block: block, block_fork: heze, envelope: 
+    envelope_self_build_wrong_key, valid: false}
+- {name: self_build_wrong_domain, block: block, block_fork: heze, envelope: 
+    envelope_self_build_wrong_domain, valid: false}
+- {name: builder, block: block, block_fork: heze, envelope: envelope_builder, 
+    valid: true}
+- {name: builder_wrong_key, block: block, block_fork: heze, envelope: 
+    envelope_builder_wrong_key, valid: false}
+- {name: builder_from_epoch_of_block, block: block, block_fork: heze, envelope: 
+    envelope_builder_from_epoch_of_block, valid: true}
+- {name: builder_past_registry, block: block, block_fork: heze, envelope: 
+    envelope_builder_past_registry, valid: true}

@@ -1,0 +1,6 @@
+preset: minimal
+fork: izar
+runner: fork_choice
+handler: proposer_head
+suite: pyspec_tests
+case: equivocating_orbit_voter
