@@ -7,6 +7,15 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Added: the deposit of the Izar validator guide
+
+From Izar no signature is checked on a deposit, so a new validator takes the keys that its deposit holds.
+
+- Added: `honestDepositRequest` and `honestDepositSignature`, in `Consensus/HonestDeposit.lean`. They build the request that the validator guide prescribes.
+- Added: `honestDepositRequest_registers`, in `Proofs/HonestDeposit.lean`. If no validator has the key and the credentials do not start with `0x00`, successful application registers the depositor's keys, address and sweep threshold. If a validator has the key, it gets the amount.
+- Added: `applyPendingDeposit_vrf_iff`, in the same file. It covers a validator newly added by a deposit that names an XMSS key, and a slot in the tree of a seed. The seed's proof verifies exactly when the first 40 bytes of the signature field are its root.
+- Added: `isValidVrfProof_computeVrfProof_iff`, in `Proofs/HonestVrf.lean`.
+
 ### Fixed: before Izar an attester slashing is checked in the state after the justified block
 
 `on_attester_slashing` read the state of the justified checkpoint at every fork, and only Izar does.
@@ -1727,7 +1736,6 @@ pq-orbit-swarm task 457.
   `penHeadline` is the headline penalty price in Gwei, 975,289,095,954 (`penHeadline_eq`); both margin controls charge it in full.
   `proposer_price_mainnet` decides the margin with task 459's two-epoch proposer price in `R`: a 32 ETH core needs 99.2% at carry 0 and the bound gives no share at the carry bound; a capped core needs 70.7%.
   `proposer_price_492` decides the same margins with `B` at task 492's two-epoch figure of 380 ETH, a sensitivity assuming `BlockCreditWithin` at 380 ETH: 97.1% at carry 0.
-
 
 ### A witness for the PQ honest-key premise
 
@@ -12565,7 +12573,6 @@ This ports `ethlabs-org/consensus-specs` 9b46ad6ce (https://github.com/ethlabs-o
   Behaviour is unchanged, and each statement keeps its meaning.
   In `scripts/EvmGasCoverage.lean`, a CREATE2 whose stack lacks its salt word no longer gets a CREATE address; a successful step never reaches that case.
   Migration: write `.create` for `false` and `.create2` for `true`; write `.create` for CREATE with a salt word, and `.create2 salt` for CREATE2; write `scheme.words ++ rest` for `(if create2 then [salt] else []) ++ rest`.
-
 
 - In Lean, the premise `reaches` of `Run.slotPaymentReleased_of_quorum` (`Consensus/Proofs/ProposerPayment.lean`) bounds the quorum read on `middle`, the state before the slot step ([#6953](https://github.com/ethereum/EthLib/pull/6953); the theorem is from [#6828](https://github.com/ethereum/EthLib/pull/6828)).
   Before, it quantified over the states `cached` and `pending`, with `processSlot middle = .ok cached` and `epochBeforePayments config checks cached = .ok pending`, and bounded the quorum read on `pending`.
