@@ -1539,6 +1539,13 @@ After a HelloRetryRequest neither side has negotiated yet, and no theorem covers
 Both theorems model each side reading the other's bytes unchanged; they say nothing about an active attacker.
 No theorem carries this agreement to a completion, so `completion_secrets_eq_of_inputs` still takes all three equalities as hypotheses.
 
+`serverFlight_accepted_of_start` (`Networking/Proofs/Quic/Tls/ServerFlight.lean`) follows `handshake_agree_of_start` through the server's ServerHello, EncryptedExtensions, CertificateRequest, Certificate, CertificateVerify and Finished.
+Besides the hypotheses of `handshake_agree_of_start`, which include the client accepting the ServerHello, it assumes that the server sends exactly those six messages, so no HelloRetryRequest.
+It also assumes that each message fits the handshake message bound, 64 KiB by EthLib's choice, and that the client's policy authenticates the server's chain.
+It proves that the client accepts the next four messages, and that the server's Finished passes the client's check.
+After the four messages, the client waits for Finished, holds the server's chain, and its transcript is ClientHello through CertificateVerify.
+It does not prove the client's full step on Finished, nor the client's own flight, and it models each side reading the other's bytes unchanged.
+
 The cryptographic proofs (`Networking/Proofs/Quic/Tls/Crypto.lean`) prove agreement of honest X25519 and P-256 exchanges, rejection of all-zero X25519 output, and verification of a generated P-256 CertificateVerify under the matching certificate key.
 `sharedSecret_p256_eq_ok_iff` gives the P-256 shared secret as SEC 1 v2 §3.3.1 computes it.
 It succeeds exactly when three conditions hold.
@@ -3743,10 +3750,12 @@ From Fusaka the inclusion check also keeps each gas limit at most `2^32 - 1`, an
 A block from Fusaka that passes its checks holds fewer than `2^32 - 1` transactions (`length_transactions_lt_of_checkBlock`, `Execution/Proofs/Blocks/Transition.lean`).
 So a receipt of a block with `n` transactions records at most `n * (2^32 - 1)`, below `2^64`.
 `stateTransition_gas_lt_of_fusaka` derives both bounds for a block that passes its transition, at every fork from Fusaka that the transition runs.
+`stateTransition_gas_lt_of_gasLimit` derives both bounds at every fork, for a parent of any gas limit.
+Before Fusaka it needs the gas limit of the block itself below `2^64`, and from Fusaka it reads them from `stateTransition_gas_lt_of_fusaka`.
 `stateTransition_gas_lt` derives both bounds at every fork, for a parent below `2^62` as the rule reads it.
-It reads them from `stateTransition_gas_lt_of_lt` before Glamsterdam, and from `stateTransition_gas_lt_of_fusaka` from Fusaka.
-For a block before Fusaka the bound on the parent stays a hypothesis.
-No theorem gives both bounds for such a block whose parent has a gas limit of `2^63` or more, as the rule reads it.
+The gas limit rule then keeps the gas limit of the block below `2^63`, so `stateTransition_gas_lt` reads both bounds from `stateTransition_gas_lt_of_gasLimit`.
+Before Fusaka, a bound stays a hypothesis: on the parent (`stateTransition_gas_lt_of_lt`, `stateTransition_gas_lt`) or on the block itself (`stateTransition_gas_lt_of_gasLimit`).
+No theorem gives both bounds for such a block whose own gas limit is `2^64` or more.
 
 ### Transfer logs and balances
 
@@ -3973,7 +3982,7 @@ The root shows neither the codes nor a word at an address without an account, so
 Each state must hold the code of each account, and each of its codes must match its hash.
 Neither state may hold a word other than 0 at an address without an account.
 The predicate `EmptyAccountsHoldNoStorage` (`Execution/Proofs/State/EmptyStorage.lean`) covers the empty accounts too, and implies this hypothesis.
-No theorem states that step.
+`getStorage_eq_zero_of_emptyAccountsHoldNoStorage` (`Execution/Proofs/Transactions/Refund.lean`) states that step, for the form of the predicate on a block state with no writes.
 Each block from Paris keeps that predicate (`emptyAccountsHoldNoStorage_stateTransition`, `Execution/Proofs/Blocks/EmptyStorage.lean`).
 The only other cases are a collision that `findStateCollision` returns, and one of two codes of the two states (`CodesCollide`, `Execution/Proofs/Blocks/ApplyAccessList.lean`).
 The indexed roots in `Execution/Blocks/Roots.lean` also build tries directly, with the RLP encoding of each index as its key.
@@ -4396,6 +4405,14 @@ That Pong carried the hash of the node's last Ping to that key at the IP address
 `receive_other` states that a packet changes only what the node keeps of its sender's key at its IP address.
 `acceptEnrResponse_eq_true_iff` states the check of an ENRResponse against its ENRRequest.
 `neighborsPackets_eq` states the Neighbors packets whole: the nodes in order, at most twelve to a packet, and one packet with no nodes for none.
+`receive_unproven_eq_pong` states that a packet from an unproven sender draws at most one reply, a Pong, and only when it is a Ping that has not expired.
+`receive_unproven_reply_size` bounds the bytes of that Pong.
+The byte bound assumes an IPv4 or IPv6 address, a node expiration that fits in 32 bits and a clock of at least `2^24`.
+Then that Pong is at most 44 bytes larger than the packet for IPv4 and 56 bytes larger for IPv6.
+The factor is at most 157/113 for IPv4 and 169/113 for IPv6, both under 1.5.
+The bound counts only the replies of `receive`, not the node's own Ping described below.
+`receive_unproven_ping_witness` shows that both bounds are reached for one Ping, when the node signs its Pong.
+That 113-byte Ping, with empty endpoints, draws a Pong of 157 bytes for IPv4 and 169 bytes for IPv6.
 
 Only the endpoint proof is a "must" in the source, and EthLib makes these "should" and "may" rules into rules of `receive`.
 An expired packet, whose expiration "lies in the past", is not processed, though the source says that it "may not be processed".
@@ -4419,6 +4436,12 @@ Every random value, such as an ID nonce, a masking IV or an ephemeral key, is an
 `receivePacket_resend` (`Networking/Proofs/Discv5/Node.lean`) states that while a challenge is pending, a message that no session opens gets the same WHOAREYOU, byte for byte.
 `receiveMessage_resend` states that a second such message before the challenge expires gets the WHOAREYOU of the first.
 `receivePacket_endpoint` states that a message from an endpoint with no session and no challenge gets a new WHOAREYOU, whatever the peer holds at other endpoints.
+`receivePacket_unsolicited_reply` bounds replies to an endpoint with no pending request.
+Unless the node opens the packet under a session or challenge, it sends at most one 63-byte reply.
+That reply is at least 8 bytes shorter than the datagram.
+It assumes that every stored challenge packet is 63 bytes long.
+`challenge_packet_size_receivePacket` keeps that across a received packet, and `size_sendRequest_le` leaves the challenges unchanged.
+Since the empty state stores no challenge, the assumption follows along any run of these two steps from it.
 `receiveHandshake_expired` states that a handshake packet that comes once its challenge has expired is ignored.
 `size_receivePacket_le` states that a received packet keeps at most `MAX_SESSIONS` sessions and `MAX_CHALLENGES` challenges, and `size_sendRequest_le` the same for a request.
 `putSession_full` states that a new session in a full cache takes the place of the least recently used one: no session has an earlier time of use.
@@ -4660,6 +4683,11 @@ The length prefix of the stream is not part of the RPC, and the text does not sa
 A cap whose largest message overflows 64 bits rejects every RPC, with `RpcError.arith`.
 `decodeRpc_tooLong` (`Networking/Proofs/Gossip/Rpc.lean`) states that a longer RPC is rejected whatever its bytes.
 `decodeRpc_encode` returns every RPC whose encoding fits, so the check rejects no such encoding.
+Take an RPC that publishes one message, with a payload within the compressed cap and a topic of at most 1011 UTF-8 bytes.
+`decodeRpc_encode_publish_of_le_maxCompressedLen` returns it, for a payload cap of at most `2^27` bytes.
+`decodeRpc_encode_publish_tooLong_of_maxCompressedLen` shows the bound is tight, when the compressed cap is at least `2^21` bytes.
+It rejects a payload at or above that cap with a topic of 1012 bytes or more.
+With a payload exactly at such a cap, the framing takes 13 of the 1024 bytes, and the topic gets the other 1011.
 `maxMessageSize_eq` (`Networking/Proofs/Gossip/Payload.lean`) gives the closed form of the size for a cap of at most the largest Snappy block.
 The same section says that a client must not emit or propagate a larger message, which the encoder leaves to its caller.
 
@@ -7720,8 +7748,10 @@ Its weight hypothesis counts the votes whose node is neither in the chain nor in
 - the block builds on the node of its parent that the store extends; when the parent is of the previous slot, its empty and full nodes weigh nothing and a tiebreaker chooses between them, and a block on the other node loses, as EIP-7732 intends.
 
 The second hypothesis asks nothing when the parent is older, since the store then extends no payload of it.
-The weight hypothesis also counts votes for the other node of a parent of the previous slot.
-That node weighs nothing in the slot, so there the hypothesis is stronger than the head needs.
+For a parent of the previous slot, `Store.ancestor_getHead_of_boost_off_rival_of_gloas` and `Store.getHead_root_eq_iff_of_boost_off_rival_of_gloas` (`Consensus/Proofs/ForkChoice/ProposerBoost.lean`) drop votes on or below the rival payload node.
+That node weighs nothing in the slot, and those votes count for every ancestor of the parent, so they cannot move the head whatever their stake.
+By `Store.extend_eq_parentPayloadStatus_of_getHead` (`Consensus/Proofs/ForkChoice/PayloadReveal.lean`), a block of the slot on the other node of such a parent never has the head's root when the extended node is viable.
+`getHead_root_eq_of_proposal_of_gloas` and `getHead_root_eq_of_synchronous_proposal_of_gloas` still count them in their weight hypothesis, which is stronger than the head needs there.
 No witness covers the Gloas forms: the witness of the receiver hypotheses is before Bellatrix.
 
 From Gloas, `Execution.headAtDeadline_of_synchronous_proposal` (`Consensus/Proofs/ForkChoice/ProposerPayment.lean`) gives the head root for a set of tracked honest voters.
@@ -10206,6 +10236,13 @@ The inherited, rise and slashed bounds are asked where that run leaves an epoch,
 The churn caps and the charges are asked of every step of that run, up to its last state, though the proof reads them only up to the states of the window.
 From Gloas the registry of the last state bounds that of every such state, since the registry only grows.
 The form `accountable_safety_slack_of_forked_runs_slashingCount` asks only the bounds other than `slashed` (`RunWindowQueueBounds`).
+For each branch, `RunWindowChurnBounds.toRunWindowQueueBounds` (`Consensus/Proofs/DirectSafety/FfgAccountableSafety.lean`) gives `inherited` as zero, with at least two slots per epoch.
+It asks that every exit already assigned at `x` falls at or before `lo` or after `hi + 1`.
+At the split state, that holds when every exit queued there falls at or before the smaller finalized epoch, or more than one epoch after the larger one.
+The form with slashing counts accepts any common state as `x`, so an earlier one whose exits all fall at or before `lo` can also serve.
+The price is in the rest of the bound: the drift, the queue terms and the slashings count from that earlier state, and the stake bounded is that of the earlier state.
+That state must still be at Electra or later and meet the guard of the window.
+No theorem shows when such a state exists, or bounds how far back it lies.
 The order on blocks must keep the root links of every step of both runs, as `Run.slackFinalized` asks.
 The order of every reachable state (`toChainRoot`) meets that premise, but it holds every collision of reachable headers, so the conflict of two blocks cannot be shown under it (see `ChainRoot`).
 The meaningful order holds only the root links that the states of the two runs record; there two roots of different branches conflict unless the runs record one root for two blocks.
@@ -10226,7 +10263,7 @@ Besides the conditions on genesis, the preset and the forks, four conditions sta
 - the split at the slot of `x`, and a header cached from that slot on by the first slot of each finalized epoch;
 - the stake floor of every step of both runs (the field `large`), back to genesis;
 - the guard of the window at `x`, and both finalized epochs at or before its end;
-- the queue bounds of each branch (`RunWindowQueueBounds`), `inherited` included.
+- the queue bounds of each branch (`RunWindowQueueBounds`), `inherited` included, which is zero when no exit already assigned at the split state falls after `lo` and by `hi + 1`.
 
 The error keeps the slashed charge of the form with slashing counts, and so its looseness.
 
@@ -12703,6 +12740,7 @@ A validator index or a 48-byte key reads back at every fork, and a 40-byte key o
 `parseStateId_error_code`, `parseBlockId_error_code` and `parseValidatorId_error_code` show that a text that is no identifier gets code 400.
 `resolveBlockId_head` shows that the head of the API is the head of the fork choice, `getHead`.
 `resolveBlockId_slot` shows that a slot names a known block at that slot, the ancestor of that head at the slot.
+`resolveBlockId_slot_of_parent` shows that, from the parent of a canonical block that the store holds to the block, the two end slots name those blocks and every slot between them names none.
 `isFinalizedRoot_of_slot_le` shows that a block of the chain of a head, at or below the finalized block of that chain, is reported finalized.
 `parseUInt64_print_of_some` shows that a slot or an index reads only from its plain decimal text, so a sign or a leading zero is refused.
 A state root names the state after the block whose `state_root` field it is.

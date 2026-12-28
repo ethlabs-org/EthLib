@@ -3353,6 +3353,66 @@ This ports `ethlabs-org/consensus-specs` 9b46ad6ce (https://github.com/ethlabs-o
 
 ### Proof additions
 
+- In Lean, each discv4 packet from a sender with no endpoint proof draws at most one Pong ([#7492](https://github.com/ethereum/EthLib/pull/7492)).
+  That Pong is at most 44 bytes (IPv4) or 56 bytes (IPv6) larger than the packet, a factor under 1.5.
+  `receive_unproven_eq_pong` (new, `Networking/Proofs/Discv4/Exchange.lean`) states the one Pong, for a Ping that has not expired.
+  `receive_unproven_reply_size` (new, same file) states the byte bound.
+  It assumes an IPv4 or IPv6 address, a node expiration that fits in 32 bits and a clock of at least `2^24`.
+  The bound does not count the node's own Ping after 12 hours without contact.
+  `receive_unproven_ping_witness` (new, same file) shows that a 113-byte Ping reaches both bounds when the node signs its Pong.
+  Both use `encode_size` and `decode_size` (new, `Networking/Proofs/Discv4/Packet.lean`).
+  No existing statement changes.
+
+- In Lean, from Gloas, votes on or below the rival payload node of a previous-slot parent do not count against a boosted block of the current slot, whatever their stake ([#7493](https://github.com/ethereum/EthLib/pull/7493)).
+  `Store.ancestor_getHead_of_boost_off_rival_of_gloas` (new, `Consensus/Proofs/ForkChoice/ProposerBoost.lean`) keeps the head in the subtree of the boosted block when the conflicting stake off the rival subtree, `Store.stakeAgainstNodeOffRival` (new), is below the boost; it is at most the conflicting stake of the existing theorem (`Store.stakeAgainstNodeOffRival_le`, new).
+  `Store.getHead_root_eq_iff_of_boost_off_rival_of_gloas` (new) shows that a boosted leaf has the head's root exactly when it builds on the parent node the store extends, for a parent of the previous slot whose extended node is viable.
+  `Store.extend_eq_parentPayloadStatus_of_getHead` (new, `Consensus/Proofs/ForkChoice/PayloadReveal.lean`) gives the forward direction without the boost, and `Models.ForkChoice.weight_withBoost_lt_of_conflicting_off` (new, `Consensus/Proofs/Models/ForkChoice/LmdGhost.lean`) is the model step.
+  No existing statement changes.
+
+- In Lean, a discv5 node sends at most one 63-byte reply to a datagram that it cannot open from an endpoint with no pending request ([#7491](https://github.com/ethereum/EthLib/pull/7491)).
+  That reply is at least 8 bytes shorter than the datagram.
+  `receivePacket_unsolicited_reply`, `challenge_packet_size_receivePacket` and `getElem?_putChallenge_of_some` (all new, `Networking/Proofs/Discv5/Node.lean`) use `Packet.size_encode` (new, `Networking/Proofs/Discv5/Packet.lean`).
+  No existing statement changes.
+
+- In Lean, from Gloas, the two bounds on the weight of a builder payment now share one proof of how advancing a slot affects the payment and the participation flags of its epoch ([#7495](https://github.com/ethereum/EthLib/pull/7495)).
+  This saves 108 lines in `Consensus/Proofs/PaymentWeight.lean`.
+  No public statement changes.
+
+- In Lean, a caller of the forms of accountable safety over two runs can take the inherited bound as zero when no exit already assigned at `x` falls in the epochs that bound counts ([#6869](https://github.com/ethereum/EthLib/pull/6869), part of [#6512](https://github.com/ethereum/EthLib/issues/6512)).
+  `RunWindowChurnBounds.toRunWindowQueueBounds` (new, `Consensus/Proofs/DirectSafety/FfgAccountableSafety.lean`) gives that zero bound, with at least two slots per epoch.
+  It asks that each exit already assigned at `x` falls at or before `lo` or after `hi + 1`.
+  `RunWindowChurnBounds` (new, same file) holds the caller bounds other than the inherited and slashed ones, and `RunWindowQueueBounds` now extends it.
+  The projections of `RunWindowQueueBounds` other than `inheritedExits` move to `RunWindowChurnBounds`; no theorem statement changes.
+
+- In Lean, a state in which no empty or absent account holds storage reads 0 at every slot of an address without an account ([#7490](https://github.com/ethereum/EthLib/pull/7490)).
+  `getStorage_eq_zero_of_emptyAccountsHoldNoStorage` (new, `Execution/Proofs/Transactions/Refund.lean`) gives that from `EmptyAccountsHoldNoStorage` on the block state with no writes.
+  It gives the storage hypotheses of `chainRun_iff_of_stateRoot` (`Execution/Proofs/Blocks/ReadsAlike.lean`) from that predicate, which `emptyAccountsHoldNoStorage_stateTransition` (`Execution/Proofs/Blocks/EmptyStorage.lean`) keeps across each block from Paris.
+  The same lemma replaces a private copy in `Execution/Proofs/Network/SnapDownload.lean`.
+  No existing statement changes.
+
+- In Lean, after fresh TLS starts, if the server answers with its whole flight and no HelloRetryRequest, and the client accepts its ServerHello, the client accepts EncryptedExtensions, CertificateRequest, Certificate and CertificateVerify, and the server's Finished passes the client's check ([#7489](https://github.com/ethereum/EthLib/pull/7489)).
+  `serverFlight_accepted_of_start` (new, `Networking/Proofs/Quic/Tls/ServerFlight.lean`) also assumes that each message fits the handshake message bound and that the client's policy authenticates the server's chain.
+  The client then waits for Finished, holds the server's chain, and its transcript is ClientHello through CertificateVerify.
+  It models each side reading the other's bytes unchanged, and does not cover the client's full step on Finished or the client's own flight.
+  No existing statement changes.
+
+- In Lean, a block that passes its transition records its transaction and receipt gas in 64 bits, at every fork and for a parent of any gas limit ([#7485](https://github.com/ethereum/EthLib/pull/7485)).
+  Before Fusaka it needs the gas limit of the block itself below `2^64` (`stateTransition_gas_lt_of_gasLimit`, new, `Execution/Proofs/Blocks/BodyGas.lean`).
+  `stateTransition_gas_lt` and the receipt bound behind the EIP-7975 wire size now follow from it.
+  No existing statement changes.
+
+- In Lean, between a canonical block and its parent, a Beacon API slot names a block only at the two end slots, so a slot skipped on the chain names none ([#7486](https://github.com/ethereum/EthLib/pull/7486)).
+  The slot of the parent names the parent root (`resolveBlockId_slot_of_parent`, new, `Consensus/Proofs/BeaconApi/Identifiers.lean`).
+  The store must hold the block and its parent, and the slot of the block must name the block.
+  No existing statement changes.
+
+- In Lean, an RPC that publishes one gossip message within the compressed cap decodes back to itself when its topic has at most 1011 bytes ([#7487](https://github.com/ethereum/EthLib/pull/7487)).
+  `decodeRpc_encode_publish_of_le_maxCompressedLen` (new, `Networking/Proofs/Gossip/Rpc.lean`) needs a payload cap of at most `2^27` bytes, which mainnet's 10 MiB meets.
+  `decodeRpc_encode_publish_tooLong_of_maxCompressedLen` (new) shows the bound is tight.
+  A payload at or above the compressed cap, with a topic of 1012 bytes or more, is rejected as too long.
+  It needs a compressed cap of at least `2^21` bytes and a payload cap within the largest Snappy block.
+  No existing statement changes.
+
 - In Lean, at Gloas and Heze, the sweep pays a funded, withdrawable builder at least its balance once the sweeps of a run have visited as many builders as the last registry holds ([#7484](https://github.com/ethereum/EthLib/pull/7484)).
   Some block then records a withdrawal to the address of the builder, of at least its balance at the start of the run (`Run.builderSwept_of_round`, new, `Consensus/Proofs/Transition/BuilderSweepRound.lean`).
   From Gloas through Izar, `Run.builderSwept_of_debt` (new, same file) gives at least the initial balance less the initial debt and late reserve, when this difference is positive.
