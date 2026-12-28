@@ -216,6 +216,39 @@ theorem validatePtcMessage_getPayloadAttestationMessageXmssSignature
     rooted, found, SignatureChecks.bls, verifies, Except.mapError, bind, Except.bind,
     pure, Except.pure]
 
+/-- From Izar, the handler reaches the write at every seat of the signed vote's sender.
+
+The write itself needs vote arrays for the block. -/
+theorem onPayloadAttestationMessage_getPayloadAttestationMessageXmssSignature
+    {config : Config} {store : Store preset fork} {state : BeaconState preset fork}
+    {message : PayloadAttestationMessage fork} {leaves : KeyLeaves} {privkey : Bytes32}
+    {leafIndex : UInt64} (izar : .izar ≤ fork)
+    (known : store.blockStates[message.data.beaconBlockRoot]? = some state)
+    (atSlot : message.data.slot = state.slot) {ptc : PayloadTimelinessCommittee preset fork}
+    (seated : getPtc config state (Nat.le_trans (by decide) izar) message.data.slot = .ok ptc)
+    (member : message.validatorIndex ∈ ptc.toList)
+    (signed : getPayloadAttestationMessageXmssSignature config state izar message leaves
+      privkey leafIndex = .ok (message.xmssSignature izar))
+    {validator : Validator} (found : getValidator state message.validatorIndex = .ok validator)
+    (registered : bytesOfVector validator.xmssPubkey = encodePublicKey (publicKey privkey leaves))
+    (current : store.getCurrentSlot config = .ok message.data.slot) :
+    store.onPayloadAttestationMessage config .bls (Nat.le_trans (by decide) izar) message false =
+      store.recordPtcVotes (Nat.le_trans (by decide) izar) message.data
+        (ptcPositions ptc message.validatorIndex) := by
+  -- One seat rules out the handler's empty list of positions.
+  obtain ⟨index, inside, seat⟩ := List.getElem_of_mem member
+  have position : (⟨index, by simpa using inside⟩ : Fin (ptcSize preset fork).toNat) ∈
+      ptcPositions ptc message.validatorIndex := by simp [ptcPositions, ← seat]
+  obtain ⟨first, rest, positions⟩ := List.exists_cons_of_ne_nil (List.ne_nil_of_mem position)
+  have valid := validatePtcMessage_getPayloadAttestationMessageXmssSignature (store := store)
+    izar signed found registered current
+  have stateOk : store.blockState message.data.beaconBlockRoot = .ok state := by
+    simp [Store.blockState, known, pure, Except.pure]
+  rw [atSlot] at seated
+  simp only [Store.onPayloadAttestationMessage, stateOk, atSlot, seated, positions, valid,
+    bind, Except.bind, ne_eq, not_true_eq_false, ↓reduceIte, Except.mapError, List.isEmpty_cons,
+    Bool.false_and, Bool.false_eq_true]
+
 /-- From Izar, preferences signed by their proposer pass the check of their signature.
 
 The signer signs from its state `signer`, and the check reads the state `state`.
