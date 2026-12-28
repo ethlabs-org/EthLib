@@ -19,7 +19,8 @@ A validator finds the slot of its payload timeliness committee in the state of i
 
 The handler of its message checks the seat in the state of the block that the message names.
 
-The two states agree when both chains start from one state from Gloas and neither crosses Izar.
+The two states agree on the committee for that slot under two conditions.
+Both chains start from a common state at Gloas or later and neither crosses the Izar upgrade.
 
 The epoch of the slot is at most the last epoch of the lookahead of that state.
 
@@ -130,34 +131,50 @@ theorem onPayloadAttestationMessage_of_getPtcAssignment {config : Config}
   exact ⟨_, ptcOk, onPayloadAttestationMessage_getPayloadAttestationMessageSignature before known
     atSlot ptcOk member signed found keyed current⟩
 
-/-- From Izar, an assigned member signs under the block state and keeps its seat.
+/-- From Izar, the handler's call reduces to recording the votes of a member that signs under its block.
 
-The common state must already have the new committees drawn at the Izar upgrade. -/
+The common state must be at Izar or later, since the upgrade to Izar draws new committees. -/
 theorem onPayloadAttestationMessage_of_getPtcAssignment_xmss {config : Config}
     {checks : SignatureChecks} {store : Store preset fork} {base duty : ForkedBeaconState preset}
     {state : BeaconState preset fork} {epoch : Epoch} {slot : Slot}
     {message : PayloadAttestationMessage fork} {leaves : KeyLeaves} {privkey : Bytes32}
+    -- The common state is at Izar or later, since the upgrade to Izar draws new committees.
     {leafIndex : UInt64} (baseIzar : .izar ≤ base.fork)
+    -- Chain steps reach the duty state from the common state.
     (toDuty : Relation.ReflTransGen (ChainStep config checks) base duty)
+    -- Chain steps reach the block state from the same state.
     (toBlock : Relation.ReflTransGen (ChainStep config checks) base ⟨fork, state⟩)
+    -- The validator found the slot of its committee in the state of its duty.
     (assigned : getPtcAssignment config duty.state
       (Nat.le_trans (by decide) (Nat.le_trans baseIzar (fork_le_of_chainSteps toDuty)))
       epoch message.validatorIndex = .ok (some slot))
+    -- The message is for that slot.
     (forSlot : message.data.slot = slot)
+    -- The store holds the state of the block that the message names.
     (known : store.blockStates[message.data.beaconBlockRoot]? = some state)
+    -- That block state is at the slot of the message.
     (atSlot : message.data.slot = state.slot)
+    -- The duty epoch is within the lookahead of the common state.
     (lookahead : epoch.toNat ≤ (getCurrentEpoch base.state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat)
+    -- The last epoch of the block state's lookahead fits in 64 bits.
     (blockFits : (getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat < 2 ^ 64)
+    -- The number of slots in the window fits in 64 bits.
     (windowFits : (preset.MIN_SEED_LOOKAHEAD.toNat + 2) * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
+    -- The message carries the signature that the validator makes under the state of the check.
     (signed : getPayloadAttestationMessageXmssSignature config state
       (Nat.le_trans baseIzar (fork_le_of_chainSteps toBlock)) message leaves privkey leafIndex =
       .ok (message.xmssSignature (Nat.le_trans baseIzar (fork_le_of_chainSteps toBlock))))
+    -- The block state holds the validator at the index of the message.
     {validator : Validator} (found : getValidator state message.validatorIndex = .ok validator)
+    -- Its registered key is the encoding of the signer's public key.
     (registered : bytesOfVector validator.xmssPubkey = encodePublicKey (publicKey privkey leaves))
+    -- The message is for the current slot.
     (current : store.getCurrentSlot config = .ok message.data.slot) :
     let gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide)
       (Nat.le_trans baseIzar (fork_le_of_chainSteps toBlock))
+    -- The block state gives the slot a committee.
     ∃ ptc, getPtc config state gloas message.data.slot = .ok ptc ∧
+      -- The handler reaches the write for every seat of the validator.
       store.onPayloadAttestationMessage config .bls gloas message false =
         store.recordPtcVotes gloas message.data (ptcPositions ptc message.validatorIndex) := by
   intro gloas
@@ -241,28 +258,44 @@ private theorem payloadSignature_eq {config : Config} {base duty state : BeaconS
     blockContext.forkVersions, dutyContext.forkVersions, blockContext.genesisValidatorsRoot,
     dutyContext.genesisValidatorsRoot]
 
-/-- From Izar, an assigned member can sign under its duty state at the same fork. -/
+/-- From Izar, the same holds for a member that signs under its duty state, at the same fork. -/
 theorem onPayloadAttestationMessage_of_getPtcAssignment_of_dutySigned_xmss {config : Config}
     {checks : SignatureChecks} {store : Store preset fork} {base duty state : BeaconState preset fork}
     {epoch : Epoch} {slot : Slot} {message : PayloadAttestationMessage fork}
+    -- The fork is Izar or later, where a leanXMSS key signs.
     {leaves : KeyLeaves} {privkey : Bytes32} {leafIndex : UInt64} (izar : .izar ≤ fork)
+    -- The validator found the slot of its committee in the state of its duty.
     (assigned : getPtcAssignment config duty (Nat.le_trans (by decide) izar) epoch
       message.validatorIndex = .ok (some slot))
+    -- The message is for that slot.
     (forSlot : message.data.slot = slot)
+    -- The store holds the state of the block that the message names.
     (known : store.blockStates[message.data.beaconBlockRoot]? = some state)
+    -- That block state is at the slot of the message.
     (atSlot : message.data.slot = state.slot)
+    -- Chain steps reach the duty state from the common state.
     (toDuty : Relation.ReflTransGen (ChainStep config checks) ⟨fork, base⟩ ⟨fork, duty⟩)
+    -- Chain steps reach the block state from the same state.
     (toBlock : Relation.ReflTransGen (ChainStep config checks) ⟨fork, base⟩ ⟨fork, state⟩)
+    -- The duty epoch is within the lookahead of the common state.
     (lookahead : epoch.toNat ≤ (getCurrentEpoch base).toNat + preset.MIN_SEED_LOOKAHEAD.toNat)
+    -- The last epoch of the block state's lookahead fits in 64 bits.
     (blockFits : (getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat < 2 ^ 64)
+    -- The number of slots in the window fits in 64 bits.
     (windowFits : (preset.MIN_SEED_LOOKAHEAD.toNat + 2) * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
+    -- The message carries the signature that the validator makes under the state of its duty.
     (signed : getPayloadAttestationMessageXmssSignature config duty izar message leaves
       privkey leafIndex = .ok (message.xmssSignature izar))
+    -- The block state holds the validator at the index of the message.
     {validator : Validator} (found : getValidator state message.validatorIndex = .ok validator)
+    -- Its registered key is the encoding of the signer's public key.
     (registered : bytesOfVector validator.xmssPubkey = encodePublicKey (publicKey privkey leaves))
+    -- The message is for the current slot.
     (current : store.getCurrentSlot config = .ok message.data.slot) :
     let gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) izar
+    -- The block state gives the slot a committee.
     ∃ ptc, getPtc config state gloas message.data.slot = .ok ptc ∧
+      -- The handler reaches the write for every seat of the validator.
       store.onPayloadAttestationMessage config .bls gloas message false =
         store.recordPtcVotes gloas message.data (ptcPositions ptc message.validatorIndex) := by
   refine onPayloadAttestationMessage_of_getPtcAssignment_xmss (leafIndex := leafIndex)
@@ -474,29 +507,48 @@ The two blocks must have the same shuffling dependent root for the duty epoch. -
 theorem Store.ForwardReachableWith.onPayloadAttestationMessage_of_getPtcAssignment_of_dependentRoot_xmss
     {config : Config} {checks : SignatureChecks} {anchorState : BeaconState preset fork}
     {anchorBlock : BeaconBlock preset fork} {store : Store preset fork}
+    -- The handlers build the store from the anchor with a forward clock.
     (reached : Store.ForwardReachableWith config checks anchorState anchorBlock store)
-    (anchorSlot : anchorBlock.slot ≤ anchorState.slot) (izar : .izar ≤ fork)
+    -- The anchor block is at or before the slot of its state.
+    (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
+    -- The fork is Izar or later, where a leanXMSS key signs.
+    (izar : .izar ≤ fork)
     {dutyRoot dependent : Root} {dutyHeld duty state : BeaconState preset fork} {epoch : Epoch}
     {dutySlot : Slot} {message : PayloadAttestationMessage fork}
     {leaves : KeyLeaves} {privkey : Bytes32} {leafIndex : UInt64}
+    -- The block of the duty gives the dependent root for the epoch.
     (dutyDependent : store.getShufflingDependentRoot dutyRoot epoch = .ok dependent)
+    -- The block that the message names gives the same root.
     (blockDependent : store.getShufflingDependentRoot message.data.beaconBlockRoot epoch =
       .ok dependent)
+    -- The store holds the state of the block of the duty.
     (dutyFound : store.blockStates[dutyRoot]? = some dutyHeld)
+    -- Empty slots take that state to the duty slot unless it is there or later already.
     (dutyRun : lookaheadState config checks dutyHeld dutySlot = .ok duty)
+    -- The validator found the slot of the message in the state of its duty.
     (assigned : getPtcAssignment config duty (Nat.le_trans (by decide) izar) epoch
       message.validatorIndex = .ok (some message.data.slot))
+    -- The store holds the state of the block that the message names.
     (known : store.blockStates[message.data.beaconBlockRoot]? = some state)
+    -- That block state is at the slot of the message.
     (atSlot : message.data.slot = state.slot)
+    -- The message carries the signature that the validator makes under the state of its duty.
     (signed : getPayloadAttestationMessageXmssSignature config duty izar message leaves
       privkey leafIndex = .ok (message.xmssSignature izar))
+    -- The block state holds the validator at the index of the message.
     {validator : Validator} (found : getValidator state message.validatorIndex = .ok validator)
+    -- Its registered key is the encoding of the signer's public key.
     (registered : bytesOfVector validator.xmssPubkey = encodePublicKey (publicKey privkey leaves))
+    -- The message is for the current slot.
     (current : store.getCurrentSlot config = .ok message.data.slot) :
     let gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) izar
+    -- The block state gives the slot a committee.
     ∃ ptc after, getPtc config state gloas message.data.slot = .ok ptc ∧
+      -- The write succeeds for all seats of the validator.
       store.recordPtcVotes gloas message.data (ptcPositions ptc message.validatorIndex) =
-        .ok after ∧ store.onPayloadAttestationMessage config .bls gloas message false = .ok after := by
+        .ok after ∧
+      -- The handler accepts the message and returns the same store.
+      store.onPayloadAttestationMessage config .bls gloas message false = .ok after := by
   intro gloas
   obtain ⟨ptc, ptcOk, member, blockContext, dutyContext⟩ := reached.seatAndContext anchorSlot
     dutyDependent blockDependent dutyFound dutyRun assigned known atSlot

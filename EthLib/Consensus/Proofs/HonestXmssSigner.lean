@@ -201,12 +201,18 @@ Izar fork choice, `on_payload_attestation_message`, checks the signer directly. 
 theorem validatePtcMessage_getPayloadAttestationMessageXmssSignature
     {config : Config} {store : Store preset fork} {state : BeaconState preset fork}
     {message : PayloadAttestationMessage fork} {leaves : KeyLeaves} {privkey : Bytes32}
+    -- The fork is Izar or later, where a leanXMSS key signs.
     {leafIndex : UInt64} (izar : .izar ≤ fork)
+    -- The message carries the signature that the validator makes under the state of the check.
     (signed : getPayloadAttestationMessageXmssSignature config state izar message leaves
       privkey leafIndex = .ok (message.xmssSignature izar))
+    -- The registry holds the validator of the message.
     {validator : Validator} (found : getValidator state message.validatorIndex = .ok validator)
+    -- Its registered key is the encoding of the signer's public key.
     (registered : bytesOfVector validator.xmssPubkey = encodePublicKey (publicKey privkey leaves))
+    -- The message is for the current slot.
     (current : store.getCurrentSlot config = .ok message.data.slot) :
+    -- The slot and signature checks pass.
     store.validatePtcMessage config .bls state message = .ok () := by
   -- The check reads the same domain and signing root as the signer.
   obtain ⟨root, rootOf, verifies⟩ := xmssSignAtEpoch_verifies rfl rfl registered signed
@@ -222,16 +228,26 @@ The write itself needs vote arrays for the block. -/
 theorem onPayloadAttestationMessage_getPayloadAttestationMessageXmssSignature
     {config : Config} {store : Store preset fork} {state : BeaconState preset fork}
     {message : PayloadAttestationMessage fork} {leaves : KeyLeaves} {privkey : Bytes32}
+    -- The fork is Izar or later, where a leanXMSS key signs.
     {leafIndex : UInt64} (izar : .izar ≤ fork)
+    -- The message names a known block, whose state is `state`.
     (known : store.blockStates[message.data.beaconBlockRoot]? = some state)
+    -- The message is for the slot of that block.
     (atSlot : message.data.slot = state.slot) {ptc : PayloadTimelinessCommittee preset fork}
+    -- The block state gives that slot the committee `ptc`.
     (seated : getPtc config state (Nat.le_trans (by decide) izar) message.data.slot = .ok ptc)
+    -- The validator holds a seat in it.
     (member : message.validatorIndex ∈ ptc.toList)
+    -- The message carries the signature that the validator makes under the state of the check.
     (signed : getPayloadAttestationMessageXmssSignature config state izar message leaves
       privkey leafIndex = .ok (message.xmssSignature izar))
+    -- The registry holds the validator of the message.
     {validator : Validator} (found : getValidator state message.validatorIndex = .ok validator)
+    -- Its registered key is the encoding of the signer's public key.
     (registered : bytesOfVector validator.xmssPubkey = encodePublicKey (publicKey privkey leaves))
+    -- The message is for the current slot.
     (current : store.getCurrentSlot config = .ok message.data.slot) :
+    -- The call reduces to recording the votes at each position of the validator.
     store.onPayloadAttestationMessage config .bls (Nat.le_trans (by decide) izar) message false =
       store.recordPtcVotes (Nat.le_trans (by decide) izar) message.data
         (ptcPositions ptc message.validatorIndex) := by
@@ -287,7 +303,7 @@ theorem isValidProposerPreferencesSignature_of_xmssSign {config : Config}
     SignatureChecks.bls, leanXmssVerify_xmssSign registered signs, Except.mapError, bind,
     Except.bind, pure, Except.pure]
 
-/-- From Izar, the signed preferences carry the head's dependent root and the proposed values.
+/-- From Izar, the signed preferences carry the head's dependent root and the given values.
 
 The signer, store and check are at one fork, as in `getSignedProposerPreferencesXmss`.
 Izar validator guide, `get_signed_proposer_preferences`. -/
@@ -295,18 +311,26 @@ theorem getSignedProposerPreferencesXmss_ok {config : Config}
     {store : Store preset fork} {signer state : BeaconState preset fork} {headRoot : Root}
     {proposalSlot : Slot} {validatorIndex : ValidatorIndex} {feeRecipient : ExecutionAddress}
     {targetGasLimit : UInt64} {leaves : KeyLeaves} {privkey : Bytes32} {leafIndex : UInt64}
+    -- The fork is Izar or later, where a leanXMSS key signs.
     {signed : SignedProposerPreferences fork} (izar : .izar ≤ fork)
+    -- The validator makes and signs the preferences from the state of the signer.
     (made : getSignedProposerPreferencesXmss config store signer izar headRoot proposalSlot
       validatorIndex feeRecipient targetGasLimit leaves privkey leafIndex = .ok signed)
+    -- In the state of the check, the registry holds the validator.
     {validator : Validator} (registered : getValidator state validatorIndex = .ok validator)
+    -- Its registered key is the encoding of the signer's public key.
     (keyed : bytesOfVector validator.xmssPubkey = encodePublicKey (publicKey privkey leaves))
+    -- The two states have the same genesis validators root.
     (sameChain : signer.genesisValidatorsRoot = state.genesisValidatorsRoot) :
+    -- The head gives the dependent root of the preferences for the proposal epoch.
     store.getShufflingDependentRoot headRoot (computeEpochAtSlot preset proposalSlot) =
         .ok signed.message.dependentRoot ∧
+      -- The proposal slot, the validator, the fee recipient and the gas limit are the given ones.
       signed.message.proposalSlot = proposalSlot ∧
       signed.message.validatorIndex = validatorIndex ∧
       signed.message.feeRecipient = feeRecipient ∧
       signed.message.targetGasLimit = targetGasLimit ∧
+      -- The preferences pass the check of their signature.
       isValidProposerPreferencesSignature config .bls state signed = .ok true := by
   -- The duty reads the root before it builds and signs the preferences.
   obtain ⟨dependentRoot, rooted, made⟩ := bind_ok_iff.mp made
