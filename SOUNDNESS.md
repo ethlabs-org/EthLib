@@ -15282,7 +15282,7 @@ So the bound on the current epoch limits the length of the run that the theorem 
 A proposer can earn a share of the base reward of each signer that it included.
 So the bound on its reward is the bound on base rewards at the whole budget, as the effective balances of its signers sum to at most that.
 On mainnet and minimal these bounds hold for a budget of `2^57` Gwei and `2^21` epochs.
-The bound on the current epoch multiplies it by the largest cap at any fork, 2048 ETH, so it is conservative before Altair, where the cap is 32 ETH.
+The bound on the current epoch multiplies it by the largest cap at any fork before Izar, 2048 ETH, so it is conservative before Altair, where the cap is 32 ETH.
 
 The reward and penalty formulas of an epoch check their divisors, and fail where the specification does.
 From Altair, a base reward counts the whole increments of an effective balance, so it divides by the increment.

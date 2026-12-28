@@ -129,7 +129,6 @@ It is no epoch's last slot, so no epoch pass runs.
 From Electra, the upgrades record no crossing. -/
 private theorem slot_events_nil {u w : ForkedBeaconState preset}
     (ok : advanceSlotAcross config checks u = .ok w) (electra : .pectra ≤ u.fork)
-    (early : w.fork < .pq)
     (same : getCurrentEpoch w.state = getCurrentEpoch u.state)
     {events : List (BalanceEvent preset)}
     (replayed : (Step.slot ok : Step config checks u w).balanceEvents = .ok events) :
@@ -138,8 +137,7 @@ private theorem slot_events_nil {u w : ForkedBeaconState preset}
     Step.balanceEvents_slot_any_fork ok replayed
   have noCrossings : crossings = [] :=
     DirectSafety.Apriori.Internal.upgradeBalanceReplay_electra_nil
-      (u := ⟨u.fork, advanced⟩) electra upgrades
-      (PqUncrossed.of_lt_pq early) crossingOk
+      (u := ⟨u.fork, advanced⟩) electra crossingOk
   rcases branch with ⟨_, eventsEq⟩ | ⟨middle, -, updated, recorded, -, -, -, -, -, -,
       -, _, -, next, nextNat, nextSlot, nextMod, -⟩
   · rw [eventsEq, noCrossings]
@@ -195,7 +193,6 @@ private theorem same_epoch_no_epoch_credits (v : ValidatorIndex) (high : ℕ)
     have hi := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps p2.chainSteps)
     have sameNat := congrArg UInt64.toNat same
     exact slot_events_nil ok uElectra
-      (Nat.lt_of_le_of_lt (fork_le_of_chainSteps p2.chainSteps) early)
       (UInt64.toNat_inj.mp (by omega)) replayedEs
   refine ⟨Nat.le_zero.mp ((Internal.scan_le_events _ _ (· = .consolidations) (by intro s; simp) r
     high v

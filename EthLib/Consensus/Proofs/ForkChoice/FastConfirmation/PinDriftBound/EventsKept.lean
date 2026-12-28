@@ -234,8 +234,7 @@ theorem Step.deposit_input {u w : ForkedBeaconState preset}
     Step.balanceEvents_slot_any_fork ok replayed
   have noCrossings : crossings = [] :=
     DirectSafety.Apriori.Internal.upgradeBalanceReplay_electra_nil
-      (u := ⟨u.fork, advanced⟩) electraU upgrades
-      (PqUncrossed.of_lt_pq (Nat.lt_trans early (by decide))) crossingOk
+      (u := ⟨u.fork, advanced⟩) electraU crossingOk
   rcases branch with ⟨_, eventsEq⟩ | ⟨middle, paid, updated, recorded, recordOk, -, paidValidators,
       -, -, updatedOk, validatorsEq, _, eventsEq, next, nextNat, nextSlot, nextMod, -⟩
   · rw [eventsEq, noCrossings] at member

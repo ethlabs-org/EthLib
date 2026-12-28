@@ -1340,9 +1340,11 @@ theorem untouched_of_not_eligible (pq : .pq ≤ fork) {state scored paid : Beaco
 
 They read the constants of `Preset.mainnet` and `Config.mainnet` at PQ, not a run.
 
-Absent members start at the cap `MAX_EFFECTIVE_BALANCE_ELECTRA`, 2,048 ETH, with a score of zero.
+In these examples every member holds 2,048 ETH, below Izar's maximum of 8,192 ETH.
 
-With all members at the cap and a share `f` online, the threshold is `2048 · f / (2 - 2f)` ETH.
+Absent members start at that balance, with a score of zero.
+
+With a share `f` online, the threshold is `2048 · f / (2 - 2f)` ETH.
 
 That is 1,024 ETH from one half online and 512 ETH from one third.
 

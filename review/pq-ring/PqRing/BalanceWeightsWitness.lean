@@ -7,7 +7,7 @@ import EthLib.Consensus.Transition.StateTransition
 
 Witness: positive fall and credit charges on one real crossing; effective balances unchanged.
 
-`state` is `EpochCrossingControl`'s minimal PQ state at slot 87, with three changes.
+`state` is a minimal PQ state at slot 87 with eight validators, just before epoch 11.
 
 The set of epoch 9 is `{0, 1, 2}`.
 
@@ -27,7 +27,9 @@ At the end `u`, key 1 is in the current core and key 2 is a boundary key.
 - `WeightsWitnessed`: the tail, with `2 · fall(a) + credit(b) + 3 · credit(c) + 10 · windowTerm`.
 - `witness_of_check`: `WeightsWitnessed` from `check = true`.
 
-`KernelControls.BalanceWeightsWitnessControl` proves `check = true` in the kernel.
+`KernelControls.BalanceWeightsWitnessControl` states `check = true` for the kernel.
+
+It does not build now, as `PQ-FORK.md` says.
 -/
 
 namespace EthLib.Consensus.BalanceWeightsWitness

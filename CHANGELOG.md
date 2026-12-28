@@ -287,6 +287,26 @@ They hold from the first state of an epoch, under the assumptions that `PQ-FORK.
 - Added: `Run.newlySlashed_card_le`, in `Consensus/Proofs/SlashingCount.lean`. From PQ a run slashes at most 80 validators a block on mainnet.
 - Added: `Run.slashingRewards_le` (same file). The slashing rewards of a run are at most 1 / 4,096 of each slashed validator's effective balance just before its slashing.
 
+### Changed: the upgrades from Electra on record no balance event
+
+`upgradeBalanceReplay_electra_nil` says that the balance replay of a slot's upgrades is empty from Electra on.
+It left out the upgrade to Izar, because the older two-step upgrade recorded an event there.
+The direct upgrade records none, so the theorem now covers it.
+
+- Changed: `upgradeBalanceReplay_electra_nil`, in `Consensus/Proofs/DirectSafety/Apriori/Assembly.lean`, takes only the fork premise and the successful replay. `within` and the premise that `processUpgrades` succeeds are gone; a caller drops both arguments.
+
+### Changed: Izar's maximum raises the bound on consecutive core entry stalls
+
+A core update stalls when it ranks a nonempty list of entrants, validators that could join, and admits none of them.
+`Run.admits_mainnet` and `Run.admits_minimal` bound how many updates in a row can stall before one admits some validator.
+They do not say which validator that is, so one validator can wait longer.
+They assumed that no effective balance is above 2,048 ETH, but from Izar one can be 8,192 ETH.
+At that maximum, 191 prior stalls suffice on mainnet instead of 47, and 383 on minimal instead of 95.
+When the core kept no member, 63 suffice instead of 15, and 127 instead of 31.
+
+- Changed: both theorems, in `Consensus/Proofs/CoreEntryProgress.lean`, take a bound `cap` on the effective balances of the update's input registry, and `late` asks that the least churns of the run and one more epoch reach three times `cap`, or `cap` with an empty retained core. A caller passes 8,192 ETH for a run from genesis. A caller whose effective balances are at most 2,048 ETH passes that as `cap` and keeps 47, 15, 95 and 31.
+- Changed: `coreEntry_figures` (same file) gives the counts at both maxima through `LeastUpdates`. The counts at a churn of 384 ETH are gone.
+
 ### Changed: the honest core quorum charges surplus only below the maximum
 
 The opening surplus is the balance that a validator holds above its effective balance and the upward band, 1.25 ETH on mainnet.
@@ -2177,6 +2197,9 @@ The balance-weighted draws compare against `MAX_EFFECTIVE_BALANCE_ELECTRA` again
   blockChargeCapped_mainnet               old: 512 epochs                      new: 128 epochs
   epochConsolidationChargeCapped_mainnet  old: 1576960 epochs                  new: 394240 epochs
   ```
+  Izar raises the maximum to 8,192 ETH again, so most of the new values above are not those of this release.
+  `pinExitChurn_mainnet` and `pinCoreChurn_mainnet` give 2,048 ETH, and `pinConsolidationChurn_mainnet` gives 1,024 ETH.
+  The table in `PQ-FORK.md` lists the current values. `orbitDeltaFit_mainnet`, which is not in it, uses 2^13 * 10^9 again.
 - **Statement change (reversed at depth 0):** `pinCoreCharge_mainnet_stress` now states that the charge of the 6,144 × 32 ETH stress core is below its margin at depth 0 and above it at depth 4.
 
   ```text

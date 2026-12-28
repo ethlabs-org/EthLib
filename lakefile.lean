@@ -221,9 +221,9 @@ No default target imports it, and CI does not build it.
 
 `lake build KernelControls` builds every file under `review/kernel-controls/KernelControls`.
 
-`EpochCrossingControl` alone takes about 2.5 minutes and 23 GiB in one process.
+`LeakWitnessCross0` alone takes about 57 GiB in one process.
 
-So run it alone with 30 GiB of memory, as [BUILDING.md](BUILDING.md#kernel-controls) says. -/
+So run it alone, as [BUILDING.md](BUILDING.md#kernel-controls) says. -/
 lean_lib «KernelControls» where
   srcDir := "review/kernel-controls"
   globs := #[.submodules `KernelControls]

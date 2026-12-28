@@ -841,7 +841,7 @@ At [Izar 1880af939](https://github.com/ethlabs-org/consensus-specs/tree/1880af93
 
 Let F be the first Izar epoch. `EnoughRegistered` covers F and F+1. A booked exit at F+2 can leave the next draw empty even when the upgrade succeeds. For `CandidatesFillAtEnds.of_upgradeToPq` and `ChainHolds.processSlotsAcross_upgradeToPq`, `RegisteredActiveAtUpgrade` requires one distinct registered, active, unslashed validator per slot in each of F+2, F+3 and F+4 on both presets. Different validators may qualify in each epoch. The condition applies only at a due Heze upgrade. It suffices with the other premises. Its necessity is unproved. The general `ChainHolds.processSlotsAcross_exists_ok_of_candidates` takes the candidate floor directly.
 
-The [historical floor check](scripts/xmss-review/README.md) and [two-step boundary control](review/pq-ring/README.md) do not cover this model. Their direct replacements are [pending](https://github.com/ethlabs-org/pq-orbit-swarm/issues/582).
+The [historical floor check](scripts/xmss-review/README.md) and [two-step boundary control](https://github.com/ethlabs-org/EthLib/blob/d2aa130bad2b757f92fbb2bfc58618540f26ea43/review/pq-ring/PqRing/BoundaryControl.lean) do not cover this model. Their direct replacements are [pending](https://github.com/ethlabs-org/pq-orbit-swarm/issues/582).
 
 ## The source window reserve counts only the core
 
@@ -1499,56 +1499,68 @@ Mainnet and minimal meet all of these but the first.
 
 `inflowWeights_le` is now `jointKeyWeights_le`, which also bounds the fall weights.
 
-## Files that do not build
+## Izar's maximum raises the bound on consecutive core entry stalls
+
+A core update *stalls* when it ranks a nonempty list of entrants, validators that could join, and admits none of them.
+`Run.admits_mainnet` and `Run.admits_minimal` bound how many updates in a row can stall before one admits some validator.
+They do not say which validator that is, so one validator can wait longer.
+In a leak, an update that keeps core members admits nobody, and it is not a stall.
+
+The theorems assumed that no effective balance is above `MAX_EFFECTIVE_BALANCE_ELECTRA`, 2,048 ETH.
+From Izar an effective balance can be 8,192 ETH, so that need not be true.
+They now take a parameter `cap`, which bounds every effective balance in the update's input registry.
+
+An entrant costs at most three times `cap`, or `cap` when the core kept no member.
+The least churn is 128 ETH an epoch on mainnet and 64 ETH on minimal.
+So, from any carry, this many stalls are enough for the next update to admit someone, if it meets the theorems' premises (`coreEntry_figures`, each count less one):
+
+| `cap` | Mainnet | Mainnet, empty retained core | Minimal | Minimal, empty retained core |
+| --- | --- | --- | --- | --- |
+| 8,192 ETH, for a run from genesis | 191 | 63 | 383 | 127 |
+| 2,048 ETH, when no effective balance is higher | 47 | 15 | 95 | 31 |
+
+Old → new, on mainnet:
+
+```lean
+old: bounded : … → balance.toNat ≤ Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
+     late : 47 ≤ epochAt y - epochAt x ∨ (15 ≤ epochAt y - epochAt x ∧ …)
+new: cap : Nat
+     bounded : … → balance.toNat ≤ cap
+     late : 3 * cap ≤ (epochAt y - epochAt x + 1) * Config.mainnet.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat ∨
+       (cap ≤ (epochAt y - epochAt x + 1) * Config.mainnet.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat ∧ …)
+```
+
+No run that stalls this often is shown.
+`coreEntry_figures` gives the counts at both maxima, and no longer the ones at a churn of 384 ETH.
+
+## Review files that are removed
 
 The `PqRing` and `KernelControls` targets hold review files.
 CI builds neither, and no file of the library, the proofs or the exports imports them.
 
-12 of the 46 `PqRing` files do not build.
-Do not cite a result from them until they build again.
+Ten files that did not build are removed.
+The last public commit that has them is [`d2aa130ba`](https://github.com/ethlabs-org/EthLib/tree/d2aa130bad2b757f92fbb2bfc58618540f26ea43/review).
 
-Nine fail on their own:
-
-| File | First error | Cause |
-| --- | --- | --- |
-| `AttesterActivityControl` | line 50: `Validator.mk` has 13 explicit fields, 10 given | old record |
-| `BoundaryControl` | line 85: the same | old record; it also uses the removed `PQ_FORK_EPOCH` |
-| `CoreEntryProgressControl` | line 44: the same | old record |
-| `RegistryQControl` | line 43: the same | old record |
-| `TargetExitControl` | line 94: the same | old record |
-| `RegistryElectraControl` | line 41: application type mismatch | old list bound; then the old record |
-| `RetainedGain` | line 34: `subst` failed | `applyDeltas_eq_ok_iff` has two more conjuncts; then the old cap |
-| `EntryCreditControl` | line 57: application type mismatch | the ranks are written for the old cap |
-| `CoreConsolidationDriftControl` | line 92: unsolved goals | the churn is 1,024 ETH per epoch, not 256 |
-
-- Old record: `Validator` gained `executionAddress`, `maxEffectiveBalance` and `version`, and `BeaconState` lost its two preregistration lists, with the direct upgrade to Izar.
-- Old cap: from Izar the largest effective balance is 8,192 ETH, and these files count with 2,048 ETH.
-- Old list bound: a list now carries its limit in its type, since the merge of master on 25 December 2026.
-
-The first two changes are older than that merge.
-
-Three fail because they import one of the nine.
-Their own errors are not known:
-
-| File | Failing import |
+| File | Why it is removed |
 | --- | --- |
-| `CandidateDecayControl` | `TargetExitControl` |
-| `CrossingReplayControl` | `BoundaryControl` |
-| `RegistryElectraPqControl` | `RegistryElectraControl` |
+| `PqRing.BoundaryControl` | It ran the old two-step upgrade, and showed that the steps before and after it read different sets for the epoch before. On the direct path from genesis, `Run.previousSet_empty_of_genesis` says a successful read of the preceding epoch's set during a positive fork epoch returns the empty set. Under `ForkEpochsSeparated` and `SlackStepBounds` for every step of the run, `not_stepJustifies_beforePq` rules out justification of that preceding epoch on a PQ epoch-ending step. Neither shows two sets that differ. |
+| `PqRing.CrossingReplayControl` | It showed that `upgradeBalanceReplay_electra_nil` needs a premise on the forks. With the direct upgrade the theorem holds without it. |
+| `PqRing.RegistryElectraControl` | It showed on one empty state that the registry stage reads no consolidation churn. `processRegistryUpdates_total_of_pq` proves that the stage succeeds from PQ, with no premise on that churn. |
+| `PqRing.RetainedGain` | Nothing used it, and its headroom figure is false at Izar's maximum of 8,192 ETH. |
+| `PqRing.EntryCreditControl` | It tested `updateCore`, a rule that no transition code calls. |
+| `KernelControls.EpochCrossingControl` | It showed only that one step across an epoch boundary succeeds. `LeakWitnessCross0` and `LeakWitnessCross1` check the exact result of two such steps, and they build. Those steps are in an inactivity leak, so no control that builds now runs a step that ranks the core in the kernel. |
+| `KernelControls.QuorumWitnessSetup`, `QuorumWitnessStates`, `QuorumWitnessRun`, `QuorumWitnessChecks` | Their states follow the old two-step upgrade. |
 
-The 14 files that covered only the two-step upgrade, or a rule that no longer holds, are removed.
-This document links them at [an earlier commit](https://github.com/ethlabs-org/EthLib/tree/d2aa130bad2b757f92fbb2bfc58618540f26ea43/review/pq-ring).
+**No control now checks the assumptions and the conclusion of the honest core quorum together on one run.**
+The four `QuorumWitness` files did part of that, for a constructed run under the old upgrade.
+They checked the conclusion and the premises that can be read from the states of that run.
+They did not show `subsetRises`, `falls`, `bounded`, `count` and `churns`, which speak of every run, or a run from genesis.
 
-Six `KernelControls` files do not build either:
+`KernelControls.BalanceWeightsWitnessControl` still does not build: `decide` fails to reduce `processSlot` in the kernel, and why is not known.
+Its statement is not at fault: compiled evaluation of the same slot step and of `check` gives `true`.
 
-| File | First error or failing import |
-| --- | --- |
-| `EpochCrossingControl` | line 83: `decide` failed to reduce, in `advanceSlot` |
-| `BalanceWeightsWitnessControl` | line 26: `decide` failed to reduce, in `processSlot` |
-| `QuorumWitnessSetup`, `QuorumWitnessStates`, `QuorumWitnessRun`, `QuorumWitnessChecks` | `PqRing.BoundaryControl` |
-
-Why the two `decide` calls stop is not known.
-`EpochCrossingControl` failed in the same way before the merge.
+14 other files that covered only the two-step upgrade, or a rule that no longer holds, were removed before.
+This document links them at the same commit.
 
 The `LeakWitness` files build.
 `LeakWitnessCross0` needs about 57 GiB of memory, and `LeakWitnessCross1` about 48 GiB.
@@ -1558,6 +1570,7 @@ The `LeakWitness` files build.
 The entries below record earlier pins. References to a separate `PQ_FORK_EPOCH`, a two-step upgrade or a registration that rules out a booked exit apply only to those versions.
 The direct upgrade recomputes effective balances; an entry below that says the upgrade keeps them applies to the older upgrades only.
 They name declarations and files as they were then, some of them on other branches; many have since been renamed or removed.
+Figures below use the limits of their time, such as a maximum effective balance of 2,048 ETH, and some of the theorems named here give other values now.
 
 **Spec pin:** `pq-orbit` at [eda0e51e7](https://github.com/ethlabs-org/consensus-specs/tree/eda0e51e7ff0411b57e2947a285225c4f5ad059a/specs/_features/pq), which scales the orbit signature cap to the orbit size, after 160-bit leanXMSS at e956b70f8 (the migration upstream consensus-specs PR 6005 merged) and `CORE_SIZE` 7,168 / `ORBIT_SIZE` 1,024 at fb56b74f1; the PQ known answers are generated there (pq-orbit-swarm task 452).
 Before those three commits the pin was c9ff9d9a8, on the line of [ab9d310cc](https://github.com/ethlabs-org/consensus-specs/tree/ab9d310cc46eaeaf88d643bf84853e96185a856a/specs/_features/pq), which drops unfinalized validator and builder registrations at the upgrade, after the removal of the mass consolidation at `dcf80de99`; that line merges `621f48f1c` and the deposit binding of `9b46ad6ce`.
@@ -3544,6 +3557,8 @@ Old → new: no existing statement changes.
 
 ## The honest core quorum margins are not met by a light kernel-scale core on minimal (pq-orbit-swarm task 465)
 
+**The witness files that this entry describes are [removed](#review-files-that-are-removed).** They are at [an earlier commit](https://github.com/ethlabs-org/EthLib/tree/d2aa130bad2b757f92fbb2bfc58618540f26ea43/review/kernel-controls/KernelControls).
+
 **Status: decided controls; consistency witness `QuorumWitnessChecks` on a two-constant change of minimal: premises checked on one run's states, conclusions checked directly; universal premises (`subsetRises`, `falls`, `bounded`, `count`, `churns`) not witnessed; it makes `R = F = 0` and the carry trivially true, and forces the attesting-set reads at `x` and at the last slots of epochs 11 and 12 to succeed; its steps are checked by compiled evaluation, not in the kernel; a constructed state, not a run from genesis. The three headlines stay premises not yet witnessed (pq-orbit-swarm task 465).**
 Spec: pq-orbit eda0e51e7; no spec change and no new fixture.
 `review/pq-ring/PqRing/HonestCoreQuorumMinimalControl.lean` explains why the three headlines below stay "premises not yet witnessed" on the minimal family.
@@ -3617,7 +3632,7 @@ Each written state must give its state roots, and every way of writing them was 
 | `processSlot`'s term | no state is hashed and no crossing re-reduced, but a crossing step then needs a lemma that the epoch transition keeps the state roots, which no theorem states: `EpochFrame` keeps the block roots, not the state roots |
 
 For scale, 100 SHA-256 hashes of draws took about 10 GiB in the kernel here, and the compiled run evaluates 5,120 SHA-256 calls (639 distinct) in its first crossing against 1,035 (374 distinct) in task 443's measured crossing at the cap.
-`EpochCrossingControl` kernel-checks one crossing at 22.8 GiB, but only that it succeeds, without comparing a written state.
+`EpochCrossingControl`, since removed, kernel-checked one crossing at 22.8 GiB, but only that it succeeds, without comparing a written state.
 So the steps are checked by compiled evaluation only. Carrying the state roots through `EpochFrame` would let the steps be kernel-checked as one job per crossing; that is an optional follow-up, not part of this task.
 
 ## The window floor needs only that a validator cannot withdraw yet (pq-orbit-swarm task 381)
@@ -3698,7 +3713,7 @@ That rules out cancellation by conservation alone; it does not say that the term
   `stateDrift_ge_of_transfer` is conditional: if `S` is an unslashed reference key at `x` outside the recent reference keys at `y`, and `T` is a reference key at `x` and recent at `y`, then `stateDrift x y` is at least twice `S`'s weight at `x` plus `T`'s rise.
   `stateDrift_ge_of_transfer_example` takes `S` and `T` at 32 ETH at `x` and `T` at 64 ETH at `y`: the drift is at least 96 ETH.
   In the illustrative case where only `S` and `T` are current at `x` and only `T` at `y`, total current-core weight is 64 ETH at both ends.
-- **The size:** twice the consolidation churn at `pinCoreTotal`, 1,024 ETH (`pinConsolidationChurn_mainnet`), over 1,575 epochs is 3,225,600 ETH.
+- **The size:** twice the consolidation churn at `pinCoreTotal`, 1,024 ETH (`pinConsolidationChurn_mainnet`), over 1,575 epochs is 3,225,600 ETH (`consolidationTerm_mainnet`).
   That is 5.49% of a core with 8,192 ETH a seat, 58,720,256 ETH, and two thirds of it is about 3.66 points of accountable stake.
   For a core with 2,048 ETH a seat, 14,680,064 ETH, it is 21.97%, and two thirds of it is about 14.65 points.
   With the former cap of 2,048 ETH the churn was 256 ETH and the term 806,400 ETH.
@@ -3805,6 +3820,8 @@ That is an estimate, not a checked bound.
 At a mid-epoch `x` a key's balance can lie above its effective balance and the upward band (`mid_epoch`), so the bands fail there (`bands_fail`), and the surplus is 6.75 ETH (`surplus_eq`).
 
 ## The honest core quorum for light cores reads the excluded stake at the source (pq-orbit-swarm task 458)
+
+**No example run checks this theorem's assumptions and conclusion now.** The task 465 witness that the status names checked some of the premises, and it is [removed](#review-files-that-are-removed).
 
 **Status: proved with open premises `subsetRises` and `F` (pq-orbit-swarm task 457); premises not yet witnessed; not met on minimal by a light kernel-scale core; the task 465 witness is a constructed state, not a run from genesis, so it leaves `genesis` / `shared` open ([task 465](#the-honest-core-quorum-margins-are-not-met-by-a-light-kernel-scale-core-on-minimal-pq-orbit-swarm-task-465)); consistency witness `QuorumWitnessChecks` on a two-constant change of minimal ([task 465](#the-honest-core-quorum-margins-are-not-met-by-a-light-kernel-scale-core-on-minimal-pq-orbit-swarm-task-465)): premises checked on one run's states, conclusions checked directly; universal premises (`subsetRises`, `falls`, `bounded`, `count`, `churns`) not witnessed; it makes `R = F = 0` and the carry trivially true, and forces the attesting-set reads at `x` and at the last slots of epochs 11 and 12 to succeed; its steps are checked by compiled evaluation, not in the kernel; a constructed state, not a run from genesis; same-family reader done; cross-family review clean at a5bf9b5cb.**
 Spec: pq-orbit c9ff9d9a8; no spec change and no new fixture.
@@ -3972,6 +3989,8 @@ Entries below that name 12, 36, 72 or 1,894 bytes at an older pin (`f90eeb4c2`, 
 The XMSS, signature and registration vectors stay at the old widths until pq-orbit-swarm task 452 regenerates them, so their known-answer cases fail on this head; task 452 regenerates them at pq-orbit eda0e51e7, and the batch of tasks 450 to 453 lands on one gate.
 
 ## The honest core quorum of plausible liveness follows from one margin at `x` (pq-orbit-swarm task 429)
+
+**No example run checks this theorem's assumptions and conclusion now.** The task 465 witness that the status names checked some of the premises, and it is [removed](#review-files-that-are-removed).
 
 **Status: proved with open premises `F` and `R` (pq-orbit-swarm task 457); heavy cores only (pq-orbit-swarm task 458); premises not yet witnessed; not met on minimal by a light kernel-scale core; the task 465 witness is a constructed state, not a run from genesis, so it leaves `genesis` / `shared` open ([task 465](#the-honest-core-quorum-margins-are-not-met-by-a-light-kernel-scale-core-on-minimal-pq-orbit-swarm-task-465)); consistency witness `QuorumWitnessChecks` on a two-constant change of minimal ([task 465](#the-honest-core-quorum-margins-are-not-met-by-a-light-kernel-scale-core-on-minimal-pq-orbit-swarm-task-465)): premises checked on one run's states, conclusions checked directly; universal premises (`subsetRises`, `falls`, `bounded`, `count`, `churns`) not witnessed; it makes `R = F = 0` and the carry trivially true, and forces the attesting-set reads at `x` and at the last slots of epochs 11 and 12 to succeed; its steps are checked by compiled evaluation, not in the kernel; a constructed state, not a run from genesis; cross-family review done, findings addressed.**
 Spec: pq-orbit c9ff9d9a8; no spec change and no new fixture.
@@ -4313,19 +4332,22 @@ That budget is below the first entrant's cost.
   `RankedWithEntrant.of_candidate` builds the witness from the computation, a retained core (`coreRetained`) shorter than `CORE_SIZE`, and an actual non-exiting candidate outside it.
 - `Run.carry_of_stalls` (item 1): from PQ, over a run whose epoch updates all stall, the carry is the first carry plus the churns of the epochs crossed.
   Each churn read is at least `MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA` when that floor is aligned.
-  Along a run from genesis, `RunBounded.coreEntry` keeps every carry below `3 * MAX_EFFECTIVE_BALANCE_ELECTRA` or at 0 (`CoreEntryWithin`).
-  With a positive cap, as on mainnet and minimal (2,048 ETH on both), that is strictly below 6,144 ETH (`CoreEntryWithin.lt`).
+  Along a run from genesis, `RunBounded.coreEntry` keeps every carry below `3 * MAX_EFFECTIVE_BALANCE_IZAR` or at 0 (`CoreEntryWithin`).
+  With a positive cap, as on mainnet and minimal (8,192 ETH on both), that is strictly below 24,576 ETH (`CoreEntryWithin.lt`).
 - `Run.admits_of_stalls` (item 2): after such a run, the successful update stage evaluated from the run's endpoint admits once the carry it reads plus its churn reaches `3 * B`, or `B` when its retained core is empty.
   It reads that update from its stage output, at its own epoch, candidates and retained core (`coreRetained`); it is the next epoch's update when the next slot crosses an epoch.
   Its premises are local to that update: the retained core is short, the update is ranked, and an actual non-exiting candidate lies outside the retained core.
   The conclusion names an index of the computed core outside the retained core it read.
   This holds in a leak too, since a leak with an empty retained core is a ranked update.
-- `Run.admits_mainnet` and `Run.admits_minimal`: an entrant is admitted after at most 47 stalls on mainnet and 95 on minimal, or 15 and 31 when the update's retained core is empty.
-  The churn floors come from each update's own churn read, through `getCoreEntryChurnLimit_ge` and the decided alignment, and the last update reads balances within the Electra cap.
+- `Run.admits_mainnet` and `Run.admits_minimal`: at a maximum of 2,048 ETH, 47 stalls on mainnet and 95 on minimal are enough for the next update to admit an entrant, or 15 and 31 when its retained core is empty.
+  The theorems now take the maximum as a parameter ([at Izar's maximum](#izars-maximum-raises-the-bound-on-consecutive-core-entry-stalls)).
+  The churn floors come from each update's own churn read, through `getCoreEntryChurnLimit_ge` and the decided alignment, and the last update reads effective balances within that maximum.
   They take any configuration in the family of `Config.mainnet` or `Config.minimal` (`Config.ScheduledFrom`, pq-orbit-swarm task 436), since those two never start PQ.
 - `coreEntry_figures` (item 3), decided: the least count of updates that reaches the cost from zero at a uniform rate.
-  At `B` = 2,048 ETH that is 16 updates at 384 ETH, 48 at 128 ETH and 96 at 64 ETH, and 6, 16 and 32 with an empty retained core.
-  A starting carry, a cheaper entrant or a higher churn each admit sooner.
+  At `B` = 2,048 ETH that is 48 updates at 128 ETH and 96 at 64 ETH, or 16 and 32 with an empty retained core.
+  At 8,192 ETH it is 192 and 384, or 64 and 128.
+  It also gave 16 updates at 384 ETH, or 6, which it no longer does.
+  A starting carry, a cheaper entrant or a higher churn can reach the cost sooner.
 - `rankedEntrants_ne_nil` (item 5, a bridge): the entrant list is non-empty when the retained core has fewer than `CORE_SIZE` members and a non-exiting candidate lies outside it.
   That candidate is a premise here.
   pq-orbit-swarm task 422's `Run.coreEntrant_of_decay` (EthLib PR 188, not yet landed) supplies one along a run, and this bridge should cite it once it lands.
@@ -4557,8 +4579,8 @@ They are not kernel-checked, and they do not show that the premises of `upgradeT
 | [Departure charges across the upgrade](#a-departure-charge-is-exact-unless-the-upgrade-lowered-its-exit) (pq-orbit-swarm task 433) | `upgradeToPq_exitEpoch_of_active`, `upgradeToPq_exit_far_of_active`, `upgradeToPq_inactive_of_assigned` | not yet witnessed |
 | | `Run.departureCharge_endpoint`, `Run.chargesExact_of_active`, `Run.pq_or_pqForkEpoch_le`, `Stop.charge_endpoint`, `Stop.charge_cutoff`, `Stop.inactive_charge_cutoff`, `StakeFall.bookedPrice_spec_of_leaver` | not yet witnessed; `upgradePqValidator_lowers_control` checks one local lowering, not these premises |
 | [Leak restores a frozen core](#from-pq-an-inactivity-leak-restores-two-thirds-of-a-frozen-core-pq-orbit-c9ff9d9a8-pq-orbit-swarm-task-430) (pq-orbit-swarm task 430) | `twoThirds_of_coreTarget_leakRun`, `twoThirds_of_leakRun_core`, `coreFrozen_of_kept` | `twoThirds_of_coreTarget_leakRun`: premises witnessed by `LeakWitness.leakRun_witness` (`review/kernel-controls/KernelControls/LeakWitness.lean`, pq-orbit-swarm task 442), consistency only: `missing` is made trivially true, since the offline members start at the threshold of 1,024 ETH. The run is two epoch transitions and a block, at a constructed leaking minimal PQ state of eight validators that is not a run from genesis, with `.acceptAll`; the proposed variant with a starting balance of 1,025 ETH needs at least 92 transitions and is open. The theorem bounds the initial actual balance by `start`, while `missing` reads the effective balance, so `missing` binding alone does not force that start. `twoThirds_of_leakRun_core` and `coreFrozen_of_kept`: not yet witnessed |
-| [Honest core quorum](#the-honest-core-quorum-of-plausible-liveness-follows-from-one-margin-at-x-pq-orbit-swarm-task-429) (pq-orbit-swarm task 429) | `quorum_of_x`, `quorum_of_genesis` | not yet witnessed; `R` and `F` are open premises (pq-orbit-swarm task 457); light cores are covered by `quorum_of_genesis_top` (pq-orbit-swarm task 458); `last_slot_term_needed` and `honestCoreMargin_mainnet` check arithmetic only; on minimal `genesis_margin_needs` and `xLevel_counts` rule out a light kernel-scale witness, and a constructed state, not a run from genesis, leaves `genesis` / `shared` open; `QuorumWitnessChecks` is a consistency witness on a two-constant change of minimal: premises checked on one run's states, conclusions checked directly; universal premises (`subsetRises`, `falls`, `bounded`, `count`, `churns`) not witnessed; steps by compiled evaluation only; a constructed state, not a run from genesis (pq-orbit-swarm task 465) |
-| [Honest core quorum for light cores](#the-honest-core-quorum-for-light-cores-reads-the-excluded-stake-at-the-source-pq-orbit-swarm-task-458) (pq-orbit-swarm task 458) | `quorum_of_genesis_top` | not yet witnessed; `subsetRises` and `F` are open premises (pq-orbit-swarm task 457); `light_core_mainnet`, `light_core_6144` and `mixed_core_mainnet` check arithmetic only; on minimal `genesisTop_margin_needs` and `xLevel_counts` rule out a light kernel-scale witness, and a constructed state, not a run from genesis, leaves `genesis` / `shared` open; `QuorumWitnessChecks` is a consistency witness on a two-constant change of minimal: premises checked on one run's states, conclusions checked directly; universal premises (`subsetRises`, `falls`, `bounded`, `count`, `churns`) not witnessed; steps by compiled evaluation only; a constructed state, not a run from genesis (pq-orbit-swarm task 465) |
+| [Honest core quorum](#the-honest-core-quorum-of-plausible-liveness-follows-from-one-margin-at-x-pq-orbit-swarm-task-429) (pq-orbit-swarm task 429) | `quorum_of_x`, `quorum_of_genesis` | not yet witnessed; `R` and `F` are open premises (pq-orbit-swarm task 457); light cores are covered by `quorum_of_genesis_top` (pq-orbit-swarm task 458); `last_slot_term_needed` and `honestCoreMargin_mainnet` check arithmetic only; on minimal `genesis_margin_needs` and `xLevel_counts` rule out a light kernel-scale witness, and a constructed state, not a run from genesis, leaves `genesis` / `shared` open; `QuorumWitnessChecks`, since [removed](#review-files-that-are-removed), was a consistency witness on a two-constant change of minimal: premises checked on one run's states, conclusions checked directly; universal premises (`subsetRises`, `falls`, `bounded`, `count`, `churns`) not witnessed; steps by compiled evaluation only; a constructed state, not a run from genesis (pq-orbit-swarm task 465) |
+| [Honest core quorum for light cores](#the-honest-core-quorum-for-light-cores-reads-the-excluded-stake-at-the-source-pq-orbit-swarm-task-458) (pq-orbit-swarm task 458) | `quorum_of_genesis_top` | not yet witnessed; `subsetRises` and `F` are open premises (pq-orbit-swarm task 457); `light_core_mainnet`, `light_core_6144` and `mixed_core_mainnet` check arithmetic only; on minimal `genesisTop_margin_needs` and `xLevel_counts` rule out a light kernel-scale witness, and a constructed state, not a run from genesis, leaves `genesis` / `shared` open; `QuorumWitnessChecks`, since [removed](#review-files-that-are-removed), was a consistency witness on a two-constant change of minimal: premises checked on one run's states, conclusions checked directly; universal premises (`subsetRises`, `falls`, `bounded`, `count`, `churns`) not witnessed; steps by compiled evaluation only; a constructed state, not a run from genesis (pq-orbit-swarm task 465) |
 | [Honest core quorum, movement once](#the-honest-core-quorum-charges-each-members-movement-once-pq-orbit-swarm-task-471) (pq-orbit-swarm task 471) | `quorum_of_genesis_band`, `quorum_two_epochs_band`, `quorum_next_epoch_band` | not yet witnessed; `moves` is an open premise (the band and the members' balance changes, task 459); `table` and `coefficients` check arithmetic only |
 | [Cap rise by credits](#a-cap-rise-gains-a-key-no-more-than-its-credits-pq-orbit-swarm-task-500) (pq-orbit-swarm task 500) | `effectiveAt_le_of_capRise`, `key_rise_capRise`, `Run.balanceChargesCapRise_le_priced`, `capRiseChargesOf_eq_zero` | not yet witnessed; no new premise beyond task 494's headline |
 | [Rise side per key](#the-rise-side-priced-per-key-gains-no-tolerance-on-the-capped-ring-pq-orbit-swarm-task-505) (pq-orbit-swarm task 505) | `key_rise_credit`, `key_rise_min`, `Run.balanceChargesMin_le_perKey`, `Run.creditRises_le_sources` | not yet witnessed; no new premise beyond task 499's headline; `perKeyMinRow_noGain_mainnet` checks arithmetic only, and the sensitivity rows assume the pools at 0 |
@@ -4649,7 +4671,7 @@ With no slashing, no cheap booking and no carry, at `p = 16 ETH`, the draws fill
 
 | Caps per epoch | Validators per epoch | N = 8,192 | N = 100,000 |
 |---|---|---|---|
-| 512 + 256 ETH (this base, Electra's maximum effective balance of 2,048 ETH) | 48 | 170 epochs (about 18 hours) | 2,082 epochs (about 9.3 days) |
+| 2,048 + 1,024 ETH (Izar's maximum effective balance of 8,192 ETH) | 192 | 42 epochs (about 4.5 hours) | 520 epochs (about 2.3 days) |
 
 These are worst cases, when the attesting set holds its maximum total; each block's slashings remove at most 80 more.
 `candidateHorizon_mainnet` checks the figures from `pinExitChurn` and `pinConsolidationChurn`, so a cap change breaks it.
@@ -4992,25 +5014,28 @@ So the upgrade keeps every validator's cap, and each statement below holds with 
 
 ### Mainnet figures at 2,048 ETH
 
-Each new figure has its own `decide` proof; every one that read the cap is four times smaller, or smaller by the cap's share.
+Izar raises the maximum to 8,192 ETH again, so most of these theorems no longer give the figures of this change.
+The last column gives what each states now.
 
-| Statement | Old, at 8,192 ETH | New, at 2,048 ETH |
-|---|---:|---:|
-| `coreChurnBudget_mainnet` (accountable core drift; removed by pq-orbit-swarm task 374, see `coreMembershipBudgetPq_mainnet`) | 106,496 + 16,896·e ETH | 26,624 + 4,224·e ETH |
-| largest PQ total `pinCoreTotal` | 67,108,864 ETH | 16,777,216 ETH |
-| `pinCoreChurn_mainnet` (core entry churn, the exit churn since 5f07d0fe8) | 2,048 ETH | 512 ETH |
-| `pinExitChurn_mainnet` | 2,048 ETH | 512 ETH |
-| `pinConsolidationChurn_mainnet` | 1,024 ETH | 256 ETH |
-| `pinExitEnvelope_mainnet_four` | 28,672 ETH | 7,168 ETH |
-| `pinCoreCharge_mainnet_four` (empty cohort) | 364,544 ETH | 91,136 ETH |
-| `pinCoreCharge_mainnet_control` (32 × 2,048 ETH cohort) | 823,296 ETH, 16.7% of the margin | 549,888 ETH, 11.2% of the margin |
-| `exitReserveBoundWithin_mainnet_pq` (3 epochs) | 20,992 ETH | 8,704 ETH |
-| `baseRewardCeiling_mainnet` | 16,579,846,144 Gwei | 4,144,961,536 Gwei |
-| `orbitFloorBound_mainnet` | 1,393,230,062,551,040 Gwei | 348,307,515,637,760 Gwei |
-| `epochOrbitFits_of_floor_pqMainnet` | 10,884,609,863,680 Gwei | 2,721,152,465,920 Gwei |
-| `blockChargeCapped_mainnet` | 512 epochs | 128 epochs |
-| `epochConsolidationChargeCapped_mainnet` | 1,576,960 epochs | 394,240 epochs |
-| carry `core_entry_balance` (`CoreEntryWithin`), or 0 | below 3 · 8,192 ETH | below 3 · 2,048 ETH |
+Each new figure had its own `decide` proof at that change; every one that read the cap was four times smaller, or smaller by the cap's share.
+
+| Statement | Old, at 8,192 ETH | New, at 2,048 ETH | Now, from Izar |
+|---|---:|---:|---:|
+| `coreChurnBudget_mainnet` (accountable core drift; removed by pq-orbit-swarm task 374, see `coreMembershipBudgetPq_mainnet`) | 106,496 + 16,896·e ETH | 26,624 + 4,224·e ETH | removed |
+| largest PQ total `pinCoreTotal` | 67,108,864 ETH | 16,777,216 ETH | 67,108,864 ETH |
+| `pinCoreChurn_mainnet` (core entry churn, the exit churn since 5f07d0fe8) | 2,048 ETH | 512 ETH | 2,048 ETH |
+| `pinExitChurn_mainnet` | 2,048 ETH | 512 ETH | 2,048 ETH |
+| `pinConsolidationChurn_mainnet` | 1,024 ETH | 256 ETH | 1,024 ETH |
+| `pinExitEnvelope_mainnet_four` | 28,672 ETH | 7,168 ETH | 28,672 ETH |
+| `pinCoreCharge_mainnet_four` (then an empty cohort, now zero carry) | 364,544 ETH | 91,136 ETH | 8,192 ETH, by a later rule |
+| `pinCoreCharge_mainnet_control` (32 × 2,048 ETH cohort) | 823,296 ETH, 16.7% of the margin | 549,888 ETH, 11.2% of the margin | removed |
+| `exitReserveBoundWithin_mainnet_pq` (3 epochs) | 20,992 ETH | 8,704 ETH | 20,992 ETH |
+| `baseRewardCeiling_mainnet` | 16,579,846,144 Gwei | 4,144,961,536 Gwei | 4,144,961,536 Gwei, before Izar; `baseRewardCeilingAt_pq_mainnet` gives 16,579,846,144 Gwei |
+| `orbitFloorBound_mainnet` | 1,393,230,062,551,040 Gwei | 348,307,515,637,760 Gwei | 1,393,230,062,551,040 Gwei |
+| `epochOrbitFits_of_floor_pqMainnet` | 10,884,609,863,680 Gwei | 2,721,152,465,920 Gwei | 10,884,609,863,680 Gwei |
+| `blockChargeCapped_mainnet` | 512 epochs | 128 epochs | 512 epochs |
+| `epochConsolidationChargeCapped_mainnet` | 1,576,960 epochs | 394,240 epochs | 459,776 epochs, by a later rule |
+| carry `core_entry_balance` (`CoreEntryWithin`), or 0 | below 3 · 8,192 ETH | below 3 · 2,048 ETH | below 3 · 8,192 ETH |
 
 ### The pin rows on the capped ring: every Threshold row confirms
 
@@ -5065,10 +5090,12 @@ The steady 512-compounding row is positive at depth 2 and 90%, but its reserve i
 - **Changed:** `EntryCreditControl` now banks `min(2 · 2,048, 2,048) = 2,048` ETH for two departures of 2,048 ETH (4,096 ETH under the old bank), and ranks a 257 ETH candidate at a deficit of 1,791 ETH (7,935 ETH under the old rank).
   Its spend is `2,048 + 257 = 2,305` ETH.
 - **Changed:** `TargetExitControl`'s PQ half keeps credentials whose bytes 1 and 2 hold 8,192: `pqTarget_cap_2048` shows the cap is 2,048 ETH, and `pq_target_active_at_2048` that the consolidation raises the balance to 8,192 ETH and the effective balance only to 2,048 ETH.
+  From Izar the record stores the maximum, so they are now `pqTarget_cap_8192` and `pq_target_active_at_8192`, both at 8,192 ETH.
 - **Changed:** `BoundaryControl` and `NoMergeControl` hold their validators at 2,048 ETH, the cap of the draws; `DrawSyncControl`'s `pqV` is at the Electra cap; `RetainedGain.mainnet_core_headroom` is 0 for a core of 2,048 ETH members, from 37,748,736 ETH.
 - **Retired:** `StoredCapCrossingControl`, whose state needs a stored cap.
   `reservedReplay_upgrades_storedCap_fails` showed that `reservedReplay_upgrades` needs `within`; with no stored cap that witness is gone, and `within` stays, since the upgrade still exits unregistered validators.
   Its replay half moves to `review/pq-ring/PqRing/CrossingReplayControl.lean`: on BoundaryControl's Heze state the upgrades cross into PQ and their replay lists the crossing, so `upgradeBalanceReplay_electra_nil` still needs `within`.
+  The direct upgrade records no event, so the theorem no longer takes `within`, and the control is removed.
   Its `upgrade_ok`, which task 403's `BuilderFinalityControl` reads, becomes `BoundaryControl.upgrade_ok`: the upgrade from any state at epoch 10 whose filtered state has BoundaryControl's `MergedFacts` succeeds, and [`upgradeToPq_heze_ok`](https://github.com/ethlabs-org/EthLib/blob/bb555e94f43e2b07fec74d3a82b41fbefe439ddc/review/pq-ring/PqRing/BoundaryControl.lean#L338), later renamed `upgrades_heze_ok`, is its instance at `heze`.
 
 ### Known answers
@@ -12111,14 +12138,14 @@ At `352c4ac1e` the PQ registry stage read the consolidation churn after the Elec
 `ba4be1c0a` moved the churn read from the caller of `PqDeposits.refill` into `processSeatUpdates`, still inside the registry stage.
 Spec b002504af (port `83681aae8`) moved that read out of `process_registry_updates` into the seat pass later in `process_epoch`.
 Since spec fa80959a1 (port `a6ac38d91`) PQ runs the Electra pass unchanged, as the current mirror, spec 0272625d3, does.
-`review/pq-ring/PqRing/RegistryElectraControl.lean` proves that on the same state the stage returns that state under every configuration (`registry_ok`).
+[`RegistryElectraControl`](https://github.com/ethlabs-org/EthLib/blob/d2aa130bad2b757f92fbb2bfc58618540f26ea43/review/pq-ring/PqRing/RegistryElectraControl.lean), since removed, proved that on the same state the stage returns that state under every configuration (`registry_ok`).
 Under the zeroed quotient the consolidation churn of that state still fails (`churn_fails`), so the stage reads no consolidation churn.
 
 `processRegistryUpdates_total_of_electra` gains `fork < .pq` after its Electra lower bound; its success and post-state conclusions stay unchanged.
 The old premises require a nonzero exit churn quotient, not a nonzero consolidation churn quotient.
 At slot 0 with an empty mainnet-preset PQ registry and ceiling 5, every old premise holds when only `CONSOLIDATION_CHURN_LIMIT_QUOTIENT` is changed to zero.
 The PQ update could not, at `352c4ac1e`, return a state, because computing consolidation churn divides by zero.
-A Lean witness also proved the same state succeeds under the unmodified mainnet configuration; `registry_ok_mainnet` in the control above now states it.
+A Lean witness also proved the same state succeeds under the unmodified mainnet configuration; `registry_ok_mainnet` in the removed control stated it.
 Both standard configurations have nonzero consolidation quotients; no PQ totality theorem for them follows from this control.
 When `d90a94569` wrote this note, `processRegistryUpdates_total_of_pq` (RegistryPq) proved success at PQ under the PQ quotient, record, balance and cursor-room hypotheses; that account is historical.
 Today (RegistryPq:60–85) it takes the premises of the Electra theorem except `summed` and `maximum`, with the Gloas exit churn quotient, with `AttestingSetsInRange` and a held attesting set of the current epoch, and no consolidation quotient or attester records; it keeps the slot, the balances, the effective balances and `earliestConsolidationEpoch`.
@@ -14446,7 +14473,7 @@ This section records the earlier seat-based frozen cap and its controls, not the
   The first PQ step reads the same epoch as its previous epoch, through the core of the attesting set that the upgrade writes for it.
   The upgrade writes that set empty (`writeUpgradePreviousSet`; [fork.md:480-493](https://github.com/ethlabs-org/consensus-specs/blob/196f71028467b7ca50673f33ed70dee65070a78a/specs/_features/pq/fork.md#L480-L493)).
   So the two reads differ when any validator is active at that epoch.
-  `boundary_sets_differ` in `review/pq-ring/PqRing/BoundaryControl.lean` checks the two reads on a constructed successful upgrade (see the entry on `boundary` below).
+  `boundary_sets_differ` in [`BoundaryControl`](https://github.com/ethlabs-org/EthLib/blob/d2aa130bad2b757f92fbb2bfc58618540f26ea43/review/pq-ring/PqRing/BoundaryControl.lean), since removed, checked the two reads on a constructed successful upgrade (see the entry on `boundary` below).
   So the single-chain corollary excludes the crossing.
 - **Single-chain corollary: `JustifyingSetsAgreeOn.of_noCrossing`.** `JustifyingSetsAgreeOn block tail` is `agree` restricted to the justifying steps of one run `tail`, through `JustifyingAtOn`.
   It holds from `Invariant first.state` on a run that does not cross the upgrade: `sides : last.fork < .pq ∨ .pq ≤ first.fork`.
@@ -14478,7 +14505,7 @@ This section records the earlier seat-based frozen cap and its controls, not the
   So the Heze step's read covers the PQ step's read, and the three theorems keep their conclusions with no premise at that epoch.
   The earlier wording of this entry gave a different mechanism: the upgrade gave attester records only to its signers, and an unregistered validator in the reserve split the reads ([fork.md:36-38](https://github.com/ethlabs-org/consensus-specs/blob/488ade24c61060dcd7c4a395c6e7e74abdfedd82/specs/_features/pq/fork.md#L36-L38), [fork.md:42-44](https://github.com/ethlabs-org/consensus-specs/blob/488ade24c61060dcd7c4a395c6e7e74abdfedd82/specs/_features/pq/fork.md#L42-L44) at 488ade24c).
   The specification and the library no longer have attester records or a reserve.
-  - **Control (constructed state, not a run from genesis):** `review/pq-ring/PqRing/BoundaryControl.lean`, built by `lake build PqRing`, standard axioms only (pq-orbit-swarm task 354).
+  - **Control (constructed state, not a run from genesis):** [`BoundaryControl`](https://github.com/ethlabs-org/EthLib/blob/d2aa130bad2b757f92fbb2bfc58618540f26ea43/review/pq-ring/PqRing/BoundaryControl.lean), since removed, standard axioms only (pq-orbit-swarm task 354).
     It cites `upgradeToPq_previousSet` from the library, for every successful upgrade and every length of the ring.
     A Heze state at the first slot of epoch 10, with `PQ_FORK_EPOCH = 10`, has eight registered validators, active and not exiting, each at 8192 ETH.
     Both upgrades succeed there ([`BoundaryControl.upgrades_heze_ok`](https://github.com/ethlabs-org/EthLib/blob/d2aa130bad2b757f92fbb2bfc58618540f26ea43/review/pq-ring/PqRing/BoundaryControl.lean#L477)).

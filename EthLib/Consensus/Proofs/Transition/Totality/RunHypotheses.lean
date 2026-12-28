@@ -633,7 +633,7 @@ theorem Preset.penalties_lt_of_le_epochLimitBeforeAltair {preset : Preset} {epoc
 
 /-- On mainnet, the limit before Altair is at least `2 * 10^6` epochs, about 24 years.
 
-It reads 8192 ETH, at least the cap of every fork; PQ keeps Electra's 2048 ETH. -/
+It reads 2048 ETH, the largest cap of any fork before Izar. -/
 theorem Preset.epochLimitBeforeAltair_mainnet :
     2000000 ≤ Preset.mainnet.epochLimitBeforeAltair := by
   have root : (Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat).sqrt = 31622 :=
@@ -643,7 +643,7 @@ theorem Preset.epochLimitBeforeAltair_mainnet :
 
 /-- The largest effective balance that the limit before Altair reads at a fork.
 
-Before PQ use master's maximum over all pre-PQ forks; from PQ use the current all-fork maximum.
+Both cases give the largest cap of any fork before Izar.
 
 It is not the cap of the fork itself: Phase 0 reads 2048 ETH, though its cap is 32 ETH. -/
 def Preset.largestEffectiveBalanceAt (preset : Preset) (fork : Base.Fork) : Nat :=
@@ -653,8 +653,7 @@ def Preset.largestEffectiveBalanceAt (preset : Preset) (fork : Base.Fork) : Nat 
 
 /-- The limit before Altair, read at `largestEffectiveBalanceAt`.
 
-Before PQ it reads master's maximum over all pre-PQ forks; from PQ, the current all-fork maximum.
--/
+Both cases read the largest cap of any fork before Izar. -/
 def Preset.epochLimitBeforeAltairAt (preset : Preset) (fork : Base.Fork) : Nat :=
   (2 ^ 64 - 1 -
       7 * preset.baseRewardBoundBeforeAltair (preset.largestEffectiveBalanceAt fork)) /

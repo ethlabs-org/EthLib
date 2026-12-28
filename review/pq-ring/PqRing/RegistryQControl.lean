@@ -40,13 +40,29 @@ open Base Uint64 Serialization.Ssz
 
 /-- A validator with 16 ETH and no eligibility, activation or exit epoch. -/
 def waiting : Validator :=
-  ⟨⟨Vector.replicate 48 7⟩, Vector.replicate 32 2, 16000000000, false, FAR_FUTURE_EPOCH,
-    FAR_FUTURE_EPOCH, FAR_FUTURE_EPOCH, FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey⟩
+  { pubkey := ⟨Vector.replicate 48 7⟩
+    withdrawalCredentials := Vector.replicate 32 2
+    effectiveBalance := 16000000000
+    slashed := false
+    activationEligibilityEpoch := FAR_FUTURE_EPOCH
+    activationEpoch := FAR_FUTURE_EPOCH
+    exitEpoch := FAR_FUTURE_EPOCH
+    withdrawableEpoch := FAR_FUTURE_EPOCH
+    xmssPubkey := Validator.zeroKey
+    vrfRoot := Validator.zeroKey }
 
 /-- An active validator with 32 ETH. -/
 def seated : Validator :=
-  ⟨⟨Vector.replicate 48 8⟩, Vector.replicate 32 2, 32000000000, false, 0, 0, FAR_FUTURE_EPOCH,
-    FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey⟩
+  { pubkey := ⟨Vector.replicate 48 8⟩
+    withdrawalCredentials := Vector.replicate 32 2
+    effectiveBalance := 32000000000
+    slashed := false
+    activationEligibilityEpoch := 0
+    activationEpoch := 0
+    exitEpoch := FAR_FUTURE_EPOCH
+    withdrawableEpoch := FAR_FUTURE_EPOCH
+    xmssPubkey := Validator.zeroKey
+    vrfRoot := Validator.zeroKey }
 
 /-- A bid with no value, to fill the bid field of the state. -/
 def anyBid : ExecutionPayloadBid Preset.minimal .pq where
@@ -60,7 +76,7 @@ def anyBid : ExecutionPayloadBid Preset.minimal .pq where
   slot := 79
   value := 0
   executionPayment := 0
-  blobKzgCommitments := ⟨#[], Nat.zero_le _⟩
+  blobKzgCommitments := ⟨#[], rfl⟩
   executionRequestsRoot := Vector.replicate 32 0
 
 /-- A PQ state at slot 80, epoch 10, with finalized epoch FAR: validator 0 waits unqueued. -/
@@ -77,19 +93,19 @@ def s0 : BeaconState Preset.minimal .pq where
   eth1Data := fun h => absurd h (by decide)
   eth1DataVotes := fun h => absurd h (by decide)
   eth1DepositIndex := fun h => absurd h (by decide)
-  validators := .ofData #[waiting, seated] (fun h => absurd h (by decide))
-  balances := ⟨#[16000000000, 32000000000], fun h => absurd h (by decide)⟩
+  validators := .ofData #[waiting, seated] rfl
+  balances := ⟨#[16000000000, 32000000000], rfl⟩
   randaoMixes := .ofVector (Vector.replicate _ (Vector.replicate 32 5))
   slashings := .ofVector (Vector.replicate _ 0)
   previousEpochAttestations := fun h => absurd h (by decide)
   currentEpochAttestations := fun h => absurd h (by decide)
-  previousEpochParticipation := fun _ => ⟨#[0, 0], fun h => absurd h (by decide)⟩
-  currentEpochParticipation := fun _ => ⟨#[0, 0], fun h => absurd h (by decide)⟩
+  previousEpochParticipation := fun _ => ⟨#[0, 0], rfl⟩
+  currentEpochParticipation := fun _ => ⟨#[0, 0], rfl⟩
   justificationBits := ⟨Vector.replicate _ false⟩
   previousJustifiedCheckpoint := ⟨0, Vector.replicate 32 0⟩
   currentJustifiedCheckpoint := ⟨0, Vector.replicate 32 0⟩
   finalizedCheckpoint := ⟨FAR_FUTURE_EPOCH, Vector.replicate 32 0⟩
-  inactivityScores := fun _ => ⟨#[0, 0], fun h => absurd h (by decide)⟩
+  inactivityScores := fun _ => ⟨#[0, 0], rfl⟩
   currentSyncCommittee := fun h => absurd h.2 (by decide)
   nextSyncCommittee := fun h => absurd h.2 (by decide)
   latestExecutionPayloadHeader := fun h => absurd h.2 (by decide)
@@ -103,9 +119,9 @@ def s0 : BeaconState Preset.minimal .pq where
   earliestExitEpoch := fun _ => 0
   consolidationBalanceToConsume := fun _ => 0
   earliestConsolidationEpoch := fun _ => 0
-  pendingDeposits := fun _ => ⟨#[], fun h => absurd h (by decide)⟩
-  pendingPartialWithdrawals := fun _ => ⟨#[], fun h => absurd h (by decide)⟩
-  pendingConsolidations := fun _ => ⟨#[], fun h => absurd h (by decide)⟩
+  pendingDeposits := fun _ => ⟨#[], rfl⟩
+  pendingPartialWithdrawals := fun _ => ⟨#[], rfl⟩
+  pendingConsolidations := fun _ => ⟨#[], rfl⟩
   proposerLookahead := fun _ => Vector.replicate _ 0
   builders := fun _ => ⟨#[]⟩
   nextWithdrawalBuilderIndex := fun _ => 0
@@ -113,12 +129,10 @@ def s0 : BeaconState Preset.minimal .pq where
   builderPendingPayments := fun _ => .ofVector (Vector.replicate _ BuilderPendingPayment.empty)
   builderPendingWithdrawals := fun _ => ⟨#[]⟩
   latestExecutionPayloadBid := fun _ => anyBid
-  payloadExpectedWithdrawals := fun _ => ⟨#[], Nat.zero_le _⟩
+  payloadExpectedWithdrawals := fun _ => ⟨#[], rfl⟩
   ptcWindow := fun _ => .ofVector (Vector.replicate _ (Vector.replicate _ 0))
   validatorPqRegistrations := fun h => absurd h.2 (by decide)
   builderPqRegistrations := fun h => absurd h.2 (by decide)
-  validatorPreregistrations := fun _ => ⟨#[]⟩
-  builderPreregistrations := fun _ => ⟨#[]⟩
   attestingSets := fun _ => Vector.replicate _ default
   coreEntryBalance := fun _ => 0
 
