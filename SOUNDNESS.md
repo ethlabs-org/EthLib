@@ -4658,6 +4658,11 @@ The length prefix of the stream is not part of the RPC, and the text does not sa
 A cap whose largest message overflows 64 bits rejects every RPC, with `RpcError.arith`.
 `decodeRpc_tooLong` (`Networking/Proofs/Gossip/Rpc.lean`) states that a longer RPC is rejected whatever its bytes.
 `decodeRpc_encode` returns every RPC whose encoding fits, so the check rejects no such encoding.
+Take an RPC that publishes one message, with a payload within the compressed cap and a topic of at most 1011 UTF-8 bytes.
+`decodeRpc_encode_publish_of_le_maxCompressedLen` returns it, for a payload cap of at most `2^27` bytes.
+`decodeRpc_encode_publish_tooLong_of_maxCompressedLen` shows the bound is tight, when the compressed cap is at least `2^21` bytes.
+It rejects a payload at or above that cap with a topic of 1012 bytes or more.
+With a payload exactly at such a cap, the framing takes 13 of the 1024 bytes, and the topic gets the other 1011.
 `maxMessageSize_eq` (`Networking/Proofs/Gossip/Payload.lean`) gives the closed form of the size for a cap of at most the largest Snappy block.
 The same section says that a client must not emit or propagate a larger message, which the encoder leaves to its caller.
 
@@ -12445,6 +12450,7 @@ A path names a state, a block or a validator by an identifier (`Consensus/Beacon
 `parseStateId_error_code`, `parseBlockId_error_code` and `parseValidatorId_error_code` show that a text that is no identifier gets code 400.
 `resolveBlockId_head` shows that the head of the API is the head of the fork choice, `getHead`.
 `resolveBlockId_slot` shows that a slot names a known block at that slot, the ancestor of that head at the slot.
+`resolveBlockId_slot_of_parent` shows that, from the parent of a canonical block that the store holds to the block, the two end slots name those blocks and every slot between them names none.
 `isFinalizedRoot_of_slot_le` shows that a block of the chain of a head, at or below the finalized block of that chain, is reported finalized.
 `parseUInt64_print_of_some` shows that a slot or an index reads only from its plain decimal text, so a sign or a leading zero is refused.
 A state root names the state after the block whose `state_root` field it is.
