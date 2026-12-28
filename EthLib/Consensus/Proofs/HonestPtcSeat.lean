@@ -230,6 +230,47 @@ theorem onPayloadAttestationMessage_of_getPtcAssignment_of_dutySigned {config : 
     (dutyGloas := gloas) assigned forSlot known atSlot gloas toDuty before toBlock lookahead
     blockFits windowFits underBlock found keyed current
 
+-- The two states read the same domain, so the same leaf signs the same root.
+private theorem payloadSignature_eq {config : Config} {base duty state : BeaconState preset fork}
+    {message : PayloadAttestationMessage fork} {leaves : KeyLeaves} {privkey : Bytes32}
+    {leafIndex : UInt64} {izar : .izar ≤ fork}
+    (blockContext : SigningContextKept base state) (dutyContext : SigningContextKept base duty) :
+    getPayloadAttestationMessageXmssSignature config state izar message leaves privkey leafIndex =
+      getPayloadAttestationMessageXmssSignature config duty izar message leaves privkey leafIndex := by
+  simp only [getPayloadAttestationMessageXmssSignature, xmssSignAtEpoch, getDomain, Option.getD_some,
+    blockContext.forkVersions, dutyContext.forkVersions, blockContext.genesisValidatorsRoot,
+    dutyContext.genesisValidatorsRoot]
+
+/-- From Izar, an assigned member can sign under its duty state at the same fork. -/
+theorem onPayloadAttestationMessage_of_getPtcAssignment_of_dutySigned_xmss {config : Config}
+    {checks : SignatureChecks} {store : Store preset fork} {base duty state : BeaconState preset fork}
+    {epoch : Epoch} {slot : Slot} {message : PayloadAttestationMessage fork}
+    {leaves : KeyLeaves} {privkey : Bytes32} {leafIndex : UInt64} (izar : .izar ≤ fork)
+    (assigned : getPtcAssignment config duty (Nat.le_trans (by decide) izar) epoch
+      message.validatorIndex = .ok (some slot))
+    (forSlot : message.data.slot = slot)
+    (known : store.blockStates[message.data.beaconBlockRoot]? = some state)
+    (atSlot : message.data.slot = state.slot)
+    (toDuty : Relation.ReflTransGen (ChainStep config checks) ⟨fork, base⟩ ⟨fork, duty⟩)
+    (toBlock : Relation.ReflTransGen (ChainStep config checks) ⟨fork, base⟩ ⟨fork, state⟩)
+    (lookahead : epoch.toNat ≤ (getCurrentEpoch base).toNat + preset.MIN_SEED_LOOKAHEAD.toNat)
+    (blockFits : (getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat < 2 ^ 64)
+    (windowFits : (preset.MIN_SEED_LOOKAHEAD.toNat + 2) * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
+    (signed : getPayloadAttestationMessageXmssSignature config duty izar message leaves
+      privkey leafIndex = .ok (message.xmssSignature izar))
+    {validator : Validator} (found : getValidator state message.validatorIndex = .ok validator)
+    (registered : bytesOfVector validator.xmssPubkey = encodePublicKey (publicKey privkey leaves))
+    (current : store.getCurrentSlot config = .ok message.data.slot) :
+    let gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) izar
+    ∃ ptc, getPtc config state gloas message.data.slot = .ok ptc ∧
+      store.onPayloadAttestationMessage config .bls gloas message false =
+        store.recordPtcVotes gloas message.data (ptcPositions ptc message.validatorIndex) := by
+  refine onPayloadAttestationMessage_of_getPtcAssignment_xmss (leafIndex := leafIndex)
+    izar toDuty toBlock assigned
+    forSlot known atSlot lookahead blockFits windowFits ?_ found registered current
+  exact (payloadSignature_eq (SigningContextKept.of_chainSteps toBlock)
+    (SigningContextKept.of_chainSteps toDuty)).trans signed
+
 /-- From Gloas to Heze, a member's message for another branch passes the handler's checks.
 
 Both branches are at one fork.
