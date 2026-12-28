@@ -7,6 +7,7 @@ public import EthLib.Consensus.Proofs.Transition.Chain
 import EthLib.Consensus.Proofs.ForkChoice.DependentRoot
 import EthLib.Consensus.Proofs.ForkChoice.StoreEntries
 import EthLib.Consensus.Proofs.HonestValidator
+import EthLib.Consensus.Proofs.HonestXmssSigner
 import EthLib.Consensus.Proofs.PayloadTimeliness
 import EthLib.Consensus.Proofs.Transition.PtcKept
 import EthLib.Consensus.Proofs.Transition.SigningContextKept
@@ -18,7 +19,7 @@ A validator finds the slot of its payload timeliness committee in the state of i
 
 The handler of its message checks the seat in the state of the block that the message names.
 
-The two states agree on that committee when chain steps reach both from one state of Gloas.
+The two states agree when both chains start from one state from Gloas and neither crosses Izar.
 
 The epoch of the slot is at most the last epoch of the lookahead of that state.
 
@@ -32,8 +33,45 @@ In a store at one fork, two blocks with one shuffling dependent root run on from
 namespace EthLib.Consensus
 
 open Base Cryptography.Bls
+open Cryptography.Xmss.SingleTree
 
 variable {preset : Preset} {fork : Base.Fork}
+
+-- The assignment gives a seat independently of the signature scheme.
+private theorem seat_of_assignment {config : Config} {checks : SignatureChecks}
+    {base duty : ForkedBeaconState preset} {dutyGloas : .glamsterdam ≤ duty.fork}
+    {state : BeaconState preset fork} {gloas : .glamsterdam ≤ fork} {epoch : Epoch} {slot : Slot}
+    {message : PayloadAttestationMessage fork}
+    (assigned : getPtcAssignment config duty.state dutyGloas epoch message.validatorIndex =
+      .ok (some slot)) (forSlot : message.data.slot = slot) (atSlot : message.data.slot = state.slot)
+    (baseGloas : .glamsterdam ≤ base.fork)
+    (toDuty : Relation.ReflTransGen (ChainStep config checks) base duty)
+    (toBlock : Relation.ReflTransGen (ChainStep config checks) base ⟨fork, state⟩)
+    (dutyWithin : IzarUncrossed base.fork duty.fork) (within : IzarUncrossed base.fork fork)
+    (lookahead : epoch.toNat ≤ (getCurrentEpoch base.state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat)
+    (blockFits : (getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat < 2 ^ 64)
+    (windowFits : (preset.MIN_SEED_LOOKAHEAD.toNat + 2) * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64) :
+    ∃ ptc, getPtc config state gloas message.data.slot = .ok ptc ∧
+      message.validatorIndex ∈ ptc.toList := by
+  obtain ⟨inEpoch, ⟨assignedPtc, assignedOk, member⟩, -⟩ := getPtcAssignment_sound assigned
+  obtain ⟨position, positionOk, inside, -⟩ := getPtc_ok assignedOk
+  have positive : 0 < preset.SLOTS_PER_EPOCH.toNat :=
+    Nat.pos_of_ne_zero fun zero => by simp [zero] at inside
+  have forkLe := (ptcWindowPosition_sound positionOk).1
+  -- The block is at the slot, so its window covers the slot as one of the current epoch.
+  have blockEpoch : getCurrentEpoch state = computeEpochAtSlot preset slot := by
+    rw [← forSlot, atSlot]
+    rfl
+  obtain ⟨ptc, ptcOk⟩ := getPtc_exists (config := config) (state := state) gloas (slot := slot)
+    positive blockFits windowFits forkLe (by rw [blockEpoch]; omega) (by rw [blockEpoch]; omega)
+  -- Both states reach the slot's committee from the common state.
+  have same := getPtc_eq_of_chainSteps toDuty toBlock dutyWithin within baseGloas
+    (lastGloas := gloas)
+    (by rw [inEpoch]; exact lookahead) (getPtcAssignment_fits assigned) blockFits windowFits
+    assignedOk ptcOk
+  rw [← same] at member
+  rw [← forSlot] at ptcOk
+  exact ⟨_, ptcOk, member⟩
 
 /-- From Gloas to Heze: the handler takes the message of a member that signs under its block. -/
 theorem onPayloadAttestationMessage_of_getPtcAssignment {config : Config}
@@ -87,26 +125,48 @@ theorem onPayloadAttestationMessage_of_getPtcAssignment {config : Config}
       store.onPayloadAttestationMessage config .bls gloas
           { message with signature := fun _ => signature } false =
         store.recordPtcVotes gloas message.data (ptcPositions ptc message.validatorIndex) := by
-  obtain ⟨inEpoch, ⟨assignedPtc, assignedOk, member⟩, -⟩ := getPtcAssignment_sound assigned
-  obtain ⟨position, positionOk, inside, -⟩ := getPtc_ok assignedOk
-  have positive : 0 < preset.SLOTS_PER_EPOCH.toNat :=
-    Nat.pos_of_ne_zero fun zero => by simp [zero] at inside
-  have forkLe := (ptcWindowPosition_sound positionOk).1
-  -- The block is at the slot, so its window covers the slot as one of the current epoch.
-  have blockEpoch : getCurrentEpoch state = computeEpochAtSlot preset slot := by
-    rw [← forSlot, atSlot]
-    rfl
-  obtain ⟨ptc, ptcOk⟩ := getPtc_exists (config := config) (state := state) gloas (slot := slot)
-    positive blockFits windowFits forkLe (by rw [blockEpoch]; omega) (by rw [blockEpoch]; omega)
-  -- Both states reach the slot's committee from the common state.
-  have same := getPtc_eq_of_chainSteps toDuty toBlock (.inl dutyBefore) (.inl before) baseGloas
-    (lastGloas := gloas)
-    (by rw [inEpoch]; exact lookahead) (getPtcAssignment_fits assigned) blockFits windowFits
-    assignedOk ptcOk
-  rw [← same] at member
-  rw [← forSlot] at ptcOk
+  obtain ⟨_, ptcOk, member⟩ := seat_of_assignment (gloas := gloas) assigned forSlot atSlot
+    baseGloas toDuty toBlock (.inl dutyBefore) (.inl before) lookahead blockFits windowFits
   exact ⟨_, ptcOk, onPayloadAttestationMessage_getPayloadAttestationMessageSignature before known
     atSlot ptcOk member signed found keyed current⟩
+
+/-- From Izar, an assigned member signs under the block state and keeps its seat.
+
+The common state must already have the new committees drawn at the Izar upgrade. -/
+theorem onPayloadAttestationMessage_of_getPtcAssignment_xmss {config : Config}
+    {checks : SignatureChecks} {store : Store preset fork} {base duty : ForkedBeaconState preset}
+    {state : BeaconState preset fork} {epoch : Epoch} {slot : Slot}
+    {message : PayloadAttestationMessage fork} {leaves : KeyLeaves} {privkey : Bytes32}
+    {leafIndex : UInt64} (baseIzar : .izar ≤ base.fork)
+    (toDuty : Relation.ReflTransGen (ChainStep config checks) base duty)
+    (toBlock : Relation.ReflTransGen (ChainStep config checks) base ⟨fork, state⟩)
+    (assigned : getPtcAssignment config duty.state
+      (Nat.le_trans (by decide) (Nat.le_trans baseIzar (fork_le_of_chainSteps toDuty)))
+      epoch message.validatorIndex = .ok (some slot))
+    (forSlot : message.data.slot = slot)
+    (known : store.blockStates[message.data.beaconBlockRoot]? = some state)
+    (atSlot : message.data.slot = state.slot)
+    (lookahead : epoch.toNat ≤ (getCurrentEpoch base.state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat)
+    (blockFits : (getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat < 2 ^ 64)
+    (windowFits : (preset.MIN_SEED_LOOKAHEAD.toNat + 2) * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
+    (signed : getPayloadAttestationMessageXmssSignature config state
+      (Nat.le_trans baseIzar (fork_le_of_chainSteps toBlock)) message leaves privkey leafIndex =
+      .ok (message.xmssSignature (Nat.le_trans baseIzar (fork_le_of_chainSteps toBlock))))
+    {validator : Validator} (found : getValidator state message.validatorIndex = .ok validator)
+    (registered : bytesOfVector validator.xmssPubkey = encodePublicKey (publicKey privkey leaves))
+    (current : store.getCurrentSlot config = .ok message.data.slot) :
+    let gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide)
+      (Nat.le_trans baseIzar (fork_le_of_chainSteps toBlock))
+    ∃ ptc, getPtc config state gloas message.data.slot = .ok ptc ∧
+      store.onPayloadAttestationMessage config .bls gloas message false =
+        store.recordPtcVotes gloas message.data (ptcPositions ptc message.validatorIndex) := by
+  intro gloas
+  obtain ⟨_, ptcOk, member⟩ := seat_of_assignment (gloas := gloas) assigned forSlot atSlot
+    (Nat.le_trans (by decide) baseIzar) toDuty toBlock (.inr baseIzar) (.inr baseIzar)
+    lookahead blockFits windowFits
+  exact ⟨_, ptcOk, onPayloadAttestationMessage_getPayloadAttestationMessageXmssSignature
+    (Nat.le_trans baseIzar (fork_le_of_chainSteps toBlock)) known atSlot ptcOk member signed
+    found registered current⟩
 
 /-- From Gloas to Heze: the handler takes a message signed under a duty state of the same fork. -/
 theorem onPayloadAttestationMessage_of_getPtcAssignment_of_dutySigned {config : Config}
