@@ -268,16 +268,23 @@ They are not in the `PqRing` glob, no default target imports them, and CI does n
 | `SelfBuildBidControl` | the empty signature of a PQ self-built bid, and a non-empty one | 3 s | 1.7 GiB in one process |
 | `LeakWitnessSlots` | eleven slot cachings and nine slots of the leaking-run witness | 4 min 41 s with the next two | 10.7 GiB |
 | `LeakWitnessBlock`, `LeakWitnessBlockHeader` | the parent, bid, operations and header stages of its block | with the row above | with the row above |
-| `LeakWitnessCross0`, `LeakWitnessCross1` | its two epoch crossings, each alone | 1 min 59 s, 2 min 11 s | 24.1 GiB, 24.0 GiB |
+| `LeakWitnessCross0` | the first epoch crossing | 7 min 58 s | 54.5 GiB |
+| `LeakWitnessCross1` | the second epoch crossing | 3 min 18 s | 45.8 GiB |
 | `LeakWitnessBlockReveal` | the VRF reveal of its block | 1 min 26 s | 16.1 GiB |
 | `LeakWitness` | the witness of `twoThirds_of_coreTarget_leakRun`, from the modules above | 2 s | 2.5 GiB |
 
-The leaking-run witness rows are from one server job at ebede29a6.
+The two crossings were measured at 4e5e91439 in separate Lake processes with their imports built.
+The other leaking-run witness rows are from one server job at ebede29a6.
 `LeakWitnessSlots`, `LeakWitnessBlock` and `LeakWitnessBlockHeader` were built together as one measured warm-up.
-Then the two crossings, the reveal and `LeakWitness` were each built and measured alone.
+The reveal and `LeakWitness` were each built and measured alone.
 The balance weights row is from the landing gate's run of `lake build KernelControls.BalanceWeightsWitnessControl` at ef0ebfc86, alone: 2 min 15.53 s wall time and a peak of 27,670,904 kB.
 `SelfBuildBidControl` was measured on a 32 GiB machine at 51ce25928, with `lake env lean` on the file, the library already built.
-A gate that checks these controls runs `lake build KernelControls` alone, after the other targets, with at least 30 GiB of memory.
+At 4e5e91439, `BalanceWeightsWitnessControl.check_true` failed to reduce at 32.1 GiB.
+The table gives its last measurement here from a successful run.
+
+After the other targets, allow 64 GiB and build one control at a time.
+For example, run `lake build KernelControls.LeakWitnessCross0`, then `lake build KernelControls.LeakWitnessCross1`.
+The two crossings together can exceed that budget.
 
 The PQ slot and block compare vectors as lists.
 The landing gate measured two kernel checks on a server before and after it, each as its own job:
