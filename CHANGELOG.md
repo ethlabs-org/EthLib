@@ -9,6 +9,13 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, the weak subjectivity period has lower bounds for any configuration, in Electra and Fulu and from Gloas.
+  `le_computeWeakSubjectivityPeriodElectra` (new, `Consensus/Proofs/WeakSubjectivity.lean`) gives at least the delay plus `Q / 20` epochs from `Q m` of total active balance, for the churn quotient `Q` and the minimum churn `m`.
+  `le_computeWeakSubjectivityPeriodElectra_mainnet` (same file) now follows from it; its statement does not change.
+  `le_computeWeakSubjectivityPeriodGloas` (new, same file) gives at least the delay plus `10 Qe Qc / (200 (Qe + Qc))` epochs from `Qe m` of total active balance, for the exit and consolidation churn quotients `Qe` and `Qc`.
+  `le_computeWeakSubjectivityPeriodGloas_mainnet` (new, same file) gives at least 1348 epochs on mainnet from `2^22` ether, checked by the kernel.
+  No existing statement changes.
+
 - In Lean, over any run of a gossipsub router between two heartbeats, the router sends a peer IWANTs and answers to its IWANTs only within its limits ([#7507](https://github.com/ethereum/EthLib/pull/7507)).
   `steps_gossip_budget` (new, `Networking/Proofs/Gossip/Steps.lean`) bounds the IWANTs, the IDs that they ask for and the answers by what the peer has left of each limit.
   `steps_answers_budget` (new, same file) keeps the limit of answers for one message ID across heartbeats, while that ID counts as seen.
