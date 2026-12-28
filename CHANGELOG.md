@@ -7,6 +7,11 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Added: the payload vote of a payload committee member, from the arrival time
+
+- Added: `isPayloadPresent` and `getPayloadAttestationData`, in `Consensus/HonestValidator.lean`. A payload is present when its envelope was seen before the payload deadline of the slot, and one seen exactly at the deadline is late.
+- Unchanged: `producePayloadAttestationData` and the Python API still take the flag from the caller.
+
 ### Added: what the payload checks give for each payload status
 
 - Added: `Store.onExecutionPayloadEnvelope_valid_eq_notValidated`, `Store.onExecutionPayloadEnvelope_withPayloadStatus_ok_iff`, `Store.shouldExtendPayload_valid_eq_notValidated`, `Store.shouldExtendPayload_of_invalidated` and `Store.shouldExtendPayload_of_removeFullDescendants`, in `Consensus/Proofs/ForkChoice/OptimisticSync.lean`. In these checks a payload not yet validated counts as a valid one, and an invalidated payload does not enter the store, or leaves it when it is invalidated later.

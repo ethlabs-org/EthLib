@@ -243,6 +243,31 @@ theorem producePayloadAttestationData_block {config : Config} {store : Store pre
       subst produced
       exact ⟨head, rfl, hb, rfl, rfl, rfl⟩
 
+/-- From Gloas: the endpoint gives the data that `getPayloadAttestationData` builds.
+
+The block of the slot must be on the chain of the head, else the endpoint has no answer.
+
+The caller decides whether the blob data is available, and when that vote may be cast. -/
+theorem producePayloadAttestationData_eq_getPayloadAttestationData {config : Config}
+    {store : Store preset fork} {envelopesSeenMs : Std.TreeMap Root UInt64} {slot : Slot}
+    {head root : Root} {blobDataAvailable : Bool} {data : PayloadAttestationData}
+    -- The fork is from Gloas.
+    (gloas : .glamsterdam ≤ fork)
+    -- The head of the store is the block `head`.
+    (found : headRoot config store = some head)
+    -- The chain of the head has the block `root` at the slot.
+    (atSlot : blockAtSlot store head slot = some root)
+    -- The honest member builds `data` for that block from the arrival times.
+    (built : getPayloadAttestationData config store.genesisTimeMs envelopesSeenMs root slot
+      blobDataAvailable = .ok data) :
+    -- The endpoint, given the flag of `data`, answers with `data`.
+    producePayloadAttestationData config store slot data.payloadPresent blobDataAvailable =
+      .ok (some data) := by
+  unfold getPayloadAttestationData at built
+  obtain ⟨present, _, made⟩ := bind_ok_iff.mp built
+  cases made
+  simp [producePayloadAttestationData, gloas, found, atSlot, pure, Except.pure]
+
 /-- Computing the index in attestation data never fails.
 
 From Gloas, the payload status must not be pending. -/
