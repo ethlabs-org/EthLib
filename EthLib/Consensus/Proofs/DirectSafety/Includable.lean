@@ -353,12 +353,14 @@ theorem processAttesterSlashing_eq_noneSlashed_iff_of_signerKeys_atFork {config 
     (isValidIndexedAttestation_atFork_of_signerKeys before1 after fits1 valid1 keys1 version1 root1)
     (isValidIndexedAttestation_atFork_of_signerKeys before2 after fits2 valid2 keys2 version2 root2)
 
-/-- A slashing of two attestations, each valid in its own state, at another state. -/
+/-- A slashing of two attestations, each valid in its own state, at another state of the same fork.
+
+Phase 0 `process_attester_slashing` checks each vote again before it checks the common indices.
+Izar `is_valid_indexed_attestation` reads each signer's leanXMSS public key at tag `.pq`.
+The intermediate tag `.izar` needs only the signer positions, with no signature domain. -/
 theorem processAttesterSlashing_eq_noneSlashed_iff_of_signerKeys {config : Config}
     {checks : SignatureChecks} {one two state : BeaconState preset fork}
     {slashing : AttesterSlashing preset fork}
-    -- The fork is before PQ, where the check reads only the BLS keys.
-    (before : fork < .pq)
     -- The two data are a double or surround vote.
     (conflict :
       isSlashableAttestationData slashing.attestation1.data slashing.attestation2.data = true)
@@ -366,24 +368,31 @@ theorem processAttesterSlashing_eq_noneSlashed_iff_of_signerKeys {config : Confi
     (valid1 : isValidIndexedAttestation config checks one slashing.attestation1 = .ok true)
     -- The second attestation is valid in the state `two`.
     (valid2 : isValidIndexedAttestation config checks two slashing.attestation2 = .ok true)
-    -- Each signer of the first names in the slashing state the key that it names in `one`.
+    -- Each signer of the first has in the slashing state the key that the check reads in `one`.
+    -- At the tag `.izar` the check reads no key, so the signer needs only a record there.
     (keys1 : ∀ index ∈ slashing.attestation1.attestingIndices.data.toList, ∀ validator,
       getValidator one index = .ok validator →
-        ∃ current, getValidator state index = .ok current ∧ current.pubkey = validator.pubkey)
-    -- Each signer of the second names in the slashing state the key that it names in `two`.
+        ∃ current, getValidator state index = .ok current ∧
+          if .pq ≤ fork then current.xmssPubkey = validator.xmssPubkey
+          else if fork < .izar then current.pubkey = validator.pubkey else True)
+    -- Each signer of the second has there the key that the check reads in `two`.
     (keys2 : ∀ index ∈ slashing.attestation2.attestingIndices.data.toList, ∀ validator,
       getValidator two index = .ok validator →
-        ∃ current, getValidator state index = .ok current ∧ current.pubkey = validator.pubkey)
-    -- The slashing state reads the version of `one` at the target epoch of the first data.
-    (version1 : state.forkVersions.versionAt slashing.attestation1.data.target.epoch =
-      one.forkVersions.versionAt slashing.attestation1.data.target.epoch)
-    -- It reads the version of `two` at the target epoch of the second data.
-    (version2 : state.forkVersions.versionAt slashing.attestation2.data.target.epoch =
-      two.forkVersions.versionAt slashing.attestation2.data.target.epoch)
-    -- It has the genesis validators root of `one`.
-    (root1 : state.genesisValidatorsRoot = one.genesisValidatorsRoot)
-    -- It has the genesis validators root of `two`.
-    (root2 : state.genesisValidatorsRoot = two.genesisValidatorsRoot) :
+        ∃ current, getValidator state index = .ok current ∧
+          if .pq ≤ fork then current.xmssPubkey = validator.xmssPubkey
+          else if fork < .izar then current.pubkey = validator.pubkey else True)
+    -- Except at `.izar`, the slashing state reads the version of `one` at the first target epoch.
+    (version1 : fork ≠ .izar →
+      state.forkVersions.versionAt slashing.attestation1.data.target.epoch =
+        one.forkVersions.versionAt slashing.attestation1.data.target.epoch)
+    -- Except at that tag, it reads the version of `two` at the second target epoch.
+    (version2 : fork ≠ .izar →
+      state.forkVersions.versionAt slashing.attestation2.data.target.epoch =
+        two.forkVersions.versionAt slashing.attestation2.data.target.epoch)
+    -- Except at that tag, it has the genesis validators root of `one`.
+    (root1 : fork ≠ .izar → state.genesisValidatorsRoot = one.genesisValidatorsRoot)
+    -- Except at that tag, it has the genesis validators root of `two`.
+    (root2 : fork ≠ .izar → state.genesisValidatorsRoot = two.genesisValidatorsRoot) :
     -- The slashing fails at its last check, with the count of the indices in both attestations.
     processAttesterSlashing config checks state slashing =
         .error (.noneSlashed (slashingIndices slashing).length) ↔
@@ -392,10 +401,8 @@ theorem processAttesterSlashing_eq_noneSlashed_iff_of_signerKeys {config : Confi
         -- That validator is not slashable at the epoch of the state.
         isSlashableValidator validator (getCurrentEpoch state) = false :=
   processAttesterSlashing_eq_noneSlashed_iff conflict
-    (isValidIndexedAttestation_of_signerKeys valid1 keys1 version1 root1
-      fun pq => absurd pq (Nat.not_le_of_lt before))
-    (isValidIndexedAttestation_of_signerKeys valid2 keys2 version2 root2
-      fun pq => absurd pq (Nat.not_le_of_lt before))
+    (isValidIndexedAttestation_of_signerKeys valid1 keys1 version1 root1)
+    (isValidIndexedAttestation_of_signerKeys valid2 keys2 version2 root2)
 
 /-- A slashing of two attestations that other branches found valid, from Electra until Gloas.
 

@@ -503,20 +503,20 @@ theorem processAttesterSlashing_replay_noneSlashed {config : Config} {checks : S
   obtain ⟨conflict, valid1, valid2⟩ := processAttesterSlashing_checks computed
   have frame := (frame_processAttesterSlashing computed).toFrame
   -- Each signer keeps its key, and the domain inputs stay, so both attestations stay valid.
-  have keys : ∀ index validator, getValidator state index = .ok validator →
-      ∃ current, getValidator after index = .ok current ∧ current.pubkey = validator.pubkey :=
-    fun _ _ found =>
-      have ⟨current, inside, key⟩ := validators_getElem?_of_validatorKeys_prefix
-        frame.pubkeysPrefix (getValidator_eq_ok_iff.mp found)
-      ⟨current, getValidator_eq_ok_iff.mpr inside, key⟩
   have stays : ∀ {indexed : IndexedAttestation preset fork},
       isValidIndexedAttestation config checks state indexed = .ok true →
-        isValidIndexedAttestation config checks after indexed = .ok true :=
-    fun valid => isValidIndexedAttestation_of_signerKeys valid (fun index _ => keys index)
-      (by rw [frame.forkVersions]) frame.genesisValidatorsRoot
-      -- From PQ the check reads the registered XMSS keys, which the slashing keeps as well.
-      fun _ index member => getValidatorXmssPubkey_eq_of_keyFields_prefix frame.keyFieldsPrefix _
-        (isValidIndexedAttestation_lt_size valid index member)
+        isValidIndexedAttestation config checks after indexed = .ok true := by
+    intro indexed valid
+    refine isValidIndexedAttestation_of_signerKeys valid (fun index _ validator found => ?_)
+      (fun _ => by rw [frame.forkVersions]) (fun _ => frame.genesisValidatorsRoot)
+    obtain ⟨current, inside, same⟩ := validators_getElem?_of_validatorKeyFields_prefix
+      frame.keyFieldsPrefix (getValidator_eq_ok_iff.mp found)
+    refine ⟨current, getValidator_eq_ok_iff.mpr inside, ?_⟩
+    split
+    · exact congrArg (fun fields => fields.2.1) same
+    · split
+      · exact congrArg Prod.fst same
+      · trivial
   refine (processAttesterSlashing_eq_noneSlashed_iff conflict (stays valid1) (stays valid2)).mpr ?_
   intro index member validator found
   cases unslashed : validator.slashed
