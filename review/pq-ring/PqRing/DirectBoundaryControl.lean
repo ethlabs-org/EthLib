@@ -86,9 +86,9 @@ theorem processUpgrades_hegota {pre : BeaconState preset .hegota} {post : Beacon
   have last : ¬ upgradeDue config (⟨.pq, post⟩ : ForkedBeaconState preset) = true := by
     rw [upgradeDue_pq]
     decide
-  rw [processUpgrades, if_pos due, upgradeNext_hegota ok]
+  rw [processUpgrades, ite_eq_left due, upgradeNext_hegota ok]
   show processUpgrades config checks ⟨.pq, post⟩ = _
-  rw [processUpgrades, if_neg last]
+  rw [processUpgrades, ite_eq_right last]
   rfl
 
 #print axioms processUpgrades_hegota
