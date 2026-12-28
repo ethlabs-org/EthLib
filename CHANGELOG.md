@@ -7,6 +7,11 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Added: what the payload checks give for each payload status
+
+- Added: `Store.onExecutionPayloadEnvelope_valid_eq_notValidated`, `Store.onExecutionPayloadEnvelope_withPayloadStatus_ok_iff`, `Store.shouldExtendPayload_valid_eq_notValidated`, `Store.shouldExtendPayload_of_invalidated` and `Store.shouldExtendPayload_of_removeFullDescendants`, in `Consensus/Proofs/ForkChoice/OptimisticSync.lean`. In these checks a payload not yet validated counts as a valid one, and an invalidated payload does not enter the store, or leaves it when it is invalidated later.
+- Unchanged: every definition.
+
 ### Added: the deposit of the Izar validator guide
 
 From Izar no signature is checked on a deposit, so a new validator takes the keys that its deposit holds.
