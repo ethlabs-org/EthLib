@@ -1345,7 +1345,7 @@ private theorem isHeadWeak_exists {anchorState : BeaconState preset fork}
       validator vFound (isActiveValidator_of_isAttestingAtFork headSets.active vFound active)
     simp [lt]
   -- The votes leave out the equivocators, and the members are distinct, so the sum is a stake.
-  have distinct := getBeaconCommittees_nodup headWithin headSets.nodup
+  have distinct := getBeaconCommittees_nodup headSets.nodup
     (committeeCount_fits (computeEpochAtSlot preset block.slot) headSets.nodup headSets.inRange
       committeeRoom).2 mapped
   set members := counted.filter store.equivocatingIndices.contains

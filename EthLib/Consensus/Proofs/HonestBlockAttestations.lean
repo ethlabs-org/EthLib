@@ -1386,7 +1386,7 @@ theorem groupSeats_nodup {state : BeaconState preset .pq} (within : state.Regist
     obtain ⟨c', cIn, vIn'⟩ := List.mem_flatMap.mp wIn
     -- The committee that holds `v` again is read at an index of the tail.
     obtain ⟨j, jIn, read'⟩ := exists_of_mem_forall₂ rest cIn
-    have same := (eq_of_mem_getBeaconCommittee within nodup rfl (below i (List.mem_cons_self ..))
+    have same := (eq_of_mem_beaconCommittees nodup rfl (below i (List.mem_cons_self ..))
       (below j (List.mem_cons_of_mem _ jIn)) fits read read' (Array.mem_toList_iff.mp vIn)
       (Array.mem_toList_iff.mp vIn')).2
     exact tailDistinct.1 (same ▸ jIn)

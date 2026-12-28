@@ -84,8 +84,6 @@ private theorem not_mem_iff_mem_getCommitteesBetweenSlots_of_sources
     {slot epochStart lastSlot epochEnd : Slot} {earlier later : Std.TreeSet ValidatorIndex}
     -- The attesting sets of the reference state hold distinct indices of its registry.
     (nodup : AttestingSetsNodup reference) (inRange : AttestingSetsInRange reference)
-    -- Its registry is within the limit.
-    (within : reference.RegistryWithinLimit)
     -- The committee products of that registry fit in 64 bits.
     (committeeRoom : reference.validators.data.size *
       (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
@@ -183,7 +181,7 @@ private theorem not_mem_iff_mem_getCommitteesBetweenSlots_of_sources
           exact mapError_ok_iff.mp committeeOk
     obtain ⟨i, a, iLt, aOk, inA⟩ := seat one oneMembers oneEpoch oneOk inOne
     obtain ⟨j, b, jLt, bOk, inB⟩ := seat two twoMembers twoEpoch twoOk inTwo
-    have same := (eq_of_mem_getBeaconCommittee within nodup (oneEpoch.trans twoEpoch.symm) iLt jLt
+    have same := (eq_of_mem_beaconCommittees nodup (oneEpoch.trans twoEpoch.symm) iLt jLt
       (committeeCount_fits _ nodup inRange committeeRoom).2 aOk bOk inA inB).1
     rw [same] at order
     exact Nat.lt_irrefl _ order
@@ -212,8 +210,8 @@ theorem not_mem_iff_mem_getCommitteesBetweenSlots_of_active_of_pq
     (anchorRing : RingHolds anchorState (getCurrentEpoch anchorState).toNat)
     -- Those sets are well formed.
     (anchorSets : AttestingSetsWellFormed anchorState)
-    -- The store holds `headState` as the state of the head block, with a registry in its limit.
-    (headStateOk : store.blockState head = .ok headState) (within : headState.RegistryWithinLimit)
+    -- The store holds `headState` as the state of the head block.
+    (headStateOk : store.blockState head = .ok headState)
     -- The committee products of that registry fit in 64 bits.
     (committeeRoom : headState.validators.data.size *
       (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
@@ -246,7 +244,7 @@ theorem not_mem_iff_mem_getCommitteesBetweenSlots_of_active_of_pq
     cases read : getAttestingSet headState pq (computeEpochAtSlot preset slot) with
     | error _ => simp [read] at active
     | ok set => exact (holds pq _).mp ⟨set, read⟩
-  refine not_mem_iff_mem_getCommitteesBetweenSlots_of_sources pq sets.nodup sets.inRange within
+  refine not_mem_iff_mem_getCommitteesBetweenSlots_of_sources pq sets.nodup sets.inRange
     committeeRoom startOk lastOk endNat earlierOk laterOk
     (fun s shuffled inEpoch source => ?_) active
   have agree := reached.headCommittees_of_shufflingSource anchorSlot window maxLookahead ring
@@ -345,8 +343,6 @@ theorem not_mem_iff_mem_getCommitteesBetweenSlots_of_pulledUp_of_pq
     (stateOk : store.getPulledUpHeadState config head = .ok state)
     -- The store's current slot is `slot`.
     (slotOk : store.getCurrentSlot config = .ok slot)
-    -- The registry of the pulled-up state is within its limit.
-    (within : state.RegistryWithinLimit)
     -- The committee products of that registry fit in 64 bits.
     (committeeRoom : state.validators.data.size *
       (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
@@ -367,7 +363,7 @@ theorem not_mem_iff_mem_getCommitteesBetweenSlots_of_pulledUp_of_pq
   have sets := reached.reachable.attestingSetsWellFormed_of_getPulledUpHeadState window.seedRoom
     anchorSets stateOk
   rw [reached.getCurrentEpoch_getPulledUpHeadState slotOk stateOk] at active
-  refine not_mem_iff_mem_getCommitteesBetweenSlots_of_sources pq sets.nodup sets.inRange within
+  refine not_mem_iff_mem_getCommitteesBetweenSlots_of_sources pq sets.nodup sets.inRange
     committeeRoom startOk lastOk endNat earlierOk laterOk
     (fun s shuffled inEpoch source => ?_) active
   have agree := pulledUpCommittees_of_shufflingSource anchorSlot reached window ring slotOk stateOk
@@ -400,8 +396,6 @@ theorem remaining_stake_bound_iff_committees_to_come_of_pq
     (stateOk : store.getPulledUpHeadState config head = .ok state)
     -- The store's current slot is `slot`.
     (slotOk : store.getCurrentSlot config = .ok slot)
-    -- The registry of the pulled-up state is within its limit.
-    (within : state.RegistryWithinLimit)
     -- The committee products of that registry fit in 64 bits.
     (committeeRoom : state.validators.data.size *
       (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
@@ -436,7 +430,7 @@ theorem remaining_stake_bound_iff_committees_to_come_of_pq
   have same : ∀ v ∈ (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset,
       v ∉ earlier ↔ v ∈ later := fun v member =>
     not_mem_iff_mem_getCommitteesBetweenSlots_of_pulledUp_of_pq pq anchorSlot reached window ring
-      anchorSets stateOk slotOk within committeeRoom startOk lastOk endNat earlierOk
+      anchorSets stateOk slotOk committeeRoom startOk lastOk endNat earlierOk
       laterOk (List.mem_toFinset.mp member)
   have honest : ∀ v ∈ ((unslashedActiveList state).map (·.1)).toFinset,
       (v ∉ earlier ∧ v ∈ J ↔ v ∈ later ∧ v ∈ J) := fun v listed =>
@@ -705,7 +699,7 @@ theorem TargetCountBounds.of_committees_to_come_core [DecidablePred (· ∈ J)]
   have same : ∀ v ∈ (justificationVoters state (getCurrentEpoch state)).toFinset,
       v ∉ participants ↔ v ∈ later := fun v member =>
     Store.not_mem_iff_mem_getCommitteesBetweenSlots_of_pulledUp_of_pq pq anchorSlot reached window
-      ring anchorSets stateOk slotOk within committeeRoom startOk lastOk endNat participantsOk
+      ring anchorSets stateOk slotOk committeeRoom startOk lastOk endNat participantsOk
       laterOk (by
         have core := List.mem_toFinset.mp member
         simp only [justificationVoters, pq, ↓reduceDIte, setOk] at core

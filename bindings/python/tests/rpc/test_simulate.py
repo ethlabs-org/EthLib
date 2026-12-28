@@ -9,6 +9,7 @@ from typing import Any, Final
 
 import pytest
 
+from ethlib.cryptography.keccak import keccak256
 from ethlib.execution import rpc
 from ethlib.serialization import rlp
 from ethlib.state import state_root
@@ -144,6 +145,30 @@ def test_simulate_withdrawals_override(
     for block, balance in zip(blocks, (17, credited), strict=True):
         assert as_str(block, "calls", 0, "status") == "0x1"
         assert as_str(block, "calls", 0, "returnData") == f"0x{balance:064x}"
+
+
+def _withdrawals(count: int) -> list[dict[str, str]]:
+    """Withdrawals of 1 Gwei each to the moved address, with distinct indices."""
+    return [
+        {"index": hex(i), "validatorIndex": hex(i), "address": MOVED, "amount": "0x1"}
+        for i in range(count)
+    ]
+
+
+def test_simulate_withdrawals_at_most_sixteen() -> None:
+    """A block override of 16 withdrawals is read, and one of 17 is an invalid parameter."""
+    # The schema `Withdrawals` allows at most 16 withdrawals.
+    # https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/schemas/withdrawal.yaml#L24-L29
+    sixteen = _request({"blockStateCalls": [{"blockOverrides": {"withdrawals": _withdrawals(16)}}]})
+    seventeen = _request(
+        {"blockStateCalls": [{"blockOverrides": {"withdrawals": _withdrawals(17)}}]}
+    )
+    answers = answers_of([sixteen, seventeen])
+    assert as_list(answers[sixteen], "result", 0, "withdrawals") == _withdrawals(16)
+    assert answers[seventeen]["error"] == {
+        "code": -32602,
+        "message": "Invalid params: withdrawals: more than 16 withdrawals",
+    }
 
 
 @pytest.mark.parametrize("validation", [None, False, True])
@@ -376,6 +401,37 @@ def test_delegation_to_precompile(
     assert [
         [as_str(call, "returnData") for call in as_list(block, "calls")] for block in blocks
     ] == data
+
+
+def test_precompile_runs_again_after_delegation() -> None:
+    """A later block runs the precompile again, though its address still holds a delegation."""
+    overrides = {
+        SHA256: {"code": "0xef0100" + "11" * 20},
+        # The proxy calls SHA-256 with no input.
+        PROXY: {"code": CALL_DELEGATOR.replace(DELEGATOR[2:], SHA256[2:])},
+    }
+    calls = [{"from": CALLER, "to": to, "input": "0x" + "22" * 32} for to in (SHA256, PROXY)]
+    request = _request({"blockStateCalls": [{"stateOverrides": overrides}, {"calls": calls}]})
+    results = as_list(answers_of([request])[request], "result", 1, "calls")
+    data = [as_str(call, "returnData") for call in results]
+    assert data == [f"0x{hashlib.sha256(i).hexdigest()}" for i in (b"\x22" * 32, b"")]
+
+
+def test_moved_precompile_follows_delegation() -> None:
+    """A move's destination follows its delegation, though an earlier block set precompile code."""
+    target, delegate = f"0x{0xC5:040x}", f"0x{0xC6:040x}"
+    earlier = {
+        f"0x{5:040x}": {"code": RETURN_42},
+        target: {"code": "0xef0100" + delegate[2:]},
+        delegate: {"code": RETURN_42},
+    }
+    later = {
+        "stateOverrides": {SHA256: {"movePrecompileToAddress": target}},
+        "calls": [{"from": CALLER, "to": target, "input": "0x1234"}],
+    }
+    request = _request({"blockStateCalls": [{"stateOverrides": earlier}, later]})
+    results = as_list(answers_of([request])[request], "result", 1, "calls")
+    assert [as_str(call, "returnData") for call in results] == [WORD_42]
 
 
 # Requests that pass every check before the execution, and requests that fail one.
@@ -672,13 +728,13 @@ def test_gap_time_at_uint64_bound() -> None:
 
 
 # A call of each kind with a large nonce, and the error that the request gets.
-# A set-code call holds its nonce in 64 bits, so its conversion refuses a nonce of 2^64.
-# Every other nonce reaches the rule of EIP-2681, which simulation answers as an internal error.
+# The schema of a call types the nonce `uint64`, so a nonce of 2^64 is an invalid parameter.
+# A nonce of 2^64 - 1 reaches the rule of EIP-2681, which simulation answers as an internal error.
 LARGE_NONCES = [
     pytest.param(
         4,
         2**64,
-        {"code": -32602, "message": "Invalid params: transaction: nonce: too large"},
+        {"code": -32602, "message": "Invalid params: nonce: above 2^64"},
         id="set-code-2^64",
     ),
     pytest.param(
@@ -693,10 +749,7 @@ LARGE_NONCES = [
     pytest.param(
         2,
         2**64,
-        {
-            "code": -32603,
-            "message": "Internal error: the nonce 18446744073709551616 is at least 2^64 - 1",
-        },
+        {"code": -32602, "message": "Invalid params: nonce: above 2^64"},
         id="fee-market-2^64",
     ),
 ]
@@ -704,13 +757,49 @@ LARGE_NONCES = [
 
 @pytest.mark.parametrize(("kind", "nonce", "error"), LARGE_NONCES)
 def test_large_call_nonce(kind: int, nonce: int, error: dict[str, Any]) -> None:
-    """A call that gives a nonce of 2^64 - 1 or more fails, by the width of its kind."""
+    """A call that gives a nonce of 2^64 - 1 or more fails, as its schema or EIP-2681 asks."""
     call: dict[str, Any] = {"type": hex(kind), "to": ADDRESS, "nonce": hex(nonce)}
     if kind == 4:
         call["authorizationList"] = []
     (text,) = replay_chain().serve([_request({"blockStateCalls": [{"calls": [call]}]})])
     assert text is not None
     assert json.loads(text)["error"] == error
+
+
+# Each number of a call with the bound of its type in the schema `GenericCallTransaction`.
+# https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/schemas/execute.yaml#L242-L318
+CALL_NUMBER_BOUNDS = [
+    ("gas", 64),
+    ("value", 256),
+    ("gasPrice", 256),
+    ("maxPriorityFeePerGas", 256),
+    ("maxFeePerGas", 256),
+    ("maxFeePerBlobGas", 256),
+]
+
+
+@pytest.mark.parametrize(("field", "bits"), CALL_NUMBER_BOUNDS)
+def test_call_number_above_its_type(field: str, bits: int) -> None:
+    """A number of a call at the bound of its type in the schema is an invalid parameter."""
+    call = {"to": ADDRESS, field: hex(2**bits)}
+    (text,) = replay_chain().serve([_request({"blockStateCalls": [{"calls": [call]}]})])
+    assert text is not None
+    assert json.loads(text)["error"] == {
+        "code": -32602,
+        "message": f"Invalid params: {field}: above 2^{bits}",
+    }
+
+
+# Keys that `GenericCallTransaction` does not name: `data`, an alias of the input elsewhere, is one.
+@pytest.mark.parametrize("key", ["unknownField", "data", "chainId", "blobs"])
+def test_call_ignores_a_field_outside_the_schema(key: str) -> None:
+    """The schema of a call allows other fields, so a call with one gets the answer without it."""
+    call = {"to": ADDRESS}
+    plain = _request({"blockStateCalls": [{"calls": [call]}]})
+    extra = _request({"blockStateCalls": [{"calls": [{**call, key: "0x1234"}]}]})
+    answers = answers_of([plain, extra])
+    assert "result" in answers[plain]
+    assert answers[extra] == answers[plain]
 
 
 @pytest.mark.parametrize(
@@ -1169,3 +1258,133 @@ def test_transfer_logs_across_amsterdam() -> None:
     before, after = json.loads(text)["result"]
     assert [_logs(c) for c in before["calls"]] == [[(TRACE_ADDRESS, *TRANSFER, "0x0")]]
     assert [_logs(c) for c in after["calls"]] == [[(SYSTEM_ADDRESS, *TRANSFER, "0x0")]]
+
+
+# The fields of a header object from Amsterdam, in the order of its RLP list, the slot last.
+HEADER_FIELDS: Final = (
+    "parentHash",
+    "sha3Uncles",
+    "miner",
+    "stateRoot",
+    "transactionsRoot",
+    "receiptsRoot",
+    "logsBloom",
+    "difficulty",
+    "number",
+    "gasLimit",
+    "gasUsed",
+    "timestamp",
+    "extraData",
+    "mixHash",
+    "nonce",
+    "baseFeePerGas",
+    "withdrawalsRoot",
+    "blobGasUsed",
+    "excessBlobGas",
+    "parentBeaconBlockRoot",
+    "requestsHash",
+    "blockAccessListHash",
+    "slotNumber",
+)
+
+# The fields of a header object that are quantities, written without leading zero bytes in RLP.
+QUANTITIES: Final = {
+    "difficulty",
+    "number",
+    "gasLimit",
+    "gasUsed",
+    "timestamp",
+    "baseFeePerGas",
+    "blobGasUsed",
+    "excessBlobGas",
+    "slotNumber",
+}
+
+# NUMBER, PUSH1 1, SWAP1, SUB, BLOCKHASH, then return the word: the hash of the parent.
+PARENT_HASH_CODE: Final = "0x4360019003405f5260205ff3"
+
+
+def _header_hash(block: Mapping[str, Any]) -> str:
+    """The Keccak-256 hash of the RLP list of the header fields that the block object holds."""
+    fields = [
+        scalar(block[name]) if name in QUANTITIES else bytes.fromhex(block[name][2:])
+        for name in HEADER_FIELDS
+        if name in block
+    ]
+    return "0x" + keccak256(rlp.encode(fields)).hex()
+
+
+def _slot_blocks(base: int) -> list[dict[str, Any]]:
+    """Two simulated blocks at Amsterdam after block `base`, the second reading the first's hash."""
+    # Block `n` of the test chain is at the time `10 n`, so these times follow the base.
+    time = max(10 * base + 10, AMSTERDAM_TIME)
+    calls = [{"from": CALLER, "to": MOVED}]
+    blocks = [
+        {"blockOverrides": {"time": hex(time)}},
+        {
+            "blockOverrides": {"time": hex(time + 10)},
+            "stateOverrides": {MOVED: {"code": PARENT_HASH_CODE}},
+            "calls": calls,
+        },
+    ]
+    (text,) = replay_chain().serve([_request({"blockStateCalls": blocks}, hex(base))])
+    assert text is not None
+    return [as_object(block) for block in as_list(parse(text), "result")]
+
+
+def test_no_slot_after_a_base_without_one() -> None:
+    """After a base before Amsterdam, the blocks omit slotNumber, and their hash leaves it out."""
+    # The base block 56 is at the time 560, before Amsterdam at 570, so it has no slot.
+    first, second = _slot_blocks(56)
+    assert "slotNumber" not in first
+    assert "slotNumber" not in second
+    assert "blockAccessListHash" in first
+    # The hash is that of the RLP list of the other fields.
+    assert first["hash"] == _header_hash(first)
+    assert second["hash"] == _header_hash(second)
+    # The second block links to the first, and BLOCKHASH reads that same hash.
+    assert second["parentHash"] == first["hash"]
+    assert second["calls"][0]["returnData"] == first["hash"]
+
+
+# SLOTNUM, PUSH0, MSTORE, PUSH1 32, PUSH0, RETURN: the slot of the block as a word.
+SLOT_CODE: Final = "0x4b5f5260205ff3"
+
+
+def test_slotnum_reads_zero_without_a_slot() -> None:
+    """After a base before Amsterdam, SLOTNUM reads 0 in every block, not a count of blocks."""
+    # The base block 56 is at the time 560, before Amsterdam at 570, so it has no slot.
+    calls = [{"from": CALLER, "to": MOVED}]
+    blocks: list[dict[str, Any]] = [
+        {
+            "blockOverrides": {"time": hex(AMSTERDAM_TIME)},
+            "stateOverrides": {MOVED: {"code": SLOT_CODE}},
+        },
+        {"blockOverrides": {"time": hex(AMSTERDAM_TIME + 10)}, "calls": calls},
+        {"blockOverrides": {"time": hex(AMSTERDAM_TIME + 20)}, "calls": calls},
+    ]
+    (text,) = replay_chain().serve([_request({"blockStateCalls": blocks}, hex(56))])
+    assert text is not None
+    _, second, third = (as_object(block) for block in as_list(parse(text), "result"))
+    for block in (second, third):
+        assert "slotNumber" not in block
+        assert as_str(block, "calls", 0, "returnData") == f"0x{0:064x}"
+
+
+def test_slot_after_a_base_with_one() -> None:
+    """After a base from Amsterdam, each block takes the slot after that of its parent."""
+    request = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "eth_getBlockByNumber",
+        "params": ["0x39", False],
+    }
+    (text,) = replay_chain().serve([json.dumps(request)])
+    assert text is not None
+    base = as_object(parse(text), "result")
+    first, second = _slot_blocks(57)
+    assert int(first["slotNumber"], 16) == int(as_str(base, "slotNumber"), 16) + 1
+    assert int(second["slotNumber"], 16) == int(first["slotNumber"], 16) + 1
+    assert first["hash"] == _header_hash(first)
+    assert second["parentHash"] == first["hash"]
+    assert second["calls"][0]["returnData"] == first["hash"]

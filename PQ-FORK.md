@@ -449,7 +449,7 @@ This covers `Store.not_mem_iff_mem_getCommitteesBetweenSlots_of_active`, its `_o
 From PQ the committees of a slot come from the state of that slot's shuffling source, not from the head state.
 Forms of them hold from PQ for a store built from its anchor.
 They fail for an arbitrary store, which does not tie those states to the head.
-The library does not state those forms yet.
+`TargetCountPq.lean`, in `Proofs/ForkChoice/FastConfirmation`, states them, with the suffix `_of_pq`.
 
 ### The two target-count producers stop before PQ
 
@@ -457,7 +457,7 @@ The library does not state those forms yet.
 From PQ `TargetCountBounds` counts the voters of the core alone, against the core total.
 The orbit's stake can then meet the premise while the core falls short, so both fail even when every validator is honest.
 They hold from PQ once their bounds count the core.
-The library does not state those forms yet.
+`TargetCountBounds.of_remaining_core` and `TargetCountBounds.of_committees_to_come_core`, in `TargetCountPq.lean`, state those forms.
 
 ### The pin from a setting stops before Izar
 
@@ -499,6 +499,25 @@ The limit comes from the FFG weight bridge above.
 `Run.targetFlag_of_included` (`Proofs/Transition/IncludedJustification.lean`) also states that the voter is active in the target epoch at the end.
 The Izar upgrade can end the activity of a validator, so this part stops before PQ.
 `Run.hasTargetFlag_of_included` gives the flag alone at every fork from Altair.
+
+### Theorems on duties that Izar removes stop before Izar
+
+Izar has no sync committee, no aggregators and no voluntary exits in blocks, and a leanXMSS key signs a payload vote.
+So these theorems end at Heze on purpose:
+
+- `Run.computeSubnetsForSyncCommittee_eq` and `Run.syncCommitteeAtSlot_map_pubkeys` (`Proofs/HonestSyncCommittee.lean`) ask that the run ends before Izar.
+  The gossip theorems on sync messages and contributions that read them keep their statements, since their common state holds a sync committee.
+- `Run.nextSyncCommittee_eq_of_same_period` (`Proofs/Transition/SyncCommitteeProvenance.lean`) asks that both states are before Izar.
+- `Store.ForwardReachableWith.processAttestation_onChainAggregate_of_gossip` (`Proofs/OnChainAggregateAcrossStores.lean`) covers Electra to Heze.
+- `processVoluntaryExit_ok_iff_of_signVoluntaryExit` (`Proofs/KeymanagerApi/VoluntaryExitLater.lean`) asks that the block is before Izar.
+  From Heze a block carries no deposits either, so the premise on the deposits of the block covers the forks before Heze.
+- `Store.ForwardReachableWith.onPayloadAttestationMessage_of_getPtcAssignment_of_dependentRoot` (`Proofs/HonestPtcSeat.lean`) covers Gloas to Heze, where a BLS key signs the message.
+  `Store.ForwardReachableWith.getPtc_of_dependentRoot` (`Proofs/ForkChoice/DependentRoot.lean`), which gives the committee, also holds at Izar.
+
+### A validator keeps its key only on one side of the upgrade
+
+`getValidator_pubkey_of_chainSteps` (`Proofs/Transition/ValidatorKeys.lean`) asks that the chain does not cross into Izar (`IzarUncrossed`).
+The upgrade replaces each BLS key by a leanXMSS key.
 
 ## Theorems extended to Izar
 
@@ -631,6 +650,22 @@ As in `ProposalAt.extendsPayload_of_skipped_slots`, two conditions apply from Iz
 The premise `votes` also asks, for each voter, that both payload votes in its store clear the proposer boost share of the seats, as the Izar rule asks.
 The premise `upgraded` asks that the slot between the block and the proposal is not before the upgrade.
 The premise `active` asks for voters of fork choice (`Store.forkVoters`), from Izar the unslashed members of the core.
+
+### Honest votes keep a block on later honest heads
+
+`honestHeadsCover_of_votes`, `ProposalAt.payload_included_of_votes` (`Proofs/ForkChoice/HeadsFromVotes.lean`) and `isAncestor_on_honest_heads_of_votes` (`Proofs/ForkChoice/BuilderReveal.lean`) hold at every fork from Gloas.
+The rule moves at Izar, and the property holds.
+From `.pq` the supporters are unslashed members of the core (`Store.forkVoters`), and the receiver reads its justified state through `Store.getCheckpointState`.
+
+At the tag `.pq` they take one more premise, `upgraded`: the block is not from before the upgrade.
+From `.pq` the fork choice refuses a vote whose target epoch is before `IZAR_FORK_EPOCH` (`validateOnAttestation`), since no later block can include it.
+`ProposalAt.payload_included_of_votes` also asks that both payload votes clear the proposer boost share, as the rule for the full node does from Izar.
+
+### The aggregation subnets of attester duties
+
+`aggregationSubnets_of_attesterDuties` (`Proofs/BeaconApi/Preparation.lean`) covers Izar, where all attestations go to one subnet.
+When the duty epoch is before PQ, it takes the premises of `BeaconCommitteeSubscription.subnet_of_attesterDuties` above and asks that the configuration has a subnet.
+From PQ it needs none of them: with one subnet, the committee count of the head state does not change the answer.
 
 ### Finality resumes after a leak
 

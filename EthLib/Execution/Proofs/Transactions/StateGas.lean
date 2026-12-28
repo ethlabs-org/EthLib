@@ -173,16 +173,22 @@ theorem processMessageCall_spent_le {chainId : Nat} {message : Message fork}
 That cap is `2^24`, the cap of EIP-7825 that EIP-8037 keeps for execution gas. -/
 theorem processTransaction_blockGas_execution_le_of_glamsterdam {env : BlockEnvironment fork}
     {block : State.BlockState} {included : Included} {tx : Transaction} {out : TransactionOutput}
+    {overDelegations : Bool}
+    -- The fork is Glamsterdam or later.
     (hGlam : .glamsterdam ≤ fork)
+    -- The transaction is valid, with its intrinsic gas.
     (hValid : validateTransaction fork included.sender tx = .ok included.intrinsicGas)
-    (h : processTransaction env block included tx = .ok out) :
+    -- It runs to `out`, with precompiles over delegations or not.
+    (h : processTransaction env block included tx some
+      { precompilesOverDelegations := overDelegations } = .ok out) :
+    -- It adds at most its capped gas limit to the execution gas.
     out.blockGas.execution ≤ executionCapacity fork tx := by
   obtain ⟨hIntrinsic, hMin, -, -, -, hAfter⟩ := validateTransaction_ok hValid
   obtain ⟨-, hMax⟩ := hAfter hGlam
   have hI := intrinsicGas_le_minimumGas fork included.sender tx
   have hFloor := calldataFloor_le_minimumGas (Nat.le_trans (by decide) hGlam) included.sender tx
   obtain ⟨_, _, message, output, -, -, hMessage, hOutput, -, hBlock⟩ :=
-    processTransaction_gasUsed_of_glamsterdam hGlam (processTransaction_lt_hegota h) h
+    processTransaction_gasUsed_of_glamsterdam hGlam h
   have hsum := allocateGas_add fork tx included.intrinsicGas
   have hexec := allocateGas_execution_le hGlam tx included.intrinsicGas
   have hmg := gas_transactionMessage hMessage
@@ -197,10 +203,12 @@ theorem processTransaction_blockGas_execution_le_of_glamsterdam {env : BlockEnvi
 /-- From Glamsterdam, a transaction that runs adds at most its gas limit to the state gas. -/
 theorem processTransaction_blockGas_state_le_of_glamsterdam {env : BlockEnvironment fork}
     {block : State.BlockState} {included : Included} {tx : Transaction} {out : TransactionOutput}
-    (hGlam : .glamsterdam ≤ fork) (h : processTransaction env block included tx = .ok out) :
+    {overDelegations : Bool}
+    (hGlam : .glamsterdam ≤ fork) (h : processTransaction env block included tx some
+      { precompilesOverDelegations := overDelegations } = .ok out) :
     out.blockGas.state ≤ tx.gas.toNat := by
   obtain ⟨_, _, message, output, -, -, hMessage, hOutput, -, hBlock⟩ :=
-    processTransaction_gasUsed_of_glamsterdam hGlam (processTransaction_lt_hegota h) h
+    processTransaction_gasUsed_of_glamsterdam hGlam h
   have hsum := allocateGas_add fork tx included.intrinsicGas
   have hmg := gas_transactionMessage hMessage
   have hheld := processMessageCall_spent_le hOutput
@@ -244,7 +252,7 @@ theorem processTransaction_stateGas_le_of_glamsterdam {env : BlockEnvironment fo
       -- That state gas is at most the gas limit minus the gas left and the reservoir left.
       out.blockGas.state ≤ tx.gas.toNat - (output.gasLeft + output.reservoir) := by
   obtain ⟨target, bought, message, output, hTarget, hBought, hMessage, hOutput, -, hBlock⟩ :=
-    processTransaction_gasUsed_of_glamsterdam hGlam (processTransaction_lt_hegota h) h
+    processTransaction_gasUsed_of_glamsterdam hGlam h
   refine ⟨target, bought, message, output, hTarget, hBought, hMessage, hOutput, ?_, ?_⟩
   · rw [hBlock]
   -- The run leaves at most what it is given, the gas limit less the intrinsic gas.
@@ -267,7 +275,7 @@ theorem processTransaction_blockGas_le_gasUsed_of_glamsterdam {env : BlockEnviro
     4 * out.blockGas.execution ≤ 5 * out.gasUsed ∧
       4 * out.blockGas.state ≤ 5 * out.gasUsed := by
   obtain ⟨_, _, message, output, -, -, hMessage, hOutput, hUsed, hBlock⟩ :=
-    processTransaction_gasUsed_of_glamsterdam hGlam (processTransaction_lt_hegota h) h
+    processTransaction_gasUsed_of_glamsterdam hGlam h
   have hsum := allocateGas_add fork tx included.intrinsicGas
   have hmg := gas_transactionMessage hMessage
   have hheld := processMessageCall_spent_le hOutput

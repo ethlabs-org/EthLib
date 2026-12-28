@@ -491,13 +491,17 @@ theorem rewards_nil {r : BlockRecord} (h : r.block.transactions = []) (ps : List
     r.rewards ps = ps.map fun _ => 0 := by
   simp [rewards, sortedTips, tips, h, tipAt, tipAt.go]
 
-/-- Along strictly increasing percentiles, the rewards of a block do not decrease. -/
-theorem rewards_sorted (r : BlockRecord) {ps : List Percentile}
-    (hps : isChain Percentile.lt ps = true) : (r.rewards ps).Pairwise (· ≤ ·) := by
-  have hs : r.sortedTips.Pairwise (fun a b => a.1 ≤ b.1) :=
+/-- The tips in the sorted pairs do not decrease. -/
+private theorem sortedTips_pairwise (r : BlockRecord) :
+    r.sortedTips.Pairwise (fun a b => a.1 ≤ b.1) :=
     (List.pairwise_mergeSort (le := fun a b => decide (a.1 ≤ b.1))
       (fun _ _ _ h1 h2 => by simp only [decide_eq_true_eq] at *; omega)
       (fun a b => by simpa using Nat.le_total a.1 b.1) r.tips).imp (by simp)
+
+/-- Along strictly increasing percentiles, the rewards of a block do not decrease. -/
+theorem rewards_sorted (r : BlockRecord) {ps : List Percentile}
+    (hps : isChain Percentile.lt ps = true) : (r.rewards ps).Pairwise (· ≤ ·) := by
+  have hs := sortedTips_pairwise r
   refine List.pairwise_map.mpr (pairwise_of_isChain (fun _ _ hpq => ?_) (fun _ _ _ => ?_) hps)
   · exact tipAt_mono hpq _ 0 _ hs
   · exact Nat.le_trans
@@ -524,6 +528,77 @@ theorem getElem_rewards_eq_first_reaching {r : BlockRecord} {ps : List Percentil
     tipAt_eq_first_reaching (before := 0) hp hne (Nat.zero_add _).symm
   exact ⟨i, hi, by simpa [rewards] using htip, by simpa using hreach,
     fun j hj => by simpa using hearlier j hj⟩
+
+/-- On sorted tips, the walk is at most the bound iff all fit or the fitting ones suffice. -/
+private theorem tipAt_le_iff (p : Percentile) (total bound : Nat) :
+    -- The walk starts with the gas of the preceding entries.
+    ∀ (before : Nat) (xs : List (Nat × Nat)),
+      -- The tips do not decrease.
+      xs.Pairwise (fun a b => a.1 ≤ b.1) →
+      -- Keep the entries at or below the bound.
+      let low := xs.filter fun x => decide (x.1 ≤ bound)
+      -- Every entry fits, or some fit and their gas, plus the gas before, reaches the threshold.
+      tipAt p total before xs ≤ bound ↔
+        (∀ x ∈ xs, x.1 ≤ bound) ∨
+          (low ≠ [] ∧ p.gasThreshold total ≤ before + (low.map Prod.snd).sum)
+  | _, [], _ => by simp [tipAt, tipAt.go]
+  | _, [(tip, gas)], _ => by
+    by_cases fits : tip ≤ bound <;> simp [tipAt, tipAt.go, fits]
+  | before, (tip, gas) :: b :: rest, sorted => by
+    obtain ⟨first, tail⟩ := List.pairwise_cons.mp sorted
+    by_cases fits : tip ≤ bound
+    · rw [tipAt_cons_cons]
+      dsimp only
+      rw [List.filter_cons_of_pos (by simpa using fits)]
+      simp only [fits, List.map_cons, List.sum_cons, ne_eq, List.cons_ne_nil,
+        not_false_eq_true, true_and, List.forall_mem_cons, ← Nat.add_assoc]
+      split
+      · rename_i enough
+        exact iff_of_true fits (.inr (Nat.le_trans enough (Nat.le_add_right _ _)))
+      · rename_i short
+        have ih := tipAt_le_iff p total bound (before + gas) (b :: rest) tail
+        dsimp only at ih
+        rw [ih]
+        -- An empty remainder below the bound adds no gas to a sum that fell short.
+        cases (b :: rest).filter (fun x => decide (x.1 ≤ bound)) with
+        | nil => simp [short]
+        | cons => simp
+    · -- Once the first tip is too high, no later entry can bring the reward down.
+      have high : ∀ x ∈ (tip, gas) :: b :: rest, ¬ x.1 ≤ bound := by
+        intro x mem
+        rcases List.mem_cons.mp mem with rfl | later
+        · exact fits
+        · exact fun le => fits (Nat.le_trans (first x later) le)
+      have none : (((tip, gas) :: b :: rest).filter fun x => decide (x.1 ≤ bound)) = [] :=
+        List.filter_eq_nil_iff.mpr (fun x mem h => high x mem (of_decide_eq_true h))
+      obtain ⟨x, mem, eq⟩ := List.mem_map.mp
+        (tipAt_mem p total before ((tip, gas) :: b :: rest) (by simp))
+      dsimp only
+      rw [none, ← eq]
+      simp [high x mem, fits]
+
+/-- Whether a reward is at most a bound follows from the tips in transaction order, unsorted. -/
+theorem getElem_rewards_le_iff {r : BlockRecord} {ps : List Percentile} {k : Nat}
+    -- The request includes the percentile at position `k`.
+    (hk : k < ps.length) (bound : Nat) :
+    -- Keep the pairs of tip and gas, in transaction order, whose tip is at most the bound.
+    let low := r.tips.filter fun x => decide (x.1 ≤ bound)
+    -- The reward is at most the bound exactly in these two cases.
+    (r.rewards ps)[k]'(by simpa [rewards] using hk) ≤ bound ↔
+      -- Every tip fits; this covers no tips and a rounded threshold above the total.
+      (∀ x ∈ r.tips, x.1 ≤ bound) ∨
+      -- At least one tip fits and the gas of all such entries reaches the threshold.
+      (low ≠ [] ∧ ps[k].gasThreshold (r.tips.map Prod.snd).sum ≤ (low.map Prod.snd).sum) := by
+  have perm : r.sortedTips.Perm r.tips := List.mergeSort_perm _ _
+  have ordered := sortedTips_pairwise r
+  have kept := perm.filter (fun x => decide (x.1 ≤ bound))
+  have selected := tipAt_le_iff ps[k] (r.sortedTips.map Prod.snd).sum bound 0
+    r.sortedTips ordered
+  dsimp only at selected
+  simp only [rewards, List.getElem_map, selected]
+  -- Sorting preserves both gas sums and the presence of a tip at or below the bound.
+  simp only [Nat.zero_add, perm.mem_iff, (perm.map Prod.snd).sum_nat,
+    (kept.map Prod.snd).sum_nat, ne_eq, ← List.length_eq_zero_iff, kept.length_eq]
 
 /-! ## The fee-history fork against the submission fork -/
 

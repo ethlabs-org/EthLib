@@ -477,8 +477,6 @@ theorem epoch_le_of_getCommitteeAssignment {state : BeaconState preset fork} {ep
 
 /-- A committee assignment is the only committee of the epoch that holds the validator. -/
 theorem getCommitteeAssignment_unique {state : BeaconState preset fork} {epoch : Epoch}
-    -- The registry stays within its limit.
-    (within : state.RegistryWithinLimit)
     -- From PQ the attesting sets hold no repeat, so no validator attests twice in the epoch.
     (nodup : AttestingSetsNodup state)
     -- The number of active validators times the number of committees of the epoch fits in 64 bits.
@@ -503,8 +501,8 @@ theorem getCommitteeAssignment_unique {state : BeaconState preset fork} {epoch :
     otherSlot = slot ∧ otherIndex = index := by
   obtain ⟨slotEpoch, indexLt, computed, member⟩ := getCommitteeAssignment_sound assigned
   subst otherEpoch
-  exact eq_of_mem_getBeaconCommittee within nodup (slotEpoch.symm) otherLt
-    (slotEpoch ▸ indexLt) fits otherComputed computed otherMem member
+  exact eq_of_mem_beaconCommittees nodup (slotEpoch.symm) otherLt (slotEpoch ▸ indexLt) fits
+    otherComputed computed otherMem member
 
 /-- Each slot of an epoch, with an index below the committees of a slot, is a position of it.
 

@@ -13,7 +13,6 @@ from .test_fork_digest import HOODI, SEPOLIA
 from .test_parameters import (
     NOT_IN_CONFIG,
     PRESETS,
-    _after_release,
     _load,
     _preset_files,
     pq_config,
@@ -47,7 +46,6 @@ def test_spec_map_is_the_files(name: str) -> None:
     expected.update(pq_preset(name))
     source = _load(f"configs/{name}.yaml")
     expected.update({key: value for key, value in source.items() if key not in NOT_IN_CONFIG})
-    expected.update(_after_release(name))
     expected.update(pq_config(name))
     assert consensus.api_spec(name) == _api_form(expected)
 

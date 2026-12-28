@@ -180,6 +180,7 @@ public import EthLib.Consensus.Proofs.KeymanagerApi.Server
 public import EthLib.Consensus.Proofs.KeymanagerApi.Settings
 public import EthLib.Consensus.Proofs.KeymanagerApi.Types
 public import EthLib.Consensus.Proofs.KeymanagerApi.VoluntaryExit
+public import EthLib.Consensus.Proofs.KeymanagerApi.VoluntaryExitLater
 public import EthLib.Consensus.Proofs.Frames
 public import EthLib.Consensus.Proofs.LeakFinality
 public import EthLib.Consensus.Proofs.LeakFinalityPq
@@ -268,6 +269,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.HeadFailure
 public import EthLib.Consensus.Proofs.ForkChoice.HeadTotality
 public import EthLib.Consensus.Proofs.ForkChoice.HeadVoteReads
 public import EthLib.Consensus.Proofs.ForkChoice.HeldChainHolds
+public import EthLib.Consensus.Proofs.ForkChoice.HeadsFromVotes
 public import EthLib.Consensus.Proofs.ForkChoice.HonestConfirmations
 public import EthLib.Consensus.Proofs.ForkChoice.HonestDuties
 public import EthLib.Consensus.Proofs.ForkChoice.HonestEquivocators
@@ -287,6 +289,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.PayloadVotes
 public import EthLib.Consensus.Proofs.ForkChoice.ProposerBoost
 public import EthLib.Consensus.Proofs.ForkChoice.ProposerHead
 public import EthLib.Consensus.Proofs.ForkChoice.ProposerHeadAnchor
+public import EthLib.Consensus.Proofs.ForkChoice.ProposerHeadReorg
 public import EthLib.Consensus.Proofs.ForkChoice.ProposerPayment
 public import EthLib.Consensus.Proofs.ForkChoice.Reachable
 public import EthLib.Consensus.Proofs.ForkChoice.ReachableRules
@@ -365,10 +368,12 @@ public import EthLib.Consensus.Proofs.HonestCoreQuorumRiseFall
 public import EthLib.Consensus.Proofs.SlashingCount
 public import EthLib.Consensus.Proofs.HonestSlotAggregate
 public import EthLib.Consensus.Proofs.OnChainAggregate
+public import EthLib.Consensus.Proofs.OnChainAggregateAcrossStores
 public import EthLib.Consensus.Proofs.OnChainAggregateStore
 public import EthLib.Consensus.Proofs.SingleVoteInclusion
 public import EthLib.Consensus.Proofs.SingleVotePayment
 public import EthLib.Consensus.Proofs.VoteInclusion
+public import EthLib.Consensus.Proofs.HonestSyncCommittee
 public import EthLib.Consensus.Proofs.HonestValidator
 public import EthLib.Consensus.Proofs.HonestXmssSigner
 public import EthLib.Consensus.Proofs.HonestXmssVote

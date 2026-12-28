@@ -145,6 +145,17 @@ theorem runKept_attestationsPrefix {block : BeaconBlock preset fork}
     simpa only [isActiveAtFork, isActiveValidatorAtFork] using same
   ⟨.of_frame frame sets attends mixes, .of_frame frame⟩
 
+/-- Two states that keep the signing context of one state read one domain at each epoch. -/
+theorem SigningContextKept.getDomain_eq {common one other : BeaconState preset fork}
+    -- Both states keep the signing context of `common`.
+    (toOne : SigningContextKept common one) (toOther : SigningContextKept common other)
+    (domainType : DomainType) (epoch : Epoch) :
+    -- They read the same domain of the type at the epoch.
+    getDomain config other domainType (some epoch) =
+      getDomain config one domainType (some epoch) := by
+  simp only [getDomain, Option.getD_some, toOne.forkVersions, toOther.forkVersions,
+    toOne.genesisValidatorsRoot, toOther.genesisValidatorsRoot]
+
 /-- An indexed attestation valid in one state is valid in another after the same state.
 
 Before PQ the check reads the BLS keys of the signers, and from PQ their XMSS keys. -/

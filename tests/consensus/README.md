@@ -5,7 +5,7 @@ EthLib writes each list in Lean, and a typo in one value would change every rule
 So the Python suite compares the Lean values with the files that consensus-specs publishes.
 
 The directory `parameters/` holds those files: the mainnet and minimal presets from Phase 0 to Heze, and the mainnet and minimal configurations.
-They come from `ethereum/consensus-specs` at commit `2c9db45badf116acf6b96fb256cdeb47c04a9b1a`, the release `v1.7.0`.
+They come from `ethereum/consensus-specs` at commit `f6c5571616b2e22b1975a7da6757a026f909c49b`, the release `v1.7.3`.
 Each file keeps its upstream bytes and its upstream path below `parameters/`, and `parameters/SHA256SUMS` records its digest.
 
 `bindings/python/tests/consensus/test_parameters.py` reads them and runs three comparisons:
@@ -14,13 +14,8 @@ Each file keeps its upstream bytes and its upstream path below `parameters/`, an
 - Each configuration in Lean holds every value of its file, except two kinds.
   The gossip message ID defines the two message domains of the file as constants, so the configuration leaves them out.
   It also leaves out the values of the feature forks of EIP-8198 and EIP-7805, which no fork schedules.
-  The exported configuration has five entries that the files lack.
-  Four belong to Izar, `CORE_SIZE`, `ORBIT_SIZE`, `ATTESTATION_SUBNET_COUNT_IZAR` and `SUBNETS_PER_NODE_IZAR`.
-  The subnet count is a constant in Lean, and the others are fields of the configuration.
-  The suite states their values with their sources.
-  The fifth is `ATTESTER_SLASHINGS_DISABLED_EPOCH`.
-  From that epoch, EIP-8560 disables attester slashings.
-  The release v1.7.3 adds it, as `501248` on mainnet and `FAR_FUTURE_EPOCH` on minimal, and the suite checks those values.
+  At Izar, the suite takes the minimal `CORE_SIZE` and `ORBIT_SIZE` from commit `f01f20046`, 224 and 32.
+  The minimal file of the release still has the mainnet sizes, 7168 and 1024.
 - At each fork from Phase 0 on, the parameters in Lean hold each value that a fork replaces.
   Each one is the value of the latest fork that names it.
 
@@ -28,7 +23,7 @@ A replacement carries the name of its fork as a suffix, such as `INACTIVITY_PENA
 One suffixed value is new rather than a replacement: `MAX_EFFECTIVE_BALANCE_ELECTRA`, the largest effective balance of a compounding validator.
 The suite fails on any other suffixed value, so a replacement that Lean does not hold cannot pass unnoticed.
 
-The directory `networking/` holds the custody vectors of Fulu from the test release `v1.7.0` of `ethereum/consensus-specs`, built at the same commit.
+The directory `networking/` holds the custody vectors of Fulu from the test release `v1.7.3` of `ethereum/consensus-specs`, built at the same commit.
 They are the cases of the handlers `get_custody_groups` and `compute_columns_for_custody_group`, copied byte for byte under their path in `mainnet.tar.gz` and `minimal.tar.gz`.
 The minimal cases hold the same values as the mainnet ones, because the two presets share every custody parameter.
 They still run the Lean definitions on the minimal preset.
@@ -197,7 +192,7 @@ It also keeps two fork choice compliance cases of `block_cover_test`, from `comp
 A generator derives these cases from models of block trees.
 In the Altair case the store must reject three of the blocks.
 In the Gloas case the members of the payload committee vote.
-At Fulu and Gloas it also keeps three cases of EIP-8560 from `minimal.tar.gz` of the release `v1.7.3`, which `tests/sources.toml` lists beside the pin.
+At Fulu and Gloas it also keeps three cases of EIP-8560.
 In each, a block carries an attester slashing, which a store must reject from `ATTESTER_SLASHINGS_DISABLED_EPOCH`.
 The `config.yaml` of each case sets that epoch: 1 for the two cases of the activation epoch, 0 for the Gloas case.
 `bindings/python/tests/consensus/test_fork_choice.py` runs each case on one store in Lean and compares each step with the case.
@@ -235,7 +230,7 @@ Those checks read the bid of a block, its parent payload, and the payload that a
 The anchor block of a case may come with the envelope of its payload too.
 At Gloas it keeps one valid case of each of the six topics that Gloas leaves unchanged.
 It keeps every minimal Gloas case of the column sidecar topic too.
-At Fulu and Gloas it also keeps three cases of EIP-8560 each, from `minimal.tar.gz` of the release `v1.7.3`, which `tests/sources.toml` lists beside the pin.
+At Fulu and Gloas it also keeps three cases of EIP-8560 each.
 The block topic rejects a block with an attester slashing, and the topic of attester slashings ignores two messages.
 The `config.yaml` of each case sets the epoch to 0.
 `bindings/python/tests/consensus/test_gossip_validation.py` validates each message in Lean and compares the outcome and the reason with the case.
@@ -250,8 +245,8 @@ The test release publishes its cases in three archives.
 Their SHA-256 digests are:
 
 - `general.tar.gz`: `3bb36a4b261a117ef69367dce45b5f143125e5491b98317d8ce45ca364026f02`, 3,350 bytes.
-- `mainnet.tar.gz`: `cfeef216c5e7a6cf65ceb4bfb8149f8344e02e70bbcd5031a21b74a4c922e3e7`, 990,743,398 bytes.
-- `minimal.tar.gz`: `54a3df7b4cb2849a2d978d1ce2dda02ba9677d6ea6b1ec0ec0df45b0f3394d21`, 478,091,798 bytes.
+- `mainnet.tar.gz`: `b9e54e55b136396bdc756a0f032384a362378903ad970b15cc89893fc2bd4b54`, 1,170,318,396 bytes.
+- `minimal.tar.gz`: `4da82b30acaa225f373b708976fdbb46da23ddc09680fee8217c3ac3aabd764b`, 684,879,965 bytes.
 
 The directory `builder_api/` holds the examples of the Builder API, from `ethereum/builder-specs` at commit `fdd16ac22577b012460588fef7c9e3e5f816c320`.
 They are SSZ examples and their JSON forms in `examples/<fork>/`, copied byte for byte under their fork.

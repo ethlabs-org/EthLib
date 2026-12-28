@@ -26,7 +26,7 @@ namespace EthLib.Engine
 open Lean (Json)
 open EthLib.Base
 open EthLib.Execution.Rpc
-open EthLib.Execution.Blocks (BlockError MAX_EXTRA_DATA_BYTES)
+open EthLib.Execution.Blocks (BlockChain BlockError MAX_EXTRA_DATA_BYTES RecentBlock)
 open EthLib.Serialization.JsonRpc
 
 /-- The parameters of a build, read from the JSON parameters of a method.
@@ -114,9 +114,46 @@ def BuildError.toRpcError : BuildError → RpcError
     invalidInput.toRpcError (some s!"transaction {index}: {inclusionErrorText e}")
   | .block _ => invalidInput.toRpcError (some "the block cannot be built")
 
-/-- The payload that the method builds on the canonical block at an index, with its fork. -/
-def buildBlockAt (v : ChainView) (i : Fin v.canonical.length) (p : BuildBlockParams) :
-    Except RpcError (Σ fork, BuiltPayload fork) :=
+/-- The payload form of a raw transaction at `fork`, with its sidecar when it is a network form.
+
+Any other form goes to the block as it is: a blob transaction in block form gives no sidecar. -/
+def payloadForm (setup : Cryptography.Kzg.TrustedSetup) (fork : Fork) (bytes : ByteArray) :
+    Except Execution.Transactions.NetworkError
+      (ByteArray × Option Execution.Transactions.NetworkBlobTransaction) :=
+  -- The method takes "raw, signed transactions", which names neither form of a blob transaction.
+  --
+  -- The raw form of `eth_sendRawTransaction` is the network form, from Dencun.
+  match decodeRawTransaction fork bytes with
+  | .ok (.network w) => do
+    -- EIP-4844 and EIP-7594: the counts, the versioned hashes and the proofs of the sidecar.
+    Execution.Transactions.validateNetwork setup fork w
+    -- EIP-4844: the block holds the transaction without its blobs, commitments and proofs.
+    let payload ← (Execution.Transactions.encodeTransaction (.blob w.tx)).mapError
+      (.transaction ∘ .encoding)
+    return (payload, some w)
+  -- The builder decodes any other form, and refuses one that does not decode.
+  | _ => return (bytes, none)
+
+/-- The payload forms of the raw transactions at `fork`, the first at `index`, with their sidecars.
+
+A network form that fails its checks gives invalid parameters. -/
+def payloadForms (setup : Cryptography.Kzg.TrustedSetup) (fork : Fork) (index : Nat) :
+    List ByteArray →
+      Except RpcError (List ByteArray × List Execution.Transactions.NetworkBlobTransaction)
+  | [] => pure ([], [])
+  | bytes :: rest => do
+    -- The method lists `-32602` for invalid parameters, as for a transaction that does not decode.
+    let form ← (payloadForm setup fork bytes).mapError fun e =>
+      RpcError.invalidParams s!"transactions: transaction {index}: {networkErrorText e}"
+    let forms ← payloadForms setup fork (index + 1) rest
+    return (form.1 :: forms.1, form.2.toList ++ forms.2)
+
+/-- The payload that the method builds on a chain whose last block is `parent`, with its fork.
+
+It comes with the bundle of the sidecars of its blob transactions that came in network form. -/
+def buildBlockOn (setup : Cryptography.Kzg.TrustedSetup) (chain : BlockChain)
+    (parent : BlockRecord) (p : BuildBlockParams) :
+    Except RpcError ((Σ fork, BuiltPayload fork) × BlobsBundle) := do
   let choices : BuildChoices := {
     -- The fee recipient is the one that the attributes suggest.
     feeRecipient := p.attributes.2.suggestedFeeRecipient
@@ -129,34 +166,91 @@ def buildBlockAt (v : ChainView) (i : Fin v.canonical.length) (p : BuildBlockPar
     -- The conversion takes the gas limit modulo 2^64, so it keeps every gas limit below that.
     --
     -- From Glamsterdam the target of the attributes replaces this one.
-    targetGasLimit := UInt64.ofNat v.canonical[i].block.header.gasLimit }
+    targetGasLimit := UInt64.ofNat parent.block.header.gasLimit }
+  -- The checks of the attributes against the parent are those of the forkchoice update.
+  --
+  -- They read only the number and the time of the parent, and fix the fork of the block.
+  let head : KnownPayload := {
+    parentHash := parent.block.header.parentHash
+    valid := true
+    number := parent.block.header.number
+    timestamp := parent.block.header.timestamp.toNat
+    powTotalDifficulty := none }
+  let checked ← (checkAttributes chain.config p.version head p.attributes).mapError
+    (BuildError.toRpcError ∘ .attributes)
   -- An empty array builds an empty block, and a non-empty array exactly its transactions, in order.
   --
   -- With `null` the client MAY build from its pool; the view holds none, so the block is empty.
-  let transactions := p.transactions.getD []
-  -- The checks of the attributes against the parent are those of the forkchoice update.
-  (buildPayloadOnChain (v.chainAt i i.isLt) p.version p.attributes choices transactions).mapError
-    BuildError.toRpcError
+  let forms ← payloadForms setup checked.1 0 (p.transactions.getD [])
+  -- The payload forms decode at the fork of the attributes.
+  let transactions ← (decodeTransactions checked.1 0 forms.1).mapError
+    (BuildError.toRpcError ∘ .transaction)
+  let built ← (buildPayload chain checked.2 choices transactions).mapError
+    (BuildError.toRpcError ∘ .block)
+  -- `BlobsBundleV2`: the data of the blob transactions of the payload, in their order.
+  --
+  -- Its proofs are those of the network forms at the fork: one per cell from Osaka.
+  --
+  -- Before Osaka they are one per blob: EthLib's choice; the source gives only V2.
+  return (⟨checked.1, built⟩, BlobsBundle.ofNetwork forms.2)
 
-/-- The payload that the method builds on the canonical block of a hash, with its fork.
+/-- The payload that the method builds on the canonical block at an index, with its bundle. -/
+def buildBlockAt (v : ChainView) (i : Fin v.canonical.length) (p : BuildBlockParams) :
+    Except RpcError ((Σ fork, BuiltPayload fork) × BlobsBundle) :=
+  buildBlockOn v.kzgSetup (v.chainAt i i.isLt) v.canonical[i] p
 
-It fails when the view holds no canonical block of that hash. -/
+/-- The recent blocks of the chain that ends at the block `r` of the view, oldest first.
+
+They are its ancestors that the view holds, on or off the canonical chain, then `r` itself.
+
+The walk follows at most `n` blocks off the canonical chain. -/
+-- The walk of a call gives only hashes; the chain needs recent blocks, found as `buildBlock` does.
+def recentTo (v : ChainView) : Nat → BlockRecord → List RecentBlock
+  | 0, r => [r.recent]
+  | n + 1, r =>
+    let parent := r.block.header.parentHash
+    match v.canonical.findFinIdx? (·.hash == parent) with
+    -- A canonical parent: the chain after it, then the block.
+    | some i => (v.chainAt i i.isLt).recent ++ [r.recent]
+    | none =>
+      match v.side.find? (·.hash == parent) with
+      -- A parent off the canonical chain: its own chain, then the block.
+      | some q => recentTo v n q ++ [r.recent]
+      -- A parent that the view does not hold: the chain starts at the block, as for a call.
+      | none => [r.recent]
+
+/-- The chain after a block `r` that the view holds off the canonical chain.
+
+Its state is the state after `r`.
+
+Its recent blocks are the ancestors of `r` that the view holds, then `r`.
+-/
+def sideChain (v : ChainView) (r : BlockRecord) : BlockChain where
+  config := v.config
+  state := r.postState
+  -- A walk through distinct blocks off the canonical chain takes at most one step per such block.
+  recent := recentTo v v.side.length r
+
+/-- The payload that the method builds on the block of a hash, with its fork.
+
+It fails when the view holds no block of that hash, on or off the canonical chain. -/
 def buildBlock (v : ChainView) (p : BuildBlockParams) :
-    Except RpcError (Σ fork, BuiltPayload fork) :=
+    Except RpcError ((Σ fork, BuiltPayload fork) × BlobsBundle) :=
   -- The client MUST build a new execution payload with the block of the parent hash as its parent.
   --
-  -- EthLib builds on a canonical block, the only kind whose chain the view holds.
+  -- The source sets no condition that this block be canonical.
   match v.canonical.findFinIdx? (·.hash == p.parentHash) with
   | some i => buildBlockAt v i p
-  | none => .error (RpcError.invalidParams "unknown or non-canonical parent block")
+  | none =>
+    match v.side.find? (·.hash == p.parentHash) with
+    | some r => buildBlockOn v.kzgSetup (sideChain v r) r p
+    | none => .error (RpcError.invalidParams "unknown parent block")
 
-/-- The result object of the method for a built payload, as `engine_getPayload` writes it.
+/-- The result object of the method, as `engine_getPayload` writes it.
 
-The bundle of blobs is empty: the transactions come in payload form, which holds no blob.
-
-So, unlike the bundle that the source asks for, it does not match the blob transactions. -/
-def buildBlockResult : (Σ fork, BuiltPayload fork) → Except RpcError Json
-  | ⟨fork, built⟩ => do
+It holds the payload and the bundle of the sidecars of its blob transactions in network form. -/
+def buildBlockResult : (Σ fork, BuiltPayload fork) × BlobsBundle → Except RpcError Json
+  | (⟨fork, built⟩, bundle) => do
     -- The fork is Dencun or later and the extra data fits in 32 bytes, so the form should exist.
     --
     -- No theorem shows it yet, so a missing form gives an internal error.
@@ -164,11 +258,7 @@ def buildBlockResult : (Σ fork, BuiltPayload fork) → Except RpcError Json
       | throw (internalError.toRpcError (some "the block has no payload form"))
     -- EthLib never asks to override a builder.
     let response : GetPayloadResponse :=
-      { stored :=
-          { fork
-            built
-            bundle := { blobs := [], commitments := [], proofs := [] }
-            shouldOverrideBuilder := false }
+      { stored := { fork, built, bundle, shouldOverrideBuilder := false }
         payload }
     -- The four fields that the result requires, and the execution requests from Pectra.
     return getPayloadResultJson (response.result (if .pectra ≤ fork then 4 else 3))
@@ -192,7 +282,7 @@ def commitBlock (v : ChainView) (p : BuildBlockParams) : Except RpcError ChainVi
   -- The block is built on the head with the attributes, the transactions and the extra data.
   --
   -- It is built at the index of the head, so the parent hash of the parameters is not read.
-  let ⟨_, built⟩ ← buildBlockAt v v.headIndex p
+  let (⟨_, built⟩, _) ← buildBlockAt v v.headIndex p
   let hash ← built.block.header.hash.mapError fun _ =>
     internalError.toRpcError (some "the block has no header hash")
   -- The receipts, the logs and the block access list come from the body, run again on the head.

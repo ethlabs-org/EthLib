@@ -605,6 +605,35 @@ theorem effectiveKept_registry {f : Fork} {s t : BeaconState preset f}
     (processRegistryUpdates_kept ok).1 i _ (Array.getElem?_eq_getElem inside)
   simp [effectiveAt, found, same, Array.getElem?_eq_getElem inside]
 
+/-- The registry updates keep the total active balance, at every fork.
+
+They keep the slot, the active set of the current epoch, and each effective balance. -/
+theorem getTotalActiveBalance_processRegistryUpdates {f : Fork} {s t : BeaconState preset f}
+    (ok : processRegistryUpdates config s = .ok t) :
+    getTotalActiveBalance t = getTotalActiveBalance s := by
+  have keeps := stepKeeps_processRegistryUpdates ok
+  have epoch : getCurrentEpoch t = getCurrentEpoch s := by simp only [getCurrentEpoch, keeps.2.1]
+  by_cases early : f < .pq
+  · exact DirectSafety.total_active_congr
+      (keeps.2.2.mono (getCurrentEpoch_le_activityFixedEpoch _)) epoch (effectiveKept_registry ok)
+      early early
+  -- From PQ the total reads the attesting set of the current epoch, which the updates keep.
+  have pq : .pq ≤ f := Nat.le_of_not_lt early
+  have sets : SetsKept s t := setsKept_epochStage (config := config) (checks := .bls)
+    (stage := .registry) (by decide) (EpochStage.action_cases.mpr ok)
+  have size := (sameSizes_processRegistryUpdates ok).1
+  -- Each position, also past the end of the registry, has the same effective balance.
+  have effective (p : Nat) : balanceAt t p = balanceAt s p := by
+    by_cases inside : p < s.validators.data.size
+    · exact effectiveKept_registry ok p inside
+    · simp only [balanceAt, Array.getElem?_eq_none (Nat.le_of_not_lt inside),
+        Array.getElem?_eq_none (size ▸ Nat.le_of_not_lt inside)]
+  unfold getTotalActiveBalance getActiveValidatorIndicesChecked
+  simp only [pq, ↓reduceDIte, epoch, sets.getAttestingSet_eq pq _]
+  cases getAttestingSet s pq (getCurrentEpoch s) with
+  | error => rfl
+  | ok attestingSet => exact getTotalBalance_eq_of_size size effective
+
 private theorem effectiveKept_excess {f : Fork} {s t : BeaconState preset f}
     {electra : .pectra ≤ f} {index : ValidatorIndex}
     (ok : queueExcessActiveBalance s electra index = .ok t) : EffectiveKept s t := by
