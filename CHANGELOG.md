@@ -7,6 +7,47 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Added: who gets a seat in the core and in the orbit
+
+New theorems on the attesting sets of Izar, with no change to a definition or to an existing statement.
+All files are in `Consensus/Proofs`.
+
+- Added: `computeCoreIndicesAndUpdateChurn_eq_ok_iff_balanceFirst`, in `CoreBalanceFirst.lean`. A client can find the balance of eligible validator number `CORE_SIZE` first (`coreSeatFloor`) and rank only the validators that reach it. The core and the carried budget are those of the specification.
+- Added: `coreUpdate_waiting_rankLt`, `coreUpdate_mem_of_few_heavier`, `coreUpdate_seats` and `coreUpdate_waiting_unfunded`, in `CoreEntryRules.lean`. They state who enters the core, who keeps a seat, and when a validator waits.
+- Added: `mem_computeOrbitIndices_iff`, in `OrbitSeats.lean`. A candidate has an orbit seat exactly when the shuffle takes a seat number to its place.
+- Added: `abs_orbitSeatProbability_sub_le`, in `OrbitSeatChance.lean`. With a random oracle in place of SHA-256, each candidate has nearly the same chance of a seat.
+- Added: `abs_expected_scaled_sub_le`, in `OrbitExpectedPay.lean`. The scaled reward of an orbit member, averaged over the draw, is near the unscaled reward. Inactivity penalties are not scaled, so this does not cover them.
+
+### Changed: fast confirmation proves the reads of early justified checkpoints
+
+The headline theorems assumed that a checkpoint justified after a call's balance source, up to the call's epoch, is on a chain with that source.
+Under their other premises, every walk of the rule proves it, unless one of the evidence alternatives that they already conclude holds.
+So they no longer assume it.
+
+**What to change.** A proof of `MemberObligations`, `MemberObligationsWith`, `CallObligations` or `CallObligationsPriced` drops the `EarlyJustifiedReadsSource` part of each member.
+`MemberObligations` and `MemberObligationsWith` also lose the argument `checkpoint`, which only that part read.
+A caller of `segmentMembers_cover` or `Execution.segmentMembers_cover_of_run` passes `earlyReads` and `callEpochReads` instead, since a segment need not come from a walk.
+
+- Changed: `EarlyJustifiedReadsSource`, in `Consensus/Proofs/ForkChoice/FastConfirmation/HistoricalStatements.lean`, covers only justified epochs before the target's.
+- Added: `CallEpochJustifiedReadsSource`, for the other checkpoints of the target's epoch, and `EarlyEpochReads` and `CallEpochReads`, which ask the two reads for each member of a segment. `CallEpochReads` asks its read up to a time only if every member covers honest heads before that time.
+- Changed: `justifiedRead_of_call` takes both reads, the second up to a time `last`.
+- Changed: `walkMembers_cover` takes `WalkPinned` for the calls up to this one, and the call invariant of each earlier call, in place of this call's pin.
+- Changed: `TargetChecked` and `CallInvariant` take the list `events` of the caller's calls. `TargetChecked` says that the checking call is one of them. `CallCheckpointInputs` asks for some list.
+- Added: `Execution.target_or_later_duty_of_noConflictingCheckpoint`, in `CheckpointConsistency.lean`.
+
+### Changed: fast confirmation asks about new voters only when they count
+
+The headline theorems assume that a voter who became active two epochs after a block's parent lies in the window that a later honest node reads.
+The proof only uses that for voters with weight in that node's fork choice, so the premise now asks only about those.
+When justification is current and the justified block is recent, the premise is now proved.
+
+**What to change.** If you prove `NewlyActiveVotersInHeadWindow`, introduce three more arguments: `state`, the proof that the store reads `state` for its justified checkpoint, and the proof that `Store.forkVoters state` has the voter.
+`NewlyActiveVotersInHeadWindow.of_every_voter` gives the new premise from the old one.
+
+- Changed: `NewlyActiveVotersInHeadWindow` and `VotersInHeadWindow` ask only about voters that the store's justified state counts. No theorem that takes them changes its conclusion, except `Execution.votersInHeadWindow_of_newlyActive`, which concludes the narrower `VotersInHeadWindow`.
+- Added: `NewlyActiveVotersInHeadWindow.of_every_voter`, in `Consensus/Proofs/ForkChoice/FastConfirmation/HistoricalStatements.lean`.
+- Added: `Execution.newlyActiveVotersInHeadWindow_of_currentJustification`, in `Consensus/Proofs/ForkChoice/FastConfirmation/ReceiverExits.lean`. It proves the premise when, at every far store, the justified epoch is the one before the current epoch and the justified block is of the justified epoch or of the one before it. It also takes the real signature checks, an honest start from the anchor store and bounds on the preset.
+
 ### Changed: fast confirmation assumes less about epochs without blocks
 
 The headlines from PQ assumed `HeldHeadAdvanceInputs`: conditions under which every state that an honest store holds can pass empty epochs up to the horizon.

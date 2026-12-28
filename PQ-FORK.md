@@ -694,6 +694,33 @@ It also settles the payments of builders without a registration (izar/fork.md).
 For unregistered builders, `compute_builder_pending_withdrawals` queues a withdrawal for each nonzero payment that reached the Heze quorum.
 `compute_builder_pending_payments` clears every nonzero payment of those builders, whether or not it reached the quorum.
 
+## The duties of the first Izar epoch depend on the last Heze block
+
+Write F for `IZAR_FORK_EPOCH`, and take F at least 2.
+Below that, the dependent slot stops at slot 0.
+
+`upgrade_to_izar` draws the attesting sets, the proposers and the payload timeliness committees of F from the state after the last Heze block, advanced through empty slots to the start of F.
+
+`compute_shuffling_dependent_slot` has no exception for F, so it names the last slot of F-2. EthLib's `computeShufflingDependentSlot` does the same.
+
+[`duties_agree_of_last_heze_root`](EthLib/Consensus/Proofs/ForkChoice/IzarFirstEpochDuties.lean) says that two branches with one block root at the last slot of F-1 agree on the duties of F and F+1:
+
+- **Attesters:** each committee read gives the same result or the same error. Both states also give the same value of `getCommitteeCountPerSlot`. The theorem does not say that a read succeeds.
+- **Proposers:** both states name the same proposer for each slot that both lookaheads cover. A lookahead starts with the epoch of its state, so it covers earlier slots of that epoch, but no past epoch.
+- **Payload timeliness committees:** both states give each slot of F and F+1 a committee, with the same members in the same order.
+
+**The branches:** both branches project a non-anchor block with nonzero state root from one reachable Heze store through empty slots to the fork. That block need not be in the last slot of F-1. The theorem does not compare the stores of two nodes.
+
+**Assumed:** both theorems assume that the two branches share the block root at their slot.
+
+**Slot named by the theorem:** for F, it uses the last slot of F-1. No function of the model names that slot for F.
+
+**Slot computed:** for F+1, `duties_agree_of_dependentRoot_next` takes the slot from `computeShufflingDependentSlot`, which already names the last slot of F-1.
+
+**If consensus-specs issue 6106 settles on option 3:** `computeShufflingDependentSlot` gets a case for F that returns the last slot of F-1. The slot of the first theorem then comes from the function, as in the second one. The shared root stays a premise of both. The function needs the configuration to know F, so its callers and the second theorem must be adapted. Fork choice, bid gossip and proposer preferences read the same function, so their theorems need a check.
+
+**If it settles on option 1 or 2:** the upgrade itself changes, and both theorems must be stated again.
+
 ## Izar ends the pause of attester slashings
 
 [EIP-8560, Activation and End](https://github.com/ethereum/EIPs/blob/ac34b0a5761332f33805f910d6aab52ccc495954/EIPS/eip-8560.md#activation-and-end) sets `ATTESTER_SLASHINGS_DISABLED_EPOCH` to 501248 on mainnet, 373880 on Sepolia and 148672 on Hoodi.
@@ -848,7 +875,7 @@ CallObligationsPriced:         driftBound config J source ≤ shift
 
 `CallObligationsPriced.obligations` gives the first from the second, for each PQ form of the theorem.
 `Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_driftBound` is the mainnet theorem with the second.
-Among the obligations of a call it replaces only this one: `EarlyJustifiedReadsSource`, the window reserve and the others stay.
+Among the obligations of a call it replaces only this one: the window reserve and the others stay.
 That theorem also derives the anchor's registry room, from a genesis registry of at most `2^20` validators and a horizon below `2^30` epochs.
 It needs no bound on the anchor's epoch: the calls come after it, and honest stores stay within the horizon.
 The two bounds give the room, but the room does not give them.
@@ -10864,6 +10891,7 @@ These transition laws change statement at PQ (R3, `work/fradamt/pq-ring-r718`; R
   - The only reader is the `Proofs.lean` index.
 - `FastConfirmation.HistoricalStatements`: the committee reads take `config`.
   - `NewlyActiveVotersInHeadWindow`: the PQ case "its attester record starts at the target" becomes "it joined the attesting set at the target": active at the target in the target state, and not active there at the epoch `previous` with `previous + 1 = target`, as in `active_or_newlyActive_of_voteOrigin`.
+    It asks only about voters that `Store.forkVoters` counts in the store's justified state, and `Execution.newlyActiveVotersInHeadWindow_of_currentJustification` proves it when justification is current and the justified block is recent.
   - `LateMargin` gains the store and counts the voters of `store.forkChoiceBalances config state`, following L0's DutySupport move. Before PQ that read is the unslashed active list, so the pre-PQ statement keeps its meaning.
   - `WindowMarginDriftNear` counts the voters of the receiver store's `forkChoiceBalances` in each state (below). Before PQ that read is the unslashed active list, so the pre-PQ statement keeps its meaning.
   - **Proved from the advance of honest heads (L3), after it was accepted as open (public tracking: pq-orbit-swarm task 160; proved in EthLib PR 32):** `ReceiverCommitteeWindowsRead`, from PQ the honest receivers' committee windows read (HistoricalCoverage, on R3's threading head).

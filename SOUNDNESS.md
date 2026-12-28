@@ -6714,7 +6714,7 @@ In that case the evidence names no accountable stake.
 The theorem does not assume hash injectivity.
 
 The endpoint assumes synchrony, prompt processing, block admission and validated honest duty votes through its time horizon.
-It also assumes agreement between assignment duties and head committee windows, the window membership of voters below the parent (`VotersInHeadWindow`), and successful source-weight window reads.
+It also assumes agreement between assignment duties and head committee windows, the window membership of counted voters below the parent (`VotersInHeadWindow`), and successful source-weight window reads.
 Its stake hypotheses include a Byzantine and exit reserve for each nonempty committee window of the caller's head, from the caller's first slot to the receiver's last slot.
 They also include unslashed honest validators in counted states, a checkpoint stake ceiling and an explicit drift bound.
 Earlier honest-head coverage and receiver-finality coverage remain hypotheses.
@@ -6773,20 +6773,28 @@ A common state must be no later than the head state and within one seed lookahea
 The headlines assume `NewlyActiveVotersInHeadWindow` instead, which that assumption implies.
 It reads only the parent of the tested block, and only honest stores from the call's time to the horizon.
 It asks only about a far vote, one whose target is two epochs after the parent.
-Its voter must also have become active at that target epoch.
+Its voter must also have become active at that target epoch, or from PQ have joined the attesting set there.
+And fork choice must count the voter in the store's justified state, since no other voter has weight there.
 Such a voter must lie in the head's window, from the slot after the parent to the slot before the current one.
-Every other voter below the parent lies in the window by a proof (`Execution.votersInHeadWindow_of_newlyActive`).
+Every other counted voter below the parent lies in the window by a proof (`Execution.votersInHeadWindow_of_newlyActive`).
 A vote at most one epoch after the parent reads committees that the head state shares.
 For a far vote, the window holds the whole epoch before the target, where every validator active in the head state has a committee.
 
-The premise fails when the head state's shuffling places a newly active far voter at or after the current slot.
-An adversary can bring that about.
-Take a validator activated two epochs after the parent's epoch.
-It votes on a branch that left the head's branch after the parent, within the parent's epoch.
-With `MIN_SEED_LOOKAHEAD` 1, that branch has a different RANDAO mix, so a different seed for the target epoch, and the head's shuffling may place the voter late.
-Each such occurrence leaves out at most that voter's balance.
-Let the maximum seed lookahead be at least two epochs, as on mainnet.
-Then the parent's state already sets that activation epoch, so the head's branch activates the voter too.
+The premise holds by a proof when two conditions hold at every honest store it asks about whose epoch is two after the parent's (`Execution.newlyActiveVotersInHeadWindow_of_currentJustification`).
+The justified epoch is the one before the store's current epoch, and the justified block is of the justified epoch or of the one before it.
+That theorem also takes the real signature checks, an honest start from the anchor store and bounds on the preset.
+The justified state and the head's state then read the same active validators at the justified epoch.
+So each counted voter has a committee in that epoch, which the window holds.
+
+Without those conditions the premise is an assumption, and no run that breaks it is built here.
+From PQ it could fail if the head state's shuffling placed a newly joined far voter at or after the current slot.
+Take a voter in the core of the justified epoch that is out of the attesting set at the epoch before the target, and back in it at the target.
+Suppose it votes on a branch that left the head's branch after the parent, within the parent's epoch.
+With `MIN_SEED_LOOKAHEAD` 1, different RANDAO mixes on the two branches can give different seeds for the target epoch, and the head's shuffling could then place the voter late.
+A branch split alone need not change the mix.
+Each such occurrence would leave out at most that voter's balance.
+Before PQ the justified state counts only validators active there, at an epoch before the target.
+So there it could fail only if the voter's activation epoch differs between the justified state and the target's state.
 
 `SourceWindowReadsAbove` states that each later window weight a receiver computes with its own balances also computes with the caller's source balances.
 It asks this only of a receiver whose head descends from the parent.
@@ -7359,13 +7367,27 @@ A receiver justified at the call's current target reads the source through the c
 `Execution.getCheckpointBlock_of_currentTarget` in `Consensus/Proofs/ForkChoice/FastConfirmation/QuorumDrift.lean` proves that read.
 `Execution.justified_eq_currentTarget_of_noConflictingCheckpoint` gives the target as the justified checkpoint of a receiver at the call's epoch.
 It does so when the call passes the no-conflict test, under that theorem's other premises.
-Every other justified checkpoint of those epochs reads the source by an assumption on the run, `EarlyJustifiedReadsSource`.
-That covers a justified epoch strictly between the source's and the call's.
-It also covers a checkpoint of the call's epoch that is not the call's target.
-That includes the calls that skip the no-conflict test: at an epoch's first slot, and when the tested block is of the call's epoch.
-For a call that passes the test, the assumption still covers that case.
-There `Execution.justified_eq_currentTarget_of_noConflictingCheckpoint` would exclude it, but its premises include the coverage of a block of the call's epoch, which the run does not give.
-The assumption can fail without any slashing.
+Every other justified checkpoint of those epochs reads the source by one of two premises of `ConfirmedCalls.justifiedRead_of_call`.
+`EarlyJustifiedReadsSource` covers a justified epoch strictly between the source's and the call's.
+`CallEpochJustifiedReadsSource` covers a checkpoint of the call's epoch that is not the call's target.
+
+Under the call step's other premises, a walk of the rule proves both, unless one of the step's evidence alternatives holds.
+So the headline theorems, which keep those alternatives, assume neither read.
+The source is at most two epochs before the call, so an epoch strictly between them exists only when it is two epochs before.
+The walk then starts from the root stored by the call before.
+Back through the calls of the epoch, that root descends from one that a call of the epoch between confirmed in that epoch.
+Such a root is above a root whose target an earlier call checked (`TargetChecked`), and honest heads descend from that root from the check on.
+By the pin of the checking call, the justified checkpoint of that epoch equals the checked target, or some honest validator has a duty for it at or after the check and before the receiver's event.
+In the second case that validator's head is above the checked root.
+Both ways the checkpoint is on the chain of the walked parents, so it reads the source.
+In the call's epoch, the same argument serves for a start of that epoch.
+Otherwise the call itself passed the no-conflict test, or it is at the epoch's first slot.
+The test gives the same two cases, with the call as the check.
+At the first slot, some honest validator has a duty for the checkpoint at or after the call and before the receiver's event.
+In the call's epoch the proof goes by time: the read at a time uses that every member covers honest heads before that time.
+The proof uses the pins of the caller's calls up to this one, which `Execution.callInvariant_of_run` already reads (`WalkPinned`).
+
+A segment that no walk accepted need not have the first read, even without any slashing.
 Take a justified block that is a strict ancestor of the source's block, so earlier than the source's slot.
 Two thirds of the stake can justify it at a later epoch on a branch with no block after it up to that epoch's start, so without the source's block.
 The receiver's head can still descend from the parent, because the source's block descends from the justified block.
@@ -7377,7 +7399,7 @@ When the root is in a receiver's filtered tree, `RootViableAt` bounds the receiv
 `Execution.honestHeadsCover_of_historical_anchor` has no such bound, so it asks the read of every near receiver, an assumption on the run.
 `ConfirmedCalls.walkMembers_cover` derives `NearJustifiedReadsSource` for each walked member, with the call's epoch as the bound.
 The order comes from `ConfirmedCalls.observed_epoch_le_justified_of_finality`, and the read from `ConfirmedCalls.justifiedRead_of_call`.
-So `MemberObligations` includes `EarlyJustifiedReadsSource` for the member's parent, against the call's current target.
+`MemberObligations` includes neither read; `ConfirmedCalls.segmentMembers_cover` takes them as premises, since its segment need not come from a walk.
 `Execution.windowMarginDriftNear_of_runDriftReserve` in `Consensus/Proofs/ForkChoice/FastConfirmation/MarginDrift.lean` derives `WindowMarginDriftNear` from the run that joins the source to a near receiver's justified state, up to a collision of two honest stores.
 It assumes `RunDriftReserve` of the source and the excess, an assumption on the runs from the source.
 For every state that a run reaches from the source, with an epoch at most four after the source's and no honest validator slashed, it bounds the sum of three terms by the excess.
@@ -7390,7 +7412,7 @@ The falls count honest validators only, since Byzantine validators can slash the
 Before Gloas, `runDriftReserve_of_guard` derives `RunDriftReserve` from the direct-safety guard at the source, apart from one assumption described below.
 From PQ, `PinMove.runDriftReserve_driftBound` proves it at `driftBound`, which the source and the honest set give, for a source on a run from genesis.
 `CallObligationsPriced` asks each member's excess to be at least `driftBound`, and `CallObligationsPriced.obligations` derives `CallObligations` from it.
-It replaces only `RunDriftReserve`: the other assumptions of `MemberObligations` stay, among them `EarlyJustifiedReadsSource` and the source window reserve.
+It replaces only `RunDriftReserve`: the other assumptions of `MemberObligations` stay, among them the source window reserve.
 `Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_driftBound` takes this form; the other headline theorems keep the assumption.
 It also takes a genesis registry of at most `2^20` validators and a horizon below `2^30` epochs in place of `AnchorRegistryRoom`.
 `runDriftReserve_of_within` in `MarginDrift.lean` splits `RunDriftReserve` into two assumptions on the same runs.
@@ -7625,6 +7647,9 @@ The segment form assumes more than [#2056](https://github.com/ethereum/EthLib/is
 - A block at or below the base, of the epoch before the call's or a later one, covers honest heads from the start of the call's epoch to the call.
   So the base itself is of the epoch before the call's or a later one; the walk's start meets this through the recency test of the rule, but an older block `a` of #2056 does not.
 - Each member has its `MemberObligations`, and the call's observed justified checkpoint is on the chain of the member's parent, at most two epochs before the parent's epoch (`SourceOnParentChain`).
+- A near receiver that justified a later checkpoint than the source, up to the call's epoch and other than the call's target, reads the source on that checkpoint's chain, unless two honest stores collide on a root (`EarlyEpochReads`, `CallEpochReads`).
+  `CallEpochReads` is conditional: for each time `T` from the call to the limit, it asks for the read at receivers up to `T` only if every member covers honest heads from the call to before `T`.
+  A walk proves both reads under the call step's premises, up to its evidence alternatives; for another segment they are assumptions on the run.
 - Each member is viable (`RootViableAt`), and in the filtered-tree case the receiver's justified epoch is at most the call's epoch.
   The viability hypothesis of #2056 gives no such bound, and the step reads it to show that near receivers read the source checkpoint.
 
