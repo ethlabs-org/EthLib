@@ -224,6 +224,97 @@ theorem validateProposerPreferences_eq_accept_of_xmssSign
     (isValidProposerPreferencesSignature_of_xmssSign izar chain found registered signedBy)]
   simp only [and_true]
 
+/-- A signer's own envelope is valid exactly when every other check passes, from Izar.
+
+The signer signs from `state`, the state that the store holds for the block of the envelope. -/
+theorem validateExecutionPayloadEnvelope_eq_accept_of_xmssSign
+    -- The fork is Gloas or later, and the block hash of a payload is read by `blockHashOf`.
+    {gloas : .glamsterdam ≤ fork} {blockHashOf : BlockHashOf preset fork}
+    {signed : SignedExecutionPayloadEnvelope preset fork} {block : BeaconBlock preset fork}
+    {state : BeaconState preset fork} {finalizedSlot : Slot} {requestsRoot : Root} {time : UInt64}
+    {withdrawalsRoot expectedRoot : Root} {maxGasLimit maxTransactions : UInt64}
+    {key : XMSSPubkey}
+    -- The fork is Izar or later.
+    (izar : .izar ≤ fork)
+    -- The store holds `block` for the block root of the envelope.
+    (known : store.blocks[signed.message.beaconBlockRoot]? = some block)
+    -- The store holds `state` as the state after that block.
+    (held : store.blockStates[signed.message.beaconBlockRoot]? = some state)
+    -- The first slot of the finalized epoch is `finalizedSlot`.
+    (finalized : computeStartSlotAtEpoch preset store.finalizedCheckpoint.epoch = .ok finalizedSlot)
+    -- The root of the execution requests of the envelope is `requestsRoot`.
+    (rooted : Serialization.Ssz.SszType.hashTreeRoot signed.message.executionRequests =
+      .ok requestsRoot)
+    -- The time of the slot of the block is `time`.
+    (timed : computeTimeAtSlot config state.genesisTime block.slot = .ok time)
+    -- The root of the withdrawals of the payload is `withdrawalsRoot`.
+    (withdrawn : Serialization.Ssz.SszType.hashTreeRoot
+      (signed.message.payload.withdrawals (Nat.le_trans (by decide) gloas)) = .ok withdrawalsRoot)
+    -- The highest gas limit that the payload of the block may have is `maxGasLimit`.
+    (bounded : store.getMaxPayloadGasLimit gloas block = .ok maxGasLimit)
+    -- That limit divided by the minimum gas of a transaction is `maxTransactions`.
+    (counted : divChecked maxGasLimit config.MIN_TRANSACTION_GAS = .ok maxTransactions)
+    -- The root of the withdrawals that `state` expects is `expectedRoot`.
+    (expected : Serialization.Ssz.SszType.hashTreeRoot (state.payloadExpectedWithdrawals gloas) =
+      .ok expectedRoot)
+    -- The state registers `key` for the signer of the envelope.
+    (found :
+      -- For a self-build, that is the proposer of the latest block.
+      (signed.message.builderIndex = BUILDER_INDEX_SELF_BUILD ∧ ∃ proposer,
+          getValidator state state.latestBlockHeader.proposerIndex = .ok proposer ∧
+            proposer.xmssPubkey = key) ∨
+        -- Else it is the builder that the envelope names.
+        (signed.message.builderIndex ≠ BUILDER_INDEX_SELF_BUILD ∧
+          getBuilderXmssPubkey state (Nat.le_trans (by decide) izar) signed.message.builderIndex =
+            .ok key))
+    -- That key is the encoding of the signer's public key.
+    (registered : bytesOfVector key = encodePublicKey (publicKey privkey leaves))
+    -- The envelope carries the signature made for it from that state.
+    (signedBy : getExecutionPayloadEnvelopeXmssSignature config state izar signed.message leaves
+      privkey leafIndex = .ok (signed.xmssSignature izar)) :
+    -- The topic accepts the envelope exactly when every check below passes.
+    validateExecutionPayloadEnvelope config .bls blockHashOf seen store gloas signed =
+        .ok .accept ↔
+      -- No valid envelope of its builder for its block was seen yet.
+      (signed.message.beaconBlockRoot, signed.message.builderIndex) ∉
+          seen.executionPayloadEnvelopes ∧
+        -- The slot `finalizedSlot` is at most the slot of the payload.
+        finalizedSlot ≤ signed.message.payload.slotNumber gloas ∧
+        -- The block is at the slot of the payload.
+        block.slot = signed.message.payload.slotNumber gloas ∧
+        -- The envelope names the parent root of the block.
+        signed.message.parentBeaconBlockRoot = block.parentRoot ∧
+        -- The envelope names the builder of the bid of the block.
+        signed.message.builderIndex =
+          (block.body.signedExecutionPayloadBid gloas).message.builderIndex ∧
+        -- The payload has the RANDAO mix of the bid.
+        signed.message.payload.prevRandao =
+          (block.body.signedExecutionPayloadBid gloas).message.prevRandao ∧
+        -- The payload has the gas limit of the bid.
+        signed.message.payload.gasLimit =
+          (block.body.signedExecutionPayloadBid gloas).message.gasLimit ∧
+        -- The payload has the block hash of the bid.
+        signed.message.payload.blockHash =
+          (block.body.signedExecutionPayloadBid gloas).message.blockHash ∧
+        -- The root `requestsRoot` is the execution requests root of the bid.
+        requestsRoot = (block.body.signedExecutionPayloadBid gloas).message.executionRequestsRoot ∧
+        -- The payload has at most `maxTransactions` transactions.
+        signed.message.payload.transactions.data.size ≤ maxTransactions.toNat ∧
+        -- The parent hash of the payload is the latest block hash of `state`.
+        signed.message.payload.parentHash = state.latestBlockHash gloas ∧
+        -- The timestamp of the payload is `time`.
+        signed.message.payload.timestamp = time ∧
+        -- No transaction of the payload is empty.
+        signed.message.payload.hasEmptyTransaction = false ∧
+        -- The root `withdrawalsRoot` is `expectedRoot`.
+        withdrawalsRoot = expectedRoot ∧
+        -- The block hash of the payload is the hash of its header.
+        blockHashOf signed.message = some signed.message.payload.blockHash := by
+  rw [validateExecutionPayloadEnvelope_eq_accept known held finalized rooted timed withdrawn
+    bounded counted expected
+    (verifyExecutionPayloadEnvelopeSignature_of_xmssSign izar found registered signedBy)]
+  simp only [and_true]
+
 /-- An honest builder's bid is valid exactly when every other check passes.
 
 The builder signs under the scheduled version, and the check reads that of `advanced`. -/

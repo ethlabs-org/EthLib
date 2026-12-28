@@ -9,7 +9,7 @@ public import EthLib.Cryptography.Proofs.Xmss.SingleTreeSigner
 
 From Izar a validator signs its blocks, attestations, payload votes and preferences with leanXMSS.
 
-A builder signs its bids with leanXMSS too.
+A builder signs its bids and envelopes with leanXMSS too.
 
 A signature that `xmssSign` makes verifies under the public key of the signer's seed and leaves.
 
@@ -270,5 +270,44 @@ theorem verifyExecutionPayloadBidSignature_of_xmssSign {config : Config}
   simp only [verifyExecutionPayloadBidSignature, checked, izar, ↓reduceDIte, liftAccessor, found,
     SignatureChecks.bls, leanXmssVerify_xmssSign registered signs, Except.mapError, bind,
     Except.bind, pure, Except.pure]
+
+/-- From Izar, a signer's envelope passes the check in the state that the signer signs from.
+
+That state is the node's after the block that the envelope names.
+
+A self-build envelope is signed with the latest proposer's key, unlike the self-build bid. -/
+theorem verifyExecutionPayloadEnvelopeSignature_of_xmssSign {config : Config}
+    {state : BeaconState preset fork} {signed : SignedExecutionPayloadEnvelope preset fork}
+    {key : XMSSPubkey} {leaves : KeyLeaves} {privkey : Bytes32} {leafIndex : UInt64}
+    -- The fork of the envelope is Izar or later.
+    (izar : .izar ≤ fork)
+    -- The state registers `key` for the signer: the proposer for a self-build, else the builder.
+    (found :
+      -- For a self-build, that is the proposer of the latest block.
+      (signed.message.builderIndex = BUILDER_INDEX_SELF_BUILD ∧ ∃ proposer,
+          getValidator state state.latestBlockHeader.proposerIndex = .ok proposer ∧
+            proposer.xmssPubkey = key) ∨
+        -- Else it is the builder that the envelope names.
+        (signed.message.builderIndex ≠ BUILDER_INDEX_SELF_BUILD ∧
+          getBuilderXmssPubkey state (Nat.le_trans (by decide) izar) signed.message.builderIndex =
+            .ok key))
+    -- That key is the encoding of the signer's public key.
+    (registered : bytesOfVector key = encodePublicKey (publicKey privkey leaves))
+    -- The envelope carries the signature made for it from the state that checks it.
+    (signedBy : getExecutionPayloadEnvelopeXmssSignature config state izar signed.message leaves
+      privkey leafIndex = .ok (signed.xmssSignature izar)) :
+    -- The check of the signature passes.
+    verifyExecutionPayloadEnvelopeSignature config .bls state (Nat.le_trans (by decide) izar)
+      signed = .ok true := by
+  obtain ⟨root, rooted, signs⟩ := bind_ok_iff.mp signedBy
+  rw [mapError_ok_iff] at rooted signs
+  -- The check looks up the key of the signer, then computes the same signing root.
+  rcases found with ⟨self, proposer, got, same⟩ | ⟨other, got⟩
+  · simp only [verifyExecutionPayloadEnvelopeSignature, izar, ↓reduceDIte, self, ↓reduceIte, got,
+      liftAccessor, Except.mapError, Except.map, same, rooted, SignatureChecks.bls,
+      leanXmssVerify_xmssSign registered signs, bind, Except.bind, pure, Except.pure]
+  · simp only [verifyExecutionPayloadEnvelopeSignature, izar, ↓reduceDIte, other, ↓reduceIte, got,
+      liftAccessor, Except.mapError, rooted, SignatureChecks.bls,
+      leanXmssVerify_xmssSign registered signs, bind, Except.bind, pure, Except.pure]
 
 end EthLib.Consensus

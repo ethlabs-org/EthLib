@@ -367,6 +367,7 @@ public import EthLib.Consensus.Proofs.SingleVotePayment
 public import EthLib.Consensus.Proofs.VoteInclusion
 public import EthLib.Consensus.Proofs.HonestValidator
 public import EthLib.Consensus.Proofs.HonestXmssSigner
+public import EthLib.Consensus.Proofs.HonestXmssLeaves
 public import EthLib.Consensus.Proofs.HonestXmssVote
 public import EthLib.Consensus.Proofs.HonestVrf
 public import EthLib.Consensus.Proofs.HonestProposer

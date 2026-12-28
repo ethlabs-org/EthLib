@@ -3566,11 +3566,7 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
     --
     -- It is an input here.
     --
-    -- `HeldHeadAdvanceInputs.shufflingSourcesAdvance` now supplies it.
-    --
-    -- That theorem takes `forkWindow`, PQ, an honest caller and a time up to the limit.
-    --
-    -- It also needs the epoch of the window's last slot within the horizon.
+    -- `HonestHeadsAdvance.shufflingSourcesAdvance` supplies it.
     (callerAdvances : .pq ≤ fork →
       ((e.world n).state u).ShufflingSourcesAdvance config head first receiverLast) :
     (((e.world k).state w).isAncestor

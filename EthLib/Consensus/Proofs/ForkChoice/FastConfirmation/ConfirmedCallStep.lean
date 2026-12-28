@@ -1166,11 +1166,8 @@ private theorem Execution.stepCtx_good_of_run [DecidablePred (· ∈ J)] {Δ : �
     -- an open premise on the run (PQ-FORK), vacuous before PQ.
     (callerWindows : CallerEpochWindowsRead (e := e) limit)
     {u : ValidatorIndex}
-    -- From PQ the counts of the near windows read, an open assumption on the run.
-    --
-    -- The counts are asked only for a parent at or after the slot of the anchor block.
-    (counts : .pq ≤ fork → ∀ parentRoot parent n callerHead, anchorBlock.slot ≤ parent.slot →
-      NearWindowCounts (e := e) parentRoot parent u n callerHead limit)
+    -- From PQ the caller's head advances through the near receivers' windows.
+    (counts : .pq ≤ fork → CallerWindowCounts (e := e) u limit)
     -- Up to the limit, validated delayed blocks pass the receiver's remaining block checks.
     (admitted : BlocksAdmitted e 0 Δ limit)
     -- Twice `CONFIRMATION_BYZANTINE_THRESHOLD` is at most 100 percent.
@@ -1390,11 +1387,8 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     -- an open premise on the run (PQ-FORK), vacuous before PQ.
     (callerWindows : CallerEpochWindowsRead (e := e) limit)
     {u : ValidatorIndex}
-    -- From PQ the counts of the near windows read, an open assumption on the run.
-    --
-    -- The counts are asked only for a parent at or after the slot of the anchor block.
-    (counts : .pq ≤ fork → ∀ parentRoot parent n callerHead, anchorBlock.slot ≤ parent.slot →
-      NearWindowCounts (e := e) parentRoot parent u n callerHead limit)
+    -- From PQ the caller's head advances through the near receivers' windows.
+    (counts : .pq ≤ fork → CallerWindowCounts (e := e) u limit)
     -- Up to the limit, validated delayed blocks pass the receiver's remaining block checks.
     (admitted : BlocksAdmitted e 0 Δ limit)
     -- Twice `CONFIRMATION_BYZANTINE_THRESHOLD` is at most 100 percent.
@@ -1637,11 +1631,8 @@ theorem Execution.segmentMembers_cover_of_run [DecidablePred (· ∈ J)] {Δ : �
     -- an open premise on the run (PQ-FORK), vacuous before PQ.
     (callerWindows : CallerEpochWindowsRead (e := e) limit)
     {u : ValidatorIndex}
-    -- From PQ the counts of the near windows read, an open assumption on the run.
-    --
-    -- The counts are asked only for a parent at or after the slot of the anchor block.
-    (counts : .pq ≤ fork → ∀ parentRoot parent n callerHead, anchorBlock.slot ≤ parent.slot →
-      NearWindowCounts (e := e) parentRoot parent u n callerHead limit)
+    -- From PQ the caller's head advances through the near receivers' windows.
+    (counts : .pq ≤ fork → CallerWindowCounts (e := e) u limit)
     -- Up to the limit, validated delayed blocks pass the receiver's remaining block checks.
     (admitted : BlocksAdmitted e 0 Δ limit)
     -- Twice `CONFIRMATION_BYZANTINE_THRESHOLD` is at most 100 percent.
@@ -1879,11 +1870,8 @@ theorem Execution.confirmedRoot_covers [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     -- an open premise on the run (PQ-FORK), vacuous before PQ.
     (callerWindows : CallerEpochWindowsRead (e := e) limit)
     {u : ValidatorIndex}
-    -- From PQ the counts of the near windows read, an open assumption on the run.
-    --
-    -- The counts are asked only for a parent at or after the slot of the anchor block.
-    (counts : .pq ≤ fork → ∀ parentRoot parent n callerHead, anchorBlock.slot ≤ parent.slot →
-      NearWindowCounts (e := e) parentRoot parent u n callerHead limit)
+    -- From PQ the caller's head advances through the near receivers' windows.
+    (counts : .pq ≤ fork → CallerWindowCounts (e := e) u limit)
     -- Up to the limit, validated delayed blocks pass the receiver's remaining block checks.
     (admitted : BlocksAdmitted e 0 Δ limit)
     -- Twice `CONFIRMATION_BYZANTINE_THRESHOLD` is at most 100 percent.
@@ -2125,9 +2113,8 @@ theorem Execution.confirmedRoot_covers_of_lt_pq [DecidablePred (· ∈ J)] {Δ :
     -- Before PQ this premise says nothing.
     (callerWindows : CallerEpochWindowsRead (e := e) limit)
     {u : ValidatorIndex}
-    -- From PQ SourceWindowMargin's reads of the near windows' counts.
-    (counts : .pq ≤ fork → ∀ parentRoot parent n callerHead,
-      NearWindowCounts (e := e) parentRoot parent u n callerHead limit)
+    -- From PQ the caller's head advances through the near receivers' windows.
+    (counts : .pq ≤ fork → CallerWindowCounts (e := e) u limit)
     (admitted : BlocksAdmitted e 0 Δ limit)
     (half : 2 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat ≤ 100)
     (long : 1 < preset.SLOTS_PER_EPOCH)
@@ -2241,9 +2228,8 @@ theorem Execution.confirmedRoot_covers_of_lt_pq [DecidablePred (· ∈ J)] {Δ :
       (pre.registrationsPossessed_of_uncrossed (.of_lt_izar before)) bls anchorGenesis sync
       slots minLookahead exitWindow ring
     room weights supply ringWindow
-    -- The windows and the counts are given for every parent, those from the anchor on among them.
-    (fun gloas parentRoot parent n _ => windowsRead gloas parentRoot parent n) callerWindows
-    (fun pq parentRoot parent n callerHead _ => counts pq parentRoot parent n callerHead)
+    -- The windows are given for every parent, those from the anchor on among them.
+    (fun gloas parentRoot parent n _ => windowsRead gloas parentRoot parent n) callerWindows counts
     admitted half long maxAligned params votes fits prompt windows fit anchored
     anchorSlot anchorBoundary start anchorEpochOk increment bounded roots unslashed ceiling
     scoreFits parameters genesis enough terminal absent

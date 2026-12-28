@@ -43,7 +43,7 @@ def coreZero : AttestingSet Preset.minimal :=
 /-- A minimal-preset PQ state at slot 0 whose registry is the slashed validator. -/
 noncomputable def state : BeaconState Preset.minimal .pq :=
   { anyState Preset.minimal .pq (by decide) with
-    validators := .ofData #[slashedV] fun before => absurd before (by decide)
+    validators := .ofData #[slashedV] rfl
     attestingSets := fun _ => Vector.replicate _ coreZero }
 
 /-- The head's root. -/
@@ -55,8 +55,8 @@ def justified : Checkpoint := ⟨0, Vector.replicate 32 2⟩
 /-- A bid at PQ with every field zero or empty. -/
 def bid : SignedExecutionPayloadBid Preset.minimal .pq where
   message := ⟨Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
-    Vector.replicate 32 0, Vector.replicate 20 0, 0, 0, 0, 0, 0, ⟨#[], Nat.zero_le _⟩,
-    Vector.replicate 32 0⟩
+    Vector.replicate 32 0, Vector.replicate 20 0, 0, 0, 0, 0, 0,
+    ⟨#[], Serialization.Ssz.withinBound_zero _⟩, Vector.replicate 32 0⟩
   signature := fun pq => absurd pq (by decide)
   xmssSignature := fun _ => Vector.replicate _ 0
 
@@ -66,9 +66,9 @@ def body : BeaconBlockBody Preset.minimal .pq where
   vrfReveal := fun _ => Vector.replicate _ (Vector.replicate 40 0)
   eth1Data := fun pq => absurd pq (by decide)
   graffiti := Vector.replicate 32 0
-  proposerSlashings := ⟨#[], Nat.zero_le _⟩
-  attesterSlashings := ⟨#[], Nat.zero_le _⟩
-  attestations := ⟨#[], Nat.zero_le _⟩
+  proposerSlashings := ⟨#[], Serialization.Ssz.withinBound_zero _⟩
+  attesterSlashings := ⟨#[], Serialization.Ssz.withinBound_zero _⟩
+  attestations := ⟨#[], Serialization.Ssz.withinBound_zero _⟩
   deposits := fun pq => absurd pq (by decide)
   voluntaryExits := fun pq => absurd pq (by decide)
   syncAggregate := fun during => absurd during.2 (by decide)
@@ -145,7 +145,8 @@ theorem heldSet : getAttestingSet state (by decide) (getCurrentEpoch state) = .o
 theorem slashed0 : ¬ RegisteredUnslashed state 0 := by
   rintro ⟨validator, found, unslashed⟩
   have same : validator = slashedV := by
-    simpa [state] using found.symm
+    have held : state.validators.data[0]? = some slashedV := rfl
+    exact Option.some.inj (found.symm.trans held)
   subst same
   simp [slashedV] at unslashed
 

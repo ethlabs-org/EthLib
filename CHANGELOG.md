@@ -7,6 +7,34 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Changed: fast confirmation assumes less about epochs without blocks
+
+The headlines from PQ assumed `HeldHeadAdvanceInputs`: conditions under which every state that an honest store holds can pass empty epochs up to the horizon.
+The proof only needs an up-to-date honest node to take its head's state through the next two epochs, so they now assume that.
+
+**What to change.** Pass `headsAdvance : HonestHeadsAdvance horizon limit` in place of `heldAdvance`.
+`Execution.confirmedWalk_end_on_honest_heads_pq` and its `_of_genesisRoom` form also lose their explicit premises `projection`, `orbit` and `activationIncrement`.
+The mainnet and minimal forms never took those three.
+`HeldHeadAdvanceInputs.honestHeadsAdvance` gives the new premise from the old one.
+
+- Added: `HonestHeadsAdvance`, with `HonestHeadsAdvance.shufflingSourcesAdvance`, `HonestHeadsAdvance.receiverCommitteeWindowsRead` and `HonestHeadsAdvance.callerWindowCounts`, in `Consensus/Proofs/ForkChoice/FastConfirmation/HonestHeadsAdvance.lean`.
+- Changed: the headlines from PQ in `FastConfirmationSafety.lean` and `FastConfirmationUncharged.lean`, except the `windowsRead` forms, take it.
+- Changed: `ReceiverCommitteeWindowsRead` asks only where the receiver's store holds the parent block at its root. The premise `windowsRead` asks less through it.
+- Changed: `counts`, in the `windowsRead` forms, `Execution.callInvariant_of_run`, `Execution.segmentMembers_cover_of_run`, `Execution.confirmedRoot_covers`, `Execution.confirmedRoot_covers_of_lt_pq` and `StepCtx`, is `CallerWindowCounts u limit`. It asks only for the caller's own head above a parent that its store holds, while the caller is up to date.
+- Added: `Store.Reachable.registryWithinLimit_of_processSlots` and `Store.ForwardReachableWith.source_advances_of_child`, in `CallerWindows.lean`.
+- Removed: `HeldHeadAdvanceInputs.shufflingSourcesAdvance`, `HeldHeadAdvanceInputs.receiverCommitteeWindowsRead` and `HeldHeadAdvanceInputs.nearWindowCounts`, with the files `ReceiverWindowsRead.lean` and `CallerSourcesAdvance.lean`. Use the `HonestHeadsAdvance` forms.
+
+### Changed: fast confirmation proves that honest validators stay unslashed
+
+The headline theorems of fast confirmation assumed that no honest store counts a state where an honest validator is slashed.
+Honest votes never conflict, so attester slashings cannot do that, and the theorems now prove it.
+What stays assumed is about the anchor state and about proposer slashings, since the network model does not track who signed a block.
+
+**What to change.** In place of `unslashed`, pass `clean`, that the anchor state shows no honest validator slashed, and `proposers : HonestProposersNotNamed limit`.
+
+- Added: `HonestProposersNotNamed` and `Execution.honestCountedStatesUnslashed`, in `Consensus/Proofs/ForkChoice/FastConfirmation/HonestUnslashed.lean`.
+- Changed: each `Execution.confirmedWalk_…` theorem of `FastConfirmationSafety.lean` and `FastConfirmationUncharged.lean`, in `Consensus/Proofs/ConfirmationSafety`, takes `clean` and `proposers` in place of `unslashed`.
+
 ### Breaking change: the configuration names the Izar values as the specification does
 
 `/eth/v1/config/spec` and the Python functions for the configuration and the presets give four values new names, at every fork:
@@ -25,6 +53,17 @@ The fields of `Preset` keep their names in Lean.
 - Changed: a replacement of a configuration value uses the new name. One under `SUBNETS_PER_NODE_PQ` fails with code 0, and the message gives the new name.
 - Added: a replacement of `ATTESTATION_SUBNET_COUNT_IZAR` by another value than 1 fails with code 0.
 
+### Changed: the source window reserve asks only for the windows that the proof reads
+
+The premise bounded dishonest stake in every window after a block's parent, single slots included.
+The proof reads only two kinds of window of each block, so the premise now asks for those.
+The old premise implies the new one (`SourceWindowReserveWith.of_every_window`), and no theorem that takes the premise changes its conclusion.
+PQ-FORK.md says what this gains when committees are drawn unevenly.
+
+- Changed: `SourceWindowReserveWith` and `SourceWindowReserve`, in `FastConfirmation/HistoricalStatements.lean`, take the slots of the block and its parent and the call's last slot. They ask for the empty slots before the block, and for the windows from the start of its adversary range to the call's last slot or later, at most one epoch after the parent's if later. `MemberObligations` asks less through them, at every fork.
+- Added: `AdversaryRangeStart`, `WindowWithinReserve` and `SourceWindowReserveWith.of_every_window`, in the same file. A caller with the former premise passes it to the last one.
+- Changed: `Store.adversaryRange_start`, in `FastConfirmation/SourceWindowMargin.lean`, gives the exact start of the range as `AdversaryRangeStart`, in place of a bound on it.
+
 ### Added: the leanXMSS signatures of honest validators and builders verify
 
 Only the block signature had such a theorem.
@@ -38,6 +77,10 @@ The theorem is more general, since signing reads only the genesis validators roo
 - Added: `getAttestationXmssSignature_verifies`, `isValidForkSignatureAtSlot_getPayloadAttestationMessageXmssSignature`, `isValidProposerPreferencesSignature_of_xmssSign` and `verifyExecutionPayloadBidSignature_of_xmssSign`, in `Consensus/Proofs/HonestXmssSigner.lean`. Each has the premise `chain`, that the two states have the same genesis validators root. The first two also ask for the same fork version at the epoch (`version`), and the bid theorem for `scheduled`, as its BLS form does.
 - Added: `validateSingleAttestationPq_eq_accept_of_xmssSign`, `validatePayloadAttestationMessage_eq_accept_of_xmssSign`, `validateProposerPreferences_eq_accept_of_xmssSign` and `validateExecutionPayloadBid_eq_accept_of_xmssSign`, in `Proofs/Gossip/HonestXmss.lean`. Gossip accepts an honest message exactly when its other checks pass, with no premise that the signature is valid.
 - Added: `validateGloasBeaconBlock_eq_accept_of_xmssSign`, in the same file, for the block of an honest proposer.
+- Added: `verifyExecutionPayloadEnvelopeSignature_of_xmssSign` and `validateExecutionPayloadEnvelope_eq_accept_of_xmssSign`, for an Izar envelope of a self-build or of a builder. Here the signer signs from the state that checks: the state after the block that the envelope names.
+- Changed: `verifyExecutionPayloadEnvelope_of_payloadForSlot`, in `Proofs/HonestBuilder.lean`, now holds at every fork from Gloas, Izar included, and for any signature checks, which can differ from those that processed the block. It takes the signed envelope `signed`, and the premise `signatureOk` that its signature passes the check. It drops `before`, `owned` and `signedBy`. For the real checks `.bls`, a caller before Izar passes `verifyExecutionPayloadEnvelopeSignature_of_sign gloas before owned signedBy`, and one from Izar passes `verifyExecutionPayloadEnvelopeSignature_of_xmssSign`.
+- Changed: `ValidEnvelope.of_honest`, in `Proofs/BlockAccepted/HonestProposer.lean`, now holds at every fork, not only at Izar, and for any signature checks. It takes `signatureOk`, that `verifyBlockSignature` accepts the signature of the block with its state root, in place of `signs : HonestXmssBlockSignature`. For the real checks `.bls` at Izar, a caller with the old premise passes `verifyBlockSignature_of_honestXmss (by decide) (processBlock_proposer_registered (by decide) processed) signs`, and imports `EthLib.Consensus.Proofs.HonestBlock` for the second lemma.
+- Now public: `processBlock_proposer_registered`, in `Proofs/HonestBlock.lean`. From Gloas, a block that passes its steps names a proposer in the registry.
 - Added: `plausible_liveness_pq_of_votersSign`, in `Proofs/PlausibleLivenessPq.lean`. It has the conclusion of `plausible_liveness_pq`, for voters that hold the seed of their registered key and whose signer returns a signature. `HonestVotersSign.votesVerify` turns that into the old premise.
 - Added: `exists_readsAttestation_of_xmssSign`, in `Proofs/HonestXmssVote.lean`. A store reads a vote with one such signature by the real signature check, when it obtains the target state, that state names the voter alone, and the signing domains agree.
 - Added: `Run.versionAt_currentEpoch_of_genesis`, in `Proofs/Transition/OnForkSchedule.lean`. For a bid in the current epoch of the checking state it gives `scheduled`. The fork epochs must be in order, and the state must end a run from a deposit genesis after the upgrades of slot zero.
@@ -132,6 +175,8 @@ A confirmed root needs votes to spare for what balances and the core do over the
 The theorems assumed that the spare votes cover it, on every run from the source.
 From PQ the source and the honest set now give an amount that covers it, for every source that a run from genesis reaches.
 The headline theorems keep their premises, and a new mainnet form asks for that amount instead.
+That form also asks for a genesis registry of at most `2^20` validators and a horizon below `2^30` epochs, not for room in the anchor's registry.
+A caller that knows only the room of its anchor passes `CallObligationsPriced.obligations` to `Execution.confirmedWalk_end_on_honest_heads_pq_mainnet`.
 
 - Added: `driftBound`, in `Consensus/Proofs/ForkChoice/FastConfirmation/DriftBound.lean`, that amount, with its parts `driftAt`, `driftMoves`, `driftBudget`, `driftChurn`, `driftTotal` and `coreMostLoss`, the facts `DriftFacts`, and `CoreDriftsWithin`, which says that it covers each source of a run.
 - Added: `PinMove.runDriftReserve_driftBound`, in `Consensus/Proofs/ConfirmationSafety/CoreDriftBound.lean`, which proves `RunDriftReserve` at `driftBound` from PQ, for a source on a run from genesis.
@@ -158,8 +203,7 @@ A core member cannot withdraw yet, so its credits have a proved bound, and new f
 The new forms assume less, and they may need a larger honest share of the core.
 In the example of `PQ-FORK.md`, a core of 32 ETH members needs 80.25% if the 7,680 largest balances of the registry are 32 ETH each, and 86.82% if each slashed validator is priced at 8,192 ETH.
 The 79.85% on record took the credits as given.
-These shares assume no opening surplus: no validator's balance is more than 1.25 ETH above its effective balance at the start.
-Counted by Izar's rule, mainnet had 37,375 ETH of opening surplus at the first state of epoch 498755, so the shares do not apply to that state as they stand.
+They hold from the first state of an epoch, under the assumptions that `PQ-FORK.md` lists; the next entry says why the balances above the maximum do not matter there.
 
 - Added: `coreCreditsWithin_of_genesis`, in `Consensus/Proofs/CoreCredits.lean`, bounds the credits of validators whose exit epoch is the last epoch or later, on a run from genesis. For the states of the two epochs it takes a floor on the total stake and a bound on the candidates for each orbit seat. It also takes a bound on the slashing rewards, which the next two theorems prove.
 - Added: `coreCreditsWithin_card` (same file) prices each slashed validator at the cap, 15,360 ETH of rewards on mainnet. `coreCreditsWithin_of_reserves` prices them at the 7,680 largest balances of the first state, plus what they are credited later.
@@ -170,6 +214,22 @@ Counted by Izar's rule, mainnet had 37,375 ETH of opening surplus at the first s
 - Added: `Run.newlySlashed_card_le`, in `Consensus/Proofs/SlashingCount.lean`. From PQ a run slashes at most 80 validators a block on mainnet.
 - Added: `Run.slashingRewards_le` (same file). The slashing rewards of a run are at most 1 / 4,096 of each slashed validator's effective balance just before its slashing.
 
+### Changed: the honest core quorum charges surplus only below the maximum
+
+The opening surplus is the balance that a validator holds above its effective balance and the upward band, 1.25 ETH on mainnet.
+The band form of the quorum charged three times the opening surplus of the whole registry.
+A validator at its maximum effective balance cannot rise, so its surplus costs the quorum nothing.
+By Izar's rule mainnet had 37,375 ETH of opening surplus at the first state of epoch 498755.
+Counted with the maximums of that day, 32 or 2,048 ETH, all of it was at validators at their maximum.
+That is an observation about one state; the theorem reads the maximum that each validator stores from Izar on.
+The new charge counts only validators below their maximum, and it is zero at the first state of an epoch.
+
+- Changed: `quorum_of_genesis_sums`, `quorum_of_genesis_band_sums` and their forms with the suffix `_of_coreCredits` take `belowCapSurplus` in place of `openingSurplus` in the margin. A caller with the old margin gets the new one from `belowCapSurplus_le_openingSurplus`.
+- Added: `quorum_of_genesis_band_sums_of_coreCredits_of_epochStart`, in `Consensus/Proofs/HonestCoreQuorumBandSums.lean`. It starts right after the slot step into an epoch, and its margin has no surplus and no deficit.
+- Added: `position_rise_of_belowCap`, `belowCapSurplus_eq_zero_of_hysteresis` and `positionsDeficit_eq_zero_of_hysteresis`, in `Consensus/Proofs/HonestCoreQuorumRiseFall.lean`.
+- Changed: `subsetRise_le_charges`, `subsetRises_of_sums`, `upOf_le` and `stake_upOf_le` no longer take `caps`. They, `sum_riseCharge_le`, `riseCharge` and `subsetRiseCharges` use the new surplus.
+- `openingSurplus` and the theorems on accountable safety and on finality after a leak keep their statements.
+
 ### Changed: the bound on a core's penalties asks for its premises over two epochs only
 
 `PenaltiesWithin` bounds what validators pay in the two epochs after a state.
@@ -178,6 +238,23 @@ A long run of empty slots leaks stake and ejects validators, so a floor such as 
 They now end two epochs after the state.
 
 - Changed: `penaltiesWithin_of_genesis` and `penaltiesWithin_card`, in `Consensus/Proofs/HonestCoreQuorumRiseFall.lean`. `floor` and `uplift` ask only of states whose epoch is at most two after `x`'s, and in the first theorem so do `weight` and `orbitLe`. A caller with the old premises discards the new hypothesis.
+
+### Changed: the honest core quorum no longer charges a sweep excess
+
+The margins of the honest core quorum and of finality after a leak charged validators whose effective balance is above their maximum.
+With the preset's caps in order (`CapOrder`), which these theorems assume, a run from genesis has no such validator from Izar on. So the charge was always zero.
+
+- Changed: `quorum_of_genesis_sums`, `quorum_of_genesis_band_sums`, `finalized_of_leakRun_included_pq` and their forms with the suffix `_of_coreCredits` drop the term `StakeFall.registrySweepExcess x` from their margin. A caller drops it too.
+- Changed: `position_fall_between`, `subsetFallCharges` and `falls_of_sums`, in `Consensus/Proofs/HonestCoreQuorumRiseFall.lean`, and `fallFirst_le`, `downOf_le`, `fallCharge` and `sum_fallCharge_le`, in `HonestCoreQuorumBandSums.lean` (same folder), drop it as well.
+- Added: `Run.openingSweepExcessAt_eq_zero`, in `Consensus/Proofs/HonestCoreQuorumRiseFall.lean`. From Izar, under `CapOrder`, no position of a run from genesis has a sweep excess.
+- Removed: `StakeFall.registrySweepExcess`, in `Consensus/Proofs/StakeFall/Opening.lean`, which nothing uses now.
+
+### Removed: the largest credit that a block's flags pay
+
+The first form of the honest core quorum charged a block the most that its attestation flags could pay.
+The margin now charges the rewards that blocks do pay, inside the bound on credits, and nothing used the older count.
+
+- Removed from `Consensus/Proofs/HonestCoreQuorumRiseFall.lean`: `FlagPaid`, `flagCredit`, `flagPaid_bddAbove`, `credit_le_flagCredit`, `stepFlagCredit`, `stepWhistleblower`, `stepBlockCredit`, `blockCredits`, `blockFlagCredits`, `blockWhistleblower`, `blockCredits_eq`, `slashedAt`, `newlySlashedStake` and `newlySlashed_card_add`. Use `Run.blockRewardCredits_le_price` and `Run.slashingRewards_le` for what the blocks of a run pay.
 
 ### Removed: the separate price of a core's flag credits
 
@@ -403,17 +480,6 @@ The block then holds the vote of each such single in a prefix of the proposer's 
 - Added: `AttestingSetsNodup.of_processSlots` and `Store.Reachable.attestingSetsNodup_of_blockState`, in `Consensus/Proofs/ForkChoice/AttestingSetsHold.lean`.
 - Now public: `Store.ForwardReachableWith.held_of_dependentRoot` and `start_of_dependentRoot`, in `Consensus/Proofs/ForkChoice/DependentRoot.lean`.
 - No existing statement changes.
-### Changed: the source window reserve asks only for the windows that the proof reads
-
-The premise bounded dishonest stake in every window after a block's parent, single slots included.
-The proof reads only two kinds of window of each block, so the premise now asks for those.
-The old premise implies the new one (`SourceWindowReserveWith.of_every_window`), and no theorem that takes the premise changes its conclusion.
-PQ-FORK.md says what this gains when committees are drawn unevenly.
-
-- Changed: `SourceWindowReserveWith` and `SourceWindowReserve`, in `FastConfirmation/HistoricalStatements.lean`, take the slots of the block and its parent and the call's last slot. They ask for the empty slots before the block, and for the windows from the start of its adversary range to the call's last slot or later, at most one epoch after the parent's if later. `MemberObligations` asks less through them, at every fork.
-- Added: `AdversaryRangeStart`, `WindowWithinReserve` and `SourceWindowReserveWith.of_every_window`, in the same file. A caller with the former premise passes it to the last one.
-- Changed: `Store.adversaryRange_start`, in `FastConfirmation/SourceWindowMargin.lean`, gives the exact start of the range as `AdversaryRangeStart`, in place of a bound on it.
-
 ### Changed: the anchor of fast confirmation can be in the first Izar epoch
 
 The theorems from PQ asked for an anchor after the Izar fork epoch.
@@ -461,8 +527,7 @@ That a signature fails under the second key is a premise, since no theorem here 
 
 PQ-FORK.md and the entries below priced the core at 2,048 ETH a member, and Izar allows 8,192 ETH.
 A core of 32 ETH members needs a 79.85% honest share with no core entry carry, not 76.58%, and 86.90% at the largest carry, not 78.33%.
-These shares, and those of this core in the entries below, assume no opening surplus: no validator's balance is more than 1.25 ETH above its effective balance at the start.
-Counted by Izar's rule, mainnet had 37,375 ETH of opening surplus at the first state of epoch 498755, so the shares do not apply to that state as they stand.
+These shares hold from the first state of an epoch, under the assumptions that `PQ-FORK.md` lists.
 The theorems keep their statements.
 
 ### Changed: the minimal configuration has smaller attesting sets
@@ -586,12 +651,12 @@ The new headlines from PQ imply the old ones, and their conclusions are the same
 ### Changed: the mainnet and minimal fast confirmation headlines ask for no network setting
 
 They assumed facts about the preset and the configuration that `scheduled` gives.
-They now ask only about the anchor, the run, the calls and the chain parameters of `heldAdvance`.
+They now ask only about the anchor, the run and the calls.
 The new headlines imply the old ones, and their conclusions are the same.
 
 - Changed: the mainnet and minimal headlines from PQ, charged and uncharged, lose `fit`, `exitWindow`, `ring`, `long`, `parameters`, `half`, `maxAligned`, `increment`, `band`, `delay`, `caps`, `activation` and `scoreFits`.
 - Changed: these headlines take `delaySmall` in place of `fits : DelayFits …`. It is `Δ < 9000` milliseconds on mainnet and `Δ < 4500` on minimal.
-- Changed: `projection`, `orbit` and `activationIncrement` move from `HeldHeadAdvanceInputs` to `HeldHeadAdvanceSetting`. The headlines at every preset that take `heldAdvance` ask for them as premises of their own.
+- Changed: `projection`, `orbit` and `activationIncrement` move from `HeldHeadAdvanceInputs` to `HeldHeadAdvanceSetting`.
 - Added: `delayFits_of_lt`, `Config.ScheduledFrom.delayFits_mainnet` and `Config.ScheduledFrom.delayFits_minimal` prove `DelayFits` from such a bound.
 
 ### Changed: only a window that holds a whole epoch pays the source window reserve

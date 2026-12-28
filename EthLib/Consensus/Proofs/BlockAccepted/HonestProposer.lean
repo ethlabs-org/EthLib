@@ -128,30 +128,55 @@ theorem HonestBlock.validIzarBlock (honest : HonestBlock config state key block)
       attestations := collected.validAttestations positions
       orbitCount := fun _ => collected.orbitCount positions }
 
-/-- The envelope of an honest block is valid.
+/-- The envelope of an honest block is valid, at every fork.
 
 The proposer runs the steps of its block, names the root of the state they give, then signs.
 
-That its signature verifies is an assumption about the honest signer, not a proof. -/
-theorem ValidEnvelope.of_honest {engine : ExecutionEngine Preset.mainnet .pq}
-    {state after : BeaconState Preset.mainnet .pq} {block : BeaconBlock Preset.mainnet .pq}
-    {root : Root} {signature : XMSSSignature}
+The check of its signature is a premise, and any signature that passes it is enough.
+
+With the real checks `.bls`, `verifyBlockSignature_of_getBlockSignature` gives it before Izar.
+
+With those checks, `verifyBlockSignature_of_honestXmss` gives it from Izar. -/
+theorem ValidEnvelope.of_honest {fork : Fork} {engine : ExecutionEngine Preset.mainnet fork}
+    {state after : BeaconState Preset.mainnet fork} {block : BeaconBlock Preset.mainnet fork}
+    {root : Root} {signature : Until .izar fork Cryptography.Bls.BLSSignature}
+    {xmssSignature : Since .izar fork XMSSSignature}
     -- The steps of the block take the state to the state after.
-    (processed : processBlock config .bls engine state block = .ok after)
+    (processed : processBlock config checks engine state block = .ok after)
     -- The state root is that of the state after the block, which never reads it.
     (rooted : hashTreeRoot after = .ok root)
-    -- The honest proposer's leanXMSS signature of the block with that root verifies.
-    (signs : HonestXmssBlockSignature config state (by decide) { block with stateRoot := root }
-      signature) :
+    -- The signature of the block with that root passes its check on the state.
+    (signatureOk : verifyBlockSignature config checks state
+      { message := { block with stateRoot := root }, signature, xmssSignature } = .ok true) :
     -- The block with that root and signature is a valid envelope.
-    ValidEnvelope config .bls engine state
-      { message := { block with stateRoot := root }
-        signature := fun before => absurd before (by decide)
-        xmssSignature := fun _ => signature } where
-  signature := ⟨fun before => absurd before (by decide), fun _ => signs⟩
+    ValidEnvelope config checks engine state
+      { message := { block with stateRoot := root }, signature, xmssSignature } where
+  signature := by
+    unfold verifyBlockSignature at signatureOk
+    split at signatureOk
+    · rename_i izar
+      -- The check finds the proposer, and its key is the one that the state registers.
+      obtain ⟨proposer, found, signatureOk⟩ := bind_ok_iff.mp signatureOk
+      obtain ⟨domain, domained, signatureOk⟩ := bind_ok_iff.mp signatureOk
+      obtain ⟨signingRoot, signingRooted, verifies⟩ := bind_ok_iff.mp signatureOk
+      rw [liftAccessor, mapError_ok_iff] at found domained
+      rw [liftSsz, mapError_ok_iff] at signingRooted
+      refine ⟨fun before => absurd izar (Nat.not_le_of_lt before), fun _ =>
+        ⟨domain, signingRoot, domained, signingRooted, ?_⟩⟩
+      simp only [getValidatorXmssPubkey, getValidator_eq_ok_iff.mp found]
+      exact Except.ok.inj verifies
+    · rename_i notIzar
+      obtain ⟨domain, domained, signatureOk⟩ := bind_ok_iff.mp signatureOk
+      obtain ⟨signingRoot, signingRooted, signatureOk⟩ := bind_ok_iff.mp signatureOk
+      obtain ⟨proposer, found, verifies⟩ := bind_ok_iff.mp signatureOk
+      rw [liftAccessor, mapError_ok_iff] at found domained
+      rw [liftSsz, mapError_ok_iff] at signingRooted
+      refine ⟨fun _ validator named => ?_, fun izar => absurd izar notIzar⟩
+      cases found.symm.trans named
+      exact ⟨domain, signingRoot, domained, signingRooted, Except.ok.inj verifies⟩
   rooted other otherOk := by
-    have same : processBlock config .bls engine state { block with stateRoot := root } =
-        processBlock config .bls engine state block := rfl
+    have same : processBlock config checks engine state { block with stateRoot := root } =
+        processBlock config checks engine state block := rfl
     cases otherOk.symm.trans (same.trans processed)
     exact rooted
 
