@@ -92,10 +92,6 @@ No orbit member is assumed honest.
   `double_vote` proves that premise for two different checkpoints of one epoch.
 - **The span.** The intended application is one epoch or two consecutive epochs.
 
-  It wrote the wording after a cross-family recheck.
-  Commit 6211075a5 copied the file byte-for-byte from ae1021002 onto pq-ring.
-  That copy preserves the span wording.
-
   A3's two epochs are not restricted.
 - **Keys.** Both branches' PQ segments run from one common PQ state `X` (`KChain`).
 

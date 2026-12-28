@@ -319,39 +319,6 @@ def aggregateCalls {g a : ForkedBeaconState preset} (run : Run config checks g a
     Set (Array BLSPubkey × ByteArray × BLSSignature) :=
   {call | ∃ key, ∃ c : AttestationCheck run key, indexedCall config c.checked c.indexed = some call}
 
-/-- Each accepted check of an indexed attestation of the run verifies a signature.
-
-Before Izar it verifies a BLS aggregate, and from Izar an XMSS signature for each position. -/
-def VoteChecksSigned {g a : ForkedBeaconState preset} (run : Run config checks g a) : Prop :=
-  ∀ key (c : AttestationCheck run key), c.fork < .pq ∨ .pq ≤ c.fork
-
-/-- Every vote check in a run that ends before Izar uses BLS. -/
-theorem VoteChecksSigned.of_lt_izar {g a : ForkedBeaconState preset} (run : Run config checks g a)
-    (early : a.fork < .pq) : VoteChecksSigned run := fun _ c => by
-  obtain ⟨_, tail, _⟩ := run.contains_split _ c.member
-  exact .inl (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early)
-
-/-- Every vote check on a run from genesis falls on one side of the signature switch. -/
-theorem VoteChecksSigned.of_genesis {g a : ForkedBeaconState preset}
-    (genesis : Genesis config checks g) (run : Run config checks g a) : VoteChecksSigned run :=
-  -- Keep the genesis argument for callers even though the fork order now suffices.
-  let _ := genesis
-  fun _ c => Nat.lt_or_ge c.fork.ctorIdx Fork.pq.ctorIdx
-
-/-- A tail that stays on one side of Izar uses the same signature scheme throughout.
-
-A check of the tail runs at a fork between the tail's two ends. -/
-theorem VoteChecksSigned.append {g x a : ForkedBeaconState preset}
-    {shared : Run config checks g x} (tail : Run config checks x a)
-    (votes : VoteChecksSigned shared) (sides : a.fork < .pq ∨ .pq ≤ x.fork) :
-    VoteChecksSigned (shared.append tail) := fun key c => by
-  rcases (Run.contains_append shared tail _).mp c.member with member | member
-  · exact votes key { c with member }
-  · obtain ⟨pre, post, -⟩ := tail.contains_split _ member
-    rcases sides with early | late
-    · exact .inl (Nat.lt_of_le_of_lt (fork_le_of_chainSteps post.chainSteps) early)
-    · exact .inr (Nat.le_trans late (fork_le_of_chainSteps pre.chainSteps))
-
 /-- A PQ verification and the registry identity, if any, at its signer index. -/
 structure XmssVoteCall where
   identity : Option BLSPubkey
@@ -643,11 +610,9 @@ private theorem AttestationCheck.blsSigned {g a : ForkedBeaconState preset}
 
 /-- An accepted check authenticates its signer's identity under the soundness of its scheme.
 
-The check must verify a signature: before Izar, or from PQ. -/
+Before Izar that scheme is BLS, and from Izar it is leanXMSS. -/
 theorem AttestationCheck.signedIn {g a : ForkedBeaconState preset} {run : Run config checks g a}
     {key : BLSPubkey} (c : AttestationCheck run key) {signed : BLSPubkey → ByteArray → Prop}
-    -- Separate the step that crosses into Izar.
-    (verifies : c.fork < .pq ∨ .pq ≤ c.fork)
     (sound : checks.AggregateSoundOn (· ∈ aggregateCalls run) signed)
     (xmss : XmssVoteSoundOn checks (xmssVoteCalls run) signed) :
     ∃ domain root, (c.indexed.data, domain) ∈ attestationSignings run ∧
@@ -672,7 +637,7 @@ theorem AttestationCheck.signedIn {g a : ForkedBeaconState preset} {run : Run co
           by simpa [i, atIndex, call] using identity, rfl, dom, hashing, bytes⟩
       obtain ⟨id, same, signs⟩ := xmss call site verified
       exact ⟨domain, root, dom, hashing, (Option.some.inj same).symm ▸ signs⟩
-    · exact c.blsSigned (verifies.resolve_right pq) sound
+    · exact c.blsSigned (Nat.lt_of_not_le pq) sound
   have signing : (c.indexed.data, domain) ∈ attestationSignings run := ⟨key, c, rfl, domainOk⟩
   -- The checked state follows the state before the block, so it keeps its genesis root.
   have rooted : c.checked.genesisValidatorsRoot = g.state.genesisValidatorsRoot :=
@@ -869,8 +834,6 @@ theorem signedConflict_of_slashingEvidence {g x z a b : ForkedBeaconState preset
     (tail : Run config checks x z) (within : IzarUncrossed x.fork z.fork)
     -- The tail applied a slashing that names the key.
     (evidence : tail.SlashingEvidence key)
-    -- The fork at each vote check selects BLS or XMSS.
-    (votesTail : VoteChecksSigned (shared.append tail))
     -- No aggregate call of the run from genesis accepted a forgery under `signed`.
     (votes : checks.AggregateSoundOn (· ∈ aggregateCalls (shared.append tail)) signed)
     -- No XMSS vote call of that run accepted a forgery under `signed`.
@@ -893,9 +856,9 @@ theorem signedConflict_of_slashingEvidence {g x z a b : ForkedBeaconState preset
   · obtain ⟨f₁, read₁⟩ := (one.lift shared).versionAt genesis one.indexed.data.target.epoch
     obtain ⟨f₂, read₂⟩ := (two.lift shared).versionAt genesis two.indexed.data.target.epoch
     obtain ⟨domain₁, r₁, signing₁, rooted₁, first⟩ :=
-      (one.lift shared).signedIn (votesTail _ _) votes pqVotes
+      (one.lift shared).signedIn votes pqVotes
     obtain ⟨domain₂, r₂, signing₂, rooted₂, second⟩ :=
-      (two.lift shared).signedIn (votesTail _ _) votes pqVotes
+      (two.lift shared).signedIn votes pqVotes
     simp only [AttestationCheck.lift, CheckSite.lift] at first second read₁ read₂
     simp only [AttestationCheck.lift, CheckSite.lift] at signing₁ signing₂ rooted₁ rooted₂
     rw [read₁] at first
@@ -959,7 +922,7 @@ theorem signedConflict_of_slashed {g x a : ForkedBeaconState preset}
   · exact absurd (key ▸ before) unslashed
   · rw [key] at evidence
     exact signedConflict_of_slashingEvidence shared genesis found rfl possessed keys tail within
-      evidence (.of_genesis genesis _) votes pqVotes headers pqHeader
+      evidence votes pqVotes headers pqHeader
       Set.subset_union_left Set.subset_union_left
 
 /-- Every accountable key signed two different signing roots of two conflicting objects. -/
@@ -974,9 +937,6 @@ theorem signedConflict_of_accountable {g x a b : ForkedBeaconState preset}
     -- Neither tail crosses into Izar, and the shared prefix derives no colliding legacy keys.
     (withinA : IzarUncrossed x.fork a.fork) (withinB : IzarUncrossed x.fork b.fork)
     (possessed : shared.RegistrationsPossessed) (keys : NoLegacyKeyCollision shared)
-    -- The fork at each vote check selects BLS or XMSS on each branch.
-    (votesA : VoteChecksSigned (shared.append left))
-    (votesB : VoteChecksSigned (shared.append right))
     -- A relation that says which key signed which message.
     {signed : BLSPubkey → ByteArray → Prop}
     -- No aggregate call of either run accepted a forgery under `signed`.
@@ -1023,13 +983,13 @@ theorem signedConflict_of_accountable {g x a b : ForkedBeaconState preset}
         -- The states of the runs hold only versions of the config, so their checks read no other.
         obtain ⟨f, read⟩ := c.versionAt genesis c.indexed.data.target.epoch
         obtain ⟨domain, root, signing, rooted, signs⟩ :=
-          c.signedIn (votesA _ c) (fun _ _ _ call => aggregate _ _ _ (.inl call))
+          c.signedIn (fun _ _ _ call => aggregate _ _ _ (.inl call))
             (fun v mem => xmss v (.inl mem))
         exact ⟨f, domain, root, .inl signing, rooted, read ▸ signs⟩
       · obtain ⟨c, rfl⟩ := Run.attestationCheck_of_accepted lookahead accepted
         obtain ⟨f, read⟩ := c.versionAt genesis c.indexed.data.target.epoch
         obtain ⟨domain, root, signing, rooted, signs⟩ :=
-          c.signedIn (votesB _ c) (fun _ _ _ call => aggregate _ _ _ (.inr call))
+          c.signedIn (fun _ _ _ call => aggregate _ _ _ (.inr call))
             (fun v mem => xmss v (.inr mem))
         exact ⟨f, domain, root, .inr signing, rooted, read ▸ signs⟩
     obtain ⟨f₁, domain₁, r₁, signing₁, rooted₁, one⟩ := vote first
@@ -1040,11 +1000,11 @@ theorem signedConflict_of_accountable {g x a b : ForkedBeaconState preset}
     · exact .inl (.inl ⟨d₁, d₂, f₁, f₂, r₁, r₂, conflict, differ, one, two⟩)
     · exact .inr collides
   · exact signedConflict_of_slashingEvidence shared genesis found keyEq possessed keys left
-      withinA evidence votesA (fun _ _ _ call => aggregate _ _ _ (.inl call))
+      withinA evidence (fun _ _ _ call => aggregate _ _ _ (.inl call))
       (fun v mem => xmss v (.inl mem)) (fun _ _ _ call => single _ _ _ (.inl call))
       (fun v mem => pqHeaders v (.inl mem)) Set.subset_union_left Set.subset_union_left
   · exact signedConflict_of_slashingEvidence shared genesis found keyEq possessed keys right
-      withinB evidence votesB (fun _ _ _ call => aggregate _ _ _ (.inr call))
+      withinB evidence (fun _ _ _ call => aggregate _ _ _ (.inr call))
       (fun v mem => xmss v (.inr mem)) (fun _ _ _ call => single _ _ _ (.inr call))
       (fun v mem => pqHeaders v (.inr mem)) Set.subset_union_right Set.subset_union_right
 
@@ -1069,9 +1029,6 @@ theorem accountableKeys_subset_signedConflictKeys {g x a b : ForkedBeaconState p
     -- Neither tail crosses into Izar, and the shared prefix derives no colliding legacy keys.
     (withinA : IzarUncrossed x.fork a.fork) (withinB : IzarUncrossed x.fork b.fork)
     (possessed : shared.RegistrationsPossessed) (keys : NoLegacyKeyCollision shared)
-    -- The fork at each vote check selects BLS or XMSS on each branch.
-    (votesA : VoteChecksSigned (shared.append left))
-    (votesB : VoteChecksSigned (shared.append right))
     -- A relation that says which key signed which message.
     {signed : BLSPubkey → ByteArray → Prop}
     -- No aggregate call of either run accepted a forgery under `signed`.
@@ -1096,7 +1053,7 @@ theorem accountableKeys_subset_signedConflictKeys {g x a b : ForkedBeaconState p
   · -- Without evidence, every accountable key signed two conflicting objects.
     refine .inl fun key member => Finset.mem_filter.mpr ⟨(Finset.mem_filter.mp member).1, ?_⟩
     exact (signedConflict_of_accountable shared left right genesis lookahead withinA withinB
-      possessed keys votesA votesB aggregate xmss single pqHeaders member).resolve_right evidence
+      possessed keys aggregate xmss single pqHeaders member).resolve_right evidence
 
 /-- Direct accountable safety, for the keys that signed conflicting objects. -/
 theorem accountable_safety_signed {g x a b : ForkedBeaconState preset}
@@ -1151,7 +1108,6 @@ theorem accountable_safety_signed {g x a b : ForkedBeaconState preset}
   rcases accountableKeys_subset_signedConflictKeys shared left right genesis parameters.lookahead
     (PqInSharedPrefix.izarUncrossed fun late => upgraded (.inl late))
     (PqInSharedPrefix.izarUncrossed fun late => upgraded (.inr late)) possessed keys
-    (.of_genesis genesis _) (.of_genesis genesis _)
     aggregate xmss single pqHeaders with subset | collides
   · rcases accountable_safety shared left right parameters genesis upgraded possessed enoughA
       enoughB ordered conflict with (bound | hashes) | collision
@@ -1263,7 +1219,6 @@ theorem accountable_safety_signed_third {g x a b : ForkedBeaconState preset}
   rcases accountableKeys_subset_signedConflictKeys shared left right genesis parameters.lookahead
     (PqInSharedPrefix.izarUncrossed fun late => upgraded (.inl late))
     (PqInSharedPrefix.izarUncrossed fun late => upgraded (.inr late)) possessed keys
-    (.of_genesis genesis _) (.of_genesis genesis _)
     aggregate xmss single pqHeaders with subset | collides
   · rcases accountable_safety_third shared left right parameters genesis upgraded
       possessed enoughA enoughB ordered conflict stableA stableB with bound | hashes | collision
