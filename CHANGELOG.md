@@ -9,6 +9,12 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, a state in which no empty or absent account holds storage reads 0 at every slot of an address without an account.
+  `getStorage_eq_zero_of_emptyAccountsHoldNoStorage` (new, `Execution/Proofs/Transactions/Refund.lean`) gives that from `EmptyAccountsHoldNoStorage` on the block state with no writes.
+  It is the storage hypothesis of `chainRun_iff_of_stateRoot` (`Execution/Proofs/Blocks/ReadsAlike.lean`), so `emptyAccountsHoldNoStorage_stateTransition` (`Execution/Proofs/Blocks/EmptyStorage.lean`) now discharges it after each block from Paris.
+  The same lemma replaces a private copy in `Execution/Proofs/Network/SnapDownload.lean`.
+  No existing statement changes.
+
 - In Lean, from Gloas, the sweep pays a funded, withdrawable builder at least its balance once the sweeps of a run have visited as many builders as the last registry holds ([#7484](https://github.com/ethereum/EthLib/pull/7484)).
   Some block then records a withdrawal to the address of the builder, of at least its balance at the start of the run (`Run.builderSwept_of_round`, new, `Consensus/Proofs/Transition/BuilderSweepRound.lean`).
   The builder must have a balance and be withdrawable at the start, the builder debt invariant must hold there, and the run stays within one fork.
