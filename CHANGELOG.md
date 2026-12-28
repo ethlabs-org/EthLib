@@ -16,7 +16,7 @@ Not yet released.
   For each signer give a validator at the same index, with the same BLS key before Izar, no key condition at `.izar`, and the same leanXMSS key at `.pq`.
   `isValidIndexedAttestation_of_signerKeys` (`Consensus/Proofs/Transition/ValidatorKeys.lean`) takes this same condition in place of separate BLS and leanXMSS premises.
   Both theorems ask for the fork version and genesis validators root equalities only when `fork ≠ .izar`.
-- Added: `Run.finalized_of_covers`, `Run.finalized_of_covers_late` and `two_mul_stake_le_iff_margin`, in `Consensus/Proofs/Transition/DelayedFinality.lean`. They say how fast finality resumes on one chain once its blocks hold votes from two thirds of the stake that is weighed.
+- Added: `Run.finalized_of_covers`, `Run.finalized_of_covers_late` and `two_mul_stake_le_iff_margin`, in `Consensus/Proofs/Transition/DelayedFinality.lean`. They say how fast finality resumes on one chain once its blocks hold votes from two thirds of the stake that is weighed. They do not derive this from a two-thirds honest share: that the votes are for one chain, and that its blocks include them, are premises. The last epoch before Izar needs its quorum by its own end.
 
 ### Added: the payload vote of a payload committee member, from the arrival time
 

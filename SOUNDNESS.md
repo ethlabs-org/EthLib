@@ -8763,14 +8763,14 @@ Gossip validation of the message reads the validator, the committee and the sign
 The Gloas networking specification reads that state there, while the handler reads the state of the block.
 The two can differ when the head and the block sit on branches that split before the committee of the slot was drawn.
 Gossip can then reject a message that the handler would count, or accept one that it would not.
+When the state after the head is two epochs or more before the slot, the committee lookup fails.
+Gossip then returns an error rather than an outcome.
+`exists_mem_ptc_of_validatePayloadAttestationMessage_eq_accept` (`Consensus/Proofs/Gossip/Payload.lean`) reads the seat of an accepted message in the state after the head.
 
 From Izar, `getSignedProposerPreferencesXmss_ok` takes a successful duty at the same fork as the store and the checking state.
 The preferences name the head's dependent root for the proposal epoch and preserve the slot, validator index, fee recipient and gas limit.
 Their signature verifies when the checking state registers the signer's public key at that index and has the signer's genesis validators root.
 The theorem takes the success of the call as a premise.
-When the state after the head is two epochs or more before the slot, the committee lookup fails.
-Gossip then returns an error rather than an outcome.
-`exists_mem_ptc_of_validatePayloadAttestationMessage_eq_accept` (`Consensus/Proofs/Gossip/Payload.lean`) reads the seat of an accepted message in the state after the head.
 
 `isAssignedToSyncCommittee_ok_iff` states when the sync committee seat check succeeds.
 Its answer is then whether the validator's key is in the current or the next committee.

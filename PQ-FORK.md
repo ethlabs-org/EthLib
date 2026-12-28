@@ -617,10 +617,13 @@ The cross-fork form `_atFork` still moves only BLS votes between forks before Iz
 ### Finality resumes on one chain
 
 `Run.finalized_of_covers` and `Run.finalized_of_covers_late` (`Proofs/Transition/DelayedFinality.lean`) hold at every fork from Altair, and assume nothing about earlier justification.
-If the votes for each of two epochs are in its own blocks, two epoch ends finalize the first checkpoint.
+Start after the first two epochs of the chain.
+For each target, the chain's blocks must include matching votes from unslashed voters carrying at least two thirds of the stake weighed at the epoch end used for that count.
+From Izar these voters must be in the core of the target epoch.
+If each of two epochs in a row has these votes in its own blocks, the first checkpoint is final when the second epoch ends.
 If the votes come by the end of the next epoch, for three epochs in a row, one of the three checkpoints is final when the fourth epoch ends.
 
-**A two-thirds share of honest stake is not enough for these theorems.**
+**These theorems do not start from a two-thirds share of honest stake.**
 They take as premises that the votes are for the checkpoints of one chain, and that its blocks include them.
 
 From Izar a late vote is weighed against the core of the next epoch.
@@ -14904,7 +14907,7 @@ The review column gives the verdict for each row; no public record holds these v
 | `processRandao_ne_invalidRandaoReveal` | removed: the RANDAO reveal is a VRF proof (beacon-chain.md:520) | `bca743201` | cross-family review ACCEPT-WITH-CHANGE |
 | `validatePtcMessage_getPayloadAttestationMessageSignature` | removed: PTC votes stay but carry leanXMSS signatures (beacon-chain.md:133–134, 222–225) | `909674fcb` | cross-family review ACCEPT |
 | `isValidProposerPreferencesSignature_of_sign` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `8d49521ae` | cross-family review ACCEPT |
-| `getSignedProposerPreferences_ok` | not a forced row: the BLS duty, which throws `.noXmssSigner` at PQ. The PQ duty is the executable `getSignedProposerPreferencesXmss` (`HonestValidator.lean`, pq-orbit-swarm task 336); `getSignedProposerPreferencesXmss_ok` (`Proofs/HonestXmssSigner.lean`) verifies the result of a successful call | `8d49521ae` | cross-family review REJECT as forced; the PQ translation awaits review |
+| `getSignedProposerPreferences_ok` | not a forced row: the BLS duty, which throws `.noXmssSigner` at PQ. The PQ duty is the executable `getSignedProposerPreferencesXmss` (`HonestValidator.lean`); `getSignedProposerPreferencesXmss_ok` (`Proofs/HonestXmssSigner.lean`) verifies the result of a successful call | `8d49521ae` | cross-family review REJECT as forced; the PQ translation awaits review |
 | `stateForkAtSlot_gindices` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | cross-family review ACCEPT |
 | `lightClientGindices_eq_of_glamsterdam_le` | removed: no sync committees (beacon-chain.md:220) | `fcd9b4289` | Claude only; GPT owed |
 | `getLcExecutionRoot_rebuild` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | cross-family review ACCEPT |
