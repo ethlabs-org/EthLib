@@ -277,6 +277,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.HonestProposalHead
 public import EthLib.Consensus.Proofs.ForkChoice.HonestSigner
 public import EthLib.Consensus.Proofs.ForkChoice.HonestVoteAllowed
 public import EthLib.Consensus.Proofs.ForkChoice.InvalidPayloadRuns
+public import EthLib.Consensus.Proofs.ForkChoice.IzarFirstEpochDuties
 public import EthLib.Consensus.Proofs.ForkChoice.JustifiedVotes
 public import EthLib.Consensus.Proofs.ForkChoice.Network
 public import EthLib.Consensus.Proofs.ForkChoice.Optimistic
@@ -572,6 +573,9 @@ public import EthLib.Consensus.Proofs.Transition.IzarCapAtUpgrade
 public import EthLib.Consensus.Proofs.Transition.IzarCapChange
 public import EthLib.Consensus.Proofs.Transition.IzarConsolidations
 public import EthLib.Consensus.Proofs.Transition.IzarEffectiveBalance
+public import EthLib.Consensus.Proofs.Transition.IzarFirstEpoch
+public import EthLib.Consensus.Proofs.Transition.IzarFirstEpoch.Duties
+public import EthLib.Consensus.Proofs.Transition.IzarFirstEpoch.Reference
 public import EthLib.Consensus.Proofs.Transition.IzarThresholds
 public import EthLib.Consensus.Proofs.Transition.JustificationCoreReads
 public import EthLib.Consensus.Proofs.Transition.LegacyRequests

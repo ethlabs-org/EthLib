@@ -530,6 +530,46 @@ A core of 32 ETH members needs a 79.85% honest share with no core entry carry, n
 These shares hold from the first state of an epoch, under the assumptions that `PQ-FORK.md` lists.
 The theorems keep their statements.
 
+### Added: which block fixes the duties of the first two Izar epochs
+
+Write `F` for the first Izar epoch, at least 2.
+Both branches project a non-anchor block with nonzero state root from one reachable Heze store through empty slots to the fork.
+If they have the same block root at the last slot of `F - 1`, their duties in `F` and `F + 1` agree:
+
+- Beacon committee reads give the same result or the same error. The two states also give the same value of `getCommitteeCountPerSlot`.
+- Both states name the same proposer for each slot that both lookaheads cover.
+- Both states give each slot the same payload timeliness committee.
+
+For `F`, the theorem names that slot itself, since `computeShufflingDependentSlot` does not.
+The function follows the specification and names the last slot of `F - 2`, where two branches can agree and still have different duties in `F`.
+[Issue 6106](https://github.com/ethereum/consensus-specs/issues/6106) of consensus-specs, which is open, asks how to treat `F`.
+
+- Added: `duties_agree_of_last_heze_root`, in `Proofs/ForkChoice/IzarFirstEpochDuties.lean`.
+- Added: `duties_agree_of_dependentRoot_next`, in the same file, for `F + 1` with the function as it is.
+
+### Added: the duties of the first Izar epoch, before the upgrade
+
+A node can compute the attesters, the proposers and the payload timeliness committees of that epoch during the last Heze epoch.
+It runs its head state through empty slots, the upgrade included, and reads them there.
+They hold on each branch that adds no other Heze block to that head.
+The proposers and the payload timeliness committees that the Heze state holds for that epoch do not matter.
+
+- Added: `duties_from_projection`, in `Proofs/Transition/IzarFirstEpoch/Duties.lean`.
+
+### Added: what the Izar upgrade computes, from the Heze state before it
+
+A client team can compare its upgrade with these definitions one by one, since each names its specification function.
+They read only the Heze state, and the theorems show that `upgradeToIzar1880` produces their values.
+They cover the registry, the attesting sets, the committees and the balance totals of the first Izar epoch.
+The specification has three totals.
+The base reward counts every active validator, and justification counts the core.
+The churn limits and the slashing penalties count the core and the orbit.
+
+- Added: the definitions, in `Proofs/Transition/IzarFirstEpoch/Reference.lean`.
+- Added: `registry`, `candidates_eq`, `attestingSet_eq`, `committee_eq`, `committee_ok`, `totals`, `churn_eq` and `baseRewardPerIncrement_eq`, in `Proofs/Transition/IzarFirstEpoch.lean`.
+- Added: `attestingSet_previous`, `committee_previous` and `coreTarget_previous`, in the same file. Nobody attests in the last Heze epoch after the upgrade.
+- Added: `kept_in_epoch`, `proposerLookahead_eq` and `ptcWindow_eq`, in the same file.
+
 ### Changed: the minimal configuration has smaller attesting sets
 
 `Config.minimal` follows consensus-specs `f01f20046`, which sets `CORE_SIZE` to 224 and `ORBIT_SIZE` to 32.
