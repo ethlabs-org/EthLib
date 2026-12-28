@@ -12,7 +12,7 @@ It asks the question of `BoundaryControl`, the control of the two upgrades.
 
 That control is removed from the tree.
 
-Its last public commit is d2aa130ba (PQ-FORK.md, "Review files that are removed").
+It is available at d2aa130ba.
 
 The question is which set the justifying steps read for the epoch `IZAR_FORK_EPOCH - 1`.
 

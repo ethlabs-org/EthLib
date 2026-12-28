@@ -9,7 +9,7 @@ It asks the question of `BuilderFinalityControl`.
 
 That control is removed from the tree.
 
-Its last public commit is d2aa130ba (PQ-FORK.md, "Review files that are removed").
+It is available at d2aa130ba.
 
 The answer is the opposite of that control's.
 

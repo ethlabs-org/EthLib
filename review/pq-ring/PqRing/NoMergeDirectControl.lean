@@ -7,7 +7,7 @@ It asks the upgrade half of `NoMergeControl` for the direct upgrade of spec `3c2
 
 `NoMergeControl` is removed from the tree.
 
-Its last public commit is d2aa130ba (PQ-FORK.md, "Review files that are removed").
+It is available at d2aa130ba.
 
 Before pq-orbit dcf80de99, PQ data that opened with zero bytes named a validator to merge into.
 

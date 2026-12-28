@@ -16,7 +16,7 @@ It asks the question of `CrossingReplayControl` for the direct upgrade of spec `
 
 That control is removed from the tree.
 
-Its last public commit is d2aa130ba (PQ-FORK.md, "Review files that are removed").
+It is available at d2aa130ba.
 
 There the replay listed the crossing from the Izar state to the PQ state, so its conclusion failed.
 
@@ -32,7 +32,7 @@ The replay leaves out the balances that the direct upgrade moves by consolidatio
 
 That is `process_consolidations` (izar/fork.md:233), which the replay does not record.
 
-A separate funding bound still takes `within` for that reason (DirectSafety/FundingSlot.lean:197).
+A separate funding bound still takes `within` (DirectSafety/FundingSlot.lean:197).
 
 `upgrades_crossing` covers every Heze state whose upgrade is due and succeeds.
 

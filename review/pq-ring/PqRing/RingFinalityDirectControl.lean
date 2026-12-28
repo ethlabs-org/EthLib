@@ -10,7 +10,7 @@ It ports `RingFinalityControl` to the direct upgrade of spec `3c2f7efb5`.
 
 It is removed from the tree.
 
-Its last public commit is d2aa130ba (PQ-FORK.md, "Review files that are removed").
+It is available at d2aa130ba.
 
 There `upgradeToIzarRing` dropped a builder registration written after the finalized slot.
 

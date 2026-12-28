@@ -9,7 +9,7 @@ It ports `QuorumWitnessSetup` to the direct upgrade of spec `3c2f7efb5`.
 
 It is removed from the tree.
 
-Its last public commit is d2aa130ba (PQ-FORK.md, "Review files that are removed").
+It is available at d2aa130ba.
 
 `cfg` is `Config.minimal` with the same two churn constants, and Izar at epoch 10.
 
