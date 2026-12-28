@@ -42,10 +42,14 @@ From Izar it is the state of the justified checkpoint. -/
 theorem validateOnAttesterSlashing_eq_ok_iff {checks : SignatureChecks}
     {slashing : AttesterSlashing preset fork} :
     store.validateOnAttesterSlashing config checks slashing = .ok () ↔
+      -- The data of the two attestations are slashable together.
       isSlashableAttestationData slashing.attestation1.data slashing.attestation2.data = true ∧
+      -- The store gives the state that the fork names.
       ∃ state, (if .pq ≤ fork then store.getCheckpointState config store.justifiedCheckpoint
           else store.blockState store.justifiedCheckpoint.root) = .ok state ∧
+        -- In that state, the first attestation is valid.
         isValidIndexedAttestation config checks state slashing.attestation1 = .ok true ∧
+        -- In that state, the second attestation is valid.
         isValidIndexedAttestation config checks state slashing.attestation2 = .ok true := by
   unfold validateOnAttesterSlashing
   cases slashable : isSlashableAttestationData slashing.attestation1.data

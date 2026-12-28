@@ -160,6 +160,7 @@ theorem isValidIndexedAttestation_atFork_of_signerKeys
 /-- An indexed attestation stays valid where each signer keeps the key the check reads.
 
 Izar `is_valid_indexed_attestation` checks leanXMSS at the complete fork tag `.pq`.
+
 The intermediate tag `.izar` checks only that each index is in the registry. -/
 theorem isValidIndexedAttestation_of_signerKeys
     -- Two states and an indexed attestation.
@@ -176,6 +177,7 @@ theorem isValidIndexedAttestation_of_signerKeys
     -- Only a signature check needs the two inputs to the domain.
     (version : fork ≠ .izar → other.forkVersions.versionAt indexed.data.target.epoch =
       one.forkVersions.versionAt indexed.data.target.epoch)
+    -- The two states have one genesis validators root.
     (genesisValidatorsRoot : fork ≠ .izar →
       other.genesisValidatorsRoot = one.genesisValidatorsRoot) :
     -- The attestation is valid in the other state.
@@ -256,6 +258,7 @@ theorem isValidIndexedAttestation_of_keys
   -- The check reads only the keys of the signers, the fork versions and the genesis root.
   --
   -- The prefixes give BLS key agreement.
+  --
   -- At PQ the `registered` premise gives leanXMSS key agreement.
   refine isValidIndexedAttestation_of_signerKeys valid (fun index member validator read => ?_)
     (fun _ => by rw [forkVersions]) (fun _ => genesisValidatorsRoot)

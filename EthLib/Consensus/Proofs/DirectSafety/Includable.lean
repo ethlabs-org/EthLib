@@ -356,7 +356,9 @@ theorem processAttesterSlashing_eq_noneSlashed_iff_of_signerKeys_atFork {config 
 /-- A slashing of two attestations, each valid in its own state, at another state of the same fork.
 
 Phase 0 `process_attester_slashing` checks each vote again before it checks the common indices.
+
 Izar `is_valid_indexed_attestation` reads each signer's leanXMSS public key at tag `.pq`.
+
 The intermediate tag `.izar` needs only the signer positions, with no signature domain. -/
 theorem processAttesterSlashing_eq_noneSlashed_iff_of_signerKeys {config : Config}
     {checks : SignatureChecks} {one two state : BeaconState preset fork}
@@ -369,6 +371,7 @@ theorem processAttesterSlashing_eq_noneSlashed_iff_of_signerKeys {config : Confi
     -- The second attestation is valid in the state `two`.
     (valid2 : isValidIndexedAttestation config checks two slashing.attestation2 = .ok true)
     -- Each signer of the first has in the slashing state the key that the check reads in `one`.
+    --
     -- At the tag `.izar` the check reads no key, so the signer needs only a record there.
     (keys1 : ∀ index ∈ slashing.attestation1.attestingIndices.data.toList, ∀ validator,
       getValidator one index = .ok validator →

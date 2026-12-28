@@ -306,6 +306,7 @@ theorem isValidProposerPreferencesSignature_of_xmssSign {config : Config}
 /-- From Izar, the signed preferences carry the head's dependent root and the given values.
 
 The signer, store and check are at one fork, as in `getSignedProposerPreferencesXmss`.
+
 Izar validator guide, `get_signed_proposer_preferences`. -/
 theorem getSignedProposerPreferencesXmss_ok {config : Config}
     {store : Store preset fork} {signer state : BeaconState preset fork} {headRoot : Root}
