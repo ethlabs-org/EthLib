@@ -104,8 +104,8 @@ def run_payload_columns(spec, state, change, valid):
     """
     Give the store the envelope of a block, with the columns that ``change`` returns.
 
-    ``change`` takes the sampled columns of the block, the columns of another block at the
-    same indices, and a column of the block that the node does not sample.
+    ``change`` takes the sampled columns of the block, and another block's at the same indices.
+    It also takes a column of the block that the node does not sample.
 
     A rejected envelope comes again with every column, and the store then takes it.
     So nothing but the columns rejected it.
