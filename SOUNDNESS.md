@@ -7269,7 +7269,8 @@ It has one list of votes for the block, and the body holds what `computeBlockAtt
 `PacksSingleVote` adds that a vote that reached the proposer is in a front part of the list that fits the block.
 The front part must fit the caps on signatures, on different data and on signatures of orbit members.
 The proposer's choice and order of votes, and that a vote fits in the block, are assumptions.
-The guide's order of priority does not guarantee them.
+Izar leaves the order to the proposer and keeps the block limits.
+Even a proposer that orders its votes by class can run out of room for a vote.
 The vote must have one committee and one signature, as gossip requires of a single attestation.
 
 The collector groups votes by the root of their data, so two data with one root can share a group.

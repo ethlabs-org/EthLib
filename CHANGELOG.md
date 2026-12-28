@@ -493,7 +493,7 @@ The registration contract's proof of possession supports that.
 Izar has no aggregators, so the theorems on the inclusion of honest votes stopped before it.
 The new ones follow each vote alone, from its voter to an honest proposer to a block of the chain.
 They assume the proposer's choice and order of votes, and that a vote fits in the block.
-The guide's order of priority does not guarantee either.
+Izar leaves the order to the proposer and keeps the block limits ([consensus-specs #6115](https://github.com/ethereum/consensus-specs/pull/6115)).
 
 - Added: `SingleVoteCoverage.included` and `AnchoredEpoch.included_of_packed_singles`, in `Consensus/Proofs/SingleVoteInclusion.lean`. Blocks include the honest votes of an epoch or of a slot that proposers pack. The other outcome is `VoteDataCollision`: two votes in one proposer's list have different data with the same root.
 - Added: `CollectsVotes`, `PacksSingleVote`, `FitsBlock` and `SingleVoteRoom` (same file), the assumptions of these theorems.

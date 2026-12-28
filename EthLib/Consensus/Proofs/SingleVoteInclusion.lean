@@ -26,7 +26,7 @@ The proposer builds its attestations with `compute_block_attestations` (izar/val
 
 Here the proposer's choice and order of votes are assumptions, and so is room for a vote.
 
-The guide's order of priority does not give either.
+Izar leaves the packing order to the proposer and keeps the block limits.
 
 The fork is PQ, the tag of the complete Izar state.
 
@@ -255,7 +255,7 @@ structure CollectsVotes
 
 The choice and order of its votes, and that this one fits, are assumptions.
 
-The guide's order of priority does not guarantee them.
+Even a proposer that orders its votes by class can run out of room for this vote.
 
 `votes j` is the one list of the proposal at event `j`, the same for every vote. -/
 def PacksSingleVote

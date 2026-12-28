@@ -660,11 +660,9 @@ theorem Store.ForwardReachableWith.computeBlockAttestations_covers_of_gossip
     (parentHeld : store.blockStates[parentRoot]? = some parent)
     -- The slots take the parent state to the proposer's state.
     (slotsOk : processSlots config checks parent slot = .ok state)
-    -- The proposer chooses the list and its order of priority, and the prefix comes first.
+    -- Izar leaves the order to the proposer. Here the proposer puts the given prefix first.
     --
-    -- The specification has it leave out singles that would earn their attester no new flag.
-    --
-    -- This theorem says nothing of those, nor of the singles after the prefix.
+    -- This theorem says nothing about the singles after the prefix.
     (computed :
       computeBlockAttestations config checks state (pre ++ suf) attesterSlashings = .ok out)
     -- Gossip accepted each single of the prefix at its own store.

@@ -594,9 +594,10 @@ They join BLS aggregates, so they stop before Izar on purpose: Izar has no aggre
 A vote then reaches the proposer in one network delay instead of two.
 
 **The proposer's choice and order of votes, and that a vote fits in the block, are assumptions.**
-The definition `PacksSingleVote` states them, and the guide's order of priority does not guarantee them.
-The guide leaves out a vote that earns its voter no new flag.
-Earlier votes with 16 different data can also block a later one.
+The definition `PacksSingleVote` states these assumptions.
+The [merged Izar specification](https://github.com/ethereum/consensus-specs/pull/6115) leaves the order to the proposer and keeps the block limits.
+Even a proposer that orders its votes by class can run out of room for a vote.
+Earlier votes with 16 different data can block a later one.
 On mainnet a slot has 256 seats, so the 896 signatures that full slashings leave cover the votes of three slots, if the caps on data and on orbit signatures allow it.
 
 `compute_block_attestations` groups votes by the root of their data.
@@ -4003,7 +4004,7 @@ No function changes. The ring model's `RingConfig.mainnet` and `RingConfig.minim
   |---|---|---|
   | Core first, full budget 1,024 | `g` = 5 (960 ≤ 1,024) | `g` = 4 (896 ≤ 1,024) |
   | Core first, reduced budget 896 | `g` = 4 (768 ≤ 896) | `g` = 4 (896 ≤ 896) |
-  | Guide order, reduced budget 896 | `g` = 3 (3 × 256 = 768) | `g` = 3 (unchanged) |
+  | Slot by slot with orbit votes, reduced budget 896 | `g` = 3 (3 × 256 = 768) | `g` = 3 (unchanged) |
 - **The orbit signature cap.** `CollectedGroups.orbitSignatureCount_le` reads the preset, so only its figures move: at most 128 orbit signatures a block on mainnet and 16 on minimal.
 
 **Not changed here.**
@@ -5032,11 +5033,12 @@ The longest run of misses is `g`, slots 0 to `g - 1` after a proposal at slot 31
 |---|---|---|---|---|---|
 | No attester slashings, 224 core votes a slot on average | 1,024 | 4 (896 ≤ 1,024) | 8 | 24 | 4 |
 | Reduced budget, for illustration: attester slashings use 128, 224 core votes a slot on average | 896 | 4 (896 ≤ 896) | 8 | 24 | 4 |
-| Guide order, with orbit votes slot by slot (holds only under the guide's fourth rule, accepted below, with at most 16 waiting slots; or under the current ordering when `(k - 1) * d + 1 ≤ 16` for `k` waiting slots and at most `d` distinct data a slot, that is `d ≤ ⌊15 / (k - 1)⌋` for `k > 1`) | 896 | 3 (3 × 256 = 768; four slots take 4 × 224 + 128 = 1,024) | 11 | 21 | 3 |
+| Slot by slot with orbit votes, assuming room for the data under either strategy below | 896 | 3 (3 × 256 = 768; four slots take 4 × 224 + 128 = 1,024) | 11 | 21 | 3 |
 
-### Spec finding, accepted with a fix: the guide's ordering let single attestations crowd out honest core votes
+### Two packing strategies in earlier drafts
 
-This finding is against validator.md, not a property of `plausible_liveness_pq`, which holds for some honest block whatever order the guide gives.
+The merged Izar specification leaves the choice of strategy to the proposer.
+`plausible_liveness_pq` requires only that some honest block works.
 The draft at e3f1fbb4a adds a fourth ordering rule to `pq/validator.md`.
 
 - **Rule before the fix:** validator.md:453-457 orders single attestations by reward. Rule 2 puts all of the previous slot's data first, and rule 3 orders data by attesters only within one slot. `group_single_attestations` (validator.md:349-383) skips new data once `MAX_ATTESTATIONS_PQ` = 16 groups exist.
@@ -5054,7 +5056,6 @@ The draft at e3f1fbb4a adds a fourth ordering rule to `pq/validator.md`.
 - **The fix (rule 4, e3f1fbb4a):** each waiting slot's first data, in tier order, comes before any slot's second data.
   - With at most 16 waiting slots, every waiting slot's largest data gets a group, so the 18.4% threshold no longer applies.
   - After a long run of missed slots more than 16 slots can wait. The `MAX_ATTESTATIONS_PQ` data limit then bounds the worst case, which the fix does not remove: only 16 slots' data fit in one block.
-- **Not stated here:** a corollary for a proposer that follows the guide, which is a separate task after the draft lands.
 
 ## PQ keeps Electra's maximum effective balance (PQ draft c49bb00df)
 
@@ -5698,7 +5699,7 @@ A block over the cap is invalid even within `MAX_ATTESTATION_SIGNATURES_PER_BLOC
   Without it that cover fails, because an orbit single of the prefix past the orbit cap is skipped.
   `exists_honestBlock_gathersVotesPq` discharges it, since its prefix puts the core voters first.
 - The three timely lemmas, `computeBlockAttestations_covers_timely`, `computeBlockAttestations_covers_timely_or_collision` and `processBlock_honestBlock_gathersTimely`, are corrected in route 1's form, with no new premise.
-  The guide orders singles by class, not by core and orbit, so the orbit cap can skip timely orbit singles anywhere in the timely list.
+  A proposer that orders its votes by class can mix core and orbit votes, so the orbit cap can skip timely orbit singles anywhere in the timely list.
 
   ```text
   old: pre <+: timely ∧ min budget |demand timely| ≤ |demand pre|
@@ -12993,9 +12994,9 @@ This is an assumption, not a proof, like the honest XMSS votes above.
   The library assumes no injectivity of `hash_tree_root`, so the theorem returns the collision instead of excluding it.
 - **Not covered: a gap of more than `MAX_ATTESTATIONS_PQ` slots.**
   The arm holds only when the gap is at most `MAX_ATTESTATIONS_PQ` (16) slots, which `ProposalConditions.capacity` states at PQ.
-  Then every data group fits, and the singles are admitted up to the signature cap, with orbit singles up to the orbit cap; the honest order puts the core voters first.
-  Over a longer gap the guide's own sentence applies, "the single attestations of several slots wait for one block and can exceed these limits" (validator.md:345–347).
-  Which votes a block keeps then depends on its priority order (validator.md:348–361), which the arm encodes.
+  Then every data group fits, and the singles are admitted up to the signature cap, with orbit singles up to the orbit cap.
+  This case assumes that the proposer puts core voters first.
+  Over a longer gap the waiting votes can exceed the limits, so which votes fit depends on the order the proposer chooses.
 - **Premises discharged by a named law:**
   - `committeeRoom`: `committeeRoom_of_within`, from `RegistryWithinLimit` and `mainnet_limitRoom` or `minimal_limitRoom`.
   - `signatureBudget`: `mainnet_signatureBudget` or `minimal_signatureBudget`.
@@ -13038,17 +13039,15 @@ The first is not translated, because the store is single-fork; the second is.
   Each eligible single of that sublist with a matching target root has its target flag after processing, or two input data collide.
   The collision is an alternative to the whole success arm, and its two data need not be current-epoch votes.
   The count is of pairs, not of distinct newly flagged validators: the collector checks membership and signature and deduplicates pairs, but checks neither prior credit nor a matching target.
-- **The guide's order** ([validator.md:348–361](https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/validator.md#attestations)) ranks singles by class: the previous slot, then those still timely for the source flag (inclusion delay at most `integer_squareroot(SLOTS_PER_EPOCH)`), then the rest, with a previous-epoch target first.
-  It orders no slots within one class, so an honest proposer may break those ties any way.
-  `GuideOrdered` is the guide's across-slot class order, including that previous-epoch priority among the remaining singles.
-  The guide also omits singles that earn no new flag and puts denser data first within a slot (validator.md:350–358).
-  The theorem does not check the former; the latter is vacuous under one data per slot.
+- `GuideOrdered` assumes a proposer that orders its votes by class.
+  The previous slot comes first, then other votes still timely for the source flag (inclusion delay at most `integer_squareroot(SLOTS_PER_EPOCH)`), then the rest, with a previous-epoch target first.
+  The proposer may break ties within each class in any order.
+  Izar does not require this strategy.
 - **Timely segment and covered sublist:** under `GuideOrdered`, `mem_timelySingles_of_guideOrdered` puts every timely single in the initial timely segment, and `timelySingles_eq_filter_of_guideOrdered` makes that segment the full timely filter.
   `computeBlockAttestations_covers_timely` covers a sublist of that segment, which may be shorter: the budget can stop the collector, and the orbit cap skips orbit singles anywhere in the segment.
   The timely slots are at most `integer_squareroot(SLOTS_PER_EPOCH)`, 5 on mainnet and 2 on minimal, so with one data per slot their roots fit `MAX_ATTESTATIONS_PQ`.
-- **The unordered remainder:** the other `MAX_ATTESTATIONS_PQ − integer_squareroot(SLOTS_PER_EPOCH)` groups go to slots of the later classes in an order the guide leaves open.
-  So no bound that holds for every guide-respecting input covers them, and a gap longer than the timely window is only partly covered.
-  The statement adds no tie-break premise that the guide does not state.
+- **The unordered remainder:** `GuideOrdered` leaves ties within the later classes open.
+  So class order alone does not guarantee coverage of every vote after a gap longer than the timely window.
 - **No hash injectivity:** the collector groups singles by data root, so `computeBlockAttestations_covers_timely_or_collision` concludes the cover or two singles of the input with different data and the same `hash_tree_root`.
   The collision is a disjunct of the conclusion, not an assumption.
   A reader that needs the clean form carries the disjunct or splits on it.

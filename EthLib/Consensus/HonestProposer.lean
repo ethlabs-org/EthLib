@@ -363,7 +363,7 @@ def singleDataIncludable (state : BeaconState preset .pq) (data : AttestationDat
     return decide (data.source = state.currentJustifiedCheckpoint)
   return decide (data.source = state.previousJustifiedCheckpoint)
 
-/-- PQ `compute_block_attestations`. The caller supplies singles in priority order.
+/-- Izar `compute_block_attestations` reads singles in the order the proposer chooses.
 
 It also takes the attester slashings of the block, whose signatures count toward the block's cap.
 
