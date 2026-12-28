@@ -206,13 +206,13 @@ inductive Fork where
 
   [8081]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8081.md -/
   | hegota
-  /-- PQ, the post-quantum upgrade, changes the consensus layer.
+  /-- Izar, the post-quantum upgrade of the consensus layer, has the tag `pq`.
 
   [EIP-8530][8530] replaces BLS signatures with XMSS on the consensus layer.
 
   On 2026-12-05 the EIP is a Draft, and no EIP schedules it.
 
-  EthLib holds only some of its rules, and a rule it lacks still reads PQ as Heze.
+  EthLib holds only some of its rules, and a rule it lacks still reads Izar as Heze.
 
   An export whose rules at this fork are missing rejects it as not yet specified.
 

@@ -560,7 +560,6 @@ The electorate changes on purpose: from Izar `process_justification_and_finaliza
 A vote of an orbit member can be included and sets its flag, but it does not count.
 The complete Izar state has the tag `.pq`, so from `.pq` the theorems ask that the voters are in the core and hold two thirds of its stake.
 Before `.pq` both statements say the same as the old ones.
-At the tag `.izar`, which no run from genesis reaches, the library still weighs the active validators.
 
 `Run.finalized_of_delayed_included` (`Proofs/Transition/DelayedFinality.lean`) changes in the same way, for votes that arrive one epoch late.
 From `.pq` the late voters must be in the core of their target epoch.
@@ -628,7 +627,6 @@ The chain argument starts at or after Izar because the upgrade draws new committ
 `DirectSafety.processAttesterSlashing_eq_noneSlashed_iff_of_signerKeys` covers two conflicting votes checked in separate states and a slashing state at the same fork.
 At the complete Izar tag `.pq`, each signer must have the same leanXMSS public key in the checking and slashing states.
 The BLS public key need not match.
-The intermediate tag `.izar` checks only that each signer index is in the registry.
 The cross-fork form `_atFork` still moves only BLS votes between forks before Izar.
 
 ### Finality resumes on one chain
@@ -3427,7 +3425,7 @@ Both rows charge the penalty bound's headline penalty price `Pen` = 3,901,156,38
 Both rows take `B` as a proposer price alone: they count no reward for a slashing.
 The headline row takes `B` at the penalty bound's four-orbit price; deriving a price with `Run.stepSum_le_window_orbit` would also require orbit coverage. the proposer credit bound row takes its figure as given too.
 `proposerWindow_mainnet` computes the headline price, which the row takes as given. [The credits of a core](#the-credits-of-a-core-over-two-epochs-are-bounded-on-the-run) prices the rewards that blocks actually pay.
-**the proposer credit bound row is an arithmetic sensitivity: it takes 1,518,006,697,984 Gwei of block rewards as given.**
+**The proposer credit bound row is an arithmetic sensitivity: it takes 1,518,006,697,984 Gwei of block rewards as given.**
 That figure is `proposerTight_mainnet`'s two-epoch attesting price at the cap with one orbit uplift.
 The proposer credit bound bounds the reward events a run's blocks actually pay (`Run.proposerCredits_le_attesting_cap`), under its `floor` and `uplift` premises.
 Those rewards are the part of `Cred` that `B` stands for, so `coreCreditsWithin_of_genesis` uses that bound through `Run.blockRewardCredits_le_price`.
@@ -3908,7 +3906,7 @@ At a mid-epoch `x` a key's balance can lie above its effective balance and the u
 
 ## The honest core quorum for light cores reads the excluded stake at the source
 
-**No example run checks this theorem's assumptions and conclusion now.** the minimal preset example witness that the status names checked some of the premises, and it is [removed](#review-files-that-are-removed).
+**No example run checks this theorem's assumptions and conclusion now.** The minimal preset example that the status names checked some of the premises, and it is [removed](#review-files-that-are-removed).
 
 **Status: proved with open premises `subsetRises` and `F`; premises not yet witnessed; not met on minimal by a light kernel-scale core; the minimal preset example witness is a constructed state, not a run from genesis, so it leaves `genesis` / `shared` open ([the minimal preset example](#the-honest-core-quorum-margins-are-not-met-by-a-light-kernel-scale-core-on-minimal)); consistency witness `QuorumWitnessChecks` on a two-constant change of minimal ([the minimal preset example](#the-honest-core-quorum-margins-are-not-met-by-a-light-kernel-scale-core-on-minimal)): premises checked on one run's states, conclusions checked directly; universal premises (`subsetRises`, `falls`, `bounded`, `count`, `churns`) not witnessed; it makes `R = F = 0` and the carry trivially true, and forces the attesting-set reads at `x` and at the last slots of epochs 11 and 12 to succeed; its steps are checked by compiled evaluation, not in the kernel; a constructed state, not a run from genesis; same-family reader done.**
 Spec: PQ draft c9ff9d9a8; no spec change and no new fixture.
@@ -4073,11 +4071,11 @@ Byte 0 of the request form is still zero, and byte 0 of a compressed BLS key nev
 Entries below that name 12, 36, 72 or 1,894 bytes at an older pin (`f90eeb4c2`, `3d396fa7a`, `6a1619b43`) describe that pin; the present-tense ones now read the new widths.
 
 **Known answers.** The `xmss_verify` and `xmss_sign` readers of `scripts/KnownAnswers.lean` read 40-byte keys and messages.
-The XMSS, signature and registration vectors stay at the old widths until the orbit limit regenerates them, so their known-answer cases fail on this head; the orbit limit regenerates them at PQ draft eda0e51e7.
+The XMSS, signature and registration vectors were later regenerated at these widths, at PQ draft eda0e51e7.
 
 ## The honest core quorum of plausible liveness follows from one margin at `x`
 
-**No example run checks this theorem's assumptions and conclusion now.** the minimal preset example witness that the status names checked some of the premises, and it is [removed](#review-files-that-are-removed).
+**No example run checks this theorem's assumptions and conclusion now.** The minimal preset example that the status names checked some of the premises, and it is [removed](#review-files-that-are-removed).
 
 **Status: proved with open premises `F` and `R`; heavy cores only; premises not yet witnessed; not met on minimal by a light kernel-scale core; the minimal preset example witness is a constructed state, not a run from genesis, so it leaves `genesis` / `shared` open ([the minimal preset example](#the-honest-core-quorum-margins-are-not-met-by-a-light-kernel-scale-core-on-minimal)); consistency witness `QuorumWitnessChecks` on a two-constant change of minimal ([the minimal preset example](#the-honest-core-quorum-margins-are-not-met-by-a-light-kernel-scale-core-on-minimal)): premises checked on one run's states, conclusions checked directly; universal premises (`subsetRises`, `falls`, `bounded`, `count`, `churns`) not witnessed; it makes `R = F = 0` and the carry trivially true, and forces the attesting-set reads at `x` and at the last slots of epochs 11 and 12 to succeed; its steps are checked by compiled evaluation, not in the kernel; a constructed state, not a run from genesis.**
 Spec: PQ draft c9ff9d9a8; no spec change and no new fixture.
@@ -4511,7 +4509,7 @@ At the start, balances plus pending deposits must total at most 36 million ETH a
 We have not checked those conditions against a live registry.
 It proves `PqRunConditions` and keeps the other premises above.
 `ScheduledFrom` does not make the fork slot reachable, and a run in range may end no epoch at PQ.
-`RunHolds.scheduled` still excludes the tag `.izar`, and `ScenarioEnds` is unchanged.
+`ScenarioEnds` is unchanged.
 
 ### The mainnet figures
 

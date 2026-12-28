@@ -14,6 +14,11 @@ Use `.pq` for Izar and `IZAR_FORK_VERSION` for its version.
 The unscheduled `.izar` tag and `PQ_FORK_VERSION` are gone.
 Use `upgradeToIzar1880` instead of chaining `upgradeToIzar` and `upgradeToPq`.
 For single attestations use `validateSingleAttestationPq` instead of `validateSingleAttestationIzar`.
+Entries below that name `.izar`, `upgradeToIzar` or `upgradeToPq` describe earlier steps toward this form.
+
+- Changed: `RunHolds` and `ChainHolds` lose the field `scheduled`, and `processEpoch_exists_ok_of_run` loses the premise of that name.
+- Removed: `VoteChecksSigned`. Every accepted vote check now verifies a signature, so `signedConflict_of_accountable` and `accountableKeys_subset_signedConflictKeys` drop `votesA` and `votesB`, and `AttestationCheck.signedIn` drops `verifies`.
+- Changed: `ProposalAt.payload_included_of_committees` and `Models.Network.mem_window_of_near_vote` ask for `minLookahead` and `maxLookahead` only before Izar. From Izar `ring` asks for more than `MIN_SEED_LOOKAHEAD + 1` epochs of RANDAO mixes instead of `MIN_SEED_LOOKAHEAD + 3`. A caller with the old premises passes `fun _ => minLookahead`, `fun _ => maxLookahead` and `by split <;> omega`.
 
 ### Added: Izar payload votes, proposer preferences and late finality
 
@@ -21,9 +26,9 @@ For single attestations use `validateSingleAttestationPq` instead of `validateSi
   They are the forms from Izar of the theorems on signed payload votes and proposer preferences.
   The signer's leanXMSS public key must be registered in the state that checks the signature.
 - Changed: `DirectSafety.processAttesterSlashing_eq_noneSlashed_iff_of_signerKeys` (`Consensus/Proofs/DirectSafety/Includable.lean`) drops its pre-PQ bound.
-  For each signer give a validator at the same index, with the same BLS key before Izar, no key condition at `.izar`, and the same leanXMSS key at `.pq`.
+  For each signer give a validator at the same index, with the same BLS key before Izar and the same leanXMSS key from Izar.
   `isValidIndexedAttestation_of_signerKeys` (`Consensus/Proofs/Transition/ValidatorKeys.lean`) takes this same condition in place of separate BLS and leanXMSS premises.
-  Both theorems ask for the fork version and genesis validators root equalities only when `fork ≠ .izar`.
+  Both theorems ask for equal fork versions at the target epoch and equal genesis validators roots.
 - Added: `Run.finalized_of_covers`, `Run.finalized_of_covers_late` and `two_mul_stake_le_iff_margin`, in `Consensus/Proofs/Transition/DelayedFinality.lean`. They say how fast finality resumes on one chain once its blocks hold votes from two thirds of the stake that is weighed. They do not derive this from a two-thirds honest share: that the votes are for one chain, and that its blocks include them, are premises. The last epoch before Izar needs its quorum by its own end.
 
 ### Added: the payload vote of a payload committee member, from the arrival time
@@ -538,10 +543,9 @@ So the theorem now covers every fork from Electra.
 ### Changed: the decoding of a vote on an attestation subnet covers Izar
 
 The theorems stopped before Izar, where a vote carries an XMSS signature.
-From the tag `.izar` it has 2,408 bytes instead of 240.
-From the tag `.pq`, which holds the complete Izar state, a node also accepts only subnet 0.
+From Izar it has 2,408 bytes instead of 240, and a node accepts only subnet 0.
 
-- Changed: `topicPayloadBound_beaconAttestation_of_electra`, in `Consensus/Proofs/Gossip/Bounds.lean`, and `decodeGossipAtTopic_beaconAttestation_eq_ok_iff`, in `Consensus/Proofs/Gossip/Decode.lean`, drop the premise `early`. The subnet test and the size now depend on the fork. For a fork before Izar, `Nat.not_le_of_lt early` gives `¬.izar ≤ fork`, and `Nat.not_le_of_lt (Nat.lt_trans early (by decide))` gives `¬.pq ≤ fork`. These two facts remove both tests.
+- Changed: `topicPayloadBound_beaconAttestation_of_electra`, in `Consensus/Proofs/Gossip/Bounds.lean`, and `decodeGossipAtTopic_beaconAttestation_eq_ok_iff`, in `Consensus/Proofs/Gossip/Decode.lean`, drop the premise `early`. The subnet test and the size now depend on the fork. For a fork before Izar, `Nat.not_le_of_lt early` gives `¬.pq ≤ fork`, which removes both tests.
 
 ### Changed: finality with votes that arrive late holds at Izar too
 
@@ -4232,7 +4236,7 @@ This ports `ethlabs-org/consensus-specs` 9b46ad6ce (https://github.com/ethlabs-o
   `computeBlockAttestations_eq_error_of_lt` and `slashingSignatureCount_le_of_computeBlockAttestations` (`Consensus/Proofs/HonestBlockAttestations.lean`) state that the collector fails when the slashings alone exceed that cap, and that a successful run has slashings within it.
   The known answers `tests/consensus/pq/minimal/pq/validator/block_attestations` hold the seven calls of the unit tests of the PQ draft and four scenarios on the count of the slashings' signatures, all generated at `55b1cd6c3`, and `lake exe known-answers` runs them as `pq-block-attestations`.
   `tests/generators.toml` files them under their own generator, `pq pyspec block attestations`.
-- In Lean, `slashingSignatureCount_le_of_processBlock` (`Consensus/Proofs/HonestBlockAttestationCap.lean`) proves from the `has_valid_signature_counts` check of the operations (ring `55b1cd6c3`, ruling on the signature limit) that every PQ block that a state accepts has attester slashings within `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` signatures and `MAX_ATTESTER_SLASHINGS_PQ` entries.
+- In Lean, `slashingSignatureCount_le_of_processBlock` (`Consensus/Proofs/HonestBlockAttestationCap.lean`) proves from the `has_valid_signature_counts` check of the operations (PQ draft `55b1cd6c3`) that every PQ block that a state accepts has attester slashings within `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` signatures and `MAX_ATTESTER_SLASHINGS_PQ` entries.
   `computeBlockAttestations_ok_of_processBlock` is `computeBlockAttestations_ok` on the slashings of such a block, without `slashingsFit`.
   `attestationBudget_floor_of_processBlock` bounds the collector's budget below by `MAX_ATTESTATION_SIGNATURES_PER_BLOCK - MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` for those slashings; `attestationBudget_floor_mainnet` gives 896, which holds two slots of the attesting set (512), and `attestationBudget_floor_minimal` gives 64.
   That was below two slots (2,048) at that pin and equals two slots (64) under the current minimal configuration.
@@ -11388,7 +11392,7 @@ This ports `ethlabs-org/consensus-specs` 9b46ad6ce (https://github.com/ethlabs-o
 - In Lean, from PQ `computeBlockAttestations` takes the attester slashings of the block, as PQ draft `fcf6be687` does (PQ-FORK "Honest block attestations leave room for attester slashings").
   It stops at `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` less `slashingSignatureCount attesterSlashings`, and fails with an underflow when the slashings alone exceed the cap.
   `CollectedGroups` takes the slashings and counts their signatures with the members; `CollectedGroups.signers_le` and `computeBlockAttestations_caps` bound the set bits plus those signatures.
-  `computeBlockAttestations_ok` takes the new premise `slashingsFit : slashingSignatureCount attesterSlashings ≤ MAX_ATTESTATION_SIGNATURES_PER_BLOCK` (ruling on the signature limit); from ring `55b1cd6c3` `computeBlockAttestations_ok_of_processBlock` discharges it from block processing for the slashings of an accepted block.
+  `computeBlockAttestations_ok` takes the new premise `slashingsFit : slashingSignatureCount attesterSlashings ≤ MAX_ATTESTATION_SIGNATURES_PER_BLOCK`; from PQ draft `55b1cd6c3` `computeBlockAttestations_ok_of_processBlock` discharges it from block processing for the slashings of an accepted block.
   `computeBlockAttestations_covers` counts the slashings in `signatures`, and `computeBlockAttestations_groups`, `CollectedGroups.counts` and `CollectedGroups.length_le` take the slashings.
   `computeBlockAttestations_covers_timely` and `computeBlockAttestations_covers_timely_or_collision` cover `min (cap - slashings) …` eligible pairs.
   `collectBody`, `collectBody_ok`, `collectBody_exists_ok`, `CollectInv`, `collect_loop` and `collected_group_members` take the budget `signatureBudget`, and `computeBlockAttestations_eq` has the failure branch.

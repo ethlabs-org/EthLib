@@ -29,7 +29,7 @@ Branch B has two, at the ends of `S` and `S + 1`.
 
 At depth 3 only branch B has an update, at the end of `S`; at depth 2 neither branch has one.
 
-The bounds are the per-end weights of the shared `pinCallAllowance` (tasks 324 and 331).
+The bounds are the per-end weights of the shared `pinCallAllowance`.
 
 They also give the coefficient of each class of the uplift.
 

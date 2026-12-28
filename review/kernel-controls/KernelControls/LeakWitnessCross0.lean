@@ -6,7 +6,7 @@ import KernelControls.LeakWitnessRoots
 
 The epoch transition at slot 87, checked in the kernel.
 
-Checking one crossing took about 2.5 minutes and 23 GiB.
+With its imports built, the check took 7 min 58 s and 54.5 GiB at 4e5e91439.
 
 The check leaves out the state roots: `processEpoch_stateRoots` keeps them.
 -/

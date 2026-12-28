@@ -38,7 +38,7 @@ For the public Izar rules see [consensus-specs #6044](https://github.com/ethereu
 
 ## Superseded at e181c0d1e: the PQ late-registration prerequisite
 
-**Registration now ends at the upgrade (5f84c0b89),** so the ring has no late registration and no `has_finalized_registration`; the history below is kept for earlier work. The late-registration design lives on the draft specification-late-registration`.
+**Registration now ends at the upgrade (5f84c0b89),** so the ring has no late registration and no `has_finalized_registration`; the history below is kept for earlier work.
 
 **The snapshot rule is false on the current model, so this port comes first.**
 - **The spec:** at b002504af (pq/beacon-chain.md:2685–2713), a PQ late registration skips consolidation entries, checks the key against registrations, preregistrations and deposits, and sets `activation_eligibility_epoch = current_epoch + 1`. `has_finalized_registration` (:128–135) relies on that write: "a late registration sets the eligibility epoch to the epoch after it".
@@ -142,4 +142,4 @@ The proof uses the ring drift bound: `withoutPq` plus IndexDrift, QuorumIndices,
 - At bb2f08e0a it is only `forkDrift t high ≤ bound`, with no guard half.
 - In the ring the assumed quantity is the ring drift bound at the PQ state: the entry budget plus the core and orbit well-formedness and orbit size (R3). The churn-paced `forkDrift` is the wrong drift for the ring (point 1), and finality does not bound it.
 
-**The role of finality lemma** is the key question, not the drift: it makes a counted index carry one key on both branches. The upstream port could then count by key again for PQ quorums, which `DriftBridge` already relates to the by-index count while keys are kept.
+**The role of the finality lemma** is the key question, not the drift: it makes a counted index carry one key on both branches. The upstream port could then count by key again for PQ quorums, which `DriftBridge` already relates to the by-index count while keys are kept.

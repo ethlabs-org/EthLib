@@ -1082,7 +1082,7 @@ Those of `H` in the last slot's committees pay three times their rise besides.
 
 The window term is charged `2·(|C₁ \ H| + CORE_SIZE) + |H| + 3·N` times.
 
-Terms that tasks 459 and 457 bound only over a tail are charged once per tail, not per member.
+Terms that have a bound only over a tail are charged once per tail, not per member.
 
 So `Cred + belowCapSurplus x` is charged three times.
 
