@@ -26,7 +26,9 @@ A sync committee message goes on the subnets of the seats of its validator, else
 
 Its item passes only if its validator sits in the committee that signs in the slot of the message.
 
-An attestation item passes only on the subnet that the head state computes for it.
+An attestation item passes only on the subnet that the voted block's state computes for it.
+
+That state is advanced to the target epoch, as gossip reads it.
 -/
 
 @[expose] public section
@@ -369,18 +371,19 @@ theorem voteSubnet_lt {data : AttestationData} {index : CommitteeIndex}
       simpa [computed, Except.toOption] using
         Proofs.Gossip.Topics.computeSubnetForAttestation_lt computed
 
-/-- Before Electra, an attestation item passes only when its subnet comes from the head state.
+/-- Before Electra, an attestation item passes only when its subnet is that of the voted state.
 
-Its committee index is below the committee count of that state.
+That state is the voted block's state, advanced to the target epoch, which gossip reads.
 
-Its subnet is computed from that state, never the fallback to subnet 0. -/
+Its committee index is below the committee count of that state. -/
 theorem validateItem_voteSubnet_beacon {early : fork < .pectra}
     {attestation : Attestation preset fork}
     -- The item of the attestation passes validation on its chosen subnet.
     (passes : (validateItem context seen [.beaconAttestation early attestation
       (voteSubnet context attestation.data attestation.data.index)]).1 = none) :
-    -- The head state of the store can be read.
-    ∃ state, context.store.headState context.config = .ok state ∧
+    -- The voted block's state, advanced to the start of the target epoch when earlier, is `state`.
+    ∃ state, context.store.blockStateAtEpoch context.config context.checks
+        attestation.data.beaconBlockRoot attestation.data.target.epoch = .ok state ∧
       -- The committee index lies below the committee count of that state.
       attestation.data.index < getCommitteeCountPerSlot state attestation.data.target.epoch ∧
       -- The chosen subnet is the one computed from that state.
@@ -393,18 +396,19 @@ theorem validateItem_voteSubnet_beacon {early : fork < .pectra}
   simp only [GossipMessage.validate] at validated
   exact subnet_of_validateBeaconAttestation_accept validated
 
-/-- From Electra, a single attestation item passes only when its subnet comes from the head state.
+/-- From Electra, a single attestation item passes only when its subnet is that of the voted state.
 
-Its committee index is below the committee count of that state.
+That state is the voted block's state, advanced to the target epoch, which gossip reads.
 
-Its subnet is computed from that state, never the fallback to subnet 0. -/
+Its committee index is below the committee count of that state. -/
 theorem validateItem_voteSubnet_single {electra : .pectra ≤ fork}
     {attestation : SingleAttestation}
     -- The item of the single attestation passes validation on its chosen subnet.
     (passes : (validateItem context seen [.singleAttestation electra attestation
       (voteSubnet context attestation.data attestation.committeeIndex)]).1 = none) :
-    -- The head state of the store can be read.
-    ∃ state, context.store.headState context.config = .ok state ∧
+    -- The voted block's state, advanced to the start of the target epoch when earlier, is `state`.
+    ∃ state, context.store.blockStateAtEpoch context.config context.checks
+        attestation.data.beaconBlockRoot attestation.data.target.epoch = .ok state ∧
       -- The committee index lies below the committee count of that state.
       attestation.committeeIndex < getCommitteeCountPerSlot state attestation.data.target.epoch ∧
       -- The chosen subnet is the one computed from that state.
@@ -417,15 +421,16 @@ theorem validateItem_voteSubnet_single {electra : .pectra ≤ fork}
   simp only [GossipMessage.validate] at validated
   exact subnet_of_validateSingleAttestation_accept validated
 
-/-- Before Electra, each attestation in an accepted request gets its subnet from the head state. -/
+/-- Before Electra, each attestation in an accepted request has the subnet of its voted state. -/
 theorem submitPool_attestations_subnet {early : fork < .pectra}
     {attestations : List (Attestation preset fork)} {attestation : Attestation preset fork}
     -- The pool submission of the attestations succeeds.
     (accepted : (submitPool context seen (.attestations early attestations)).1 = .accepted)
     -- The attestation belongs to the submitted list.
     (mem : attestation ∈ attestations) :
-    -- The head state of the store can be read.
-    ∃ state, context.store.headState context.config = .ok state ∧
+    -- The voted block's state, advanced to the start of the target epoch when earlier, is `state`.
+    ∃ state, context.store.blockStateAtEpoch context.config context.checks
+        attestation.data.beaconBlockRoot attestation.data.target.epoch = .ok state ∧
       -- The committee index lies below the committee count of that state.
       attestation.data.index < getCommitteeCountPerSlot state attestation.data.target.epoch ∧
       -- The chosen subnet is the one computed from that state.
@@ -438,15 +443,16 @@ theorem submitPool_attestations_subnet {early : fork < .pectra}
   simp only [PoolRequest.items, List.getElem_map] at passes
   exact validateItem_voteSubnet_beacon passes
 
-/-- From Electra, each single attestation in an accepted request gets the head state's subnet. -/
+/-- From Electra, each single attestation in an accepted request has its voted state's subnet. -/
 theorem submitPool_singleAttestations_subnet {electra : .pectra ≤ fork}
     {attestations : List SingleAttestation} {attestation : SingleAttestation}
     -- The pool submission of the single attestations succeeds.
     (accepted : (submitPool context seen (.singleAttestations electra attestations)).1 = .accepted)
     -- The single attestation belongs to the submitted list.
     (mem : attestation ∈ attestations) :
-    -- The head state of the store can be read.
-    ∃ state, context.store.headState context.config = .ok state ∧
+    -- The voted block's state, advanced to the start of the target epoch when earlier, is `state`.
+    ∃ state, context.store.blockStateAtEpoch context.config context.checks
+        attestation.data.beaconBlockRoot attestation.data.target.epoch = .ok state ∧
       -- The committee index lies below the committee count of that state.
       attestation.committeeIndex < getCommitteeCountPerSlot state attestation.data.target.epoch ∧
       -- The chosen subnet is the one computed from that state.

@@ -51,13 +51,13 @@ Not yet released.
   Disconnecting and coming back with the same peer ID gives the peer no new allowance.
   No public statement changes.
 
-- In Lean, from Gloas, when the chain of the head has the shuffling dependent root of the duty, gossip accepts an honest payload attestation message exactly when it is new and on time ([#7504](https://github.com/ethereum/EthLib/pull/7504)).
+- In Lean, from Gloas, when the chain of the block that the message names has the shuffling dependent root of the duty, gossip accepts an honest payload attestation message exactly when it is new and on time ([#7504](https://github.com/ethereum/EthLib/pull/7504)).
   `Store.ForwardReachableWith.validatePayloadAttestationMessage_eq_accept_of_getPtcAssignment` (new, `Consensus/Proofs/HonestPtcSeat.lean`) states it with two checks.
   No valid message of the validator was seen for the slot, and the clock is in the slot, up to the maximum gossip clock disparity at both ends.
   It takes a store that the handlers build at one fork from an anchor whose block is at or before the slot of its state.
   The validator found the slot in the state of its duty, the state after a block of the store, perhaps after empty slots, and signed under that state.
-  The epoch of the slot is at most the seed lookahead after the epoch of the head state and at most one epoch before it, and that state holds the key of the validator at its index.
   The store holds the block that the message names, at the slot of the message.
+  The epoch of the slot is at most the seed lookahead after the epoch of the state of that block and at most one epoch before it, and that state holds the key of the validator at its index.
 
 - In Lean, from Glamsterdam, a complete snap/2 download computes the state root in the last header unless a hash collides ([#7503](https://github.com/ethereum/EthLib/pull/7503)).
   `stateRoot_snapSync_of_rangeDownload` (new, `Execution/Proofs/Network/SnapDownload.lean`) takes the conditions of `agreesOn_snapSync_of_rangeDownload`.
@@ -8322,6 +8322,22 @@ Not yet released.
   `traceOn` (new, `Execution/Exports/Transactions.lean`) is the run step of the EIP-3155 export, and `logsHashOf` (new, same file) is the logs step of `runOf`; the state test runner shares both.
 
 ### Changes that break callers
+
+- In Lean and in the Python bindings, gossip validation of attestations, aggregates and payload attestation messages reads the voted block's state where it read the head state, as [consensus-specs#6108](https://github.com/ethereum/consensus-specs/pull/6108) specifies ([phase0 text](https://github.com/ethereum/consensus-specs/blob/42b5c82bcd57cf2389b2232025c243144b9fa9b0/specs/phase0/p2p-interface.md#beacon_attestation_subnet_id), [Gloas text](https://github.com/ethereum/consensus-specs/blob/42b5c82bcd57cf2389b2232025c243144b9fa9b0/specs/gloas/p2p-interface.md#new-payload_attestation_message)).
+  `validateBeaconAttestation`, `validateSingleAttestation` and `validateAggregateInCommittee` (`Consensus/Gossip/Attestation.lean`) check the committee index, and the two vote topics the subnet, after the clock and target-epoch checks.
+  They read the count from `Store.blockStateAtEpoch`, the voted block's state advanced to the target epoch, and run the index check once.
+  So a vote from a future slot with a wrong committee index or subnet is now ignored, where it was rejected.
+  `validatePayloadAttestationMessage` (`Consensus/Gossip/Payload.lean`) reads the validator, the payload timeliness committee and the signature in the state of the block that the message names.
+  In `Consensus/Proofs/Gossip/Attestation.lean`, the `_eq`, `_eq_accept` and `_ignored` theorems of the three checks, and `validateBeaconAttestation_recordAttestation`, no longer take `atHead`.
+  Their `subnetOf` reads the count of `state`, and they take `head subnetOf clock …`, or `rootOf head clock …` for an aggregate.
+  Their chains and conjunctions drop the head state's index check and put the subnet check after the index check of `state`.
+  `validateAggregateInCommittee_eq_accessors` drops the head state's index check too.
+  The `_of_index_out_of_range` and `_of_wrong_subnet` theorems take `clock` (the clock checks accept), `epochOf` (the target epoch is the epoch of the slot) and `head` where they took `atHead`, and read the count of `state`.
+  `subnet_of_validateBeaconAttestation_accept` and `subnet_of_validateSingleAttestation_accept` give a state of `Store.blockStateAtEpoch` where they gave the head state.
+  So do `validateItem_voteSubnet_beacon`, `validateItem_voteSubnet_single`, `submitPool_attestations_subnet` and `submitPool_singleAttestations_subnet` (`Consensus/Proofs/BeaconApi/Submit.lean`); `voteSubnet` still picks the subnet from the head state.
+  In `Consensus/Proofs/Gossip/Payload.lean`, `validatePayloadAttestationMessage_eq`, `…_ignored` and `…_eq_accept` drop `head`, and `held` names the state that the other premises read.
+  `exists_mem_ptc_of_validatePayloadAttestationMessage_eq_accept` gives four witnesses, without the head state.
+  `validateAggregateInCommittee_constructAggregate_eq_accept` and `…OfSingleAttestations_eq_accept` (`Consensus/Proofs/HonestAggregateSignatures.lean`) drop `atHead` and the head state's index conjunct.
 
 - In Lean, `ProposersDrawEnd.of_atCap`, `PtcDrawsEnd.of_atCap` and `SyncDrawEnds.of_atCap` (`Consensus/Proofs/Transition/Totality/ProposerLookahead.lean`, `PtcWindow.lean`, `SyncCommittee.lean`) bound the effective balance only of the validators active at the epoch, the candidates each draw reads ([#7500](https://github.com/ethereum/EthLib/pull/7500)).
   For proposers from Gloas, the bound also skips slashed validators, which the draw drops.

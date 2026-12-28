@@ -273,9 +273,9 @@ theorem Store.ForwardReachableWith.onPayloadAttestationMessage_of_getPtcAssignme
     (blockContext.genesisValidatorsRoot.trans dutyContext.genesisValidatorsRoot.symm)]
   exact signed
 
-/-- From Gloas, gossip checks an honest payload vote under a head with the root of its duty.
+/-- From Gloas, gossip checks an honest payload vote for a block with the root of its duty.
 
-The chain of the head has the shuffling dependent root of the duty.
+The chain of the block that the vote names has the shuffling dependent root of the duty.
 
 It accepts the vote exactly when it is new and on time. -/
 theorem Store.ForwardReachableWith.validatePayloadAttestationMessage_eq_accept_of_getPtcAssignment
@@ -287,16 +287,15 @@ theorem Store.ForwardReachableWith.validatePayloadAttestationMessage_eq_accept_o
     (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
     -- The fork is Gloas or later.
     {gloas : .glamsterdam ≤ fork}
-    {dutyRoot dependent : Root} {dutyHeld duty head : BeaconState preset fork} {epoch : Epoch}
+    {dutyRoot dependent : Root} {dutyHeld duty voteState : BeaconState preset fork} {epoch : Epoch}
     {dutySlot : Slot} {message : PayloadAttestationMessage} {key : Signatures.SecretKey}
-    {headNode : ForkChoiceNode} {validator : Validator} {block : BeaconBlock preset fork}
+    {validator : Validator} {block : BeaconBlock preset fork}
     {currentTimeMs : UInt64} {current : Bool}
     -- For the epoch, the chain of the block `dutyRoot` has the dependent root `dependent`.
     (dutyDependent : store.getShufflingDependentRoot dutyRoot epoch = .ok dependent)
-    -- The head of the store is `headNode`.
-    (headOk : store.getHead config = .ok headNode)
-    -- The chain of the head has the same dependent root.
-    (headDependent : store.getShufflingDependentRoot headNode.root epoch = .ok dependent)
+    -- The chain of the block that the message names has the same dependent root.
+    (voteDependent : store.getShufflingDependentRoot message.data.beaconBlockRoot epoch =
+      .ok dependent)
     -- The store holds the state `dutyHeld` of the block `dutyRoot`.
     (dutyFound : store.blockStates[dutyRoot]? = some dutyHeld)
     -- Empty slots take `dutyHeld` to `duty` at `dutySlot`, unless it is there or later already.
@@ -307,14 +306,14 @@ theorem Store.ForwardReachableWith.validatePayloadAttestationMessage_eq_accept_o
     -- The validator signs under the state of its duty.
     (signed : getPayloadAttestationMessageSignature config duty message key =
       .ok message.signature)
-    -- The store holds the state `head` of the head.
-    (headFound : store.blockStates[headNode.root]? = some head)
-    -- The epoch is in the lookahead of the head state.
-    (covers : epoch.toNat ≤ (getCurrentEpoch head).toNat + preset.MIN_SEED_LOOKAHEAD.toNat)
-    -- It is the epoch before that of the head state, or a later one.
-    (recent : (getCurrentEpoch head).toNat ≤ epoch.toNat + 1)
-    -- The head state holds the validator at the index of the message.
-    (found : getValidator head message.validatorIndex = .ok validator)
+    -- The store holds the state `voteState` of the block that the message names.
+    (voteFound : store.blockStates[message.data.beaconBlockRoot]? = some voteState)
+    -- The epoch is in the lookahead of that state.
+    (covers : epoch.toNat ≤ (getCurrentEpoch voteState).toNat + preset.MIN_SEED_LOOKAHEAD.toNat)
+    -- It is the epoch before that of that state, or a later one.
+    (recent : (getCurrentEpoch voteState).toNat ≤ epoch.toNat + 1)
+    -- That state holds the validator at the index of the message.
+    (found : getValidator voteState message.validatorIndex = .ok validator)
     -- Its public key is that of the secret key `key`.
     (keyed : validator.pubkey = Signatures.skToPk key)
     -- The store holds the block that the message names.
@@ -331,35 +330,29 @@ theorem Store.ForwardReachableWith.validatePayloadAttestationMessage_eq_accept_o
         -- The clock is in the slot, up to the maximum disparity at both ends.
         current = true := by
   obtain ⟨rfl, ⟨ptc, dutyRead, member⟩, -⟩ := getPtcAssignment_sound assigned
-  -- No empty slot runs after the head state.
-  have headRun : lookaheadState config checks head head.slot = .ok head :=
+  -- No empty slot runs after that state.
+  have voteRun : lookaheadState config checks voteState voteState.slot = .ok voteState :=
     lookaheadState_eq_ok_iff.mpr (.inr ⟨UInt64.le_refl _, rfl⟩)
   -- The dependent root gives both states one committee for the slot.
-  have seated := reached.getPtc_of_dependentRoot anchorSlot dutyDependent headDependent dutyFound
-    headFound dutyRun headRun dutyRead covers recent
+  have seated := reached.getPtc_of_dependentRoot anchorSlot dutyDependent voteDependent dutyFound
+    voteFound dutyRun voteRun dutyRead covers recent
   -- Its committee was read, so the slot is at or after the Gloas fork epoch.
   obtain ⟨_, positionOk, -, -⟩ := getPtc_ok dutyRead
   have fromGloas := (ptcWindowPosition_sound positionOk).1
-  -- The store holds a state for the voted block.
-  obtain ⟨_, votedHeld, -, -⟩ := reached.reachable.blockStatesFromParents voted
-  -- Gossip reads the state of the head.
-  have headRead : store.headState config = .ok head := by
-    simp [Store.headState, headOk, Store.blockState, headFound, bind, Except.bind, pure,
-      Except.pure]
   -- Both states keep the fork versions and the genesis validators root of the anchor.
   have dutyContext :=
     (reached.reachable.signingContextKept_blockState dutyFound).trans_lookaheadState dutyRun
-  have headContext := reached.reachable.signingContextKept_blockState headFound
-  -- So the signature checks against the key that the head state holds.
-  have valid : isValidSignatureAtSlot config .bls head DOMAIN_PTC_ATTESTER message.data.slot
+  have voteContext := reached.reachable.signingContextKept_blockState voteFound
+  -- So the signature checks against the key that the state of the voted block holds.
+  have valid : isValidSignatureAtSlot config .bls voteState DOMAIN_PTC_ATTESTER message.data.slot
       message.data validator.pubkey message.signature = .ok true := by
     rw [keyed]
     exact isValidSignatureAtSlot_getPayloadAttestationMessageSignature
       ((signAtEpoch_eq_of_versionAt
-        (by rw [headContext.forkVersions, dutyContext.forkVersions])
-        (headContext.genesisValidatorsRoot.trans dutyContext.genesisValidatorsRoot.symm)).trans
+        (by rw [voteContext.forkVersions, dutyContext.forkVersions])
+        (voteContext.genesisValidatorsRoot.trans dutyContext.genesisValidatorsRoot.symm)).trans
           signed)
-  rw [validatePayloadAttestationMessage_eq_accept clock voted votedHeld headRead
+  rw [validatePayloadAttestationMessage_eq_accept clock voted voteFound
     (getValidator_eq_ok_iff.mp found) seated valid]
   simp only [fromGloas, atSlot, member, true_and, and_true]
 
