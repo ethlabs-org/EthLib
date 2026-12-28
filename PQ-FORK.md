@@ -325,7 +325,7 @@ The inclusion delay must have passed.
 Its data index must be 0 or 1, and 0 for a vote for the block of its own slot.
 Its source must be the justified checkpoint of its target epoch.
 The committee count is read at the target epoch.
-Only the validator guide changed; the state transition is the same as at `3c2f7efb5`.
+Only the validator guide changed; the state transition is the same as in consensus-specs PR 6076.
 
 `Consensus.HonestProposer` adds `singleDataIncludable`, the data checks in the order of the specification.
 `computeBlockAttestations` skips a single that fails them, and the skip uses no signature budget.
@@ -371,7 +371,7 @@ The `_of_nodup` versions of the three theorems then have the old conclusions.
 `Store.Reachable.validateBeaconBlock_reject_of_run` takes that state as the end of a run from before PQ, through `Run.attestingSetsNodup_of_lt`.
 Tying each kept state of a reachable store to such a run is open.
 
-Regenerating the Izar cases at `3c2f7efb5` reproduced all 865 existing files byte for byte.
+Regenerating the Izar cases at consensus-specs `3c2f7efb5` reproduced all 865 existing files byte for byte.
 `izar_vectors.py` adds the eight block gossip cases from `test/izar/networking/test_gossip_beacon_block.py`.
 The two valid blocks reach proposer verification. The six with missing or extra signatures fail before it.
 
@@ -927,7 +927,9 @@ At [Izar 1880af939](https://github.com/ethlabs-org/consensus-specs/tree/1880af93
 
 Let F be the first Izar epoch. `EnoughRegistered` covers F and F+1. A booked exit at F+2 can leave the next draw empty even when the upgrade succeeds. For `CandidatesFillAtEnds.of_upgradeToPq` and `ChainHolds.processSlotsAcross_upgradeToPq`, `RegisteredActiveAtUpgrade` requires one distinct registered, active, unslashed validator per slot in each of F+2, F+3 and F+4 on both presets. Different validators may qualify in each epoch. The condition applies only at a due Heze upgrade. It suffices with the other premises. Its necessity is unproved. The general `ChainHolds.processSlotsAcross_exists_ok_of_candidates` takes the candidate floor directly.
 
-The [historical floor check](scripts/xmss-review/README.md) and [two-step boundary control](https://github.com/ethlabs-org/EthLib/blob/d2aa130bad2b757f92fbb2bfc58618540f26ea43/review/pq-ring/PqRing/BoundaryControl.lean) do not cover this model. Their direct replacements are pending.
+[`FloorIzar`](scripts/xmss-review/FloorIzar.lean) checks the overflow boundary for the core and orbit rule.
+[`DirectBoundaryControl`](review/pq-ring/PqRing/DirectBoundaryControl.lean) checks which sets the two justifying steps read across the direct upgrade.
+The two-step control is available at [`d2aa130ba`](https://github.com/ethlabs-org/EthLib/blob/d2aa130bad2b757f92fbb2bfc58618540f26ea43/review/pq-ring/PqRing/BoundaryControl.lean).
 
 ## The source window reserve counts only the core
 
@@ -1646,7 +1648,8 @@ They did not show `subsetRises`, `falls`, `bounded`, `count` and `churns`, which
 Its statement is not at fault: compiled evaluation of the same slot step and of `check` gives `true`.
 
 14 other files that covered only the two-step upgrade, or a rule that no longer holds, were removed before.
-This document links them at the same commit.
+One of them, `DrawProposerControl`, tested a sync draw that Izar no longer makes.
+It is available at [`d2aa130ba`](https://github.com/ethlabs-org/EthLib/blob/d2aa130bad2b757f92fbb2bfc58618540f26ea43/review/pq-ring/PqRing/DrawProposerControl.lean).
 
 The `LeakWitness` files build.
 `LeakWitnessCross0` needs about 57 GiB of memory, and `LeakWitnessCross1` about 48 GiB.
@@ -10496,7 +10499,7 @@ The proof of `Execution.honestTargetVotes_of_jointBounds` takes the PQ case thro
 ## Orbit redraw can charge the source's entire orbit stake
 
 **Orbit redraw can charge the source's entire orbit stake, up to 16,777,216 ETH on mainnet. Its fraction of attesting stake and its effect on confirmation depend on the source and the observed margin**.
-For scale, pq-cl's realistic range is about 0.2–0.7% of attesting stake at 100k–310k validators, and 8.2% in the combined bad case.
+For scale, the estimate is about 0.2–0.7% of attesting stake at 100k–310k validators, and 8.2% in the combined bad case.
 The near exit bound of `ReceiverExits` charges the source stake that a window epoch omits. From PQ the orbit is redrawn every epoch, so a source attester can leave a later set with no exit.
 
 - **Control (constructed state, not a run from genesis):** `review/pq-ring/PqRing/OrbitRedrawControl.lean` and `OrbitRedrawDraws.lean`, built by `lake build PqRing`, standard axioms only.
@@ -10863,7 +10866,13 @@ A registry index alone guarantees neither read succeeds.
 - Upgrade: `mergeConsolidationRegistrations` (R1, `023306374`) runs first. The upgrade writes an empty set for the epoch before it (48c8fb1c7), and `computeUpgradeAttestingSet` writes the sets of the upgrade epoch and the next.
 - Builder debt at the ring upgrade (R1):
   - **The old field broke at 0272625d3.** `BuilderDebtCovered.exitedClear` asked that a builder that has started exiting (a withdrawable epoch set) owe nothing at all: `pendingBuilderTotal + lateBidValue = 0`, and `BuilderDebtSettled.exitedClear`, its form inside a block, that it owe `pendingBuilderTotal = 0`. Ring `compute_builders` (fork.md) makes an unregistered builder withdrawable at the upgrade epoch while `compute_builder_pending_withdrawals` keeps its queued withdrawals and appends its pending payments that reached the quorum. Counterexample: a covered Heze state with an unregistered, non-exiting builder that has a queued withdrawal, or a nonzero payment at the quorum; after the upgrade it is withdrawable and owes that amount.
-  - **The weaker field suffices.** `BuilderDebtCovered.exitedClear` and `BuilderDebtSettled.exitedClear` now ask only that a builder that has started exiting owe nothing in pending payments (`paymentsOwed = 0`); it may owe queued withdrawals and a late reserve. Before PQ nothing changes: the fork-guarded companions keep the old clearance at every step that keeps the invariant. Both clear the queue and the payment debt (`fork < .pq →` `pendingBuilderTotal = 0`); only `BuilderDebtCovered.exitedClearBeforePq` also promises a zero late reserve, since `BuilderDebtSettled`, the form inside a block, never carried the reserve. The Gloas sweep of builders runs only once the whole queue fits in the payload (`get_builder_withdrawals` stops early only at the payload limit, and then the sweep adds nothing), and it pays the balance left after the queued withdrawals of the payload; the late path queues before the withdrawals of the same block. So the queue is paid before the sweep, and the sweep never pays a balance that a queued withdrawal needs. The spec thread's test 41b45ffff passes on that behaviour; R1's earlier reading, that the sweep could empty a builder before its queue, was wrong.
+  - **The weaker field suffices.** `BuilderDebtCovered.exitedClear` and `BuilderDebtSettled.exitedClear` ask only that a builder that has started exiting owe nothing in pending payments (`paymentsOwed = 0`).
+    It may owe queued withdrawals and a late reserve.
+    Before PQ both invariants still require `pendingBuilderTotal = 0` for an exiting builder.
+    Only `BuilderDebtCovered.exitedClearBeforePq` also promises a zero late reserve, since `BuilderDebtSettled`, the form inside a block, does not track the reserve.
+    The Gloas sweep pays the balance left after queued withdrawals, including those queued by the late path in the same block.
+    If the queue fills the payload, `get_builder_withdrawals` stops and the sweep adds nothing.
+    So the sweep never pays a balance that a queued withdrawal needs (consensus-specs test `41b45ffff`).
   - Proved: `BuilderDebtCovered.upgradeToPq`, with no premise beyond `PaymentQuorumPositive`, the preset fact the block and slot statements already take (the parent payment has no weight, so with a positive quorum a cleared parent payment is not queued, and its value moves from the debt to the late reserve). The withdrawals step uses `getExpectedWithdrawals_builder`'s new conclusion, that an unread queue leaves the sweep empty. `ForkedBuilderDebtCovered.processUpgrades` now takes `positive`. The interim `_of_noUnregisteredDebt` lemma is dropped.
 - Upgrade totality (`Totality.UpgradeNext`, R1; accepted with changes by an independent review; corrected by item 6 of the review):
   - The records step is gone, and three steps can fail where it could not. `upgradeToPqMerged_exists_ok` drops the records' registry premise and takes the conditions of the new steps: every nonzero pending payment names a builder (`named`), the payment quorum is computed (`quorum`), and the conditions of the attesting sets below. The two builder steps are proved: `computeBuilderPendingPayments_exists_ok`, `computeBuilderPendingWithdrawals_exists_ok`. Without `named` the upgrade fails: a nonzero payment whose builder index is past the registry stops `computeBuilderPendingPayments` with `builderIndexOutOfRange`, while every old premise holds.
@@ -10976,7 +10985,7 @@ Whether to port the model's total to the core balance is a separate decision.
     - Open, outside the files of the scope of the PQ proofs: IntervalBounds' private `intervalLoss_reference_indices` and `intervalLoss_sum_bound` (owner L6). FirstDrop's private `effectiveAt_upgradeNext_of_electra` and `effectiveAt_processUpgrades_of_electra` follow their public readers above. `Branch.activeEffective_le_funded` and `previousStake_le_start` take `sets` since the withdrawal bound (entry below).
     - FirstDrop's public effective-loss corollaries `effective_loss_le_of_floor` and `effective_loss_le_of_unslashed_traces` take `early : y.fork < .pq`, which feeds the private `effective_loss_le_of_routed_floor`.
   - Not cuts:
-    - `Run.exitsFall`, `Stop.selected_prefix_exit_gt`, `prefix_exit_gt_of_endpoint` and `retained_local_replay` take `eligible : ∀ heze, x.fork < .pq → RegisteredValidatorsEligible`. This is the Heze-window eligibility, vacuous from PQ and discharged on runs by `Run.registeredEligible` (form 7575622767).
+    - `Run.exitsFall`, `Stop.selected_prefix_exit_gt`, `prefix_exit_gt_of_endpoint` and `retained_local_replay` take `eligible : ∀ heze, x.fork < .pq → RegisteredValidatorsEligible`. This is the Heze-window eligibility, vacuous from PQ and discharged on runs by `Run.registeredEligible`.
     - `Contracts.Ledger.initial_active_exit_cutoff` and `Stop.inactive_charge_cutoff` take the same Heze-window premise, as `registered : ∀ heze : .hegota ≤ x.fork, x.fork < .pq → RegisteredValidatorsEligible x.state heze`, for `Run.registryLifecycleTo`. Without it the merge at the PQ upgrade would raise an already-exited source's exit to the upgrade epoch. Runs discharge it with `Run.registeredEligible genesis`. Ledger's `initial_active_sum_le`, `initial_active_slack_le` and `initial_unslashed_debit_le` take `AttestingSetsInRange`, which is vacuous before PQ and holds on runs. Ledger elaborates at c1105df56.
     - `totalActive_exists` takes `inRange` and `held`, `total_same_epoch` takes `inRange` in place of an unused `RegistryIndexable`, `producer_le_cohort` takes `AttestingSetsNodup` in place of the attester records, and `initialOwnership_exists` and `reservedFrame_initial` take `AttestingSetsActive`. Each is vacuous before PQ (`.of_lt`) and holds on runs from genesis (`Run.attestingSetsInRange`, `Run.attestingSetHeld_current`, `Run.attestingSetsWellFormed`).
     - `slashing_step_count_le` takes `caps : CapOrder` in place of `compounding`; this does not depend on the fork.
@@ -11910,11 +11919,10 @@ A boosted block whose parent is on A, at an epoch at or after the entrant's acti
 Before PQ this cannot happen, because `isHeadWeak` reads only committee members, which are active and so inside the finalized registry.
 At PQ, after such a switch, head totality is proved only while the read epoch is less than `F + 1 + MAX_SEED_LOOKAHEAD`, with `F` the common finalized checkpoint.
 EthLib has no Lean control for this, and reachability of the switch is unverified.
-The question of a guard in `is_head_weak` went to the pq-cl Space.
 
 Revision guide: `6f16c01c` contains the upgrade role and field proofs.
 Candidate `77aec851` contains the registry split, legacy hysteresis bound, guarded eligibility, successful deposit outcomes and independent start-index proof.
-The append cutoff was checked separately at `75ab0a83` and the actual-cap transports at `68f7aa3a`.
+The append cutoff at `75ab0a83` and the actual-cap transports were checked separately.
 These revisions are not a single passing build.
 
 ### Upgrade, lookahead and registration
@@ -12093,7 +12101,7 @@ Two hypotheses are no longer used, and stay so that no statement changes:
   The matching slot-7 request above changes `validatorPreregistrations`, a field that `RegistryWrites.apply` always preserves.
   The shared frame is unchanged; `writesRegistry_processExecutionRequests` already assumes a fork before Gloas.
   `PayloadInputs` and `SyncCommitteeProvenance` use `processDepositRequest_fields` instead to retain their all-fork deposit cases.
-  An independent AI reviewer approved the AI-authored restriction and built `RegistryWrites` on tree `3dc3d9cbd`.
+  An independent AI reviewer approved the AI-authored restriction and built `RegistryWrites`.
   For an arbitrary minimal PQ base, the matching request leaves zero preregistrations and one pending deposit, but the frame requires one preregistration.
   Changing only the credentials to the mismatching value leaves the state unchanged.
 
@@ -12135,14 +12143,14 @@ With reward readers `fa1ba951e`, the full Totality `EffectiveBalances` and `Regi
 At `84a2b0922`, `processEffectiveBalanceUpdates_effectiveBalance_eq_sweepCap` exposes the fold equation with the cap on the validator entering the pass.
 `updatedEffectiveBalance_frozen` proves a successful update leaves the effective balance unchanged when it equals the cap, the balance is at least that cap, and the preset satisfies `IncrementWithinUpwardBand`.
 Neither lemma needs a change to the voter or block theorem.
-On the local test merge `c4de195f9` with reward readers `fa1ba951e`, the owner built the full Totality `EffectiveBalances` and `Registry` targets with `--wfail`.
+With reward readers `fa1ba951e`, the author built the full Totality `EffectiveBalances` and `Registry` targets with `--wfail`.
 Both `_eq_sweepCap` and `_eq` use only the three standard axioms.
 On the combined test base `f59ed72f8`, the sweep owner built the full `EpochUpdates` module containing the frozen-cap lemma and the full `EffectiveBalances` module containing `_eq_sweepCap` with `--wfail`.
 The withdrawal transition and proof modules, `WithdrawalAmounts` and `BalanceCappedWithdrawals` passed there too; this does not verify the voter or block readers.
 
 An independent AI reviewer approved the AI-authored legacy corollaries at `db6010b0e` and the all-fork sweep equation at `84a2b0922`.
 The reviewer reproduced the 35 versus 32 ETH result and checked a sweep that pays 1 ETH from a reserve with a frozen 32 ETH cap and a 33 ETH balance.
-The owner also checked the legacy corollaries on `4f6b9227a` with the combined deposit and reserve invariants.
+The author also checked the legacy corollaries with the combined deposit and reserve invariants.
 
 The 23 caller sites on the review base are:
 
@@ -12174,7 +12182,7 @@ A consolidation target is compounding, and a switch to compounding only raises t
 
 **Coverage.** At PQ the per-validator law is `EB ≤ cap` except for one case: a compounding validator whose stored cap fell below 2048 ETH.
 For that validator the law is `EB ≤ 2048 ETH`, the case of controls (b) and (c).
-The cap floor (671d9d0e1) would close it, since stored caps would then never be below 2048 ETH.
+A floor of 2048 ETH on stored caps would close it.
 `withdrawalMaxEffectiveBalance_le_capBoundAt` and `capBoundAt_of_lt_pq` relate the two bounds.
 
 `processPendingDeposits_total`, `processPendingBalances_total` and the `room` of `processPendingConsolidations_total` read the run cap law `capBoundAt`.
@@ -12233,7 +12241,7 @@ The callers are `Totality/EpochElectra:552,571` (PQ and pre-PQ) and `Totality/Ep
 An independent AI reviewer approved the AI-authored pre-PQ corollary at `352c4ac1e` and reproduced a second counterexample with a positive quotient.
 A full consolidation queue with two seats fails where the one-seat control succeeds; with an open queue the successful booking advances the earliest epoch from 0 to 15.
 The slot-80 fixture checks a registry step, not a whole epoch.
-The owner built `Totality.RegistryElectra` on `4f6b9227a` with only the standard axioms for the corollary.
+The author built `Totality.RegistryElectra` with only the standard axioms for the corollary.
 No epoch budget or carried premise follows without a proof that the booking fold fits and preserves its budget.
 
 ### Active indices and fork-indexed data
@@ -12299,10 +12307,10 @@ The following readers replace `.altair ≤ fork` with `.altair ≤ fork ∧ fork
 
 `processBlock_operationsInput` remains all-fork: its last conjunct tests `.altair ≤ fork ∧ fork < .pq` rather than `.altair ≤ fork` and returns the state after operations when there is no aggregate.
 Readers include `RegisteredValidators`, `EffectiveKept`, `Totality.EffectiveBlock`, `Totality.ExitsBlock`, `RegistryLifecycle`, `LivenessVotes`, `PinDriftBound.Keys` and `HonestBlock`.
-The four `EpochParticipation` declarations at `11b4abfe7` passed their full module check on `1b5cfee6f` with only standard axioms.
+The four `EpochParticipation` declarations from `11b4abfe7` passed a full module check with only standard axioms.
 The five `Invariants` changes at `0873eeb9e` removed the sync diagnostics, but the module did not build.
-On tree `3dc3d9cbd`, an independent AI reviewer approved the eight AI-authored sync retypings and the guard in `processBlock_operationsInput`.
-`EpochParticipation` built there with only standard axioms; ten unrelated errors prevented an `Invariants` module pass there.
+An independent AI reviewer approved the eight AI-authored sync retypings and the guard in `processBlock_operationsInput`.
+The reviewer built `EpochParticipation` with only standard axioms; ten unrelated errors prevented an `Invariants` module pass.
 `RegisteredValidators` must split the guard, and `EffectiveKept` must carry the two-sided fork condition where the committee API requires it.
 The review did not certify the callers.
 
@@ -12381,9 +12389,9 @@ The [PQ fork-choice rule](https://github.com/ethlabs-org/consensus-specs/blob/01
 In each list the score is `5 - 3 = 2`, below the strict cutoff `score > 8 * 40 // 100 = 3`.
 This refutes a majority-only array port, not the literal old minimal vector premise: five yes votes do not exceed half of sixteen seats.
 An independent AI reviewer approved the three AI-authored statements as sufficient conditions and checked the first proof in isolation.
-On the local merge `8184e211b` with the real `PayloadInputs` at `68f4a718`, the author built `Invariants`, `PayloadInputs`, `Reachable` and `PayloadReveal` with `--wfail`.
+With `PayloadInputs` from `68f4a718`, the author built `Invariants`, `PayloadInputs`, `Reachable` and `PayloadReveal` with `--wfail`.
 All five public `PayloadReveal` theorems used only the three standard axioms.
-The independent reviewer reproduced the four-module build on tree `b973d03b4` and replayed the concrete store on that tree and `482d3152c`.
+The independent reviewer reproduced the four-module build and replayed the concrete store, including at `482d3152c`.
 The same three statements are carried by commit `3690e9e7b`, built with `--wfail` on the integration head `8e9fda1dc`.
 
 ### The static validator set counts the active stake
@@ -12441,7 +12449,7 @@ The caller stack is for dependency testing, not evidence that these modules buil
 
 The `sync` and `proposers` fields of `EpochDraws` likewise require `isActiveValidatorAtFork` rather than `isActiveValidator`.
 Before PQ these predicates agree, including in the `RunFromAltair` caller.
-On the combined test merge `b69effb7`, the owner built `Totality.ProposerLookahead` and `Totality.PtcWindow` with `--wfail` and found only standard axioms in the changed theorems.
+The author built `Totality.ProposerLookahead` and `Totality.PtcWindow` together with `--wfail` and found only standard axioms in the changed theorems.
 
 `EpochDrawsEnd.ptc` uses `(ptcSize preset fork).toNat * moved.validators.data.size < 2 ^ 64` as its callback antecedent, replacing `preset.PTC_SIZE.toNat` as the first factor.
 `processEpoch_total_of_electra.ptcEnd` makes the same substitution.
@@ -12561,7 +12569,7 @@ An independent AI reviewer approved the AI-authored repair and built `PayloadInp
 The published `processRewardsAndPenalties_total` with the six old `RewardsFit` fields does not hold at PQ for all presets.
 With increment `2^63`, no active stake and one reserve balance of `2^63`, the floored active balance plus reserve balance is `2^64`.
 All old premises hold, but the PQ rewards step returns `.accessor (.arith .overflow)`; the Heze rewards step succeeds on the same registry.
-On `d00de5ee` the independent AI reviewer replayed the witness and checked by kernel reduction that its proposition negates the original statement from `354eebff1`, using only standard axioms.
+The independent AI reviewer replayed the witness and checked by kernel reduction that its proposition negates the original statement from `354eebff1`, using only standard axioms.
 This does not refute attestation totality.
 
 At `c7e393f55`, `processRewardsAndPenalties_total` adds only `(pqRoom : .pq ≤ fork → BaseRewardRoom config state)` to that statement.
@@ -12575,7 +12583,7 @@ Three new declarations in `EthLib.Consensus` express the condition on the read:
   The converse fails: changing the witness's reserve key to an exited key leaves `E` unchanged, but `R = 0`, and rewards succeed with the balance unchanged.
 
 An independent AI reviewer approved the AI-authored four contracts after checking the overflow, one-less-than-overflow, exited-key, Heze and skipped-genesis cases.
-The identical rewards file built with `--wfail` on `d67e53046` (2127 jobs, standard axioms); the exact revision alone stops at `Invariants:1340`.
+The identical rewards file built with `--wfail` in a combined build (2127 jobs, standard axioms); the exact revision alone stops at `Invariants:1340`.
 At `673f396ac`, `EpochAltair` discharges room from `fork < .pectra`; `EpochElectra` uses `of_deficit` and `tripled` on the rewards-input registry.
 The author built `EpochAltair` on the joined dependencies; `RegistryLoad` blocked `EpochElectra`, and the reviewer did not build either caller.
 
@@ -12597,7 +12605,7 @@ Their update equation replaces the initial validator's withdrawal cap with `swee
 The indexed output record with its old effective balance restored is the actual input record to the sweep.
 Before PQ the withdrawal-cap equation follows from preserved credentials.
 The 40/35/32 control distinguishes the cap at the update, not at a whole epoch or run.
-An independent AI reviewer approved the two AI-authored epoch statements at `3ea4bcb17`, replayed the controls and built the same file with `--wfail` on the `f6561df7` dependency tree (1593 jobs).
+An independent AI reviewer approved the two AI-authored epoch statements at `3ea4bcb17`, replayed the controls and built the same file with `--wfail` in a separate build (1593 jobs).
 The direct caller in `InactivityLeakRun` has no build or statement approval from this review.
 
 `effectiveBalance_le_of_leak_of_caps` and `effectiveBalance_le_of_leakEpochs_of_caps` are additive upper bounds.
@@ -13951,7 +13959,6 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
 - A cap stored in Heze takes effect at the upgrade.
 - The upgrade does not queue the balance above the old cap, unlike Electra's first switch.
 - That balance becomes effective through the hysteresis updates without passing the churn again.
-- The pq-cl author chose this; it is not a defect.
 - The funding proofs charge it with `capRiseExcess`, and the Apriori reserved replay is cut for the PQ switch.
 - Control: `SwitchRaiseControl.lean` (a9c92b69b).
 
@@ -14250,7 +14257,7 @@ This section records the earlier seat-based frozen cap and its controls, not the
   The old statements stay as `Run.effectiveAt_ge_of_balanceFloor_of_lt_pq`, `effective_loss_from_floor_of_lt_pq` and `Run.effectiveAt_ge_of_noEscape_of_lt`, for runs that end before PQ, where no cap on the path falls below the cap at the start (`Run.capAt_balancePath_of_lt_pq`).
   Lemma-level obstruction: an update caps the effective balance at the stored maximum, which can be below the reference in a constructed state.
   It is argued reachable through non-normalized 0x02 credential bytes, the same mechanism as the effective balance above its cap: before PQ a deposit may carry any bytes 1 and 2, Heze reads only byte 0, the PQ upgrade keeps them except for consolidation targets above 2048 ETH (`_features/pq/fork.md`:188–197), and from PQ `get_max_effective_balance` reads them (`_features/pq/beacon-chain.md`:960–972).
-  pq-cl's cap-floor candidate 671d9d0e1, which reads a stored cap below 2048 ETH as 2048 ETH, closes it if adopted.
+  Reading every stored cap below 2048 ETH as 2048 ETH would close it.
   Control: `review/pq-unit3-receiver/FloorCapControl.lean` at f8471421a (`floor_breaks`: 64 ETH against a 100 ETH reference with a 102 ETH balance).
   It runs the update and the switch directly on an arbitrary state whose stored maximum of 64 ETH is already below the reference, so it fails the old starting-cap premise and is not a run.
   In the same state, a cap read only at the last state does not bound the effective balance either: `cap_rises_after` raises the stored maximum to 8192 ETH after the update, and the effective balance stays at 64 ETH.
@@ -15034,7 +15041,7 @@ It still exits a new validator that does not register an XMSS key.
 `DepositsWitnessed.keys` therefore records a non-BLS withdrawal prefix as the PQ alternative to a valid signature; it requires no XMSS key on that path.
 A new BLS-named builder also receives the deposit without a signature check and starts its exit.
 This applies whether the builder takes a fresh slot or reuses one.
-`BuilderDebtSettled` covers this immediate exit (`06c2a0676`): a fresh slot had no builder, a reusable slot had zero balance, and registration preserves both pending queues.
+`BuilderDebtSettled` covers this immediate exit: a fresh slot had no builder, a reusable slot had zero balance, and registration preserves both pending queues.
 
 `processBuilderDepositRequest_of_invalid` takes `fork < .pq`.
 The conclusion fails from PQ because an invalid signature no longer prevents a new builder deposit.
