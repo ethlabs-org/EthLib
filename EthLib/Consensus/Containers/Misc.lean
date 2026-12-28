@@ -42,7 +42,7 @@ structure ForkVersions where
 instance : SszType ForkVersions :=
   .container ["previous_version", "current_version", "epoch"]
     (fun f => (f.previousVersion, f.currentVersion, f.epoch))
-    (fun (previousVersion, currentVersion, epoch) => ⟨previousVersion, currentVersion, epoch⟩)
+    (fun (previousVersion, currentVersion, epoch) => { previousVersion, currentVersion, epoch })
 
 /-- The fork version of an epoch: the previous version before the fork, the current one after. -/
 def ForkVersions.versionAt (versions : ForkVersions) (epoch : Epoch) : Version :=
@@ -58,7 +58,7 @@ structure Checkpoint where
 
 instance : SszType Checkpoint :=
   .container ["epoch", "root"] (fun c => (c.epoch, c.root))
-    (fun (epoch, root) => ⟨epoch, root⟩)
+    (fun (epoch, root) => { epoch, root })
 
 /-- PQ data of a validator registration: an XMSS public key, then a VRF root. -/
 abbrev PQData := Vector UInt8 80
@@ -116,18 +116,32 @@ def zeroCredentials : Bytes32 := Vector.replicate 32 0
       v.activationEligibilityEpoch, v.activationEpoch, v.exitEpoch, v.withdrawableEpoch))
     (fun (pubkey, withdrawalCredentials, effectiveBalance, slashed, activationEligibilityEpoch,
         activationEpoch, exitEpoch, withdrawableEpoch) =>
-      { pubkey, withdrawalCredentials, effectiveBalance, slashed, activationEligibilityEpoch,
-        activationEpoch, exitEpoch, withdrawableEpoch, xmssPubkey := zeroKey, vrfRoot := zeroKey,
-        executionAddress := zeroAddress, maxEffectiveBalance := 0, version := 0 })
+      { pubkey
+        withdrawalCredentials
+        effectiveBalance
+        slashed
+        activationEligibilityEpoch
+        activationEpoch
+        exitEpoch
+        withdrawableEpoch
+        xmssPubkey := zeroKey
+        vrfRoot := zeroKey
+        executionAddress := zeroAddress
+        maxEffectiveBalance := 0
+        version := 0 })
 
 /-- From Izar: `ACTIVE_FIELDS = active_fields(width=11)`, eleven positions with no gap. -/
 def activeFieldsIzar : List Bool := List.replicate 11 true
 
-/-- From Izar: the progressive container of eleven fields, 150 bytes (izar/beacon-chain.md,
-`Validator`, at ethlabs-org/consensus-specs 1880af939).
+/-- From Izar: the progressive container of eleven fields, 150 bytes.
 
-The fields are the version, the XMSS key in place of the BLS key, the VRF root, the execution
-address and the largest effective balance, then the six fields of Phase 0 after the credentials.
+Source: izar/beacon-chain.md, `Validator`.
+
+The fields start with the version, the XMSS key in place of the BLS key, and the VRF root.
+
+The execution address and the largest effective balance follow.
+
+Then come the six fields of Phase 0 after the credentials.
 
 The layout has no credentials: they read back as zero.
 
@@ -150,15 +164,27 @@ The 48-byte key field reads back as the request form of the XMSS key. -/
 @[instance_reducible] def sszAt (fork : Fork) : SszType Validator :=
   if .izar ≤ fork then sszPq else sszPhase0
 
+/-- At each fork a validator has only fixed-size fields, so it mixes in no count. -/
+instance {fork : Fork} : @SszType.CountsBounded Validator (sszAt fork) := by
+  by_cases izar : .izar ≤ fork
+  · rw [show sszAt fork = sszPq from ite_eq_left izar]
+    exact @SszType.CountsBounded.mk Validator sszPq (by decide)
+  · rw [show sszAt fork = sszPhase0 from ite_eq_right izar]
+    exact @SszType.CountsBounded.mk Validator sszPhase0 (by decide)
+
 /-- Outside the registry a validator has the layout of Phase 0. -/
 instance : SszType Validator := sszPhase0
+
+/-- A validator has only fixed-size fields, so it mixes in no count. -/
+instance : SszType.CountsBounded Validator := ⟨by decide⟩
 
 /-- The fields that the layout at a fork omits are the ones its decoding gives back.
 
 From Izar the 48-byte key is the request form of the XMSS key, and the credentials are zero.
 
-Before Izar, the XMSS key, the VRF root, the execution address, the largest effective balance
-and the version are zero. -/
+Before Izar, the XMSS key, the VRF root and the execution address are zero.
+
+So are the largest effective balance and the version. -/
 def KeysAt (fork : Fork) (validator : Validator) : Prop :=
   if .izar ≤ fork then
     validator.pubkey = requestPubkey validator.xmssPubkey ∧
@@ -234,7 +260,7 @@ instance : SszType AttestationData :=
   .container ["slot", "index", "beacon_block_root", "source", "target"]
     (fun a => (a.slot, a.index, a.beaconBlockRoot, a.source, a.target))
     (fun (slot, index, beaconBlockRoot, source, target) =>
-      ⟨slot, index, beaconBlockRoot, source, target⟩)
+      { slot, index, beaconBlockRoot, source, target })
 
 /-- Before Altair: an attestation that a block included, kept until the epoch ends. -/
 structure PendingAttestation (preset : Preset) where
@@ -252,7 +278,7 @@ instance {preset : Preset} : SszType (PendingAttestation preset) :=
   .container ["aggregation_bits", "data", "inclusion_delay", "proposer_index"]
     (fun a => (a.aggregationBits, a.data, a.inclusionDelay, a.proposerIndex))
     (fun (aggregationBits, data, inclusionDelay, proposerIndex) =>
-      ⟨aggregationBits, data, inclusionDelay, proposerIndex⟩)
+      { aggregationBits, data, inclusionDelay, proposerIndex })
 
 /-- A vote on the state of the deposit contract of the execution layer. -/
 structure Eth1Data where
@@ -267,7 +293,7 @@ structure Eth1Data where
 instance : SszType Eth1Data :=
   .container ["deposit_root", "deposit_count", "block_hash"]
     (fun d => (d.depositRoot, d.depositCount, d.blockHash))
-    (fun (depositRoot, depositCount, blockHash) => ⟨depositRoot, depositCount, blockHash⟩)
+    (fun (depositRoot, depositCount, blockHash) => { depositRoot, depositCount, blockHash })
 
 /-- The block roots and state roots of one span of slots, as the history keeps them. -/
 structure HistoricalBatch (preset : Preset) where
@@ -279,7 +305,7 @@ structure HistoricalBatch (preset : Preset) where
 
 instance {preset : Preset} : SszType (HistoricalBatch preset) :=
   .container ["block_roots", "state_roots"] (fun b => (b.blockRoots, b.stateRoots))
-    (fun (blockRoots, stateRoots) => ⟨blockRoots, stateRoots⟩)
+    (fun (blockRoots, stateRoots) => { blockRoots, stateRoots })
 
 /-- The part of a deposit that the depositor signs. -/
 structure DepositMessage where
@@ -294,7 +320,7 @@ structure DepositMessage where
 instance : SszType DepositMessage :=
   .container ["pubkey", "withdrawal_credentials", "amount"]
     (fun d => (d.pubkey, d.withdrawalCredentials, d.amount))
-    (fun (pubkey, withdrawalCredentials, amount) => ⟨pubkey, withdrawalCredentials, amount⟩)
+    (fun (pubkey, withdrawalCredentials, amount) => { pubkey, withdrawalCredentials, amount })
 
 /-- A deposit as the deposit contract records it: the message and its signature. -/
 structure DepositData where
@@ -312,7 +338,7 @@ instance : SszType DepositData :=
   .container ["pubkey", "withdrawal_credentials", "amount", "signature"]
     (fun d => (d.pubkey, d.withdrawalCredentials, d.amount, d.signature))
     (fun (pubkey, withdrawalCredentials, amount, signature) =>
-      ⟨pubkey, withdrawalCredentials, amount, signature⟩)
+      { pubkey, withdrawalCredentials, amount, signature })
 
 /-- A beacon block with its body replaced by the root of the body. -/
 structure BeaconBlockHeader where
@@ -332,7 +358,7 @@ instance : SszType BeaconBlockHeader :=
   .container ["slot", "proposer_index", "parent_root", "state_root", "body_root"]
     (fun h => (h.slot, h.proposerIndex, h.parentRoot, h.stateRoot, h.bodyRoot))
     (fun (slot, proposerIndex, parentRoot, stateRoot, bodyRoot) =>
-      ⟨slot, proposerIndex, parentRoot, stateRoot, bodyRoot⟩)
+      { slot, proposerIndex, parentRoot, stateRoot, bodyRoot })
 
 /-- PQ signatures contain 2,264 bytes, including the leaf index (pq-orbit e956b70f8). -/
 def XMSS_SIGNATURE_SIZE : UInt64 := 2264
@@ -343,7 +369,7 @@ abbrev XMSSSignature := Vector UInt8 XMSS_SIGNATURE_SIZE.toNat
 
 The signature is BLS before Izar, and leanXMSS from Izar, as [EIP-8530][eip-8530] specifies.
 
-[eip-8530]: https://github.com/ethereum/EIPs/blob/94433ac718cc93de3a0cc1ce674c019ccd4d1d5f/EIPS/eip-8530.md#keys-and-signatures
+[eip-8530]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8530.md#keys-and-signatures
 -/
 structure SignedBeaconBlockHeader (fork : Fork) where
   /-- The header. -/
@@ -357,7 +383,7 @@ structure SignedBeaconBlockHeader (fork : Fork) where
 instance {fork : Fork} : SszType (SignedBeaconBlockHeader fork) :=
   .container ["message", "signature"]
     (fun s => (s.message, s.signature, s.xmssSignature))
-    (fun (message, signature, xmssSignature) => ⟨message, signature, xmssSignature⟩)
+    (fun (message, signature, xmssSignature) => { message, signature, xmssSignature })
 
 /-- A signed header of one fork, read at another fork on the same side of Izar.
 
@@ -397,7 +423,7 @@ structure Eth1Block where
 instance : SszType Eth1Block :=
   .container ["timestamp", "deposit_root", "deposit_count"]
     (fun b => (b.timestamp, b.depositRoot, b.depositCount))
-    (fun (timestamp, depositRoot, depositCount) => ⟨timestamp, depositRoot, depositCount⟩)
+    (fun (timestamp, depositRoot, depositCount) => { timestamp, depositRoot, depositCount })
 
 /-- From Capella: the roots of the block roots and the state roots of one span of slots. -/
 structure HistoricalSummary where
@@ -410,6 +436,6 @@ structure HistoricalSummary where
 instance : SszType HistoricalSummary :=
   .container ["block_summary_root", "state_summary_root"]
     (fun s => (s.blockSummaryRoot, s.stateSummaryRoot))
-    (fun (blockSummaryRoot, stateSummaryRoot) => ⟨blockSummaryRoot, stateSummaryRoot⟩)
+    (fun (blockSummaryRoot, stateSummaryRoot) => { blockSummaryRoot, stateSummaryRoot })
 
 end EthLib.Consensus

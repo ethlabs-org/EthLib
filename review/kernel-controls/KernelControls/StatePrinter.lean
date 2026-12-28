@@ -226,17 +226,17 @@ def render {preset : Preset} (prev s : BeaconState preset .pq) (name base : Stri
     (decide (prev.blockRoots ≠ s.blockRoots),
       s!"blockRoots := .ofVector {roots s.blockRoots.elements}"),
     (decide (prev.balances ≠ s.balances),
-      s!"balances := ⟨#[{nums s.balances.data.toList}], fun h => absurd h (by decide)⟩"),
+      s!"balances := ⟨#[{nums s.balances.data.toList}], rfl⟩"),
     (decide (prev.randaoMixes ≠ s.randaoMixes),
       s!"randaoMixes := .ofVector {roots s.randaoMixes.elements}"),
     (decide (prev.previousEpochParticipation ≠ s.previousEpochParticipation),
       s!"previousEpochParticipation := fun _ => " ++
       s!"⟨#[{nums (s.previousEpochParticipation (by decide)).data.toList}], " ++
-      "fun h => absurd h (by decide)⟩"),
+      "rfl⟩"),
     (decide (prev.currentEpochParticipation ≠ s.currentEpochParticipation),
       s!"currentEpochParticipation := fun _ => " ++
       s!"⟨#[{nums (s.currentEpochParticipation (by decide)).data.toList}], " ++
-      "fun h => absurd h (by decide)⟩"),
+      "rfl⟩"),
     (decide (prev.justificationBits ≠ s.justificationBits),
       s!"justificationBits := ⟨#v[{nums s.justificationBits.bits.toList}]⟩"),
     (decide (prev.previousJustifiedCheckpoint ≠ s.previousJustifiedCheckpoint),
@@ -247,7 +247,7 @@ def render {preset : Preset} (prev s : BeaconState preset .pq) (name base : Stri
       s!"finalizedCheckpoint := {checkpoint s.finalizedCheckpoint}"),
     (decide (prev.inactivityScores ≠ s.inactivityScores),
       s!"inactivityScores := fun _ => " ++
-      s!"⟨#[{nums (s.inactivityScores (by decide)).data.toList}], fun h => absurd h (by decide)⟩"),
+      s!"⟨#[{nums (s.inactivityScores (by decide)).data.toList}], rfl⟩"),
     (decide (prev.proposerLookahead ≠ s.proposerLookahead),
       s!"proposerLookahead := fun _ => #v[{nums (s.proposerLookahead (by decide)).toList}]"),
     (decide (prev.ptcWindow ≠ s.ptcWindow),

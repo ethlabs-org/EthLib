@@ -8,7 +8,7 @@ public import EthLib.Consensus.HonestValidator
 
 C-ABI exports of the duties of an honest validator.
 
-They take a state as SSZ bytes, and accept forks up to Izar; the export that signs accepts PQ too.
+They take a state as SSZ bytes, and accept forks up to Heze; the export that signs accepts PQ too.
 
 One export finds the committee assignment of a validator, and one whether it proposes.
 
@@ -61,7 +61,8 @@ def getCommitteeAssignmentOf
   let _ ← configWithValue name replacements
   let state ← decodeInput (BeaconState preset fork) state
   let assignment ← toResult none (getCommitteeAssignment state epoch validatorIndex)
-  return assignment.map fun (committee, index, slot) => (committee.toList, index, slot)
+  return assignment.map fun assigned =>
+    (assigned.committee.toList, assigned.committeeIndex, assigned.slot)
 
 /-- The committee assignment of a validator in an epoch, if it has one.
 
@@ -166,7 +167,7 @@ def blsDutySignatureOf {preset : Preset} {fork : Fork} (config : Config)
       toResult none (getProposerPreferencesSignature config state
         (← decodeInput ProposerPreferences object) key)
     | other => rejectArgument none s!"unknown duty {other}"
-  return packBytes signature
+  return bytesOfVector signature
 
 /-- From Izar: the leanXMSS signature of a duty's object, by the key of a 32-byte seed at a leaf.
 
@@ -202,7 +203,7 @@ def xmssDutySignatureOf {preset : Preset} {fork : Fork} (config : Config)
         (← decodeInput ProposerPreferences object) leaves privkey leafIndex)
     -- Izar removes aggregation and sync committees, and its RANDAO reveal is a VRF proof.
     | other => rejectArgument none s!"no duty {other} signs with leanXMSS at {fork.name}"
-  return packBytes signature
+  return bytesOfVector signature
 
 /-- The signature of the object of a duty: BLS before PQ, leanXMSS from Izar. -/
 def getValidatorSignatureOf
@@ -252,11 +253,14 @@ That exposes the leaf, so leaf management is the caller's responsibility:
 
 - reserve each leaf atomically and durably before releasing a signature;
 - keep that reservation across all duties, concurrent calls, restarts and migrations;
-- leave leaf 0 to the proof of possession of a registered key;
-- rotate the key once its leaves are exhausted;
-- never share a key between a validator and a builder.
+- rotate the key once its leaves are exhausted.
 
 The validator guide gives this rule in `get_next_xmss_leaf_index` and "Protection best practices".
+
+EthLib adds two pieces of advice, which are not in the guide:
+
+- leave leaf 0 to the proof of possession of a registered key;
+- never share a key between a validator and a builder.
 
 The object comes as SSZ bytes, by duty:
 

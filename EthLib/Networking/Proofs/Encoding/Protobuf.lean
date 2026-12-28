@@ -25,9 +25,9 @@ open EthLib.Networking.Encoding
 /-- Reading a varint back from its encoding returns it, and the bytes after it. -/
 theorem readVarint_encode (v : UInt64) (rest : List UInt8) :
     readVarint (Varint.encode v ++ rest) = .ok (v, rest) := by
-  have hlt : v.toNat < Varint.groupSize ^ Varint.maxLength := by
+  have hlt : v.toNat < Varint.radix ^ Varint.maxLength := by
     have := v.toNat_lt_size
-    simp only [UInt64.size, Varint.groupSize, Varint.payloadBits, Varint.maxLength] at *
+    simp only [UInt64.size, Varint.radix, Varint.payloadBits, Varint.maxLength] at *
     omega
   have hg : Varint.groups Varint.maxLength (Varint.encode v) = .ok (Varint.encode v) :=
     Proofs.Encoding.Varint.groups_encodeAux (by decide) hlt
@@ -236,7 +236,7 @@ theorem readRecord_group {field : Nat} (h0 : 0 < field) (h29 : field < 2 ^ 29)
     {rs : List Record} (hrs : ∀ r ∈ rs, r.WellFormed) (rest : List UInt8) {fuel : Nat}
     (hfuel : (encodeKey field 3 ++ encodeRecords rs ++ encodeKey field 4).length ≤ fuel + 1) :
     readRecord fuel (encodeKey field 3 ++ encodeRecords rs ++ encodeKey field 4 ++ rest) =
-      .ok (⟨field, .group⟩, rest) := by
+      .ok ({ field, value := .group }, rest) := by
   have hmax : field ≤ maxField := by simp only [maxField]; omega
   have hend : skipGroup 1 [field] (encodeKey field 4 ++ rest) = .ok rest := by
     rw [skipGroup, readKey_encodeKey h0 hmax (by decide)]
@@ -314,6 +314,70 @@ theorem records_encodeRecords {rs : List Record} (h : ∀ r ∈ rs, r.WellFormed
   have := records_go_encodeRecords h _ (Nat.le_refl _) []
   simpa [records] using this
 
+/-- If reading a record succeeds with some fuel, more fuel gives the same record and rest. -/
+private theorem readRecord_add_of_ok {fuel : Nat} (k : Nat) {bytes rest : List UInt8} {r : Record}
+    (h : readRecord fuel bytes = .ok (r, rest)) : readRecord (fuel + k) bytes = .ok (r, rest) := by
+  unfold readRecord at h ⊢
+  cases hk : readKey bytes with
+  | error e => simp [hk, bind, Except.bind] at h
+  | ok key =>
+    obtain ⟨field, wire, after⟩ := key
+    simp only [hk, bind, Except.bind] at h ⊢
+    by_cases hw : wire = 3
+    · simp only [hw, ite_true] at h ⊢
+      cases hg : skipGroup fuel [field] after with
+      | error e => simp [hg] at h
+      | ok skipped => simp only [hg] at h; rw [skipGroup_add_of_ok k hg]; exact h
+    · simpa only [hw, ite_false] using h
+
+/-- A successful loop returns its reversed accumulator, then records that more fuel keeps. -/
+private theorem records_go_add_of_ok {fuel : Nat} {bytes : List UInt8} {acc out : List Record}
+    (h : records.go fuel bytes acc = .ok out) :
+    ∃ rs, out = acc.reverse ++ rs ∧
+      -- Any start accumulator and any extra fuel give the same records after it.
+      ∀ k acc', records.go (fuel + k) bytes acc' = .ok (acc'.reverse ++ rs) := by
+  induction fuel generalizing bytes acc out with
+  | zero =>
+    cases bytes with
+    | nil =>
+      simp only [records.go, Except.ok.injEq] at h
+      exact ⟨[], by simp [h], fun k acc' => by cases k <;> simp [records.go]⟩
+    | cons _ _ => simp [records.go] at h
+  | succ n ih =>
+    cases bytes with
+    | nil =>
+      simp only [records.go, Except.ok.injEq] at h
+      exact ⟨[], by simp [h], fun k acc' => by simp [records.go]⟩
+    | cons b bs =>
+      simp only [records.go] at h
+      cases hr : readRecord n (b :: bs) with
+      | error e => simp [hr, bind, Except.bind] at h
+      | ok res =>
+        obtain ⟨r, rest⟩ := res
+        simp only [hr, bind, Except.bind] at h
+        obtain ⟨rs, hout, hgo⟩ := ih h
+        refine ⟨r :: rs, by simp [hout], fun k acc' => ?_⟩
+        rw [Nat.add_right_comm]
+        simp only [records.go, readRecord_add_of_ok k hr, bind, Except.bind, hgo]
+        simp
+
+/-- A well-formed record before a message is read first, then the records of the message. -/
+theorem records_encodeRecord_append {r : Record} (hr : r.WellFormed) {bytes : List UInt8}
+    {rs : List Record} (h : records bytes = .ok rs) :
+    records (encodeRecord r ++ bytes) = .ok (r :: rs) := by
+  obtain ⟨rs', hout, hgo⟩ := records_go_add_of_ok (h : records.go bytes.length bytes [] = .ok rs)
+  have h2 := two_le_length_encodeRecord r
+  obtain ⟨c, cs, hc⟩ := List.exists_cons_of_ne_nil (List.ne_nil_of_length_pos (by omega) :
+    encodeRecord r ≠ [])
+  have hlen : (encodeRecord r ++ bytes).length = (cs.length + bytes.length) + 1 := by
+    simp [hc]
+  unfold records
+  rw [hlen, hc, List.cons_append, records.go, ← List.cons_append, ← hc,
+    readRecord_encodeRecord hr bytes (by simp [hc])]
+  simp only [bind, Except.bind]
+  rw [Nat.add_comm, hgo cs.length [r]]
+  simp [hout]
+
 /-- The bytes of a serialized message are the encoding of its records. -/
 theorem toList_serialize (rs : List Record) :
     (serialize rs).data.toList = encodeRecords rs := by
@@ -385,12 +449,12 @@ theorem lenValues_append (rs rs' : List Record) (field : Nat) :
 
 /-- A length-delimited record of the field has its one value. -/
 theorem lenValues_singleton_self (n : Nat) (b : ByteArray) :
-    lenValues [⟨n, .len b⟩] n = [b] := by
+    lenValues [{ field := n, value := .len b }] n = [b] := by
   simp [lenValues, valuesOf]
 
 /-- A record of another field adds no value to the field that is read. -/
 theorem lenValues_singleton_of_ne {f n : Nat} (v : Value) (h : f ≠ n) :
-    lenValues [⟨f, v⟩] n = [] := by
+    lenValues [{ field := f, value := v }] n = [] := by
   simp [lenValues, valuesOf, h]
 
 /-- Two errors with one code come from one constructor. -/
@@ -398,5 +462,109 @@ theorem _root_.EthLib.Networking.Encoding.Protobuf.ProtobufError.code_injective
     (e₁ e₂ : ProtobufError) (h : e₁.code = e₂.code) :
     e₁.ctorIdx = e₂.ctorIdx := by
   code_injective ProtobufError.code
+
+/-! ## Varints of `2^64` or more -/
+
+/-- A varint read that overflows starts with nine continued bytes and a last byte of 2 or more. -/
+private theorem of_readVarint_eq_overflow {bytes : List UInt8} {value : Nat}
+    (h : readVarint bytes = .error (.varint (.overflow value))) :
+    (∀ c ∈ bytes.take 9, Varint.continuation ≤ c.toNat) ∧
+      (∃ x : UInt8, bytes[9]? = some x ∧ 2 ≤ x.toNat ∧ x.toNat < Varint.continuation) ∧
+        value = Varint.valueOf (bytes.take 10) := by
+  have hsplit := Proofs.Encoding.Varint.split_append bytes
+  unfold readVarint at h
+  generalize Varint.split bytes = sp at h hsplit
+  obtain ⟨head, rest⟩ := sp
+  dsimp only at h hsplit
+  cases hg : Varint.groups Varint.maxLength head with
+  | error e =>
+    simp only [hg, Except.mapError, bind, Except.bind, Except.error.injEq,
+      ProtobufError.varint.injEq] at h
+    exact absurd (h ▸ hg) (Proofs.Encoding.Varint.groups_ne_overflow _ _ _)
+  | ok gs =>
+    obtain ⟨rfl, a, x, rfl, ha, hx, hl⟩ := Proofs.Encoding.Varint.groups_eq_ok_iff.mp hg
+    by_cases ho : 2 ^ 64 ≤ Varint.valueOf (a ++ [x])
+    · simp only [hg, Except.mapError, bind, Except.bind, ho, ↓reduceIte, throw, throwThe,
+        MonadExceptOf.throw, Except.error.injEq, ProtobufError.varint.injEq,
+        Varint.VarintError.overflow.injEq] at h
+      obtain ⟨hn, hx2⟩ := (Proofs.Encoding.Varint.two_pow_64_le_valueOf_iff hl).mp ho
+      rw [Nat.mod_eq_of_lt (show x.toNat < Varint.radix from hx)] at hx2
+      subst h hsplit
+      have ht9 : (a ++ [x] ++ rest).take 9 = a := by
+        rw [List.append_assoc, List.take_append_of_le_length (by omega),
+          List.take_of_length_le (by omega)]
+      have ht10 : (a ++ [x] ++ rest).take 10 = a ++ [x] :=
+        List.take_left' (by simp [hn])
+      refine ⟨by rw [ht9]; exact ha, ⟨x, ?_, hx2, hx⟩, by rw [ht10]⟩
+      rw [List.append_assoc, List.getElem?_append_right (by omega), hn]
+      rfl
+    · simp [hg, Except.mapError, bind, Except.bind, ho, pure, Except.pure] at h
+
+/-- Nine continued bytes, then a last byte of 2 or more, overflow when read as a varint. -/
+private theorem readVarint_eq_overflow {bytes : List UInt8} {x : UInt8}
+    (ha : ∀ c ∈ bytes.take 9, Varint.continuation ≤ c.toNat) (h9 : bytes[9]? = some x)
+    (hx2 : 2 ≤ x.toNat) (hx : x.toNat < Varint.continuation) :
+    readVarint bytes = .error (.varint (.overflow (Varint.valueOf (bytes.take 10)))) := by
+  -- The input is nine bytes, the tenth byte, and the bytes after it.
+  obtain ⟨hlt, heq⟩ := List.getElem?_eq_some_iff.mp h9
+  obtain ⟨a, rest, rfl, hal⟩ : ∃ a rest, bytes = a ++ [x] ++ rest ∧ a.length = 9 := by
+    refine ⟨bytes.take 9, bytes.drop 10, ?_, by simp; omega⟩
+    conv => lhs; rw [← List.take_append_drop 9 bytes]
+    rw [List.append_assoc, List.singleton_append, List.drop_eq_getElem_cons hlt, heq]
+  have ht9 : (a ++ [x] ++ rest).take 9 = a := by
+    rw [List.append_assoc, List.take_append_of_le_length (by omega),
+      List.take_of_length_le (by omega)]
+  have ht10 : (a ++ [x] ++ rest).take 10 = a ++ [x] := List.take_left' (by simp [hal])
+  rw [ht9] at ha
+  rw [ht10]
+  have hl : a.length < Varint.maxLength := by rw [hal]; decide
+  have hg : Varint.groups Varint.maxLength (a ++ [x]) = .ok (a ++ [x]) :=
+    Proofs.Encoding.Varint.groups_eq_ok_iff.mpr ⟨rfl, a, x, rfl, ha, hx, hl⟩
+  have hxm : x.toNat % Varint.radix = x.toNat := Nat.mod_eq_of_lt hx
+  have ho : 2 ^ 64 ≤ Varint.valueOf (a ++ [x]) :=
+    (Proofs.Encoding.Varint.two_pow_64_le_valueOf_iff hl).mpr ⟨hal, by rwa [hxm]⟩
+  rw [readVarint, Proofs.Encoding.Varint.split_append_of_groups_eq_ok rest hg]
+  simp [hg, Except.mapError, bind, Except.bind, ho, throw, throwThe, MonadExceptOf.throw]
+
+/-- Reading a varint overflows exactly when nine continued bytes precede a last byte of 2 or more.
+
+A varint of nine bytes or fewer fits in 64 bits, and so does one whose tenth byte is 0 or 1.
+
+The encoding guide leaves a larger value unspecified, and this reader rejects it. -/
+theorem readVarint_eq_overflow_iff {bytes : List UInt8} {value : Nat} :
+    -- The read fails with an overflow of this value.
+    readVarint bytes = .error (.varint (.overflow value)) ↔
+      -- The first nine bytes carry the continuation bit.
+      (∀ c ∈ bytes.take 9, Varint.continuation ≤ c.toNat) ∧
+        -- The tenth byte ends the varint, and it is at least 2.
+        (∃ x : UInt8, bytes[9]? = some x ∧ 2 ≤ x.toNat ∧ x.toNat < Varint.continuation) ∧
+          -- The error carries the value of those ten bytes.
+          value = Varint.valueOf (bytes.take 10) := by
+  constructor
+  · exact of_readVarint_eq_overflow
+  · rintro ⟨ha, ⟨x, h9, hx2, hx⟩, rfl⟩
+    exact readVarint_eq_overflow ha h9 hx2 hx
+
+/-! ## Length-delimited values -/
+
+/-- A length-delimited read fails exactly when its length does not read or too few bytes follow. -/
+theorem readLen_eq_error_iff {bytes : List UInt8} {error : ProtobufError} :
+    -- The read fails with this error.
+    readLen bytes = .error error ↔
+      -- Either reading the length fails with the same error.
+      readVarint bytes = .error error ∨
+        -- Or the length reads, and fewer bytes than that length follow it.
+        ∃ size rest, readVarint bytes = .ok (size, rest) ∧ rest.length < size.toNat ∧
+          -- The error gives the length and the number of bytes left.
+          error = .truncated size.toNat rest.length := by
+  cases hv : readVarint bytes with
+  | error => simp [readLen, hv, bind, Except.bind]
+  | ok p =>
+    obtain ⟨size, rest⟩ := p
+    -- The payload read fails exactly as the byte reader does.
+    have hf := Encoding.ByteReader.vector_error_iff (ProtobufError.truncated size.toNat)
+      size.toNat rest error
+    cases hr : Encoding.ByteReader.vector (ProtobufError.truncated size.toNat) size.toNat rest <;>
+      simp_all [readLen, readFixed, bind, Except.bind, pure, Except.pure, and_assoc]
 
 end EthLib.Networking.Proofs.Encoding.Protobuf

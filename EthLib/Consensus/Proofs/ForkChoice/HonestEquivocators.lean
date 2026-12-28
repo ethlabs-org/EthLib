@@ -77,13 +77,13 @@ private theorem onTickPerSlot_equivocatingIndices {checks : SignatureChecks} {ti
         rfl
 
 /-- The catch-up loop keeps the equivocators. -/
-private theorem catchUp_equivocatingIndices {checks : SignatureChecks}
+private theorem tickToSlot_equivocatingIndices {checks : SignatureChecks}
     {tickSlot : Slot} {start : Store preset fork}
-    (caught : catchUp config start tickSlot checks = .ok after) :
+    (caught : tickToSlot config start tickSlot checks = .ok after) :
     after.equivocatingIndices = start.equivocatingIndices := by
-  induction start using catchUp.induct config tickSlot with
+  induction start using tickToSlot.induct config tickSlot with
   | _ start ih =>
-    rw [catchUp.eq_1] at caught
+    rw [tickToSlot.eq_1] at caught
     simp only [bind_ok_iff] at caught
     obtain ⟨current, -, caught⟩ := caught
     split at caught
@@ -100,44 +100,22 @@ private theorem catchUp_equivocatingIndices {checks : SignatureChecks}
 private theorem recordBlockTimeliness_equivocatingIndices {s s' : Store preset fork} {root : Root}
     (recorded : s.recordBlockTimeliness config root = .ok s') :
     s'.equivocatingIndices = s.equivocatingIndices := by
-  unfold recordBlockTimeliness at recorded
-  simp only [bind_ok_iff, pure, Except.pure] at recorded
-  obtain ⟨_, _, _, _, _, _, _, _, recorded⟩ := recorded
-  split at recorded
-  · simp only [bind_ok_iff, Except.ok.injEq] at recorded
-    obtain ⟨_, _, rfl⟩ := recorded
-    rfl
-  · cases recorded
-    rfl
+  obtain ⟨_, _, _, _, -, -, -, -, _, -, rfl⟩ := recordBlockTimeliness_eq_ok_iff.mp recorded
+  rfl
 
 /-- Updating the boost keeps the equivocators. -/
 private theorem updateProposerBoostRoot_equivocatingIndices {s s' : Store preset fork}
     {head root : Root} (updated : s.updateProposerBoostRoot config head root = .ok s') :
     s'.equivocatingIndices = s.equivocatingIndices := by
-  unfold updateProposerBoostRoot at updated
-  split at updated
-  rotate_left
-  · simp [throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at updated
-  simp only [bind_ok_iff, pure_bind] at updated
-  obtain ⟨_, _, _, _, _, _, updated⟩ := updated
-  split at updated <;> simp only [pure, Except.pure, Except.ok.injEq] at updated <;>
-    subst updated <;> rfl
+  obtain ⟨_, _, _, _, -, -, -, -, rfl⟩ := updateProposerBoostRoot_eq_ok_iff.mp updated
+  split <;> rfl
 
 /-- Storing the state of a target keeps the equivocators. -/
 private theorem storeTargetCheckpointState_equivocatingIndices {s s' : Store preset fork}
     {target : Checkpoint}
     (stored : s.storeTargetCheckpointState config checks target = .ok s') :
     s'.equivocatingIndices = s.equivocatingIndices := by
-  unfold storeTargetCheckpointState at stored
-  split at stored
-  · simp only [pure, Except.pure, Except.ok.injEq] at stored
-    subst stored
-    rfl
-  · simp only [bind_ok_iff] at stored
-    obtain ⟨_, _, stored⟩ := stored
-    simp only [pure, Except.pure, Except.ok.injEq] at stored
-    subst stored
-    rfl
+  rcases storeTargetCheckpointState_eq_ok_iff.mp stored with ⟨-, rfl⟩ | ⟨_, -, -, rfl⟩ <;> rfl
 
 /-- A tick keeps the equivocators. -/
 theorem onTick_equivocatingIndices {checks : SignatureChecks} {timeMs : UInt64}
@@ -146,29 +124,17 @@ theorem onTick_equivocatingIndices {checks : SignatureChecks} {timeMs : UInt64}
   unfold onTick at ticked
   simp only [bind_ok_iff] at ticked
   obtain ⟨tickSlot, -, caught, caughtUp, ticked⟩ := ticked
-  exact (onTickPerSlot_equivocatingIndices ticked).trans (catchUp_equivocatingIndices caughtUp)
+  exact (onTickPerSlot_equivocatingIndices ticked).trans (tickToSlot_equivocatingIndices caughtUp)
 
 /-- A block, without its votes, keeps the equivocators. -/
 theorem onBlock_equivocatingIndices {signed : SignedBeaconBlock preset fork}
     (added : store.onBlock config checks sources signed = .ok after) :
     after.equivocatingIndices = store.equivocatingIndices := by
-  cases root : SszType.hashTreeRoot signed.message with
-  | error e => simp [onBlock, root, bind, Except.bind, Except.mapError] at added
-  | ok blockRoot =>
-    by_cases known : store.blocks.contains blockRoot
-    · rw [onBlock_known root known] at added
-      cases added
-      rfl
-    simp only [onBlock, root, known, bind, Except.bind, Except.mapError, ↓reduceIte,
-      Bool.false_eq_true] at added
-    unfold addBlock at added
-    simp only [bind_ok_iff] at added
-    obtain ⟨state, valid, head, -, voted, vote, recorded, record, boosted, boost,
-      added⟩ := added
-    obtain ⟨_, _, rfl⟩ := recordBlockPtcVotes_onlyPtcVotes vote
-    rw [computePulledUpTip_equivocatingIndices added, updateCheckpoints_equivocatingIndices,
-      updateProposerBoostRoot_equivocatingIndices boost,
-      recordBlockTimeliness_equivocatingIndices record]
+  rcases onBlock_cases added with rfl | ⟨_, -, -, -, ⟨run⟩⟩
+  · rfl
+  rw [computePulledUpTip_equivocatingIndices run.pulledOk, updateCheckpoints_equivocatingIndices,
+    updateProposerBoostRoot_equivocatingIndices run.boostedOk,
+    recordBlockTimeliness_equivocatingIndices run.recordedOk, run.votedEq]
 
 /-- An attestation keeps the equivocators. -/
 theorem onAttestation_equivocatingIndices {attestation : Attestation preset fork}
@@ -283,16 +249,21 @@ theorem MaySign.eq (slots : 0 < config.SLOT_DURATION_MS) {v : ValidatorIndex} {t
   cases assigned₁
   exact HonestVoteData.eq (slot ▸ data₁) data₂
 
-/-- A move of a store adds an equivocator only from two votes in one message of the view.
-
-Both votes are statements of that message for the validator, and they can be slashed together. -/
+/-- A move of a store adds an equivocator only from two votes in one message of the view. -/
 theorem Handles.mem_equivocatingIndices {time : ℕ} {view : Set (Message preset fork)}
+    -- The store before and after the move, and a validator index `i`.
     {store after : Store preset fork} {i : ValidatorIndex}
+    -- The store moves to `after` at the time, with the view.
     (handles : Handles config checks sources time view store after)
+    -- The store after the move lists `i` among its equivocators.
     (member : i ∈ after.equivocatingIndices) :
+    -- Either the store before the move already lists `i`.
     i ∈ store.equivocatingIndices ∨
+      -- Or a message of the view signs a first data for `i`.
       ∃ m ∈ view, ∃ first second, (i, first) ∈ statements config checks anchorState anchorBlock m ∧
+        -- The same message signs a second data for `i`.
         (i, second) ∈ statements config checks anchorState anchorBlock m ∧
+        -- The two data can be slashed together.
         isSlashableAttestationData first second = true := by
   cases handles with
   | tick _ _ ticked => exact .inl (Store.onTick_equivocatingIndices ticked ▸ member)

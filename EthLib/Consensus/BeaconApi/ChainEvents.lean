@@ -18,7 +18,7 @@ Each run of the fast confirmation rule sends the confirmed block, whether it cha
 
 The [event stream] gives the topics and the fields of each event.
 
-[event stream]: https://github.com/ethereum/beacon-APIs/blob/2178c8426a92d514d179a8c5ef7e00e948da3a50/apis/eventstream/index.yaml
+[event stream]: https://github.com/ethereum/beacon-APIs/blob/0145e001d497de23313ea9263469f43077067afd/apis/eventstream/index.yaml
 -/
 
 @[expose] public section
@@ -33,11 +33,13 @@ variable {preset : Preset} {fork : Fork}
 structure HeadEvent where
   /-- The slot of the head block. -/
   slot : Slot
+  /-- The fork of the epoch of the head block, which gives the version of the event. -/
+  fork : Fork
   /-- The root of the head block. -/
   block : Root
   /-- The state root of the head block. -/
   state : Root
-  /-- The status of the payload of the head, full before Gloas. -/
+  /-- The status of the payload of the head, full for a head block before Gloas. -/
   payloadStatus : PayloadStatus
   /-- Whether the head is in another epoch than the head before it. -/
   epochTransition : Bool
@@ -120,20 +122,28 @@ def topic : ChainEvent → EventTopic
 /-- A root as the API writes it. -/
 def rootJson (root : Root) : Json := .str (toHex ⟨root.toArray⟩)
 
+/-- The fields of a head event, as JSON. -/
+def headFields (e : HeadEvent) : Json :=
+  -- The fields of the head example in the source.
+  --
+  -- A slot is a quoted decimal integer, and a root is hex after `0x`.
+  .mkObj [("slot", uintJson e.slot), ("block", rootJson e.block),
+    ("state", rootJson e.state), ("payload_status", .str (payloadStatusName e.payloadStatus)),
+    ("epoch_transition", .bool e.epochTransition),
+    ("current_epoch_dependent_root", rootJson e.currentEpochDependentRoot),
+    ("next_epoch_dependent_root", rootJson e.nextEpochDependentRoot),
+    ("execution_optimistic", .bool e.executionOptimistic)]
+
 /-- The data of an event, as JSON. -/
-def data (fork : Fork) : ChainEvent → Json
+def data : ChainEvent → Json
   -- The fields of each event are those of its example in the source.
   --
   -- A slot, an epoch or a depth is a quoted decimal integer, and a root is hex after `0x`.
-  | .head e =>
-    let fields := Json.mkObj [("slot", uintJson e.slot), ("block", rootJson e.block),
-      ("state", rootJson e.state), ("payload_status", .str (payloadStatusName e.payloadStatus)),
-      ("epoch_transition", .bool e.epochTransition),
-      ("current_epoch_dependent_root", rootJson e.currentEpochDependentRoot),
-      ("next_epoch_dependent_root", rootJson e.nextEpochDependentRoot),
-      ("execution_optimistic", .bool e.executionOptimistic)]
-    -- The head event of version 2 puts its fields under the data key, beside the version.
-    { version := fork.consensusVersion?, data := fields : ApiEnvelope }.toJson
+  --
+  -- The head event of version 2 puts its fields under the data key, beside the version.
+  --
+  -- EthLib's reading: the version is that of the fork of the head block, as is its data.
+  | .head e => { version := e.fork.consensusVersion?, data := headFields e : ApiEnvelope }.toJson
   | .finalizedCheckpoint e =>
     .mkObj [("block", rootJson e.block), ("state", rootJson e.state), ("epoch", uintJson e.epoch),
       ("execution_optimistic", .bool e.executionOptimistic)]
@@ -148,8 +158,8 @@ def data (fork : Fork) : ChainEvent → Json
       ("current_slot", uintJson e.currentSlot)]
 
 /-- The event of the stream that an event of the fork choice gives. -/
-def toApiEvent (fork : Fork) (event : ChainEvent) : ApiEvent :=
-  ⟨event.topic, event.data fork⟩
+def toApiEvent (event : ChainEvent) : ApiEvent :=
+  ⟨event.topic, event.data⟩
 
 end ChainEvent
 
@@ -161,29 +171,41 @@ inductive ChainEventError where
   | dependentRoot (fault : ErrorMessage)
   deriving Repr
 
+/-- Whether a store holds a block and the block is an ancestor of a node.
+
+It is false on a block that the store lacks. -/
+def isHeldAncestor (store : Store preset fork) (node : ForkChoiceNode) (root : Root) :
+    Except ForkChoiceError Bool :=
+  -- The ancestor check needs the slot of the block, so it fails on a block the store lacks.
+  if store.blocks.contains root then store.isAncestor node { root } else return false
+
 /-- The slot of the latest ancestor of a block that is also an ancestor of a node.
 
-It fails when the store does not hold a block of the walk. -/
-def commonAncestorSlot (store : Store preset fork) (node : ForkChoiceNode) :
+The walk reads the store before a change, and the node is of the store after it.
+
+It fails when the store before does not hold a block of the walk. -/
+def commonAncestorSlot (before after : Store preset fork) (node : ForkChoiceNode) :
     Nat → Root → Except ForkChoiceError Slot
   -- No step left: the walk stops at the block it reached.
-  | 0, root => return (← store.block root).slot
+  | 0, root => return (← before.block root).slot
   | steps + 1, root => do
-    let block ← store.block root
+    let block ← before.block root
     -- A block that is an ancestor of the node is the common ancestor.
-    if ← store.isAncestor node ⟨root, .pending⟩ then return block.slot
+    if ← isHeldAncestor after node root then return block.slot
     -- Else the walk goes on from the parent block, with one step less.
-    else commonAncestorSlot store node steps block.parentRoot
+    else commonAncestorSlot before after node steps block.parentRoot
 
 /-- The head event of a head of a store, given the slot of the head before it. -/
-def headEvent (store : Store preset fork) (optimistic : OptimisticStore preset fork)
-    (genesisRoot : Root)
+def headEvent (config : Config) (store : Store preset fork)
+    (optimistic : OptimisticStore preset fork) (genesisRoot : Root)
     (previousSlot : Slot) (head : ForkChoiceNode) : Except ChainEventError HeadEvent := do
   -- The head block and its post state, which the store holds.
   let block ← (store.block head.root).mapError .forkChoice
   let state ← (store.blockState head.root).mapError .forkChoice
   -- The source: epoch is the epoch of the slot of the head block.
   let epoch := computeEpochAtSlot preset block.slot
+  -- The fork of the head block, by its epoch.
+  let headFork := blockFork config block
   -- The source: the current epoch dependent root is the root at slot start(epoch - 1) - 1.
   --
   -- Here start(e) is the first slot of epoch e.
@@ -195,16 +217,18 @@ def headEvent (store : Store preset fork) (optimistic : OptimisticStore preset f
   -- The attester duties of the epoch of the head and of the next one depend on these two roots.
   let next ← (dependentRoot state 0 epoch genesisRoot).mapError .dependentRoot
   -- The slot, the root and the state root of the head block.
-  return { slot := block.slot, block := head.root, state := block.stateRoot,
+  return { slot := block.slot, fork := headFork, block := head.root, state := block.stateRoot,
            -- The source: full for every head block before Gloas.
-           payloadStatus := apiPayloadStatus fork head.payloadStatus,
+           --
+           -- It is the status that the view of the fork choice gives the head node.
+           payloadStatus := viewStatus store config head,
            -- The source does not define the epoch transition.
            --
            -- EthLib reads it as an epoch of the head other than the epoch of the old head.
            epochTransition := computeEpochAtSlot preset previousSlot != epoch,
            currentEpochDependentRoot := current, nextEpochDependentRoot := next,
            -- The source: whether the head node, with its payload status, is optimistic.
-           executionOptimistic := isNodeExecutionOptimistic optimistic head }
+           executionOptimistic := isNodeExecutionOptimistic config optimistic head }
 
 /-- Whether a head event follows a change of the head. -/
 def headChanged (before after : ForkChoiceNode) : Bool :=
@@ -230,17 +254,19 @@ def chainEvents (config : Config) (optimistic : OptimisticStore preset fork) (ge
   let mut events := []
   -- The source: a new head of the fork choice gives a head event.
   if headChanged oldHead newHead then
-    let event ← headEvent after optimistic genesisRoot oldBlock.slot newHead
+    let event ← headEvent config after optimistic genesisRoot oldBlock.slot newHead
     events := events ++ [.head event]
     -- The source: the node has reorganized its chain.
     --
     -- EthLib reads it as an old head block that is not an ancestor of the new head.
-    unless ← lift (after.isAncestor newHead ⟨oldHead.root, .pending⟩) do
+    --
+    -- An invalid payload can remove the old head block, which is then no ancestor.
+    unless ← lift (isHeldAncestor after newHead oldHead.root) do
       let newBlock ← lift (after.block newHead.root)
       -- The slot of the latest common ancestor of the two heads, walking up from the old head.
       --
       -- EthLib's bound: slot(old head) + 1 steps, enough to reach slot 0, as parents are earlier.
-      let ancestor ← lift (commonAncestorSlot after ⟨newHead.root, .pending⟩
+      let ancestor ← lift (commonAncestorSlot before after { root := newHead.root }
         (oldBlock.slot.toNat + 1) oldHead.root)
       -- The fields of the reorganization example, with depth = slot(old head) - slot(ancestor).
       --
@@ -254,7 +280,7 @@ def chainEvents (config : Config) (optimistic : OptimisticStore preset fork) (ge
         -- The epoch of the slot of the new head.
         epoch := computeEpochAtSlot preset newBlock.slot,
         -- The source: whether the new head node is optimistic.
-        executionOptimistic := isNodeExecutionOptimistic optimistic newHead }]
+        executionOptimistic := isNodeExecutionOptimistic config optimistic newHead }]
   -- The source: an update of the finalized checkpoint gives a finalized checkpoint event.
   if before.finalizedCheckpoint ≠ after.finalizedCheckpoint then
     let checkpoint := after.finalizedCheckpoint
@@ -264,7 +290,7 @@ def chainEvents (config : Config) (optimistic : OptimisticStore preset fork) (ge
     -- EthLib's choice: a checkpoint resolves to the pending node of its block.
     events := events ++ [.finalizedCheckpoint {
       block := checkpoint.root, state := block.stateRoot, epoch := checkpoint.epoch,
-      executionOptimistic := isExecutionOptimistic optimistic checkpoint.root }]
+      executionOptimistic := isExecutionOptimistic config optimistic checkpoint.root }]
   return events
 
 /-- The event of one run of the fast confirmation rule, from its store after the run. -/
@@ -273,6 +299,6 @@ def fastConfirmationEvent (store : Store preset fork) (fcr : FastConfirmationSto
   -- The source: the root and the slot of the most recent confirmed block.
   --
   -- The source: the slot of the clock at which the rule ran.
-  return ⟨fcr.confirmedRoot, (← store.block fcr.confirmedRoot).slot, currentSlot⟩
+  return { block := fcr.confirmedRoot, slot := (← store.block fcr.confirmedRoot).slot, currentSlot }
 
 end EthLib.Consensus.BeaconApi

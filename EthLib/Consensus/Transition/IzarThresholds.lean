@@ -6,13 +6,13 @@ public import EthLib.Consensus.Transition.UpgradeSweepThreshold
 /-!
 # The sweep threshold of a registration at the upgrade to Izar
 
-Izar `get_upgrade_sweep_threshold`, izar/fork.md:50-68 at ethlabs-org/consensus-specs 1880af939.
+Izar `get_upgrade_sweep_threshold` (izar/fork.md).
 
 It reads the threshold of the validator's registration record and the validator of the Heze state.
 
-`upgrade_validators_to_izar` stores it as `max_effective_balance` (fork.md:88-134).
+`upgrade_validators_to_izar` stores it as `max_effective_balance`.
 
-The largest valid threshold, `MAX_EFFECTIVE_BALANCE_IZAR`, is an argument: the preset has none.
+The upgrade passes the preset's `MAX_EFFECTIVE_BALANCE_IZAR` as the largest valid threshold.
 -/
 
 @[expose] public section

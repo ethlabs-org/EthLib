@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.Transition.BalanceNotRaised
+public import EthLib.Consensus.Proofs.Transition.Chain
 public import EthLib.Consensus.Proofs.Transition.DepositCarry
 public import EthLib.Consensus.Proofs.Transition.EpochDecomposition
 public import EthLib.Consensus.Proofs.Transition.Totality.Inactivity
@@ -25,7 +26,11 @@ One epoch keeps four bounds:
 
 After one epoch, the effective balances sum to at most 4/3 of the balances on mainnet.
 
-That needs a state that keeps the invariant.
+The ratio is `Q / (Q - D)` for the hysteresis quotient `Q = 4` and downward multiplier `D = 1`.
+
+The Phase 0 beacon chain specification sets both on mainnet, §Presets, Misc.
+
+The bound needs a state that keeps the invariant.
 
 Only the pending deposits grow the registry, by at most their cap at each epoch start.
 -/
@@ -58,13 +63,10 @@ private theorem ScoresAtMost.of_addValidator {altair : .altair ≤ fork} {bound 
     (computed : addValidatorToRegistry state pubkey credentials amount xmssPubkey vrfRoot
       = .ok after)
     (scored : ScoresAtMost altair bound state) : ScoresAtMost altair bound after := by
-  unfold addValidatorToRegistry at computed
-  simp only [altair, ↓reduceDIte, addValidatorToRegistryAltair, liftAccessor_ok, bind_ok_iff,
-    pure, Except.pure, Except.ok.injEq] at computed
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, scoresOk, rfl⟩ := computed
+  obtain ⟨run, rfl⟩ := addValidatorToRegistry_ok computed
   intro score member
   obtain ⟨i, _, rfl⟩ := Array.mem_iff_getElem.mp member
-  have found := setOrAppendList_getElem? scoresOk i
+  have found := run.scoresOk altair i
   rw [Array.getElem?_eq_getElem ‹_›] at found
   split at found
   · rw [Option.some.injEq] at found
@@ -214,7 +216,7 @@ private theorem ScoreAtMost.of_addValidator {altair : .altair ≤ fork} {j bound
   unfold addValidatorToRegistry at computed
   simp only [altair, ↓reduceDIte, addValidatorToRegistryAltair, liftAccessor_ok, bind_ok_iff,
     pure, Except.pure, Except.ok.injEq] at computed
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, scoresOk, rfl⟩ := computed
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, scoresOk, rfl⟩ := computed
   intro score read
   have found := setOrAppendList_getElem? scoresOk j
   rw [read] at found
@@ -341,7 +343,7 @@ private theorem history_facts {config : Config} {checks : SignatureChecks}
   have edge := action_cases.mp computed
   simp only [Edge] at edge
   split at edge
-  · obtain ⟨_, kept⟩ := processHistoricalSummariesUpdate_eq edge
+  · obtain ⟨_, _, kept⟩ := processHistoricalSummariesUpdate_eq edge
     split at kept
     · obtain ⟨_, _, _, _, pushed, same⟩ := kept
       rw [← same]
@@ -350,7 +352,7 @@ private theorem history_facts {config : Config} {checks : SignatureChecks}
       simp
     · subst kept
       exact ⟨rfl, Nat.le_succ_of_le (Nat.le_refl _), fun _ => Nat.le_succ_of_le (Nat.le_refl _)⟩
-  · obtain ⟨_, kept⟩ := processHistoricalRootsUpdate_eq (Nat.lt_of_not_le (by assumption)) edge
+  · obtain ⟨_, _, kept⟩ := processHistoricalRootsUpdate_eq (Nat.lt_of_not_le (by assumption)) edge
     split at kept
     · obtain ⟨_, _, pushed, same⟩ := kept
       rw [← same]
@@ -360,18 +362,25 @@ private theorem history_facts {config : Config} {checks : SignatureChecks}
     · subst kept
       exact ⟨rfl, Nat.le_succ_of_le (Nat.le_refl _), fun _ => Nat.le_succ_of_le (Nat.le_refl _)⟩
 
-/-- The history update splits an epoch into the steps before it, itself, and the steps after it.
-
-The steps before never raise the slashed balance sum and keep the historical records.
-
-The steps after keep the slashed balances and the historical records. -/
-private theorem history_cut {config : Config} {checks : SignatureChecks}
+/-- The history update splits an epoch into the steps before it, itself, and the steps after it. -/
+private theorem history_cut
+    -- A configuration and the signature checks.
+    {config : Config} {checks : SignatureChecks}
+    -- The epoch processing takes `state` to `after`.
     (computed : processEpoch config checks state = .ok after) :
+    -- The history update takes a state `before` to a state `mid`.
     ∃ before mid, action config checks .history before = .ok mid ∧
+      -- The steps before do not raise the sum of the slashed balances.
       slashedBalanceSum before ≤ slashedBalanceSum state ∧
+      -- The steps before keep the historical roots.
       before.historicalRoots = state.historicalRoots ∧
+      -- The steps before keep the historical summaries.
       before.historicalSummaries = state.historicalSummaries ∧
-      after.slashings = mid.slashings ∧ after.historicalRoots = mid.historicalRoots ∧
+      -- The steps after keep the slashed balances.
+      after.slashings = mid.slashings ∧
+      -- The steps after keep the historical roots.
+      after.historicalRoots = mid.historicalRoots ∧
+      -- The steps after keep the historical summaries.
       after.historicalSummaries = mid.historicalSummaries := by
   obtain ⟨before, mid, head, historyOk, tail⟩ := processEpoch_cut .history computed
   obtain ⟨summed, roots, summaries⟩ := head.transport
@@ -446,7 +455,7 @@ private theorem processPendingDepositsAtFork_carry_le {config : Config}
     unfold processPendingDeposits at ran
     simp only [bind_ok_iff, pure, Except.pure] at ran
     obtain ⟨_, _, _, churnOk, _, availableOk, _, _, _, _, last⟩ := ran
-    have capped := depositChurnLimit_le_cap (liftAccessor_ok.mp churnOk)
+    have capped := depositChurnLimitAtFork_le_cap (liftAccessor_ok.mp churnOk)
     have value := (addChecked_ok_iff.mp (mapError_ok_iff.mp (liftAccessor_ok.mp availableOk))).2
     split at last
     · obtain ⟨_, subtracted, written⟩ := bind_ok_iff.mp last
@@ -538,7 +547,9 @@ private theorem BalancesAligned.of_action {config : Config} {checks : SignatureC
     ⟨justification, payments, rotation, deposits⟩ computed
     ).toEpochFrame.toFrame
 
-/-- After the effective-balance stage, the effective balances sum to at most a fixed factor of the balances.
+/-- After the effective-balance stage, the effective balances are bounded by the balances.
+
+Their sum is at most a fixed factor of the sum of the balances.
 
 The factor is the hysteresis quotient divided by that quotient less the downward multiplier.
 
@@ -564,12 +575,27 @@ theorem effectiveBalanceSum_le_of_stages {config : Config} {checks : SignatureCh
     (prior.1 holds.balancesMatch) (prior.2 maxAligned params (holds.aligned maxAligned params)).1
     (action_cases.mp updatedOk)
 
-/-- No stage after the effective-balance update changes the registry or balances. -/
-theorem processEpoch_effectiveBalanceSum_le {config : Config} {checks : SignatureChecks}
-    (holds : Invariant state) (maxAligned : MaxEffectiveBalancesAligned preset)
+/-- After one epoch, the effective balances sum to at most a fixed factor of the balances.
+
+No stage after the effective-balance update changes the registry or balances. -/
+theorem processEpoch_effectiveBalanceSum_le
+    -- A configuration and the signature checks.
+    {config : Config} {checks : SignatureChecks}
+    -- The state satisfies the state invariant.
+    (holds : Invariant state)
+    -- The largest effective balances are whole increments.
+    (maxAligned : MaxEffectiveBalancesAligned preset)
+    -- From Izar, Izar's largest effective balance is a whole number of increments.
+    --
+    -- The increment is then below `2^48`.
     (params : IzarAlignment preset fork)
+    -- The epoch processing takes `state` to `after`.
     (computed : processEpoch config checks state = .ok after) :
+    -- The effective balances sum to at most a factor of the balances, 4/3 on mainnet.
+    --
+    -- Quotient 4, multiplier 1 on mainnet: Phase 0 beacon chain specification, §Presets, Misc.
     effectiveBalanceSum after *
+        -- The factor is Q / (Q - D) for the quotient Q and the downward multiplier D, if D < Q.
         (preset.HYSTERESIS_QUOTIENT.toNat - preset.HYSTERESIS_DOWNWARD_MULTIPLIER.toNat) ≤
       balanceSum after * preset.HYSTERESIS_QUOTIENT.toNat := by
   obtain ⟨before, updated, head, updatedOk, tail⟩ := processEpoch_cut .effectiveBalances computed
@@ -675,8 +701,7 @@ theorem advanceSlot_validators_size_le {fork : Base.Fork} {s t : BeaconState pre
   obtain ⟨run, rfl⟩ := advanceSlot_steps ok
   obtain ⟨_, cacheEq⟩ := processSlot_ok run.cachedOk
   have cacheSize : run.cached.validators.data.size = s.validators.data.size := by rw [cacheEq]
-  have cacheSlot := processSlot_slot run.cachedOk
-  obtain ⟨boundary, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+  obtain ⟨boundary, epochedOk⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
   · -- Charge the pending-deposit cap only when this slot crosses an epoch boundary.
     have epochs := nextSlot_epoch_of_boundary run.next_toNat boundary
     have growth := processEpoch_validators_size_le epochedOk
@@ -726,32 +751,56 @@ theorem processSlots_validators_size_le {s t : BeaconState preset fork} {slot : 
       t.validators.data.size ≤ s.validators.data.size +
         ((getCurrentEpoch t).toNat - (getCurrentEpoch s).toNat) *
           preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat := by
-  unfold processSlots at ok
-  simp only [bind_ok_iff, ensure_ok_iff] at ok
-  obtain ⟨_, _, advanced⟩ := ok
+  obtain ⟨_, advanced⟩ := processSlots_ok_iff.mp ok
   exact advanceSlots_validators_size_le _ advanced
 
 /-- From Gloas, a block adds no validator, so its transition adds only what its slots add. -/
-theorem stateTransition_validators_size_le (gloas : .glamsterdam ≤ fork)
+theorem stateTransition_validators_size_le
+    -- The fork is Gloas or later.
+    (gloas : .glamsterdam ≤ fork)
+    -- An engine, two states, a signed block and the flag for the signature and root checks.
     {engine : ExecutionEngine preset fork}
     {s t : BeaconState preset fork} {signed : SignedBeaconBlock preset fork}
     {validateResult : Bool}
+    -- The state transition takes `s` to `t`.
     (ok : stateTransition config checks engine s signed validateResult = .ok t) :
+    -- The current epoch does not go back.
     (getCurrentEpoch s).toNat ≤ (getCurrentEpoch t).toNat ∧
+      -- The registry grows by at most `MAX_PENDING_DEPOSITS_PER_EPOCH` per epoch crossed.
       t.validators.data.size ≤ s.validators.data.size +
         ((getCurrentEpoch t).toNat - (getCurrentEpoch s).toNat) *
           preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat := by
   obtain ⟨run, rfl⟩ := stateTransition_steps ok
   obtain ⟨later, grow⟩ := processSlots_validators_size_le run.advancedOk
-  have block := processBlock_validators_size_le run.processedOk
-  have none : blockDepositCount signed.message.body = 0 := by
-    unfold blockDepositCount
-    exact dite_eq_right_of_eq_false (eq_false (Nat.not_lt_of_le gloas))
-  have sameEpoch : getCurrentEpoch run.result = getCurrentEpoch run.advanced := by
-    simp only [getCurrentEpoch, processBlock_slot run.processedOk]
+  have block := processBlock_validators_size_le_of_gloas gloas run.block.processedOk
+  have sameEpoch := (frame_processBlock run.block.processedOk).epochs.1
   rw [sameEpoch]
   -- The result is the state after the block, so the bound of the block applies to it.
-  exact ⟨later, by dsimp only [StateTransitionRun.result]; omega⟩
+  exact ⟨later, by dsimp only [StateTransitionRun.result, ApplySignedBlockRun.result]; omega⟩
+
+/-- From Gloas, one step of a chain inside one fork bounds the growth of the validators.
+
+The epoch never moves back.
+
+It adds at most one epoch's pending deposits for each epoch it crosses.
+
+A slot adds validators only at an epoch end, and a block adds none. -/
+theorem ChainStep.validators_size_le_of_gloas (gloas : .glamsterdam ≤ fork)
+    {state after : BeaconState preset fork}
+    (step : ChainStep config checks ⟨fork, state⟩ ⟨fork, after⟩) :
+    (getCurrentEpoch state).toNat ≤ (getCurrentEpoch after).toNat ∧
+      after.validators.data.size ≤ state.validators.data.size +
+        ((getCurrentEpoch after).toNat - (getCurrentEpoch state).toNat) *
+          preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat := by
+  rcases step.slot_or_block with computed | ⟨_, block, computed⟩
+  · refine ⟨?_, advanceSlot_validators_size_le computed⟩
+    rw [getCurrentEpoch_toNat, getCurrentEpoch_toNat, advanceSlot_slot computed]
+    exact Nat.div_le_div_right (Nat.le_succ _)
+  · have epochs : getCurrentEpoch after = getCurrentEpoch state :=
+      congrArg (computeEpochAtSlot preset) (processBlock_slot computed)
+    have grown := processBlock_validators_size_le_of_gloas gloas computed
+    rw [epochs]
+    exact ⟨Nat.le_refl _, by omega⟩
 
 end RegistryGrowth
 

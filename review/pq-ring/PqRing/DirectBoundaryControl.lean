@@ -54,13 +54,14 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 /-! ## The upgrade is one step -/
 
 /-- After Heze the next fork is the Izar state, tagged `.pq`, at `IZAR_FORK_EPOCH`. -/
-theorem nextFork_hegota : config.nextFork .hegota = some (.pq, config.IZAR_FORK_EPOCH) := rfl
+theorem nextFork_hegota :
+    config.nextConsensusFork .hegota = some (.pq, config.IZAR_FORK_EPOCH) := rfl
 
 #print axioms nextFork_hegota
 
 /-- The Izar state has no next fork, so no upgrade is due at it. -/
 theorem upgradeDue_pq (post : BeaconState preset .pq) : upgradeDue config ⟨.pq, post⟩ = false := by
-  have none : config.nextFork .pq = none := rfl
+  have none : config.nextConsensusFork .pq = none := rfl
   simp [upgradeDue, none]
 
 #print axioms upgradeDue_pq

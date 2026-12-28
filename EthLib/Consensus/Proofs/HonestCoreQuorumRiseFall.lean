@@ -3,7 +3,6 @@ module
 public import EthLib.Consensus.Proofs.HonestCoreQuorumLight
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.CoreBalance
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.CoreBalancePricing
-public import Mathlib.Order.Lattice.Nat
 import EthLib.Consensus.Proofs.Transition.RunAttestingSets
 
 /-!
@@ -71,795 +70,161 @@ theorem Run.core_lt_size {s t : BeaconState preset .pq}
   obtain ⟨_, foundS, -⟩ := isActiveAt_eq_true_iff.mp activeS
   exact (Array.getElem?_eq_some_iff.mp foundS).1
 
-/-! ## The rise of a validator at its cap -/
+/-- A member of the core of `t`'s epoch has not exited by that epoch. -/
+theorem core_exit_late {t : BeaconState preset .pq} (sets : AttestingSetsWellFormed t)
+    {attestingSet : AttestingSet preset}
+    (read : getAttestingSet t (by decide) (getCurrentEpoch t) = .ok attestingSet)
+    {v : ValidatorIndex} (member : v ∈ attestingSet.core.data) :
+    ∃ w, t.validators.data[v.toNat]? = some w ∧
+      (getCurrentEpoch t).toNat ≤ w.exitEpoch.toNat := by
+  have listed : v ∈ attestingSet.members := by
+    unfold AttestingSet.members
+    exact Base.mem_mergeSort.mpr (List.mem_append_left _ (by simpa using member))
+  have found := Array.getElem?_eq_getElem (sets.inRange (by decide) _ attestingSet read v listed)
+  have active := sets.active (by decide) _ attestingSet read v listed _ found
+  simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active
+  exact ⟨_, found, Nat.le_of_lt (UInt64.lt_iff_toNat_lt.mp active.2)⟩
 
-/-- From Electra, a registered position's cap is the activation balance or the compounding cap. -/
-theorem capAt_cases {s : ForkedBeaconState preset} (electra : .pectra ≤ s.fork) {i : Nat}
-    (inside : i < s.state.validators.data.size) :
-    StakeFall.capAt s i = preset.MIN_ACTIVATION_BALANCE.toNat ∨
-      StakeFall.capAt s i = preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
-  rw [StakeFall.capAt, Array.getElem?_eq_getElem inside]
-  simp only [Option.map_some, Option.getD_some, withdrawalMaxEffectiveBalance, electra,
-    ↓reduceIte, getMaxEffectiveBalance]
+/-! ## The rise of one position, with the opening surplus only below its maximum -/
+
+/-- The balance above the effective one and the upward band, for a position below its maximum.
+
+At its maximum a position cannot rise, so its surplus there costs the quorum nothing.
+
+`openingSurplusAt` counts that surplus too, for the accountable-safety bounds. -/
+def belowCapSurplusAt (s : ForkedBeaconState preset) (i : Nat) : Nat :=
+  if effectiveAt s i < StakeFall.capAt s i then
+    actualBalanceAt s i - (effectiveAt s i + preset.upwardBand)
+  else 0
+
+/-- The surplus below the maximum, summed over the registry positions of `s`. -/
+noncomputable def belowCapSurplus (s : ForkedBeaconState preset) : Nat :=
+  ∑ i ∈ Finset.range s.state.validators.data.size, belowCapSurplusAt s i
+
+/-- From Izar, the surplus below the maximum is at most the whole opening surplus. -/
+theorem belowCapSurplus_le_openingSurplus {x : ForkedBeaconState preset} (izar : .izar ≤ x.fork) :
+    belowCapSurplus x ≤ openingSurplus x := by
+  unfold belowCapSurplus openingSurplus StakeFall.registrySurplus
+  refine Finset.sum_le_sum fun i _ => ?_
+  simp only [belowCapSurplusAt, openingSurplusAt, izar, ↓reduceIte, StakeFall.surplus,
+    StakeFall.pointAt]
+  split <;> omega
+
+/-- Within the hysteresis bands, as at the first state of an epoch, that surplus is zero. -/
+theorem belowCapSurplus_eq_zero_of_hysteresis {x : ForkedBeaconState preset}
+    (held : Hysteresis x.state) (matched : BalancesMatch x.state) : belowCapSurplus x = 0 := by
+  unfold belowCapSurplus
+  refine Finset.sum_eq_zero fun i _ => ?_
+  unfold belowCapSurplusAt
   split
-  · exact .inr rfl
-  · exact .inl rfl
+  · rename_i below
+    have up := StakeFall.actualBalanceAt_le_of_hysteresis held matched below
+    omega
+  · rfl
 
-/-- From PQ, a slot keeps the cap of each position of its first state's registry.
+/-- **A rise along a balance path costs its credits, one band and the surplus below the maximum.**
 
-The epoch keeps every withdrawal credential, and from PQ no upgrade runs. -/
-theorem capAt_of_slot {m n : ForkedBeaconState preset}
-    (ok : advanceSlotAcross config checks m = .ok n) (pq : .pq ≤ m.fork) {i : Nat}
-    (inside : i < m.state.validators.data.size) : StakeFall.capAt n i = StakeFall.capAt m i := by
-  obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
-  obtain rfl := processUpgrades_eq_of_pq (forked := ⟨m.fork, advanced⟩) pq upgraded
-  have found : m.state.validators.data[i]? = some m.state.validators.data[i] :=
-    Array.getElem?_eq_getElem inside
-  obtain ⟨w, read, sameW⟩ : ∃ w, advanced.validators.data[i]? = some w ∧
-      w.withdrawalCredentials = m.state.validators.data[i].withdrawalCredentials := by
-    obtain ⟨run, rfl⟩ := advanceSlot_steps advancedOk
-    obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
-    rcases epochIfLast_cases run.epochedOk with ⟨_, epochOk⟩ | ⟨_, same⟩
-    · have altair : .altair ≤ m.fork := Nat.le_trans (by decide) pq
-      rw [cachedEq, processEpoch_of_altair altair] at epochOk
-      exact processEpochAltair_credentials epochOk found
-    · rw [AdvanceSlotRun.result, same, cachedEq]
-      exact ⟨_, found, rfl⟩
-  simp only [StakeFall.capAt, read, found, Option.map_some, Option.getD_some,
-    withdrawalMaxEffectiveBalance, getMaxEffectiveBalance, hasCompoundingWithdrawalCredential,
-    isCompoundingWithdrawalCredential, sameW]
-  rfl
+The path runs from `x` through `m` to `u`, and the rise from `m` to `u` is bounded.
 
-/-- Whether the validator at position `i` of `s` is slashed; no validator counts as unslashed. -/
-def slashedAt (s : ForkedBeaconState preset) (i : Nat) : Bool :=
-  ((s.state.validators.data[i]?).map (·.slashed)).getD false
+At every point the effective value is at or above the maximum, or these charges cover the balance.
 
-/-- The effective balance at `y` of the validators slashed at `y` and not at `m`. -/
-noncomputable def newlySlashedStake (m y : ForkedBeaconState preset) : Nat :=
-  ∑ i ∈ Finset.range y.state.validators.data.size with slashedAt y i = true ∧ slashedAt m i = false,
-    balanceAt y.state i
-
-/-! ## The flag credit of a block -/
-
-/-- The credits `c` that a block from `s` to `t` pays from its flags.
-
-Take every weight `base` that bounds the attester rewards `s` reads, zero off its registry.
-
-At each, `c · 448` is within the growth of the recent flag sum. -/
-def FlagPaid {fork : Fork} (s t : BeaconState preset fork) (c : Nat) : Prop :=
-  ∀ (altair : .altair ≤ fork) (base : Nat → Nat) (count : Nat), 2 ^ 64 ≤ count →
-    BlockCredits.Reads s base → (∀ i, s.validators.data.size ≤ i → base i = 0) →
-      c * BlockCredits.proposerDenominator + recentFlagSum s altair base count ≤
-        recentFlagSum t altair base count
-
-/-- The flag credit of a block from `s` to `t`: the largest credit its flags pay (`FlagPaid`).
-
-It bounds the attestation credit of the block to its proposer (`credit_le_flagCredit`). -/
-noncomputable def flagCredit {fork : Fork} (s t : BeaconState preset fork) : Nat :=
-  sSup {c | FlagPaid s t c}
-
-/-- The credits that the flags of a block pay are bounded: by the growth at weight `2 ^ 64`. -/
-theorem flagPaid_bddAbove {fork : Fork} (altair : .altair ≤ fork) (s t : BeaconState preset fork) :
-    BddAbove {c | FlagPaid s t c} := by
-  let base (i : Nat) : Nat := if i < s.validators.data.size then 2 ^ 64 else 0
-  have reads : BlockCredits.Reads s base := by
-    intro index total reward target _ active _ _
-    -- An active validator is in the registry.
-    have inside : index.toNat < s.validators.data.size := by
-      by_contra outside
-      simp [isActiveAt, Array.getElem?_eq_none (Nat.le_of_not_lt outside)] at active
-    simp only [base, inside, ↓reduceIte]
-    exact Nat.le_of_lt reward.toNat_lt
-  have support : ∀ i, s.validators.data.size ≤ i → base i = 0 := fun i outside => by
-    simp [base, Nat.not_lt.mpr outside]
-  refine ⟨recentFlagSum t altair base (2 ^ 64), fun c paid => ?_⟩
-  have grown := paid altair base _ (Nat.le_refl _) reads support
-  have : c ≤ c * BlockCredits.proposerDenominator := Nat.le_mul_of_pos_right _ (by decide)
-  change c ≤ recentFlagSum t altair base (2 ^ 64)
+At or above the maximum, no update raises the effective value further. -/
+theorem StakeFall.BalancePath.rise_of_belowCap {p : Preset} {x m u : StakeFall.BalancePoint}
+    {a b : Nat} (bands : p.IncrementWithinUpwardBand) (pre : StakeFall.BalancePath p x m a)
+    (tail : StakeFall.BalancePath p m u b) :
+    u.effective ≤ m.effective + (a + b) + p.upwardBand +
+      (if x.effective < x.cap then x.balance - (x.effective + p.upwardBand) else 0) := by
+  -- The last term covers the balance at `x`, unless `x` is at its maximum.
+  have opening : x.cap ≤ x.effective ∨ x.balance ≤ x.effective + p.upwardBand +
+      (if x.effective < x.cap then x.balance - (x.effective + p.upwardBand) else 0) := by
+    split <;> omega
+  generalize (if x.effective < x.cap then x.balance - (x.effective + p.upwardBand) else 0) = S
+    at opening ⊢
+  -- The same holds at `m`, with the credits before it.
+  have atM : m.cap ≤ m.effective ∨ m.balance ≤ m.effective + p.upwardBand + S + a := by
+    clear tail
+    induction pre with
+    | nil => omega
+    | move _ _ ih => dsimp at ih ⊢; omega
+    | update _ ok ih =>
+      dsimp at ih ⊢
+      rcases updatedEffectiveBalance_band bands ok with within | capped
+      · omega
+      · exact .inl (UInt64.le_iff_toNat_le.mp capped)
+  -- After `m`, an update keeps the effective value or sets it within the maximum.
+  have atU : u.cap = m.cap ∧ u.effective ≤ max m.effective m.cap := by
+    clear atM
+    induction tail with
+    | nil => exact ⟨rfl, Nat.le_max_left _ _⟩
+    | move _ _ ih => exact ih
+    | update _ ok ih =>
+      dsimp at ih ⊢
+      rcases updatedEffectiveBalance_eq_or_le ok with rfl | ⟨-, capped⟩
+      · exact ih
+      · have := UInt64.le_iff_toNat_le.mp capped
+        omega
+  have funded := tail.funded
   omega
 
-/-- A block credit that the growth of the recent flag sum weighs is at most its `flagCredit`. -/
-theorem credit_le_flagCredit {fork : Fork} {s t : BeaconState preset fork} {credit : Nat}
-    (altair : .altair ≤ fork) (flagged : FlagPaid s t credit) : credit ≤ flagCredit s t :=
-  le_csSup (flagPaid_bddAbove altair s t) flagged
+/-- From PQ, a position rises from a state `m` of a tail from `x` to its end `u` by its charges.
 
-/-- A sum of quotients is at most the quotient of the sum. -/
-private theorem sum_div_le_div_sum {ι : Type} (S : Finset ι) (f : ι → Nat) (q : Nat) :
-    ∑ x ∈ S, f x / q ≤ (∑ x ∈ S, f x) / q := by
-  rcases Nat.eq_zero_or_pos q with rfl | positive
-  · simp
-  apply (Nat.le_div_iff_mul_le positive).mpr
-  rw [Finset.sum_mul]
-  exact Finset.sum_le_sum fun x _ => Nat.div_mul_le_self _ _
+This is `position_rise`, with the surplus at `x` counted only below the maximum.
 
-/-- From PQ, a block leaves at most one position whose cap it changes above the activation balance.
-
-That position is the proposer. It is above by at most the block's flag credit and slashing share.
-
-The share is the whistleblower reward of the validators the block slashes.
-
-The other positions whose cap the block changes are within the activation balance. -/
-theorem processBlock_capChanged_le {fork : Fork} (pq : .pq ≤ fork)
-    {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
-    {s t : BeaconState preset fork} (sets : AttestingSetsWellFormed s) (matched : BalancesMatch s)
-    (ok : processBlock config checks engine s block = .ok t) :
-    ∃ proposer : ValidatorIndex, ∀ v : ValidatorIndex, v.toNat < s.validators.data.size →
-      StakeFall.capAt ⟨fork, t⟩ v.toNat ≠ StakeFall.capAt ⟨fork, s⟩ v.toNat →
-      actualBalanceAt ⟨fork, t⟩ v.toNat ≤ preset.MIN_ACTIVATION_BALANCE.toNat +
-        if v = proposer then flagCredit s t +
-          newlySlashedStake ⟨fork, s⟩ ⟨fork, t⟩ /
-            (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat
-        else 0 := by
-  have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
-  have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
-  obtain ⟨paid, conv, slashed, keys, sync, other, slash, deposit, proposer, credit, share,
-    ledger, -, -, credited, undeposited, keysCount, -, -, newly, syncs, -, noShare, -,
-    flagged, -, -, -⟩ := BlockCredits.block_balances sets matched ok
-  have creditLe := credit_le_flagCredit altair flagged
-  refine ⟨proposer, fun v inside changed => ?_⟩
-  obtain ⟨w, found⟩ : ∃ w, s.validators.data[v.toNat]? = some w :=
-    ⟨_, Array.getElem?_eq_getElem inside⟩
-  -- Off the converted validators the cap stays.
-  have member : v ∈ conv := by
-    by_contra notConv
-    obtain ⟨later, foundT, -, same⟩ := ledger.kept v w notConv found
-    exact changed (by
-      simp only [StakeFall.capAt, found, foundT, Option.map_some, Option.getD_some, same])
-  have bound := ledger.converted v member
-  -- From PQ no validator has a sync seat, and no block credits a deposit.
-  have syncZero : sync v = 0 := by
-    have seat := (syncs altair).1 v
-    have none : ¬ fork < .izar := fun izar => Nat.not_lt_of_le pq (Nat.lt_trans izar (by decide))
-    simp only [syncSeats, none, ↓reduceDIte, Nat.zero_mul] at seat
-    omega
-  have depositZero : deposit v = 0 := by
-    have empty : keys = ∅ := by
-      simp only [electra, ↓reduceIte] at keysCount
-      exact Finset.card_eq_zero.mp (Nat.le_zero.mp keysCount)
-    exact undeposited _ (by simp [empty])
-  -- The validators the block slashes are unslashed before it and slashed after it.
-  have whistle : ∑ x ∈ slashed, effectiveAt ⟨fork, t⟩ x.toNat /
-      (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat ≤
-      newlySlashedStake ⟨fork, s⟩ ⟨fork, t⟩ /
-        (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat := by
-    refine (sum_div_le_div_sum _ _ _).trans (Nat.div_le_div_right ?_)
-    change ∑ x ∈ slashed, balanceAt t x.toNat ≤ newlySlashedStake ⟨fork, s⟩ ⟨fork, t⟩
-    unfold newlySlashedStake
-    rw [← Finset.sum_image (g := UInt64.toNat) (f := fun i => balanceAt t i)
-      (fun a _ b _ same => UInt64.toNat_inj.mp same)]
-    refine Finset.sum_le_sum_of_subset fun i mem => ?_
-    obtain ⟨x, inSlashed, rfl⟩ := Finset.mem_image.mp mem
-    obtain ⟨before, later, foundX, flag⟩ := newly x inSlashed
-    have insideX := (Array.getElem?_eq_some_iff.mp foundX).1
-    refine Finset.mem_filter.mpr ⟨Finset.mem_range.mpr insideX, ?_, ?_⟩
-    · simp [slashedAt, foundX, flag]
-    · cases old : s.validators.data[x.toNat]? with
-      | none => simp [slashedAt, old]
-      | some u => simp [slashedAt, old, before u old]
-  have bounded := credited v
-  have shareZero := noShare (Nat.le_trans (by decide) pq)
-  simp only [Pi.add_apply] at bound
-  by_cases atProposer : v = proposer
-  · subst atProposer
-    simp only [↓reduceIte] at bounded ⊢
-    omega
-  · simp only [atProposer, ↓reduceIte] at bounded ⊢
-    omega
-
-/-- The flag credit of one step: `flagCredit` for a block, nothing for a slot. -/
-noncomputable def stepFlagCredit (config : Config) {m n : ForkedBeaconState preset} :
-    Step config checks m n → Nat
-  | .slot _ => 0
-  | .block (before := b) (after := a) .. => flagCredit b a
-
-/-- The whistleblower part of a step's block credit: nothing for a slot. -/
-noncomputable def stepWhistleblower {m n : ForkedBeaconState preset} :
-    Step config checks m n → Nat
-  | .slot _ => 0
-  | .block (fork := f) (before := b) (after := a) .. =>
-    newlySlashedStake (⟨f, b⟩ : ForkedBeaconState preset) ⟨f, a⟩ /
-      (parameters preset f).WHISTLEBLOWER_REWARD_QUOTIENT.toNat
-
-/-- The block credit of one step: its flag credit and its whistleblower part. -/
-noncomputable def stepBlockCredit (config : Config) {m n : ForkedBeaconState preset}
-    (step : Step config checks m n) : Nat :=
-  stepFlagCredit config step + stepWhistleblower step
-
-/-- The block credits of a run: `stepBlockCredit` summed over its steps. -/
-noncomputable def blockCredits (config : Config) {x : ForkedBeaconState preset} :
-    {y : ForkedBeaconState preset} → Run config checks x y → Nat
-  | _, .nil => 0
-  | _, .snoc pre step => blockCredits config pre + stepBlockCredit config step
-
-/-- The flag credits of a run's blocks, each the growth of the flags that block sets. -/
-noncomputable def blockFlagCredits (config : Config) {x : ForkedBeaconState preset} :
-    {y : ForkedBeaconState preset} → Run config checks x y → Nat
-  | _, .nil => 0
-  | _, .snoc pre step => blockFlagCredits config pre + stepFlagCredit config step
-
-/-- The whistleblower rewards of a run's blocks, each over the validators that block slashes. -/
-noncomputable def blockWhistleblower {x : ForkedBeaconState preset} :
-    {y : ForkedBeaconState preset} → Run config checks x y → Nat
-  | _, .nil => 0
-  | _, .snoc pre step => blockWhistleblower pre + stepWhistleblower step
-
-/-- A run's block credits are its blocks' flag credits and their whistleblower rewards. -/
-theorem blockCredits_eq {x : ForkedBeaconState preset} :
-    ∀ {y : ForkedBeaconState preset} (tail : Run config checks x y),
-      blockCredits config tail = blockFlagCredits config tail + blockWhistleblower tail
-  | _, .nil => rfl
-  | _, .snoc pre step => by
-    simp only [blockCredits, blockFlagCredits, blockWhistleblower, stepBlockCredit,
-      blockCredits_eq pre]
-    omega
-
-/-- The positions newly slashed over two pieces of a run are newly slashed over the whole.
-
-They are disjoint, since the first piece's are slashed at its end and the second's are not. -/
-theorem newlySlashed_card_add {x z w : ForkedBeaconState preset}
-    (xz : SlashedPersistence x.state z.state) (zw : SlashedPersistence z.state w.state) :
-    (newlySlashed x z).card + (newlySlashed z w).card ≤ (newlySlashed x w).card := by
-  -- A position slashed at a state is in its registry.
-  have present : ∀ (s : ForkedBeaconState preset) i,
-      (s.state.validators.data[i]?.map (·.slashed)).getD false = true →
-        i < s.state.validators.data.size := fun s i flag => by
-    by_contra outside
-    rw [Array.getElem?_eq_none (Nat.le_of_not_lt outside)] at flag
-    simp at flag
-  have disjoint : Disjoint (newlySlashed x z) (newlySlashed z w) := by
-    refine Finset.disjoint_left.mpr fun i first second => ?_
-    simp only [newlySlashed, Finset.mem_filter, Bool.and_eq_true, Bool.not_eq_true'] at first second
-    rw [first.2.2] at second
-    exact Bool.noConfusion second.2.1
-  rw [← Finset.card_union_of_disjoint disjoint]
-  refine Finset.card_le_card fun i member => ?_
-  simp only [newlySlashed, Finset.mem_union, Finset.mem_filter, Finset.mem_range, Bool.and_eq_true,
-    Bool.not_eq_true'] at member ⊢
-  rcases member with ⟨-, atX, atZ⟩ | ⟨inside, atZ, atW⟩
-  · have atW := zw.flag i atZ
-    exact ⟨present w i atW, atX, atW⟩
-  · refine ⟨inside, ?_, atW⟩
-    cases atX : (x.state.validators.data[i]?.map (·.slashed)).getD false with
-    | false => rfl
-    | true => rw [xz.flag i atX] at atZ; exact Bool.noConfusion atZ
-
-/-- With effective balances at most the cap at `n`, its newly slashed stake is a cap each. -/
-theorem newlySlashedStake_le {m n : ForkedBeaconState preset}
-    (capped : ∀ v ∈ n.state.validators.data,
-      v.effectiveBalance.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) :
-    newlySlashedStake m n ≤
-      (newlySlashed m n).card * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
-  have same : ((Finset.range n.state.validators.data.size).filter fun i =>
-      slashedAt n i = true ∧ slashedAt m i = false) = newlySlashed m n := by
-    unfold newlySlashed
-    refine Finset.filter_congr fun i _ => ?_
-    simp only [slashedAt, Bool.and_eq_true, Bool.not_eq_true']
-    exact And.comm
-  unfold newlySlashedStake
-  rw [same]
-  refine (Finset.sum_le_card_nsmul _ _ _ fun i member => ?_).trans (by rw [smul_eq_mul])
-  have inside : i < n.state.validators.data.size := by
-    simp only [newlySlashed, Finset.mem_filter, Finset.mem_range] at member
-    exact member.1
-  simp only [balanceAt, Array.getElem?_eq_getElem inside, Option.map_some, Option.getD_some]
-  exact capped _ (Array.getElem_mem inside)
-
-/-- **From PQ, a tail's whistleblower shares, times the quotient, are a cap per newly slashed.**
-
-The positions are those unslashed at `x` and slashed at `y` (task 459's `newlySlashed`).
-
-Each is newly slashed by one step at most, and its effective balance is at most the cap. -/
-theorem blockWhistleblower_mul_le {g x : ForkedBeaconState preset}
-    (genesis : Genesis config checks g) (history : Run config checks g x) (pq : .pq ≤ x.fork)
-    (caps : CapOrder preset) {y : ForkedBeaconState preset} (tail : Run config checks x y) :
-    blockWhistleblower tail * preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat ≤
-      (newlySlashed x y).card * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
-  induction tail with
-  | nil =>
-    simp only [blockWhistleblower, Nat.zero_mul]
-    exact Nat.zero_le _
-  | @snoc z w pre step ih =>
-    have counts := newlySlashed_card_add pre.slashedPersistence
-      (Run.nil.snoc step).slashedPersistence
-    have share : stepWhistleblower step * preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat ≤
-        (newlySlashed z w).card * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
-      have pqW : .pq ≤ w.fork := Nat.le_trans pq (fork_le_of_chainSteps (pre.snoc step).chainSteps)
-      have capped : ∀ v ∈ w.state.validators.data,
-          v.effectiveBalance.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
-        intro v member
-        have le := (history.append (pre.snoc step)).effectiveBalance_capped genesis caps v member
-        rw [capMaxAt_of_pq pqW] at le
-        exact UInt64.le_iff_toNat_le.mp le
-      cases step with
-      | slot => simp only [stepWhistleblower, Nat.zero_mul]; exact Nat.zero_le _
-      | @block f s t =>
-        have quotient : (parameters preset f).WHISTLEBLOWER_REWARD_QUOTIENT =
-            preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA := by
-          have electra : Fork.pectra ≤ f := Nat.le_trans (by decide) pqW
-          simp [parameters, electra]
-        simp only [stepWhistleblower, quotient]
-        exact (Nat.div_mul_le_self _ _).trans (newlySlashedStake_le capped)
-    simp only [blockWhistleblower, Nat.add_mul]
-    calc _ ≤ (newlySlashed x z).card * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
-          (newlySlashed z w).card * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat :=
-          Nat.add_le_add ih share
-      _ = ((newlySlashed x z).card + (newlySlashed z w).card) *
-          preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := (Nat.add_mul _ _ _).symm
-      _ ≤ _ := Nat.mul_le_mul_right _ counts
-
-/-- **From PQ, a tail's whistleblower shares are at most a cap's reward per newly slashed.**
-
-It is `blockWhistleblower_mul_le` divided by `WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA`.
-
-It gives the `whistle` input of `blockCreditWithin_of_window` from a count of newly slashed. -/
-theorem blockWhistleblower_le {g x : ForkedBeaconState preset}
-    (genesis : Genesis config checks g) (history : Run config checks g x) (pq : .pq ≤ x.fork)
-    (caps : CapOrder preset) {y : ForkedBeaconState preset} (tail : Run config checks x y) :
-    blockWhistleblower tail ≤ (newlySlashed x y).card * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
-      preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat := by
-  have main := blockWhistleblower_mul_le genesis history pq caps tail
-  rcases Nat.eq_zero_or_pos preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat with zero | positive
-  · cases tail with
-    | nil => exact Nat.zero_le _
-    | snoc pre step =>
-      -- A zero quotient makes each share zero.
-      have none : ∀ {y : ForkedBeaconState preset} (run : Run config checks x y),
-          blockWhistleblower run = 0 := by
-        intro y run
-        induction run with
-        | nil => rfl
-        | @snoc z w pre step ih =>
-          have pqW : .pq ≤ w.fork :=
-            Nat.le_trans pq (fork_le_of_chainSteps (pre.snoc step).chainSteps)
-          simp only [blockWhistleblower, ih, Nat.zero_add]
-          cases step with
-          | slot => rfl
-          | @block f s t =>
-            have electra : Fork.pectra ≤ f := Nat.le_trans (by decide) pqW
-            simp [stepWhistleblower, parameters, electra, zero]
-      rw [none]
-      exact Nat.zero_le _
-  · exact (Nat.le_div_iff_mul_le positive).mpr main
-
-/-- A heavier weight weighs a list of flags at least as much. -/
-private theorem flagSumOf_base_mono {fork : Fork} {low high : Nat → Nat}
-    (le : ∀ j, low j ≤ high j) (count : Nat) (participation : EpochParticipation preset fork) :
-    flagSumOf low count participation ≤ flagSumOf high count participation := by
-  unfold flagSumOf
-  refine List.sum_le_sum fun j _ => ?_
-  rw [BlockCredits.flagTerm, BlockCredits.flagTerm]
-  unfold flagValue
-  refine List.sum_le_sum fun flag _ => ?_
-  split
-  · exact Nat.mul_le_mul_right _ (le j)
-  · exact Nat.le_refl _
-
-/-- A list of at most `n` flags weighs the same at a weight cut to zero from `n` on. -/
-private theorem flagSumOf_cut {fork : Fork} (base : Nat → Nat) (count n : Nat)
-    (participation : EpochParticipation preset fork) (sized : participation.data.size ≤ n) :
-    flagSumOf (fun j => if j < n then base j else 0) count participation =
-      flagSumOf base count participation := by
-  unfold flagSumOf
-  congr 1
-  refine List.map_congr_left fun j _ => ?_
-  by_cases inside : j < n
-  · simp only [inside, ↓reduceIte]
-  · rw [Array.getElem?_eq_none (by omega)]
-    rfl
-
-/-- **From PQ, a block's flags pay its flag credit at any weight that `s` reads.**
-
-`flagCredit` is the largest credit its flags pay at the weights zero off `s`'s registry.
-
-`s` has one flag entry per validator, so past its registry the weight reads nothing at `s`.
-
-When no credit is paid, the credit is zero, and the flags still grow (`block_rewards_le_flags`). -/
-theorem flagCredit_paid {f : Fork} {s t : BeaconState preset f} {engine : ExecutionEngine preset f}
-    {signed : SignedBeaconBlock preset f}
-    (ok : applySignedBlock config checks engine s signed true = .ok t) (pq : .pq ≤ f)
-    (base : Nat → Nat) {count : Nat} (big : 2 ^ 64 ≤ count) (reads : BlockCredits.Reads s base)
-    (members : BlockCredits.MembersActive s) (sized : ParticipationMatches s)
-    {due : upgradeDue config ⟨f, s⟩ = false} :
-    stepFlagCredit config (Step.block engine signed due ok) * 448 +
-        recentFlagSum s (Nat.le_trans (by decide) pq) base count ≤
-      recentFlagSum t (Nat.le_trans (by decide) pq) base count := by
-  have altair : .altair ≤ f := Nat.le_trans (by decide) pq
-  change flagCredit s t * BlockCredits.proposerDenominator + recentFlagSum s altair base count ≤
-    recentFlagSum t altair base count
-  by_cases paidSome : {c | FlagPaid s t c}.Nonempty
-  · have paid : FlagPaid s t (flagCredit s t) :=
-      Nat.sSup_mem paidSome (flagPaid_bddAbove altair s t)
-    set n := s.validators.data.size
-    let cut (j : Nat) : Nat := if j < n then base j else 0
-    have readsCut : BlockCredits.Reads s cut := by
-      intro index total reward target recent active found rewardOk
-      -- An active validator is in the registry.
-      have inside : index.toNat < n := by
-        by_contra outside
-        simp [isActiveAt, Array.getElem?_eq_none (Nat.le_of_not_lt outside)] at active
-      simp only [cut, inside, ↓reduceIte]
-      exact reads index total reward target recent active found rewardOk
-    have support : ∀ i, n ≤ i → cut i = 0 := fun i outside => by
-      simp [cut, Nat.not_lt.mpr outside]
-    have grown := paid altair cut count big readsCut support
-    have atS : recentFlagSum s altair cut count = recentFlagSum s altair base count := by
-      unfold recentFlagSum
-      rw [flagSumOf_cut base count n _ (sized altair).1.le,
-        flagSumOf_cut base count n _ (sized altair).2.le]
-    have atT : recentFlagSum t altair cut count ≤ recentFlagSum t altair base count := by
-      have le : ∀ j, cut j ≤ base j := fun j => by
-        simp only [cut]
-        split <;> omega
-      unfold recentFlagSum
-      exact Nat.add_le_add (flagSumOf_base_mono le count _) (flagSumOf_base_mono le count _)
-    omega
-  · have empty : {c | FlagPaid s t c} = ∅ := Set.not_nonempty_iff_eq_empty.mp paidSome
-    have zero : flagCredit s t = 0 := by
-      simp only [flagCredit, empty, csSup_empty, Nat.bot_eq_zero]
-    rw [zero, Nat.zero_mul, Nat.zero_add]
-    have gloas : .glamsterdam ≤ f := Nat.le_trans (by decide) pq
-    obtain ⟨events, replayed⟩ := (Step.block engine signed due ok).balanceEvents_ok_any_fork
-    have replay := Step.balanceEvents_block_gloas gloas replayed
-    have grows := block_rewards_le_flags pq gloas engine signed.message replay ∅
-      (fun _ none => absurd none (Finset.notMem_empty _)) base big reads members sized
-    dsimp only at grows
-    omega
-
-/-- A run's block flag credits are `stepFlagCredit` summed by `Run.stepSum`. -/
-theorem blockFlagCredits_eq_stepSum {x : ForkedBeaconState preset} :
-    ∀ {y : ForkedBeaconState preset} (tail : Run config checks x y),
-      blockFlagCredits config tail =
-        Run.stepSum (fun _ _ step => stepFlagCredit config step) tail
-  | _, .nil => rfl
-  | _, .snoc pre step => by
-    simp only [blockFlagCredits, Run.stepSum, blockFlagCredits_eq_stepSum pre]
-
-/-- `stepFlagCredit` is paid by a block's flags at every weight: task 459's `StepFlagPaid`. -/
-theorem stepFlagCredit_flagPaid :
-    StepFlagPaid (preset := preset) (config := config) (checks := checks)
-      fun _ _ step => stepFlagCredit config step := by
-  intro base count big f s t engine signed due ok pqF reads members sized
-  exact flagCredit_paid ok pqF base big reads members sized
-
-/-- **From PQ, the flag credits of a tail from `x` by epoch `x + 2`, priced a priori.**
-
-It is task 459's `Run.stepSum_le_window_orbit` for `stepFlagCredit`, over at most two epochs.
-
-`N` bounds the registry at the tail's end, and `Orb` holds the orbits of the window's epochs.
-
-`Orb` and that coverage are inputs: the lemma does not prove `Orb.card ≤ 4 · ORBIT_SIZE`.
-
-At each state from `x` the base-reward total is at least `T > 0`.
-
-There the sets of the previous and current epochs have at most `U` candidates a seat. -/
-theorem flagCreditsWithin_of_orbit {g : ForkedBeaconState preset} {x : BeaconState preset .pq}
-    (genesis : Genesis config checks g) (history : Run config checks g ⟨.pq, x⟩)
-    (caps : CapOrder preset)
-    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
-    {T U N : Nat} (positive : 0 < T) (Orb : Finset Nat)
-    (sized : ∀ {t : BeaconState preset .pq}, Run config checks ⟨.pq, x⟩ ⟨.pq, t⟩ →
-      (getCurrentEpoch t).toNat ≤ (getCurrentEpoch x).toNat + 2 → t.validators.data.size ≤ N)
-    (floor : ∀ {m : ForkedBeaconState preset}, Run config checks ⟨.pq, x⟩ m →
-      ∀ (config : Config) total, getBaseRewardTotal config m.state = .ok total → T ≤ total.toNat)
-    (uplift : ∀ {m : ForkedBeaconState preset}, Run config checks ⟨.pq, x⟩ m →
-      ∀ (late : .pq ≤ m.fork) epoch set,
-      (epoch = getPreviousEpoch m.state ∨ epoch = getCurrentEpoch m.state) →
-      getAttestingSet m.state late epoch = .ok set →
-        set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size)
-    (orbit : ∀ {m : ForkedBeaconState preset}, Run config checks ⟨.pq, x⟩ m →
-      (getCurrentEpoch m.state).toNat ≤ (getCurrentEpoch x).toNat + 2 →
-      ∀ (late : .pq ≤ m.fork) epoch set,
-      (epoch = getPreviousEpoch m.state ∨ epoch = getCurrentEpoch m.state) →
-      getAttestingSet m.state late epoch = .ok set →
-        ∀ index : ValidatorIndex, set.orbit.data.contains index = true → index.toNat ∈ Orb)
-    {t : BeaconState preset .pq} (tail : Run config checks ⟨.pq, x⟩ ⟨.pq, t⟩)
-    (within : (getCurrentEpoch t).toNat ≤ (getCurrentEpoch x).toNat + 2) :
-    blockFlagCredits config tail ≤ 4 * ((N * capRewardAt preset T +
-      Orb.card * ((max U 1 - 1) * capRewardAt preset T)) * flagWeightTotal Fork.pq) / 448 := by
-  have main := Run.stepSum_le_window_orbit genesis history tail (Nat.le_refl _) caps lookahead _
-    (fun _ => rfl) stepFlagCredit_flagPaid positive (sized tail within)
-    (fun pre _ _ => floor pre) (fun pre _ _ => uplift pre) Orb
-    (fun pre rest _ => orbit pre (Nat.le_trans
-      (UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps rest.chainSteps)) within))
-  rw [← blockFlagCredits_eq_stepSum] at main
-  have epochs : epochAt (⟨.pq, t⟩ : ForkedBeaconState preset) -
-      epochAt (⟨.pq, x⟩ : ForkedBeaconState preset) ≤ 2 := by
-    simp only [epochAt]
-    omega
-  refine (Nat.le_div_iff_mul_le (by decide)).mpr (main.trans (Nat.mul_le_mul_right _ ?_))
-  omega
-
-/-- From PQ, a step leaves at most one position whose cap it changes above the activation balance.
-
-That position is the proposer of a block step, above by at most the step's block credit.
-
-A slot changes no cap of a registered position. -/
-theorem cap_step_proposer {g m n : ForkedBeaconState preset}
-    (genesis : Genesis (config := config) (checks := checks) g)
-    (history : Run config checks g m) (step : Step config checks m n) (pq : .pq ≤ m.fork)
-    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat) :
-    ∃ proposer : ValidatorIndex, ∀ v : ValidatorIndex, v.toNat < m.state.validators.data.size →
-      StakeFall.capAt n v.toNat ≠ StakeFall.capAt m v.toNat →
-      actualBalanceAt n v.toNat ≤ preset.MIN_ACTIVATION_BALANCE.toNat +
-        (if v = proposer then stepBlockCredit config step else 0) := by
-  cases step with
-  | slot ok => exact ⟨0, fun v inside changed => absurd (capAt_of_slot ok pq inside) changed⟩
-  | block engine signed due ok =>
-    have invM := Run.invariant genesis.invariant history
-    have wellFormed := history.attestingSetsWellFormed lookahead
-      (.of_lt (by rw [genesis.phase0]; decide) _)
-    obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
-    exact processBlock_capChanged_le pq wellFormed invM.balancesMatch blockRun.processedOk
-
-/-- The largest balance above the activation balance that a step of a run leaves at position `i`.
-
-Only a step that changes the cap of `i` counts. From Electra that is a switch to compounding.
-
-`queueExcessActiveBalance` queues the balance above `MIN_ACTIVATION_BALANCE` as a pending deposit.
-
-So only the credits of the same step leave a balance above it. -/
-def conversionExcess (i : Nat) {x : ForkedBeaconState preset} :
-    {y : ForkedBeaconState preset} → Run config checks x y → Nat
-  | _, .nil => 0
-  | y, .snoc (middle := m) pre _ =>
-    max (conversionExcess i pre)
-      (if StakeFall.capAt y i = StakeFall.capAt m i then 0
-        else actualBalanceAt y i - preset.MIN_ACTIVATION_BALANCE.toNat)
-
-/-- The conversion excess of two runs in sequence is the larger of theirs. -/
-theorem conversionExcess_append (i : Nat) {x m : ForkedBeaconState preset}
-    (first : Run config checks x m) :
-    ∀ {y : ForkedBeaconState preset} (second : Run config checks m y),
-      conversionExcess i (first.append second) =
-        max (conversionExcess i first) (conversionExcess i second)
-  | _, .nil => by simp [Run.append, conversionExcess]
-  | _, .snoc pre step => by
-    simp only [Run.append, conversionExcess, conversionExcess_append i first pre]
-    omega
-
-/-- From PQ, the conversion excesses of first-state positions take one block credit per block.
-
-That credit is the block's `stepBlockCredit`, whatever the number of positions in `S`.
-
-A block keeps a positive excess only at its proposer (`cap_step_proposer`), and a slot at none.
-
-So the count is the run's blocks, not the members of `S`. -/
-theorem sum_conversionExcess_le {g x : ForkedBeaconState preset}
-    (genesis : Genesis (config := config) (checks := checks) g)
-    (history : Run config checks g x) (pq : .pq ≤ x.fork)
-    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
-    {S : Finset ValidatorIndex} (inside : ∀ v ∈ S, v.toNat < x.state.validators.data.size) :
-    ∀ {y : ForkedBeaconState preset} (tail : Run config checks x y),
-      ∑ v ∈ S, conversionExcess v.toNat tail ≤ blockCredits config tail
-  | _, .nil => by simp [conversionExcess]
-  | y, .snoc (middle := m) pre step => by
-    have earlier := sum_conversionExcess_le genesis history pq lookahead inside pre
-    have pqM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
-    obtain ⟨p, bound⟩ := cap_step_proposer genesis (history.append pre) step pqM lookahead
-    -- The excess of the last step is within the step's block credit at `p`, and zero elsewhere.
-    have stepSum : ∑ v ∈ S, (if StakeFall.capAt y v.toNat = StakeFall.capAt m v.toNat then 0
-        else actualBalanceAt y v.toNat - preset.MIN_ACTIVATION_BALANCE.toNat) ≤
-        stepBlockCredit config step := by
-      calc _ ≤ ∑ v ∈ S, (if v = p then stepBlockCredit config step else 0) :=
-            Finset.sum_le_sum fun v member => by
-              split
-              · exact Nat.zero_le _
-              · rename_i changed
-                have one := bound v (Nat.lt_of_lt_of_le (inside v member)
-                  (registryGrows_of_chainSteps pre.chainSteps)) changed
-                omega
-        _ ≤ stepBlockCredit config step := by
-            rw [Finset.sum_ite_eq']
-            split <;> omega
-    have split : ∑ v ∈ S, conversionExcess v.toNat (pre.snoc step) ≤
-        ∑ v ∈ S, conversionExcess v.toNat pre +
-          ∑ v ∈ S, (if StakeFall.capAt y v.toNat = StakeFall.capAt m v.toNat then 0
-            else actualBalanceAt y v.toNat - preset.MIN_ACTIVATION_BALANCE.toNat) := by
-      rw [← Finset.sum_add_distrib]
-      refine Finset.sum_le_sum fun v _ => ?_
-      simp only [conversionExcess]
-      omega
-    show _ ≤ blockCredits config pre + stepBlockCredit config step
-    omega
-
-/-- From PQ, once the cap of `i` has changed, its balance is within the activation balance.
-
-It is above it by at most the conversion excess and the credits of the replay. -/
-theorem actualBalanceAt_le_of_converted {g R : ForkedBeaconState preset}
-    (genesis : Genesis (config := config) (checks := checks) g)
-    (history : Run config checks g R) (pq : .pq ≤ R.fork) {high : Nat} (i : Nat) :
-    ∀ {y : ForkedBeaconState preset} (seg : Run config checks R y),
-      (getCurrentEpoch y.state).toNat ≤ high + 1 →
-      ∀ {events : List (BalanceEvent preset)}, seg.balanceEvents high = .ok events →
-      StakeFall.capAt y i ≠ StakeFall.capAt R i →
-      actualBalanceAt y i ≤ preset.MIN_ACTIVATION_BALANCE.toNat + conversionExcess i seg +
-        StakeFall.credits i events
-  | _, .nil, _, _, _, changed => absurd rfl changed
-  | y, .snoc (middle := m) pre step, cover, events, replayed, changed => by
-    have epochMY := UInt64.le_iff_toNat_le.mp
-      (currentEpoch_le_of_chainSteps (Run.nil.snoc step).chainSteps)
-    have pqM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
-    obtain ⟨first, firstOk, -⟩ := history.balanceEvents_bounded pre genesis high
-    obtain ⟨second, secondOk, -⟩ :=
-      (history.append pre).balanceEvents_bounded (Run.nil.snoc step) genesis high
-    have whole := Apriori.Internal.balanceEvents_append pre (Run.nil.snoc step) high firstOk
-      secondOk
-    have split : events = first ++ second := by
-      have same : pre.append (Run.nil.snoc step) = pre.snoc step := rfl
-      rw [same, replayed, Except.ok.injEq] at whole
-      exact whole
-    subst split
-    rw [StakeFall.credits_append]
-    have level := StakeFall.run_level (Run.nil.snoc step) pqM cover secondOk i
-    simp only [conversionExcess]
-    by_cases keptM : StakeFall.capAt m i = StakeFall.capAt R i
-    · -- The last step changes the cap: its excess covers the balance.
-      have stepChanged : ¬ StakeFall.capAt y i = StakeFall.capAt m i := by
-        rw [keptM]
-        exact changed
-      simp only [stepChanged, ↓reduceIte]
-      omega
-    · have earlier := actualBalanceAt_le_of_converted genesis history pq i pre (by omega)
-        firstOk keptM
-      omega
-
-/-- From PQ, a validator at its cap at `R` rises to `y` by its credits, a band and its excess.
-
-Its cap rises only at a switch to compounding, which leaves it the activation balance at most.
-
-That is its cap at `R`, so its effective balance at `R`, and the cap's rise does not enter. -/
-theorem window_rise_converted {g R y : ForkedBeaconState preset}
-    (genesis : Genesis (config := config) (checks := checks) g)
-    (history : Run config checks g R) (seg : Run config checks R y) (pq : .pq ≤ R.fork)
-    (caps : CapOrder preset) {i : Nat} (inside : i < R.state.validators.data.size)
-    (atCap : StakeFall.capAt R i ≤ effectiveAt R i) (atY : Hysteresis y.state)
-    {high : Nat} (cover : (getCurrentEpoch y.state).toNat ≤ high + 1)
-    {events : List (BalanceEvent preset)} (replayed : seg.balanceEvents high = .ok events) :
-    effectiveAt y i ≤ effectiveAt R i + StakeFall.credits i events + preset.downwardBand +
-      conversionExcess i seg := by
-  have capY := StakeFall.effectiveAt_le_capAt genesis (history.append seg) caps i
-  have mono := StakeFall.capAt_mono seg caps i
-  by_cases same : StakeFall.capAt y i = StakeFall.capAt R i
-  · omega
-  have converted := actualBalanceAt_le_of_converted genesis history pq i seg cover replayed same
-  have matchedY := ((history.append seg).invariant genesis.invariant).balancesMatch
-  have down := StakeFall.effectiveAt_le_of_hysteresis atY matchedY i
-  -- The cap at `R` is the activation balance, since a cap rises only from it.
-  have electraR : .pectra ≤ R.fork := Nat.le_trans (by decide) pq
-  have electraY : .pectra ≤ y.fork := Nat.le_trans electraR (fork_le_of_chainSteps seg.chainSteps)
-  have insideY := Nat.lt_of_lt_of_le inside (registryGrows_of_chainSteps seg.chainSteps)
-  have order := caps.compounding
-  rw [UInt64.le_iff_toNat_le] at order
-  rcases capAt_cases electraR inside with capR | capR <;>
-    rcases capAt_cases electraY insideY with capY' | capY' <;> omega
-
-/-- Task 381's `window_rise_of_surplus` with the capped branch of `window_rise_converted`.
-
-Below its cap the rise is at most its credits, the window term and the surplus `d`.
-
-At its cap the rise is at most its credits, the window term and its conversion excess. -/
-theorem window_rise_of_surplus_converted {g R y : ForkedBeaconState preset}
-    (genesis : Genesis (config := config) (checks := checks) g)
-    (history : Run config checks g R) (seg : Run config checks R y) (pq : .pq ≤ R.fork)
-    (caps : CapOrder preset) {i d : Nat} (inside : i < R.state.validators.data.size)
-    (atR : effectiveAt R i < StakeFall.capAt R i →
-      actualBalanceAt R i ≤ effectiveAt R i + preset.upwardBand + d)
-    (atY : Hysteresis y.state) {high : Nat} (cover : (getCurrentEpoch y.state).toNat ≤ high + 1)
-    {events : List (BalanceEvent preset)} (replayed : seg.balanceEvents high = .ok events) :
-    effectiveAt y i ≤ effectiveAt R i + StakeFall.credits i events + StakeFall.windowTerm preset +
-      d + conversionExcess i seg := by
-  unfold StakeFall.windowTerm
-  by_cases below : effectiveAt R i < StakeFall.capAt R i
-  · have ledger := StakeFall.run_level seg pq cover replayed i
-    have matchedY := ((history.append seg).invariant genesis.invariant).balancesMatch
-    have down := StakeFall.effectiveAt_le_of_hysteresis atY matchedY i
-    have up := atR below
-    omega
-  · have capped := window_rise_converted genesis history seg pq caps inside
-      (Nat.le_of_not_lt below) atY cover replayed
-    omega
-
-/-- Task 381's `position_rise` with the capped branch of `window_rise_converted`.
-
-From PQ, a position rises from a state `m` of the tail to its end `u` by at most its charges.
-
-They are its credits, the window term, its opening surplus at `x` and its conversion excess. -/
-theorem position_rise_converted {g x m u : ForkedBeaconState preset}
+A position absent at `x` starts with zero balance, so its credits cover its later balance. -/
+theorem position_rise_of_belowCap {g x m u : ForkedBeaconState preset}
+    -- A run leads from a genesis state through `x` and `m` to `u`.
     (genesis : Genesis (config := config) (checks := checks) g)
     (history : Run config checks g x) (pre : Run config checks x m) (rest : Run config checks m u)
-    (pq : .pq ≤ x.fork) (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
+    -- The state `x` is from PQ, and the increment fits the upward band.
+    (pq : .pq ≤ x.fork) (bands : preset.IncrementWithinUpwardBand)
+    -- The position is in the registry of `m`.
     {i : Nat} (insideM : i < m.state.validators.data.size)
+    -- The replay covers the epoch of `u`.
     {high : Nat} (cover : (getCurrentEpoch u.state).toNat ≤ high + 1)
     {events : List (BalanceEvent preset)}
+    -- These are its events.
     (replayed : (pre.append rest).balanceEvents high = .ok events) :
+    -- Then the position rises from `m` to `u` by at most these charges.
     effectiveAt u i ≤ effectiveAt m i + StakeFall.credits i events + StakeFall.windowTerm preset +
-      openingSurplusAt x i + conversionExcess i (pre.append rest) := by
-  have pqM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
-  by_cases laterU : getCurrentEpoch m.state < getCurrentEpoch u.state
-  swap
-  · -- In one epoch the effective balance stays.
-    have same : getCurrentEpoch u.state = getCurrentEpoch m.state :=
-      UInt64.le_antisymm (UInt64.not_lt.mp laterU) (currentEpoch_le_of_chainSteps rest.chainSteps)
-    have kept : effectiveAt u i = effectiveAt m i := rest.effectiveKept_of_same_epoch same i insideM
+      belowCapSurplusAt x i := by
+  obtain ⟨first, one, -⟩ := history.balanceEvents_bounded pre genesis high
+  obtain ⟨last, two, -⟩ := (history.append pre).balanceEvents_bounded rest genesis high
+  have both := Apriori.Internal.balanceEvents_append pre rest high one two
+  rw [replayed, Except.ok.injEq] at both
+  subst events
+  have late : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+  have covered := Nat.le_trans (UInt64.le_iff_toNat_le.mp
+    (currentEpoch_le_of_chainSteps rest.chainSteps)) cover
+  obtain ⟨b, paid, path⟩ := StakeFall.run_balancePath rest late cover two i insideM
+  rw [StakeFall.credits_append]
+  unfold StakeFall.windowTerm
+  by_cases inside : i < x.state.validators.data.size
+  · obtain ⟨a, funded, prior⟩ := StakeFall.run_balancePath pre pq covered one i inside
+    have rise : effectiveAt u i ≤ effectiveAt m i + (a + b) + preset.upwardBand +
+        belowCapSurplusAt x i := prior.rise_of_belowCap bands path
     omega
-  -- The tail enters the epoch of `u` at `Ru`, where the bands hold.
-  obtain ⟨u', Ru, r1, okU, r2, splitR, enteredU, epochRu⟩ := rest.lastEpochEntry laterU
-  have pqU' : .pq ≤ u'.fork := Nat.le_trans pqM (fork_le_of_chainSteps r1.chainSteps)
-  have atY := StakeFall.hysteresis_of_pq_boundary okU pqU' bands enteredU
-  have insideRu : i < Ru.state.validators.data.size :=
-    Nat.lt_of_lt_of_le insideM (registryGrows_of_chainSteps (r1.snoc (.slot okU)).chainSteps)
-  have keptU : effectiveAt u i = effectiveAt Ru i :=
-    r2.effectiveKept_of_same_epoch epochRu.symm i insideRu
-  have coverRu : (getCurrentEpoch Ru.state).toNat ≤ high + 1 := by rw [epochRu]; exact cover
-  have capU := StakeFall.capAt_mono r2 caps i
-  by_cases laterM : getCurrentEpoch x.state < getCurrentEpoch m.state
-  · -- The epoch of `m` starts at `Rm` inside the tail, where the bands hold.
-    obtain ⟨m', Rm, p1, okM, p2, splitP, enteredM, epochRm⟩ := pre.lastEpochEntry laterM
-    have pqM' : .pq ≤ m'.fork := Nat.le_trans pq (fork_le_of_chainSteps p1.chainSteps)
-    have pqRm : .pq ≤ Rm.fork :=
-      Nat.le_trans pq (fork_le_of_chainSteps (p1.snoc (.slot okM)).chainSteps)
-    have atR := StakeFall.hysteresis_of_pq_boundary okM pqM' bands enteredM
-    have reachRm := history.append (p1.snoc (.slot okM))
-    have matchedRm := (reachRm.invariant genesis.invariant).balancesMatch
-    have insideRm : i < Rm.state.validators.data.size :=
-      Nat.lt_of_lt_of_le insideM (size_le_of_same_epoch p2 pqRm epochRm.symm)
-    have keptM : effectiveAt m i = effectiveAt Rm i :=
-      p2.effectiveKept_of_same_epoch epochRm.symm i insideRm
-    let seg := p2.append (r1.snoc (.slot okU))
-    obtain ⟨inner, innerOk, -⟩ := reachRm.balanceEvents_bounded seg genesis high
-    have rise := window_rise_of_surplus_converted genesis reachRm seg pqRm caps insideRm (d := 0)
-      (fun below => by
-        have := StakeFall.actualBalanceAt_le_of_hysteresis atR matchedRm below
-        omega) atY coverRu innerOk
-    have whole : (p1.snoc (.slot okM)).append (seg.append r2) = pre.append rest := by
-      simp only [seg, ← Run.append_assoc]
-      rw [Run.append_assoc (p1.snoc (.slot okM)) p2, splitP, splitR]
-    have credits := credits_middle_le genesis history (p1.snoc (.slot okM)) seg r2
-      (by rw [whole]; exact replayed) innerOk i
-    have excess : conversionExcess i seg ≤ conversionExcess i (pre.append rest) := by
-      have one := conversionExcess_append i (p1.snoc (.slot okM)) (seg.append r2)
-      have two := conversionExcess_append i seg r2
-      rw [whole] at one
-      omega
-    omega
-  · -- `m` is in the epoch of `x`, so the rise starts at `x` with its surplus.
-    have sameM : getCurrentEpoch m.state = getCurrentEpoch x.state :=
-      UInt64.le_antisymm (UInt64.not_lt.mp laterM) (currentEpoch_le_of_chainSteps pre.chainSteps)
-    have inside : i < x.state.validators.data.size :=
-      Nat.lt_of_lt_of_le insideM (size_le_of_same_epoch pre pq sameM)
-    have keptM : effectiveAt m i = effectiveAt x i := pre.effectiveKept_of_same_epoch sameM i inside
-    let seg := pre.append (r1.snoc (.slot okU))
-    obtain ⟨inner, innerOk, -⟩ := history.balanceEvents_bounded seg genesis high
-    have rise := window_rise_of_surplus_converted genesis history seg pq caps inside
-      (d := openingSurplusAt x i) (fun below => by
-        unfold openingSurplusAt
-        split
-        · omega
-        · contradiction) atY coverRu innerOk
-    have whole : (Run.nil : Run config checks x x).append (seg.append r2) = pre.append rest := by
-      rw [Run.nil_append]
-      simp only [seg, ← Run.append_assoc]
-      rw [splitR]
-    have credits := credits_middle_le genesis history .nil seg r2
-      (by rw [whole]; exact replayed) innerOk i
-    have excess : conversionExcess i seg ≤ conversionExcess i (pre.append rest) := by
-      have one := conversionExcess_append i (Run.nil : Run config checks x x) (seg.append r2)
-      have two := conversionExcess_append i seg r2
-      rw [whole] at one
-      omega
+  · have matched := (history.invariant genesis.invariant).balancesMatch
+    have outside : x.state.balances.data.size ≤ i := by rw [matched]; omega
+    have level := StakeFall.run_level pre pq covered one i
+    have zero : actualBalanceAt x i = 0 := by
+      simp [actualBalanceAt, Array.getElem?_eq_none outside]
+    have rise := path.funded
+    simp only [StakeFall.pointAt] at rise
     omega
 
 /-! ## The rise of each subset of a core -/
 
-/-- The charges of the rise of the members `S` over a tail from `x`, per `position_rise_converted`.
+/-- The charges of the rise of the members `S` over a tail from `x`.
 
-Each member pays its credits, the window term, its opening surplus at `x` and its conversion excess.
--/
-noncomputable def subsetRiseCharges {x t : BeaconState preset .pq}
-    (tail : Run config checks ⟨.pq, x⟩ ⟨.pq, t⟩) (events : List (BalanceEvent preset))
-    (S : Finset ValidatorIndex) : Nat :=
+`position_rise_of_belowCap` bounds each member's rise by its share of them.
+
+Each member pays its credits, the window term and its surplus at `x` below its maximum.
+
+`events` starts at `x`, so it holds the credits paid before the rise starts too. -/
+noncomputable def subsetRiseCharges (x : BeaconState preset .pq)
+    (events : List (BalanceEvent preset)) (S : Finset ValidatorIndex) : Nat :=
   ∑ v ∈ S, (StakeFall.credits v.toNat events + StakeFall.windowTerm preset +
-    DirectSafety.openingSurplusAt ⟨.pq, x⟩ v.toNat + conversionExcess v.toNat tail)
+    belowCapSurplusAt ⟨.pq, x⟩ v.toNat)
 
 /-- From PQ, each subset `S` of the core of `t` rises from `s` by at most its charges from `x`.
 
@@ -869,26 +234,33 @@ The events are the replay of the run from `x` to `t`.
 
 This is the shape of `subsetRises`; `S` the whole core gives the net `rises`. -/
 theorem subsetRise_le_charges {g : ForkedBeaconState preset}
+    -- A run leads from a genesis state through `x` and `s` to `t`.
     (genesis : Genesis (config := config) (checks := checks) g) {x s t : BeaconState preset .pq}
     (history : Run config checks g ⟨.pq, x⟩) (pre : Run config checks ⟨.pq, x⟩ ⟨.pq, s⟩)
-    (rest : Run config checks ⟨.pq, s⟩ ⟨.pq, t⟩) (caps : CapOrder preset)
+    (rest : Run config checks ⟨.pq, s⟩ ⟨.pq, t⟩)
+    -- The increment is at most the upward band.
     (bands : preset.IncrementWithinUpwardBand)
+    -- An exit takes effect at least two epochs later, and the attesting sets of `t` are in order.
     (seedLookahead : 2 ≤ preset.MAX_SEED_LOOKAHEAD.toNat) (sets : AttestingSetsWellFormed t)
+    -- The end `t` is at most two epochs after `s`.
     (early : (getCurrentEpoch t).toNat ≤ (getCurrentEpoch s).toNat + 2)
+    -- The replay covers the epoch of `t`.
     {high : Nat} (cover : (getCurrentEpoch t).toNat ≤ high + 1)
     {events : List (BalanceEvent preset)}
     (replayed : (pre.append rest).balanceEvents high = .ok events)
+    -- `S` is a part of the core that `t` reads for its epoch.
     {attestingSet : AttestingSet preset}
     (read : getAttestingSet t (by decide) (getCurrentEpoch t) = .ok attestingSet)
     {S : Finset ValidatorIndex} (sub : S ⊆ attestingSet.core.data.toList.toFinset) :
+    -- Then `S` rises from `s` to `t` by at most its charges.
     stake (fun v => balanceAt t v.toNat) S ≤
-      stake (fun v => balanceAt s v.toNat) S + subsetRiseCharges (pre.append rest) events S := by
+      stake (fun v => balanceAt s v.toNat) S + subsetRiseCharges x events S := by
   unfold stake subsetRiseCharges
   rw [← Finset.sum_add_distrib]
   refine Finset.sum_le_sum fun v member => ?_
   have inCore : v ∈ attestingSet.core.data := by simpa using sub member
   have inside := rest.core_lt_size seedLookahead sets early read inCore
-  have one := position_rise_converted genesis history pre rest (Nat.le_refl _) caps bands
+  have one := position_rise_of_belowCap genesis history pre rest (Nat.le_refl _) bands
     inside cover replayed
   show effectiveAt ⟨.pq, t⟩ v.toNat ≤ effectiveAt ⟨.pq, s⟩ v.toNat + _
   omega
@@ -915,67 +287,122 @@ theorem charged_middle_le {g a b c d : ForkedBeaconState preset}
   simp only [StakeFall.penalties, StakeFall.partials, List.map_append, List.sum_append]
   omega
 
+/-- **From Izar, no position of a run from genesis has an opening sweep excess.**
+
+The excess counts only a validator whose effective balance is above its stored maximum.
+
+`Run.effectiveBalance_le_maxEffectiveBalance` shows that a run from genesis has none. -/
+theorem Run.openingSweepExcessAt_eq_zero {g x : ForkedBeaconState preset}
+    (history : Run config checks g x)
+    (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
+    (izar : .izar ≤ x.fork) (i : Nat) : StakeFall.openingSweepExcessAt x i = 0 := by
+  have capped : effectiveAt x i ≤ StakeFall.capAt x i := by
+    cases found : x.state.validators.data[i]? with
+    | none => simp [effectiveAt, found]
+    | some v =>
+      have bound := history.effectiveBalance_le_maxEffectiveBalance genesis caps izar v
+        (Array.mem_of_getElem? found)
+      simpa [effectiveAt, StakeFall.capAt, capAt, found, maxEffectiveBalanceAtFork, izar]
+        using UInt64.le_iff_toNat_le.mp bound
+  unfold StakeFall.openingSweepExcessAt
+  split
+  · rename_i over
+    exact absurd over.2 (Nat.not_lt.mpr capped)
+  · rfl
+
 /-- From PQ, a position falls from a state `s` of a tail from `x` to its end `t` by its charges.
 
-They are its penalties and partials in the tail's replay, the window term and its deficit at `x`.
+They are its penalties and partials, the window term, and its deficit at `x`.
 
 This is task 381's `position_fall`, started at a later state `s`.
+
+`events` starts at `x`, not at `s`, and the position must be in the registry at `x`.
+
+So a fall that is prepared between `x` and `s` is charged too.
 
 At the first state of `t`'s epoch the position is present and cannot withdraw.
 
 The registry there is within its limit. -/
 theorem position_fall_between {g x s t : ForkedBeaconState preset}
+    -- A run leads from a genesis state through `x` and `s` to `t`.
     (genesis : Genesis (config := config) (checks := checks) g)
     (history : Run config checks g x) (pre : Run config checks x s) (rest : Run config checks s t)
+    -- The state `x` is from PQ, the caps are in order, and the increment fits the upward band.
     (pq : .pq ≤ x.fork) (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
-    {i : Nat} (insideS : i < s.state.validators.data.size)
+    -- The position is in the registry of `x`.
+    {i : Nat} (insideX : i < x.state.validators.data.size)
+    -- The replay covers the epoch of `t`.
     {high : Nat} (cover : (getCurrentEpoch t.state).toNat ≤ high + 1)
     {events : List (BalanceEvent preset)}
     (replayed : (pre.append rest).balanceEvents high = .ok events)
+    -- At the first state of `t`'s epoch the position is present and cannot withdraw.
     (entry : ∀ {R : ForkedBeaconState preset}, Run config checks x R → Run config checks R t →
       getCurrentEpoch R.state = getCurrentEpoch t.state →
       i < R.state.validators.data.size ∧ (∀ w, R.state.validators.data[i]? = some w →
         getCurrentEpoch R.state < w.withdrawableEpoch ∧
           (w.slashed = true → getCurrentEpoch R.state < w.exitEpoch)) ∧
         R.state.RegistryWithinLimit) :
+    -- Then the position falls from `s` to `t` by at most these charges.
     effectiveAt s i ≤ effectiveAt t i + StakeFall.penalties i events +
       StakeFall.partials i events + StakeFall.windowTerm preset + openingDeficitAt x i := by
-  by_cases laterS : getCurrentEpoch x.state < getCurrentEpoch s.state
-  · -- The epoch of `s` starts at `Rs` inside the tail, where the bands hold.
-    obtain ⟨s', Rs, p1, okS, p2, splitP, enteredS, epochRs⟩ := pre.lastEpochEntry laterS
-    have pqS' : .pq ≤ s'.fork := Nat.le_trans pq (fork_le_of_chainSteps p1.chainSteps)
-    have pqRs : .pq ≤ Rs.fork :=
-      Nat.le_trans pq (fork_le_of_chainSteps (p1.snoc (.slot okS)).chainSteps)
-    have atR := StakeFall.hysteresis_of_pq_boundary okS pqS' bands enteredS
-    have reachRs := history.append (p1.snoc (.slot okS))
-    have matchedRs := (reachRs.invariant genesis.invariant).balancesMatch
-    have insideRs : i < Rs.state.validators.data.size :=
-      Nat.lt_of_lt_of_le insideS (size_le_of_same_epoch p2 pqRs epochRs.symm)
-    have keptS : effectiveAt s i = effectiveAt Rs i :=
-      p2.effectiveKept_of_same_epoch epochRs.symm i insideRs
-    have down := StakeFall.effectiveAt_le_of_hysteresis atR matchedRs i
-    obtain ⟨R, seg, post, inner, splitM, innerOk, fall⟩ := position_fall genesis reachRs
-      (p2.append rest) pqRs caps bands (d := 0) (by omega) insideRs cover
-      (fun first second same => entry ((p1.snoc (.slot okS)).append first) second same)
-    have whole : (p1.snoc (.slot okS)).append (seg.append post) = pre.append rest := by
-      rw [splitM, Run.append_assoc, splitP]
-    obtain ⟨pen, par⟩ := charged_middle_le genesis history (p1.snoc (.slot okS)) seg post
-      (by rw [whole]; exact replayed) innerOk i
+  have insideS : i < s.state.validators.data.size :=
+    Nat.lt_of_lt_of_le insideX (registryGrows_of_chainSteps pre.chainSteps)
+  by_cases laterT : getCurrentEpoch s.state < getCurrentEpoch t.state
+  swap
+  · -- In one epoch the effective balance stays.
+    have same : getCurrentEpoch t.state = getCurrentEpoch s.state :=
+      UInt64.le_antisymm (UInt64.not_lt.mp laterT) (currentEpoch_le_of_chainSteps rest.chainSteps)
+    have kept : effectiveAt t i = effectiveAt s i := rest.effectiveKept_of_same_epoch same i insideS
     omega
-  · -- `s` is in the epoch of `x`, so the fall starts at `x` with its deficit.
-    have sameS : getCurrentEpoch s.state = getCurrentEpoch x.state :=
-      UInt64.le_antisymm (UInt64.not_lt.mp laterS) (currentEpoch_le_of_chainSteps pre.chainSteps)
-    have inside : i < x.state.validators.data.size :=
-      Nat.lt_of_lt_of_le insideS (size_le_of_same_epoch pre pq sameS)
-    have keptS : effectiveAt s i = effectiveAt x i := pre.effectiveKept_of_same_epoch sameS i inside
-    obtain ⟨R, seg, post, inner, splitM, innerOk, fall⟩ := position_fall genesis history
-      (pre.append rest) pq caps bands (d := openingDeficitAt x i)
-      (by unfold openingDeficitAt; omega) inside cover entry
-    have whole : (Run.nil : Run config checks x x).append (seg.append post) = pre.append rest := by
-      rw [Run.nil_append, splitM]
-    obtain ⟨pen, par⟩ := charged_middle_le genesis history .nil seg post
-      (by rw [whole]; exact replayed) innerOk i
+  -- The tail enters the epoch of `t` at `R`, where the bands hold.
+  obtain ⟨t', R, r1, okR, r2, splitR, entered, epochR⟩ := rest.lastEpochEntry laterT
+  let seg := r1.snoc (.slot okR)
+  have pqS : .pq ≤ s.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+  have atR := StakeFall.hysteresis_of_pq_boundary okR
+    (Nat.le_trans pqS (fork_le_of_chainSteps r1.chainSteps)) bands entered
+  obtain ⟨insideR, unwithdrawnR, withinR⟩ := entry (pre.append seg) r2 epochR
+  have keptT : effectiveAt t i = effectiveAt R i :=
+    r2.effectiveKept_of_same_epoch epochR.symm i insideR
+  have coverR : (getCurrentEpoch R.state).toNat ≤ high + 1 := by rw [epochR]; exact cover
+  have coverS : (getCurrentEpoch s.state).toNat ≤ high + 1 := by
+    have := UInt64.lt_iff_toNat_lt.mp laterT
     omega
+  -- The events up to `s`, then up to `R`, then up to `t`.
+  obtain ⟨first, firstOk, -⟩ := history.balanceEvents_bounded pre genesis high
+  obtain ⟨second, secondOk, -⟩ := (history.append pre).balanceEvents_bounded seg genesis high
+  obtain ⟨third, thirdOk, -⟩ :=
+    (history.append (pre.append seg)).balanceEvents_bounded r2 genesis high
+  have joined := Apriori.Internal.balanceEvents_append pre (seg.append r2) high firstOk
+    (Apriori.Internal.balanceEvents_append seg r2 high secondOk thirdOk)
+  rw [show seg.append r2 = rest from splitR, replayed, Except.ok.injEq] at joined
+  subst joined
+  -- The effective balance at `s` is the one at `x`, or within the floor at `s` and the charges.
+  have level := StakeFall.run_effective_le_level_of_withdrawable genesis history pre seg pq caps
+    withinR insideX unwithdrawnR coverS firstOk
+  -- From `x` to `s` and from `s` to `R`, the floor falls by the charges only.
+  have floorS := StakeFall.run_floor_of_withdrawable genesis history pre seg pq caps withinR
+    insideX unwithdrawnR (Nat.le_refl _) coverS firstOk
+  have floorR := StakeFall.run_floor_of_withdrawable genesis (history.append pre) seg .nil pqS caps
+    withinR insideS unwithdrawnR (Nat.le_refl _) coverR secondOk
+  -- At `x` the floor is below the effective balance by the band and the deficit.
+  have noExcess := history.openingSweepExcessAt_eq_zero genesis caps
+    (Nat.le_trans (by decide) pq) i
+  have opening := StakeFall.opening_floor (s := x) (i := i)
+    (show .izar ≤ x.fork from Nat.le_trans (by decide) pq)
+    (d := preset.downwardBand + openingDeficitAt x i) (by unfold openingDeficitAt; omega)
+  -- At `R` the floor is within the effective balance and the upward band.
+  have matchedR :=
+    ((history.append (pre.append seg)).invariant genesis.invariant).balancesMatch
+  have closing : min (actualBalanceAt R i) (StakeFall.capAt R i) ≤
+      effectiveAt R i + preset.upwardBand := by
+    by_cases below : effectiveAt R i < StakeFall.capAt R i
+    · have up := StakeFall.actualBalanceAt_le_of_hysteresis atR matchedR below
+      omega
+    · omega
+  have paid := StakeFall.charged_eq i (first ++ (second ++ third))
+  rw [StakeFall.charged_append, StakeFall.charged_append] at paid
+  unfold StakeFall.windowTerm
+  omega
 
 /-- From PQ, a member of the core of `t` meets the entry condition of `position_fall_between`.
 
@@ -1037,7 +464,9 @@ theorem core_entry {g : ForkedBeaconState preset}
 
 /-- The charges of the fall of the members `S`, per `position_fall_between`.
 
-Each member pays its penalties, its partials, the window term and its opening deficit at `x`. -/
+Each member pays its penalties, its partials and the window term.
+
+It also pays its opening deficit at `x`. -/
 noncomputable def subsetFallCharges (x : BeaconState preset .pq)
     (events : List (BalanceEvent preset)) (S : Finset ValidatorIndex) : Nat :=
   ∑ v ∈ S, (StakeFall.penalties v.toNat events + StakeFall.partials v.toNat events +
@@ -1054,7 +483,7 @@ theorem subsetFall_le_charges {g : ForkedBeaconState preset}
     (rest : Run config checks ⟨.pq, s⟩ ⟨.pq, t⟩) (caps : CapOrder preset)
     (bands : preset.IncrementWithinUpwardBand)
     (seedLookahead : 2 ≤ preset.MAX_SEED_LOOKAHEAD.toNat) (sets : AttestingSetsWellFormed t)
-    (early : (getCurrentEpoch t).toNat ≤ (getCurrentEpoch s).toNat + 2)
+    (early : (getCurrentEpoch t).toNat ≤ (getCurrentEpoch x).toNat + 2)
     {horizon : Epoch} (room : AnchorRegistryRoom preset x horizon)
     (inHorizon : (getCurrentEpoch t).toNat ≤ horizon.toNat)
     {high : Nat} (cover : (getCurrentEpoch t).toNat ≤ high + 1)
@@ -1068,7 +497,7 @@ theorem subsetFall_le_charges {g : ForkedBeaconState preset}
   unfold stake subsetFallCharges
   rw [← Finset.sum_add_distrib]
   refine Finset.sum_le_sum fun v member => ?_
-  have inside := rest.core_lt_size seedLookahead sets early read (sub v member)
+  have inside := (pre.append rest).core_lt_size seedLookahead sets early read (sub v member)
   have one := position_fall_between genesis history pre rest (Nat.le_refl _) caps bands inside
     cover replayed fun first second same =>
       core_entry genesis history seedLookahead sets room inHorizon read (sub v member) first
@@ -1096,7 +525,7 @@ def PenaltiesWithin (config : Config) (checks : SignatureChecks) (x : BeaconStat
       (∀ v ∈ S, ∀ w, t.validators.data[v.toNat]? = some w → w.slashed = false) →
       ∑ v ∈ S, StakeFall.penalties v.toNat events ≤ Pen
 
-/-- Task 459's `Run.partials_sum_le`: the partial withdrawals paid to `S` are at most `Par`. -/
+/-- The partial withdrawals paid to `S` are at most `Par`. -/
 def PartialsWithin (config : Config) (checks : SignatureChecks) (x : BeaconState preset .pq)
     (K Par : Nat) : Prop :=
   ∀ {t : BeaconState preset .pq} (tail : Run config checks ⟨.pq, x⟩ ⟨.pq, t⟩) {high : Nat}
@@ -1104,25 +533,49 @@ def PartialsWithin (config : Config) (checks : SignatureChecks) (x : BeaconState
     (getCurrentEpoch t).toNat ≤ (getCurrentEpoch x).toNat + 2 →
     ∀ S : Finset ValidatorIndex, S.card ≤ K → ∑ v ∈ S, StakeFall.partials v.toNat events ≤ Par
 
-/-- Task 459's `Run.credits_sum_le`: the credits of `S` are at most `Cred`. -/
+/-- The credits of `S` are at most `Cred`.
+
+They are every balance increase that the replay books, so they include block rewards.
+
+Those are the proposer's rewards for attestations and the rewards of a slashing's reporter.
+
+It asks only of tails that end with no honest validator slashed. -/
 def CreditsWithin (config : Config) (checks : SignatureChecks) (x : BeaconState preset .pq)
-    (K Cred : Nat) : Prop :=
+    (honest : Finset ValidatorIndex) (K Cred : Nat) : Prop :=
   ∀ {t : BeaconState preset .pq} (tail : Run config checks ⟨.pq, x⟩ ⟨.pq, t⟩) {high : Nat}
     {events : List (BalanceEvent preset)}, tail.balanceEvents high = .ok events →
     (getCurrentEpoch t).toNat ≤ (getCurrentEpoch x).toNat + 2 →
+    HonestUnslashed honest t →
     ∀ S : Finset ValidatorIndex, S.card ≤ K → ∑ v ∈ S, StakeFall.credits v.toNat events ≤ Cred
 
-/-- The block credits (`blockCredits`) of a tail from `x` by epoch `x + 2` are at most `B`.
+/-- `CreditsWithin` for validators whose exit epoch is the tail's last epoch or later.
 
-By `blockCredits_eq` they are the blocks' flag credits and their whistleblower rewards.
+The deposit churn does not limit deposits to a validator that can withdraw.
 
-The flag credits are priced once per window, by the proposer share of the flags the window sets.
+So a bound on every set must also cover all such deposits, and this one need not.
 
-The whistleblower rewards are priced per newly slashed validator. -/
-def BlockCreditWithin (config : Config) (checks : SignatureChecks) (x : BeaconState preset .pq)
-    (B : Nat) : Prop :=
-  ∀ {t : BeaconState preset .pq} (tail : Run config checks ⟨.pq, x⟩ ⟨.pq, t⟩),
-    (getCurrentEpoch t).toNat ≤ (getCurrentEpoch x).toNat + 2 → blockCredits config tail ≤ B
+A core member exits after that epoch, so the honest core quorum needs only this form.
+
+The replay is the one through the epoch after `x`'s, which covers every such tail.
+
+`coreCreditsWithin_card` and `coreCreditsWithin_of_reserves` prove it on a run from genesis. -/
+def CoreCreditsWithin (config : Config) (checks : SignatureChecks) (x : BeaconState preset .pq)
+    (honest : Finset ValidatorIndex) (K Cred : Nat) : Prop :=
+  ∀ {t : BeaconState preset .pq} (tail : Run config checks ⟨.pq, x⟩ ⟨.pq, t⟩)
+    {events : List (BalanceEvent preset)},
+    tail.balanceEvents ((getCurrentEpoch x).toNat + 1) = .ok events →
+    (getCurrentEpoch t).toNat ≤ (getCurrentEpoch x).toNat + 2 →
+    HonestUnslashed honest t →
+    ∀ S : Finset ValidatorIndex, S.card ≤ K →
+      (∀ v ∈ S, ∃ w, t.validators.data[v.toNat]? = some w ∧
+        (getCurrentEpoch t).toNat ≤ w.exitEpoch.toNat) →
+      ∑ v ∈ S, StakeFall.credits v.toNat events ≤ Cred
+
+/-- A bound on the credits of every set bounds those of the validators that exit late enough. -/
+theorem CreditsWithin.core {x : BeaconState preset .pq} {honest : Finset ValidatorIndex}
+    {K Cred : Nat} (credits : CreditsWithin config checks x honest K Cred) :
+    CoreCreditsWithin config checks x honest K Cred :=
+  fun tail _ replayed within clean S card _ => credits tail replayed within clean S card
 
 /-- **From PQ, `PenaltiesWithin` on a run from genesis.**
 
@@ -1134,38 +587,56 @@ The scores at `x` are at most `bound`, and the eligible weight of `K` positions 
 
 The registry of `x` leaves room for the deposits up to `horizon`, two epochs or more past `x`.
 
-At each state from `x` the base-reward total is at least `T > 0`.
+At each state until epoch `x + 2` the base-reward total is at least `T > 0`.
 
 There the previous set has at most `U ≥ 1` candidates a seat. -/
 theorem penaltiesWithin_of_genesis {g : ForkedBeaconState preset} {x : BeaconState preset .pq}
+    -- A run from a genesis state reaches `x`.
     (genesis : Genesis config checks g) (history : Run config checks g ⟨.pq, x⟩)
+    -- An exit takes effect after the seeds that are already fixed.
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- The registry has room for the deposits until `horizon`, two epochs or more past `x`.
     {horizon : Epoch} (room : AnchorRegistryRoom preset x horizon)
     (inHorizon : (getCurrentEpoch x).toNat + 2 ≤ horizon.toNat)
+    -- The scores at `x` are at most `bound`. The next four premises end at epoch `x + 2`.
     {K bound E O T U : Nat} (scored : ScoresAtMost bound ⟨.pq, x⟩) (positive : 0 < T)
+    -- Any `K` validators have an eligible weight of at most `E`.
     (weight : ∀ {m : ForkedBeaconState preset}, Run config checks ⟨.pq, x⟩ m →
+      (getCurrentEpoch m.state).toNat ≤ (getCurrentEpoch x).toNat + 2 →
       ∀ S : Finset ValidatorIndex, S.card ≤ K →
         ∑ v ∈ S, Apriori.Internal.eligibleWeight m.state v.toNat ≤ E)
+    -- They weigh at most `O` in the previous orbit.
     (orbitLe : ∀ {m : ForkedBeaconState preset}, Run config checks ⟨.pq, x⟩ m →
+      (getCurrentEpoch m.state).toNat ≤ (getCurrentEpoch x).toNat + 2 →
       ∀ S : Finset ValidatorIndex, S.card ≤ K → ∀ (late : .pq ≤ m.fork) set,
         getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
           orbitWeight m.state set (S.image UInt64.toNat) ≤ O)
+    -- The total stake that sets the base reward is at least `T`.
     (floor : ∀ {m : ForkedBeaconState preset}, Run config checks ⟨.pq, x⟩ m →
+      (getCurrentEpoch m.state).toNat ≤ (getCurrentEpoch x).toNat + 2 →
       ∀ total, getBaseRewardTotal config m.state = .ok total → T ≤ total.toNat)
+    -- The previous orbit was drawn from at most `U` candidates a seat.
     (uplift : ∀ {m : ForkedBeaconState preset}, Run config checks ⟨.pq, x⟩ m →
+      (getCurrentEpoch m.state).toNat ≤ (getCurrentEpoch x).toNat + 2 →
       ∀ (late : .pq ≤ m.fork) set,
         getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
           set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size) :
+    -- Then `K` unslashed validators pay at most two epoch prices.
     PenaltiesWithin config checks x K (2 * epochPenaltyPrice preset config E O T U bound 2) := by
   intro t tail high events replayed within S card inside unslashed
+  -- A state from which the tail goes on is in the window too.
+  have early : ∀ {m : ForkedBeaconState preset}, Run config checks m ⟨.pq, t⟩ →
+      (getCurrentEpoch m.state).toNat ≤ (getCurrentEpoch x).toNat + 2 := fun rest =>
+    Nat.le_trans (UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps rest.chainSteps)) within
   have sum := Run.penalties_sum_le_of_room genesis history tail lookahead room
     (UInt64.le_iff_toNat_le.mpr (by omega)) replayed S inside (fun v member flagged => by
       unfold slashedFlagAt at flagged
       obtain ⟨w, found, isSlashed⟩ := Option.map_eq_some_iff.mp flagged
       rw [unslashed v member w found] at isSlashed
       cases isSlashed)
-    scored positive (fun pre _ _ => weight pre S card) (fun pre _ _ => orbitLe pre S card)
-    (fun pre _ _ => floor pre) (fun pre _ _ => uplift pre)
+    scored positive (fun pre rest _ => weight pre (early rest) S card)
+    (fun pre rest _ => orbitLe pre (early rest) S card)
+    (fun pre rest _ => floor pre (early rest)) (fun pre rest _ => uplift pre (early rest))
   have epochs : epochAt (⟨.pq, t⟩ : ForkedBeaconState preset) -
       epochAt (⟨.pq, x⟩ : ForkedBeaconState preset) ≤ 2 := by
     simp only [epochAt]
@@ -1180,54 +651,62 @@ The previous orbit has at most `ORBIT_SIZE` members, so `O` is `ORBIT_SIZE` caps
 
 That is task 459's `eligibleWeight_le_max`. -/
 theorem penaltiesWithin_card {g : ForkedBeaconState preset} {x : BeaconState preset .pq}
+    -- A run from a genesis state reaches `x`.
     (genesis : Genesis config checks g) (history : Run config checks g ⟨.pq, x⟩)
+    -- The caps of the preset are in order.
     (caps : CapOrder preset)
+    -- Balances from `x` on are within Izar's maximum only if that is at least Electra's.
+    (raised : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    -- An exit takes effect after the seeds that are already fixed.
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- The registry has room for the deposits until `horizon`, two epochs or more past `x`.
     {horizon : Epoch} (room : AnchorRegistryRoom preset x horizon)
     (inHorizon : (getCurrentEpoch x).toNat + 2 ≤ horizon.toNat)
+    -- The scores at `x` are at most `bound`. The next two premises end at epoch `x + 2`.
     {K bound T U : Nat} (scored : ScoresAtMost bound ⟨.pq, x⟩) (positive : 0 < T)
+    -- The total stake that sets the base reward is at least `T`.
     (floor : ∀ {m : ForkedBeaconState preset}, Run config checks ⟨.pq, x⟩ m →
+      (getCurrentEpoch m.state).toNat ≤ (getCurrentEpoch x).toNat + 2 →
       ∀ total, getBaseRewardTotal config m.state = .ok total → T ≤ total.toNat)
+    -- The previous orbit was drawn from at most `U` candidates a seat.
     (uplift : ∀ {m : ForkedBeaconState preset}, Run config checks ⟨.pq, x⟩ m →
+      (getCurrentEpoch m.state).toNat ≤ (getCurrentEpoch x).toNat + 2 →
       ∀ (late : .pq ≤ m.fork) set,
         getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
           set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size) :
+    -- Then `K` unslashed validators pay at most two epoch prices.
     PenaltiesWithin config checks x K
-      (2 * epochPenaltyPrice preset config (K * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
-        (config.ORBIT_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) T U bound 2) := by
+      (2 * epochPenaltyPrice preset config (K * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat)
+        (config.ORBIT_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) T U bound 2) := by
   -- Each eligible weight of a state from `x` is at most the cap.
   have capped : ∀ {m : ForkedBeaconState preset}, Run config checks ⟨.pq, x⟩ m → ∀ j,
-      Apriori.Internal.eligibleWeight m.state j ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat :=
-    fun run j => eligibleWeight_le_max genesis (history.append run) caps
+      Apriori.Internal.eligibleWeight m.state j ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat :=
+    fun run j => eligibleWeight_le_max genesis (history.append run) caps (fun _ => raised)
       (fork_le_of_chainSteps run.chainSteps) j
   intro t tail
-  refine penaltiesWithin_of_genesis (K := K) (E := K * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
-    (O := config.ORBIT_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) genesis history
-    lookahead room inHorizon scored positive (fun {m} run S card => ?_)
-    (fun {m} run S _ late set read => orbitWeight_le_orbitSize genesis (history.append run) caps
-      late read _) floor uplift tail
+  refine penaltiesWithin_of_genesis (K := K) (E := K * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat)
+    (O := config.ORBIT_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) genesis history
+    lookahead room inHorizon scored positive (fun {m} run _ S card => ?_)
+    (fun {m} run _ S _ late set read => orbitWeight_le_orbitSize genesis (history.append run) caps
+      (fun _ => raised) late read _) floor uplift tail
   · calc ∑ v ∈ S, Apriori.Internal.eligibleWeight m.state v.toNat
-        ≤ ∑ _v ∈ S, preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat :=
+        ≤ ∑ _v ∈ S, preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat :=
           Finset.sum_le_sum fun v _ => capped run _
-      _ = S.card * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+      _ = S.card * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
           rw [Finset.sum_const, smul_eq_mul]
-      _ ≤ K * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := Nat.mul_le_mul_right _ card
-
-/-- `BlockCreditWithin` from window bounds on the flag credits and on the whistleblower rewards.
-
-Task 459's `Run.proposerCredits_le` gives the first, and `Run.blockWhistleblower_le` the second. -/
-theorem blockCreditWithin_of_window {x : BeaconState preset .pq} {W Wh : Nat}
-    (flags : ∀ {t : BeaconState preset .pq} (tail : Run config checks ⟨.pq, x⟩ ⟨.pq, t⟩),
-      (getCurrentEpoch t).toNat ≤ (getCurrentEpoch x).toNat + 2 → blockFlagCredits config tail ≤ W)
-    (whistle : ∀ {t : BeaconState preset .pq} (tail : Run config checks ⟨.pq, x⟩ ⟨.pq, t⟩),
-      (getCurrentEpoch t).toNat ≤ (getCurrentEpoch x).toNat + 2 → blockWhistleblower tail ≤ Wh) :
-    BlockCreditWithin config checks x (W + Wh) := fun tail within => by
-  rw [blockCredits_eq]
-  exact Nat.add_le_add (flags tail within) (whistle tail within)
+      _ ≤ K * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := Nat.mul_le_mul_right _ card
 
 /-- The opening deficits of the registry positions of `x`. -/
 noncomputable def positionsDeficit (x : ForkedBeaconState preset) : Nat :=
   ∑ i ∈ Finset.range x.state.validators.data.size, openingDeficitAt x i
+
+/-- Within the hysteresis bands, as at the first state of an epoch, those deficits are zero. -/
+theorem positionsDeficit_eq_zero_of_hysteresis {x : ForkedBeaconState preset}
+    (held : Hysteresis x.state) (matched : BalancesMatch x.state) : positionsDeficit x = 0 :=
+  Finset.sum_eq_zero fun i _ => by
+    have down := StakeFall.effectiveAt_le_of_hysteresis held matched i
+    unfold openingDeficitAt
+    omega
 
 /-- A sum over validator indices within `n` is at most the sum over the positions below `n`. -/
 theorem sum_toNat_le_range {S : Finset ValidatorIndex} {n : Nat} (f : Nat → Nat)
@@ -1257,26 +736,34 @@ theorem lookahead_order (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
 
 /-- **The premise `subsetRises` of `quorum_of_genesis_top`, from the window sums.**
 
-`R` is the credits `Cred`, `x`'s opening surplus, and the window term of `CORE_SIZE` members.
+`R` is the credits `Cred`, the window term of `CORE_SIZE` members and `x`'s surplus.
 
-It adds `B`, the block credits of the window (`sum_conversionExcess_le`). -/
+The surplus counts only validators below their maximum (`belowCapSurplus`).
+
+From PQ the maximum of a validator does not change, and at the maximum it cannot rise. -/
 theorem subsetRises_of_sums (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
-    (seedLookahead : 2 ≤ preset.MAX_SEED_LOOKAHEAD.toNat) (caps : CapOrder preset)
+    -- An exit takes effect at least two epochs later.
+    (seedLookahead : 2 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- The increment is at most the upward band.
     (bands : preset.IncrementWithinUpwardBand) {g : ForkedBeaconState preset}
+    -- The run from genesis starts at `g`.
     (genesis : Genesis (config := config) (checks := checks) g) {x : BeaconState preset .pq}
-    (history : Run config checks g ⟨.pq, x⟩) {Cred B : Nat}
-    (credits : CreditsWithin config checks x config.CORE_SIZE.toNat Cred)
-    (blocks : BlockCreditWithin config checks x B) :
+    -- It reaches `x`.
+    (history : Run config checks g ⟨.pq, x⟩) {honest : Finset ValidatorIndex} {Cred : Nat}
+    -- A core's size of validators that exit in the last epoch or later gains at most `Cred`.
+    (credits : CoreCreditsWithin config checks x honest config.CORE_SIZE.toNat Cred) :
+    -- Then each part of the core rises by at most the sum of these terms.
     ∀ (s u : BeaconState preset .pq), Nonempty (Run config checks ⟨.pq, x⟩ ⟨.pq, s⟩) →
       Nonempty (Run config checks ⟨.pq, s⟩ ⟨.pq, u⟩) →
       (getCurrentEpoch u).toNat ≤ (getCurrentEpoch x).toNat + 2 →
+      HonestUnslashed honest u →
       ∀ attestingSet : AttestingSet preset,
         getAttestingSet u (by decide) (getCurrentEpoch u) = .ok attestingSet →
       ∀ S ⊆ attestingSet.core.data.toList.toFinset,
         stake (fun v => balanceAt u v.toNat) S ≤ stake (fun v => balanceAt s v.toNat) S +
           (Cred + config.CORE_SIZE.toNat * StakeFall.windowTerm preset +
-            B + openingSurplus (⟨.pq, x⟩ : ForkedBeaconState preset)) := by
-  intro s u ⟨pre⟩ ⟨rest⟩ within attestingSet read S sub
+            belowCapSurplus (⟨.pq, x⟩ : ForkedBeaconState preset)) := by
+  intro s u ⟨pre⟩ ⟨rest⟩ within clean attestingSet read S sub
   have order := lookahead_order lookahead seedLookahead
   have early : g.fork < .pq := by rw [genesis.phase0]; decide
   have reach := history.append (pre.append rest)
@@ -1287,65 +774,59 @@ theorem subsetRises_of_sums (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
   obtain ⟨events, replayed, -⟩ :=
     history.balanceEvents_bounded (pre.append rest) genesis ((getCurrentEpoch x).toNat + 1)
-  have rise := subsetRise_le_charges genesis history pre rest caps bands seedLookahead sets
+  have rise := subsetRise_le_charges genesis history pre rest bands seedLookahead sets
     (by omega) (by omega) replayed read sub
   -- Each member of the core of `u` is a position of `x`'s registry.
   have inside : ∀ v ∈ S, v.toNat < x.validators.data.size := fun v member =>
     (pre.append rest).core_lt_size seedLookahead sets within read (by simpa using sub member)
-  have creditSum := credits (pre.append rest) replayed within S card
-  have surplus : ∑ v ∈ S, openingSurplusAt (⟨.pq, x⟩ : ForkedBeaconState preset) v.toNat ≤
-      openingSurplus (⟨.pq, x⟩ : ForkedBeaconState preset) :=
+  have creditSum := credits (pre.append rest) replayed within clean S card fun v member =>
+    core_exit_late sets read (by simpa using sub member)
+  have surplus : ∑ v ∈ S, belowCapSurplusAt (⟨.pq, x⟩ : ForkedBeaconState preset) v.toNat ≤
+      belowCapSurplus (⟨.pq, x⟩ : ForkedBeaconState preset) :=
     sum_toNat_le_range _ inside
-  -- One block credit per block of the window, not per member.
-  have excess : ∑ v ∈ S, conversionExcess v.toNat (pre.append rest) ≤ B :=
-    (sum_conversionExcess_le genesis history (Nat.le_refl _) order inside _).trans
-      (blocks _ within)
   have mulW := Nat.mul_le_mul_right (StakeFall.windowTerm preset) card
   unfold subsetRiseCharges at rise
-  rw [Finset.sum_add_distrib, Finset.sum_add_distrib, Finset.sum_add_distrib, Finset.sum_const,
-    smul_eq_mul] at rise
+  rw [Finset.sum_add_distrib, Finset.sum_add_distrib, Finset.sum_const, smul_eq_mul] at rise
   omega
-
-/-- The honest validators are unslashed at every state of the window from `x` to epoch `x + 2`.
-
-This is a premise of the honesty model, not a protocol fact.
-
-An honest validator signs no slashable message, and `Run` has no notion of honesty.
-
-It covers only the honest set. -/
-def HonestUnslashed (config : Config) (checks : SignatureChecks) (x : BeaconState preset .pq)
-    (honest : Finset ValidatorIndex) : Prop :=
-  ∀ (t : BeaconState preset .pq), Nonempty (Run config checks ⟨.pq, x⟩ ⟨.pq, t⟩) →
-    (getCurrentEpoch t).toNat ≤ (getCurrentEpoch x).toNat + 2 →
-    ∀ v ∈ honest, ∀ w, t.validators.data[v.toNat]? = some w → w.slashed = false
 
 /-- **The premise `falls` of `quorum_of_genesis_top`, from the window sums.**
 
-`F` is the penalties `Pen`, the partials `Par` and the opening deficits of `x`'s positions.
+`F` is the penalties `Pen`, the partials `Par`, and the deficits of `x`.
 
 It adds the window term of each of `CORE_SIZE` members.
 
-The honest members are unslashed at every state of the window, and `x` has the registry room. -/
+The honest members are unslashed at the later state, and `x` has the registry room. -/
 theorem falls_of_sums (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
-    (seedLookahead : 2 ≤ preset.MAX_SEED_LOOKAHEAD.toNat) (caps : CapOrder preset)
+    -- An exit takes effect at least two epochs later.
+    (seedLookahead : 2 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- The caps of the preset are in order.
+    (caps : CapOrder preset)
+    -- The increment is at most the upward band.
     (bands : preset.IncrementWithinUpwardBand) {g : ForkedBeaconState preset}
+    -- The run from genesis starts at `g`.
     (genesis : Genesis (config := config) (checks := checks) g) {x : BeaconState preset .pq}
+    -- It reaches `x`.
     (history : Run config checks g ⟨.pq, x⟩) (honest : Finset ValidatorIndex)
+    -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    -- The registry of `x` has room for the deposits of the next two epochs.
     (room : AnchorRegistryRoom preset x (getCurrentEpoch x + 2))
-    (unslashed : HonestUnslashed config checks x honest)
+    -- A core's size of unslashed validators pays at most `Pen` in penalties.
     {Pen Par : Nat} (penalties : PenaltiesWithin config checks x config.CORE_SIZE.toNat Pen)
+    -- A core's size of validators withdraws at most `Par` in part.
     (partials : PartialsWithin config checks x config.CORE_SIZE.toNat Par) :
+    -- Then the honest members of the core fall by at most the sum of these terms.
     ∀ (s u : BeaconState preset .pq), Nonempty (Run config checks ⟨.pq, x⟩ ⟨.pq, s⟩) →
       Nonempty (Run config checks ⟨.pq, s⟩ ⟨.pq, u⟩) →
       (getCurrentEpoch u).toNat ≤ (getCurrentEpoch x).toNat + 2 →
+      HonestUnslashed honest u →
       ∀ attestingSet : AttestingSet preset,
         getAttestingSet u (by decide) (getCurrentEpoch u) = .ok attestingSet →
         stake (fun v => balanceAt s v.toNat) (honest.filter (· ∈ attestingSet.core.data)) ≤
           stake (fun v => balanceAt u v.toNat) (honest.filter (· ∈ attestingSet.core.data)) +
             (Pen + Par + config.CORE_SIZE.toNat * StakeFall.windowTerm preset +
               positionsDeficit (⟨.pq, x⟩ : ForkedBeaconState preset)) := by
-  intro s u ⟨pre⟩ ⟨rest⟩ within attestingSet read
+  intro s u ⟨pre⟩ ⟨rest⟩ within clean attestingSet read
   set S := honest.filter (· ∈ attestingSet.core.data) with hS
   have order := lookahead_order lookahead seedLookahead
   have early : g.fork < .pq := by rw [genesis.phase0]; decide
@@ -1368,11 +849,11 @@ theorem falls_of_sums (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
   obtain ⟨events, replayed, -⟩ :=
     history.balanceEvents_bounded (pre.append rest) genesis ((getCurrentEpoch x).toNat + 1)
   have fall := subsetFall_le_charges genesis history pre rest caps bands seedLookahead sets
-    (by omega) room horizon (by omega) replayed read inCore
+    within room horizon (by omega) replayed read inCore
   have inside : ∀ v ∈ S, v.toNat < x.validators.data.size := fun v member =>
     (pre.append rest).core_lt_size seedLookahead sets within read (inCore v member)
   have penaltySum := penalties (pre.append rest) replayed within S card inside fun v member =>
-    unslashed u ⟨pre.append rest⟩ within v (Finset.mem_filter.mp member).1
+    clean v (Finset.mem_filter.mp member).1
   have partialSum := partials (pre.append rest) replayed within S card
   have deficit : ∑ v ∈ S, openingDeficitAt (⟨.pq, x⟩ : ForkedBeaconState preset) v.toNat ≤
       positionsDeficit (⟨.pq, x⟩ : ForkedBeaconState preset) :=
@@ -1383,20 +864,106 @@ theorem falls_of_sums (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     smul_eq_mul] at fall
   omega
 
+/-- **The honest core quorum for light cores, from the credits of its core members only.**
+
+This is `quorum_of_genesis_sums` with `CoreCreditsWithin` in place of `CreditsWithin`.
+
+`coreCreditsWithin_card` and `coreCreditsWithin_of_reserves` give it on a run from genesis.
+
+The deposit churn does not limit deposits to a validator that can withdraw.
+
+`CreditsWithin` must cover those deposits, and `CoreCreditsWithin` need not.
+
+The other terms and premises are those of `quorum_of_genesis_sums`. -/
+theorem quorum_of_genesis_sums_of_coreCredits (caps : CapOrder preset)
+    -- Balances at `x` are within Izar's maximum only if that is at least Electra's.
+    (raised : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    -- Seeds are fixed one epoch ahead, and the ring of attesting sets holds three epochs.
+    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (three : preset.ATTESTING_SET_EPOCHS = 3)
+    -- An exit takes effect at least two epochs later.
+    (seedLookahead : 2 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- The increment is at most the upward band, and an epoch has at least two slots.
+    (bands : preset.IncrementWithinUpwardBand) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    {g : ForkedBeaconState preset} (genesis : Genesis config .bls g)
+    {x : BeaconState preset .pq} (shared : Run config .bls g ⟨.pq, x⟩)
+    -- These are the honest validators.
+    (honest : Finset ValidatorIndex)
+    -- The registry of `x` has room for the deposits of the next two epochs.
+    (room : AnchorRegistryRoom preset x (getCurrentEpoch x + 2))
+    {Cred Pen Par R F : Nat}
+    -- A core's size of validators that exit in the last epoch or later gains at most `Cred`.
+    (credits : CoreCreditsWithin config .bls x honest config.CORE_SIZE.toNat Cred)
+    -- A core's size of unslashed validators pays at most `Pen` in penalties.
+    (penalties : PenaltiesWithin config .bls x config.CORE_SIZE.toNat Pen)
+    -- A core's size of validators withdraws at most `Par` in part.
+    (partials : PartialsWithin config .bls x config.CORE_SIZE.toNat Par)
+    -- `R` covers the credits, the window term and the surplus below the maximum.
+    (riseBound : Cred + config.CORE_SIZE.toNat * StakeFall.windowTerm preset +
+      belowCapSurplus (⟨.pq, x⟩ : ForkedBeaconState preset) ≤ R)
+    -- `F` covers the penalties, the partial withdrawals and what is ready to fall at `x`.
+    (fallBound : Pen + Par + config.CORE_SIZE.toNat * StakeFall.windowTerm preset +
+      positionsDeficit (⟨.pq, x⟩ : ForkedBeaconState preset) ≤ F)
+    -- By the exits booked at `x`, the honest core members are active two epochs later.
+    (active : ∀ v ∈ honest.filter
+      (· ∈ Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)),
+      isActiveAt x (getCurrentEpoch x + 2) v.toNat = true)
+    -- At `x` they hold two thirds of the core and a margin for what changes in the two epochs.
+    (margin : 2 * stake (fun v => balanceAt x v.toNat)
+          (Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)) +
+        2 * ((x.coreEntryBalance (by decide)).toNat +
+          Models.Network.coreEntryChurnCap config preset) + (2 * R + 3 * F) +
+        (2 * R + 3 * F + 3 * (topStake (fun v => balanceAt x v.toNat)
+          (Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1))
+          ((config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat +
+            (preset.SLOTS_PER_EPOCH.toNat - 1)) / preset.SLOTS_PER_EPOCH.toNat) + 2 * R +
+          (x.coreEntryBalance (by decide)).toNat +
+          Models.Network.coreEntryChurnCap config preset)) ≤
+      3 * stake (fun v => balanceAt x v.toNat)
+        (honest.filter (· ∈ Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)))) :
+    -- Then take a run from `x` to one of the two next epochs that slashes none of them.
+    --
+    -- The honest members outside the last committees hold two thirds of the core there.
+    ∀ (t : BeaconState preset .pq) (_ : Run config .bls ⟨.pq, x⟩ ⟨.pq, t⟩),
+      (getCurrentEpoch x).toNat < (getCurrentEpoch t).toNat →
+      (getCurrentEpoch t).toNat ≤ (getCurrentEpoch x).toNat + 2 →
+      HonestUnslashed honest t →
+      ∀ (attestingSet : AttestingSet preset),
+        getAttestingSet t (by decide) (getCurrentEpoch t) = .ok attestingSet →
+      ∀ committees : List (Array ValidatorIndex), (List.range
+          (getCommitteeCountPerSlot t (getCurrentEpoch t)).toNat).mapM
+        (fun position => getBeaconCommittee t t.slot position.toUInt64) = .ok committees →
+      2 * stake (fun index => balanceAt t index.toNat) attestingSet.core.data.toList.toFinset ≤
+        3 * stake (fun index => balanceAt t index.toNat)
+          (honest.filter (· ∈ attestingSet.core.data) \
+            (committees.flatMap Array.toList).toFinset) :=
+  quorum_of_genesis_top caps raised lookahead three seedLookahead genesis shared honest
+    (fun s u first second within clean set read S sub =>
+      (subsetRises_of_sums lookahead seedLookahead bands genesis shared credits
+        s u first second within clean set read S sub).trans (Nat.add_le_add_left riseBound _))
+    (fun s u first second within clean set read =>
+      (falls_of_sums lookahead seedLookahead caps bands genesis shared honest twoSlots room
+        penalties partials s u first second within clean set read).trans
+        (Nat.add_le_add_left fallBound _))
+    active margin
+
 /-- **The honest core quorum for light cores, with its rise and fall premises discharged.**
 
 This is `quorum_of_genesis_top`, with `subsetRises` and `falls` proved from window sums.
 
-They are task 459's sums (`CreditsWithin`, `PenaltiesWithin`, `PartialsWithin`) and the credit `B`.
+They are task 459's sums (`CreditsWithin`, `PenaltiesWithin` and `PartialsWithin`).
 
-`R` bounds the credits, the window term of `CORE_SIZE` members, the block credits `B`, and more.
+`R` bounds the credits, the window term of `CORE_SIZE` members and `x`'s surplus below the maximum.
 
-The last is `x`'s opening surplus.
+`F` bounds the penalties, the partials and the window term of `CORE_SIZE` members.
 
-`F` bounds the penalties, partials and window term of `CORE_SIZE` members, and `x`'s deficits.
+It also bounds the deficits of `x`.
 
-The honest members are unslashed through the window, and `x` has the registry room to `e + 2`. -/
+The honest members are unslashed at the state that reads the core.
+
+`x` has the registry room to `e + 2`. -/
 theorem quorum_of_genesis_sums (caps : CapOrder preset)
+    -- Balances at `x` are within Izar's maximum only if that is at least Electra's.
+    (raised : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (three : preset.ATTESTING_SET_EPOCHS = 3)
     (seedLookahead : 2 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (bands : preset.IncrementWithinUpwardBand) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
@@ -1404,14 +971,12 @@ theorem quorum_of_genesis_sums (caps : CapOrder preset)
     {x : BeaconState preset .pq} (shared : Run config .bls g ⟨.pq, x⟩)
     (honest : Finset ValidatorIndex)
     (room : AnchorRegistryRoom preset x (getCurrentEpoch x + 2))
-    (unslashed : HonestUnslashed config .bls x honest)
-    {Cred Pen Par B R F : Nat}
-    (credits : CreditsWithin config .bls x config.CORE_SIZE.toNat Cred)
+    {Cred Pen Par R F : Nat}
+    (credits : CreditsWithin config .bls x honest config.CORE_SIZE.toNat Cred)
     (penalties : PenaltiesWithin config .bls x config.CORE_SIZE.toNat Pen)
     (partials : PartialsWithin config .bls x config.CORE_SIZE.toNat Par)
-    (blocks : BlockCreditWithin config .bls x B)
     (riseBound : Cred + config.CORE_SIZE.toNat * StakeFall.windowTerm preset +
-      B + openingSurplus (⟨.pq, x⟩ : ForkedBeaconState preset) ≤ R)
+      belowCapSurplus (⟨.pq, x⟩ : ForkedBeaconState preset) ≤ R)
     (fallBound : Pen + Par + config.CORE_SIZE.toNat * StakeFall.windowTerm preset +
       positionsDeficit (⟨.pq, x⟩ : ForkedBeaconState preset) ≤ F)
     (active : ∀ v ∈ honest.filter
@@ -1432,6 +997,7 @@ theorem quorum_of_genesis_sums (caps : CapOrder preset)
     ∀ (t : BeaconState preset .pq) (_ : Run config .bls ⟨.pq, x⟩ ⟨.pq, t⟩),
       (getCurrentEpoch x).toNat < (getCurrentEpoch t).toNat →
       (getCurrentEpoch t).toNat ≤ (getCurrentEpoch x).toNat + 2 →
+      HonestUnslashed honest t →
       ∀ (attestingSet : AttestingSet preset),
         getAttestingSet t (by decide) (getCurrentEpoch t) = .ok attestingSet →
       ∀ committees : List (Array ValidatorIndex), (List.range
@@ -1441,14 +1007,7 @@ theorem quorum_of_genesis_sums (caps : CapOrder preset)
         3 * stake (fun index => balanceAt t index.toNat)
           (honest.filter (· ∈ attestingSet.core.data) \
             (committees.flatMap Array.toList).toFinset) :=
-  quorum_of_genesis_top caps lookahead three seedLookahead genesis shared honest
-    (fun s u first second within set read S sub =>
-      (subsetRises_of_sums lookahead seedLookahead caps bands genesis shared credits
-        blocks s u first second within set read S sub).trans (Nat.add_le_add_left riseBound _))
-    (fun s u first second within set read =>
-      (falls_of_sums lookahead seedLookahead caps bands genesis shared honest twoSlots room
-        unslashed penalties partials s u first second within set read).trans
-        (Nat.add_le_add_left fallBound _))
-    active margin
+  quorum_of_genesis_sums_of_coreCredits caps raised lookahead three seedLookahead bands twoSlots
+    genesis shared honest room credits.core penalties partials riseBound fallBound active margin
 
 end EthLib.Consensus

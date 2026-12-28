@@ -52,10 +52,10 @@ def stateWith (absent : Gwei) : BeaconState Preset.minimal .pq := { Ring.EnterCo
   finalizedCheckpoint := ⟨2, Vector.replicate 32 0⟩
   validators := .ofData #[Ring.EnterCoreControl.validatorWith 7 2048000000000,
     Ring.EnterCoreControl.validatorWith 8 absent,
-    Ring.EnterCoreControl.validatorWith 9 64000000000] (fun h => absurd h (by decide))
-  balances := ⟨#[2048000000000, absent, 64000000000], fun h => absurd h (by decide)⟩
+    Ring.EnterCoreControl.validatorWith 9 64000000000] rfl
+  balances := ⟨#[2048000000000, absent, 64000000000], rfl⟩
   -- Validator 0 set every flag in the previous epoch; validator 1 set none.
-  previousEpochParticipation := fun _ => ⟨#[7, 0, 0], fun h => absurd h (by decide)⟩
+  previousEpochParticipation := fun _ => ⟨#[7, 0, 0], rfl⟩
   -- The ring holds epoch 12 in slot 0, epoch 10 in slot 1 and epoch 11 in slot 2.
   attestingSets := fun _ => #v[coreAt 12, coreAt 10, coreAt 11] }
 

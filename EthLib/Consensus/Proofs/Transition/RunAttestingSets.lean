@@ -138,7 +138,7 @@ theorem AttestingSetsWellFormed.of_advanceSlot
       (ActiveKept.of_validators (by rw [cachedEq]) _)
   -- The epoch, when it runs, keeps the slot.
   have epoched : AttestingSetsWellFormed run.epoched ∧ run.epoched.slot = run.cached.slot := by
-    obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+    obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
     · have keeps := stepKeeps_epochTrace (Nat.le_trans (by decide) pq)
         (processEpoch_trace epochedOk)
       exact ⟨cached.of_processEpoch lookahead pq epochedOk, keeps.2.1⟩
@@ -254,7 +254,7 @@ theorem AttestingSetsInRange.of_advanceSlot (pq : .pq ≤ fork)
   have cached : AttestingSetsInRange run.cached :=
     inRange.of_kept (by rw [cachedEq]; exact .of_eq) (by rw [cachedEq]; exact Nat.le_refl _)
   have epoched : AttestingSetsInRange run.epoched := by
-    obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+    obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
     · exact cached.of_processEpoch pq epochedOk
     · exact same ▸ cached
   exact epoched.of_kept (state := run.epoched) (after := run.result) .of_eq (Nat.le_refl _)

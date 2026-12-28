@@ -66,9 +66,8 @@ Before Electra it is the same for every validator.
 
 From Electra it depends on the credentials, as `get_max_effective_balance` reads them.
 
-From Izar it is the validator's own `max_effective_balance` (izar/beacon-chain.md:1726, :2746,
-:3725 at ethlabs-org/consensus-specs 1880af939). -/
-def withdrawalMaxEffectiveBalance (preset : Preset) (fork : Base.Fork) (validator : Validator) :
+From Izar it is the validator's own `max_effective_balance` (izar/beacon-chain.md). -/
+def maxEffectiveBalanceAtFork (preset : Preset) (fork : Base.Fork) (validator : Validator) :
     Gwei :=
   if .izar ≤ fork then validator.maxEffectiveBalance
   -- From Electra by the credentials, and before it `MAX_EFFECTIVE_BALANCE` for every validator.

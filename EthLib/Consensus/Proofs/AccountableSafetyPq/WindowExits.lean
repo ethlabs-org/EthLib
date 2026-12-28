@@ -3,9 +3,11 @@ module
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.DriftBoundPq
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointMembership
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinPostBookings
+public import EthLib.Consensus.Proofs.Transition.ValidatorKeysPq
 import EthLib.Consensus.Proofs.PlausibleLivenessSteps
 import EthLib.Consensus.Proofs.Transition.InactivityLeakCore
 import EthLib.Consensus.Proofs.Transition.ValidatorCaps
+import EthLib.Consensus.Proofs.Transition.Totality.ShapeBlock
 import Batteries.Data.UInt
 
 /-!
@@ -23,6 +25,17 @@ namespace EthLib.Consensus.DirectSafety
 open Base Uint64 Cryptography.Bls Models.Network
 
 variable {preset : Preset} {config : Config} {checks : SignatureChecks}
+
+/-- A tail starting at or after Izar adds no registration check to the shared prefix. -/
+theorem registrationsPossessed_append_of_izar {g x y : ForkedBeaconState preset}
+    (shared : Run config checks g x) (tail : Run config checks x y) (izar : .izar ≤ x.fork)
+    (possessed : shared.RegistrationsPossessed) : (shared.append tail).RegistrationsPossessed := by
+  have suffix := tail.registrationsPossessed_of_uncrossed (.of_izar_le izar)
+  induction tail with
+  | nil => exact possessed
+  | snoc pre step ih =>
+    rw [Run.RegistrationsPossessed] at suffix
+    exact ⟨ih suffix.1, suffix.2⟩
 
 /-- A key that a tail prices keeps a price, at most that one, on any longer tail. -/
 theorem minWeight_append_le {x m y : ForkedBeaconState preset} (pre : Run config checks x m)
@@ -328,112 +341,6 @@ theorem updateEntrant_unexited (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
   · exact absurd (List.mem_toFinset.mpr inPrevious) outside
   · exact unexited
 
-/-- The stake of a list's members is at most the sum over the list. -/
-private theorem stake_toFinset_le {w : ValidatorIndex → ℕ} :
-    ∀ list : List ValidatorIndex, Models.stake w list.toFinset ≤ (list.map w).sum
-  | [] => by simp [Models.stake]
-  | a :: rest => by
-    have rest' := stake_toFinset_le (w := w) rest
-    unfold Models.stake at rest' ⊢
-    rw [List.toFinset_cons, List.map_cons, List.sum_cons]
-    by_cases member : a ∈ rest.toFinset
-    · rw [Finset.insert_eq_of_mem member]
-      omega
-    · rw [Finset.sum_insert member]
-      omega
-
-/-- A stake of a set within a list's members is at most the list's sum. -/
-private theorem stake_le_sum_of_subset {w : ValidatorIndex → ℕ} {s : Finset ValidatorIndex}
-    {l : List ValidatorIndex} (inside : ∀ v ∈ s, v ∈ l) : Models.stake w s ≤ (l.map w).sum :=
-  (Models.stake_mono fun v member => List.mem_toFinset.mpr (inside v member)).trans
-    (stake_toFinset_le l)
-
-/-- **The leave law and the spend of one update, in the ledger's sets** (5f07d0fe8).
-
-A member that the update drops was displaced, or is inactive at the epoch it writes.
-
-Its entrants, twice its displaced members and the carry it keeps fit the carry it reads and churn.
--/
-theorem updateLeaves (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
-    {fork : Fork} {update after : BeaconState preset fork} {pq : .pq ≤ fork}
-    (computed : processAttestingSetUpdate config update pq = .ok after) :
-    ∃ displaced : Finset ValidatorIndex,
-      displaced ⊆ updateRead pq update \ updateWritten config pq update ∧
-      (∀ v ∈ updateRead pq update \ updateWritten config pq update, v ∈ displaced ∨
-        ¬ ∃ validator, update.validators.data[v.toNat]? = some validator ∧
-          isActiveValidator validator (getCurrentEpoch update + 2) = true) ∧
-      ∀ churn, getCoreEntryChurnLimit config update = .ok churn →
-        Models.stake (effectiveBalanceNat update)
-            (updateWritten config pq update \ updateRead pq update) +
-          2 * Models.stake (effectiveBalanceNat update) displaced +
-          (after.coreEntryBalance pq).toNat ≤
-        (update.coreEntryBalance pq).toNat + churn.toNat := by
-  classical
-  obtain ⟨candidates, core, middle, coreOk, carry, writtenSet, readSet⟩ :=
-    update_cores lookahead computed
-  obtain ⟨previousEpoch', previous', displaced, admitted, previousEpochOk', previousOk', leaves,
-    displacedIn, -, -, coreFrom, spends⟩ := computeCoreIndicesFrom_leaves coreOk
-  rw [writtenSet, readSet previousEpochOk' previousOk']
-  refine ⟨displaced.toFinset, fun v member => ?_, fun v member => ?_, fun churn churnOk => ?_⟩
-  · obtain ⟨inPrevious, outside⟩ := displacedIn v (List.mem_toFinset.mp member)
-    exact Finset.mem_sdiff.mpr ⟨List.mem_toFinset.mpr inPrevious,
-      fun inCore => outside (List.mem_toFinset.mp inCore)⟩
-  · obtain ⟨inPrevious, outside⟩ := Finset.mem_sdiff.mp member
-    rcases leaves v (List.mem_toFinset.mp inPrevious) (fun inCore =>
-      outside (List.mem_toFinset.mpr inCore)) with popped | inactive
-    · exact .inl (List.mem_toFinset.mpr popped)
-    · exact .inr inactive
-  -- Admitted stake within the entrants' sum, displaced stake within the popped members' sum.
-  have admittedLe : Models.stake (effectiveBalanceNat update)
-      (core.toFinset \ previous'.core.data.toList.toFinset) ≤
-      (admitted.map (effectiveBalanceNat update)).sum := by
-    refine stake_le_sum_of_subset fun v member => ?_
-    obtain ⟨inCore, outside⟩ := Finset.mem_sdiff.mp member
-    rcases coreFrom v (List.mem_toFinset.mp inCore) with entered | old
-    · exact entered
-    · exact absurd (List.mem_toFinset.mpr old) outside
-  have displacedLe : Models.stake (effectiveBalanceNat update) displaced.toFinset ≤
-      (displaced.map (effectiveBalanceNat update)).sum :=
-    stake_le_sum_of_subset fun v member => List.mem_toFinset.mp member
-  rw [carry]
-  rcases spends with ⟨rfl, rfl, same⟩ | ⟨churn', churnOk', spent⟩
-  · simp only [List.map_nil, List.sum_nil] at admittedLe displacedLe
-    rw [same]
-    omega
-  · obtain rfl : churn = churn' := Except.ok.inj (churnOk.symm.trans churnOk')
-    omega
-
-/-- The members an update drops that are still active at the epoch it writes: those it popped. -/
-noncomputable def updatePopped (config : Config) {fork : Fork} (pq : .pq ≤ fork)
-    (update : BeaconState preset fork) : Finset ValidatorIndex := by
-  classical
-  exact (updateRead pq update \ updateWritten config pq update).filter fun v =>
-    ∃ validator, update.validators.data[v.toNat]? = some validator ∧
-      isActiveValidator validator (getCurrentEpoch update + 2) = true
-
-/-- An update's entrants, twice its popped members and the carry it keeps fit its carry and churn.
--/
-theorem updatePopped_spend (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
-    {fork : Fork} {update after : BeaconState preset fork} {pq : .pq ≤ fork}
-    (computed : processAttestingSetUpdate config update pq = .ok after) {churn : Gwei}
-    (churnOk : getCoreEntryChurnLimit config update = .ok churn) :
-    Models.stake (effectiveBalanceNat update)
-        (updateWritten config pq update \ updateRead pq update) +
-      2 * Models.stake (effectiveBalanceNat update) (updatePopped config pq update) +
-      (after.coreEntryBalance pq).toNat ≤
-    (update.coreEntryBalance pq).toNat + churn.toNat := by
-  classical
-  obtain ⟨displaced, -, leaves, spend⟩ := updateLeaves lookahead computed
-  -- A popped member is displaced, since it is still active.
-  have popped : Models.stake (effectiveBalanceNat update) (updatePopped config pq update) ≤
-      Models.stake (effectiveBalanceNat update) displaced := by
-    refine Models.stake_mono fun v member => ?_
-    unfold updatePopped at member
-    obtain ⟨dropped, isActive⟩ := Finset.mem_filter.mp member
-    exact (leaves v dropped).resolve_right (not_not.mpr isActive)
-  have := spend churn churnOk
-  omega
-
 /-- **An update's popped stake fits what it displaces and what left its core slashed.**
 
 A popped member is still active at the epoch the update writes.
@@ -454,7 +361,7 @@ theorem updatePopped_le {fork : Fork} (pq : .pq ≤ fork) (update : BeaconState 
     simp [leftCandidates, found, active, slashed]
   · refine Finset.mem_union_right _ (Finset.mem_filter.mpr ⟨inRead, ?_, ?_⟩)
     · simp [leftCandidates, found, slashed]
-    · simp [slashedIn, found, slashed]
+    · simp [Consensus.slashedIn, found, slashed]
 
 /-- **A ledger's popped stake fits its displaced stake and the slashed stake that left its cores.**
 -/
@@ -493,7 +400,7 @@ So the update displaced it. -/
 theorem updatePopped_unslashed_le {fork : Fork} (pq : .pq ≤ fork)
     (update : BeaconState preset fork) :
     Models.stake (effectiveBalanceNat update)
-        ((updatePopped config pq update).filter fun v => slashedIn update v = false) ≤
+        ((updatePopped config pq update).filter fun v => Consensus.slashedIn update v = false) ≤
       coreDisplacedAt config pq update := by
   classical
   unfold coreDisplacedAt
@@ -502,7 +409,7 @@ theorem updatePopped_unslashed_le {fork : Fork} (pq : .pq ≤ fork)
   unfold updatePopped at popped
   obtain ⟨dropped, validator, found, active⟩ := Finset.mem_filter.mp popped
   obtain ⟨inRead, notWritten⟩ := Finset.mem_sdiff.mp dropped
-  have slashed : validator.slashed = false := by simpa [slashedIn, found] using unslashed
+  have slashed : validator.slashed = false := by simpa [Consensus.slashedIn, found] using unslashed
   refine Finset.mem_filter.mpr ⟨inRead, notWritten, ?_⟩
   simp [leftCandidates, found, active, slashed]
 
@@ -512,16 +419,20 @@ Each unslashed popped member was displaced (`updatePopped_unslashed_le`).
 
 So `Run.CoreLedger.spent` prices it at its displacement, with no slashed term. -/
 theorem Run.CoreLedger.unslashedPopped_le {fork : Fork} {pq : .pq ≤ fork}
+    -- A run from `source`.
     {source state : BeaconState preset fork} {last : ForkedBeaconState preset}
     {run : Run config checks ⟨fork, source⟩ last} {churn : ℕ}
     {updates : List (BeaconState preset fork)}
+    -- The ledger of the core updates of that run.
     (ledger : Run.CoreLedger pq run state churn updates) :
+    -- The admissions, plus twice the unslashed stake that the updates popped,
     coreAdmittedSum config pq updates +
       2 * (updates.map fun u => Models.stake (effectiveBalanceNat u)
-        ((updatePopped config pq u).filter fun v => slashedIn u v = false)).sum ≤
+        ((updatePopped config pq u).filter fun v => Consensus.slashedIn u v = false)).sum ≤
+    -- fit the entry bank at `source` plus the entry limits of the updates.
     (source.coreEntryBalance pq).toNat + coreEntryLimitSum config updates := by
   have popped : (updates.map fun u => Models.stake (effectiveBalanceNat u)
-      ((updatePopped config pq u).filter fun v => slashedIn u v = false)).sum ≤
+      ((updatePopped config pq u).filter fun v => Consensus.slashedIn u v = false)).sum ≤
       coreDisplacedSum config pq updates :=
     List.sum_le_sum fun u _ => updatePopped_unslashed_le pq u
   have spent := ledger.spent
@@ -551,7 +462,7 @@ theorem pinCoreTotal_bounds_of_sized {fork : Fork} {s : BeaconState preset fork}
     have := List.toFinset_card_le attestingSet.members
     omega
   -- Each member weighs at most the PQ cap.
-  have weighed : ∀ index, balanceAt s index ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+  have weighed : ∀ index, balanceAt s index ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
     intro index
     unfold balanceAt
     cases found : s.validators.data[index]? with
@@ -563,7 +474,7 @@ theorem pinCoreTotal_bounds_of_sized {fork : Fork} {s : BeaconState preset fork}
       simpa [capMaxAt_of_pq pq] using bound
   have weight : Models.stake (fun index => balanceAt s index.toNat) attestingSet.members.toFinset ≤
       (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
-        preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat :=
+        preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat :=
     (Finset.sum_le_card_nsmul _ _ _ fun index _ => weighed index.toNat).trans
       (Nat.mul_le_mul_right _ count)
   have small := preset.EFFECTIVE_BALANCE_INCREMENT.toNat_lt
@@ -577,8 +488,10 @@ The update's input follows the slot's epoch stages before the attesting-set upda
 
 Those stages keep the sets within the sizes and each effective balance within its cap. -/
 theorem Run.CoreLedger.updateTotal_le {g : ForkedBeaconState preset}
-    (genesis : Genesis config checks g) (caps : CapOrder preset)
-    (fits : RingStakeFits config preset) {fork : Fork} {pq : .pq ≤ fork}
+    (genesis : Genesis config checks g) {fork : Fork} (caps : CapOrder preset)
+    (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (fits : RingStakeFits config preset) {pq : .pq ≤ fork}
     {source state : BeaconState preset fork} (toSource : Run config checks g ⟨fork, source⟩)
     {run : Run config checks ⟨fork, source⟩ ⟨fork, state⟩} {churn : ℕ}
     {updates : List (BeaconState preset fork)}
@@ -598,9 +511,13 @@ theorem Run.CoreLedger.updateTotal_le {g : ForkedBeaconState preset}
   have cachedCapped : ∀ v ∈ slotRun.cached.validators.data,
       v.effectiveBalance ≤ capBoundAt preset fork v := by
     rw [cachedValidators]
-    exact reached.effectiveBalance_le_capBoundAt genesis caps
+    exact reached.effectiveBalance_le_capBoundAt genesis caps raised
+  have storedCached : .izar ≤ fork → ∀ v ∈ slotRun.cached.validators.data,
+      v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR := by
+    rw [cachedValidators]
+    exact (Run.shaped genesis caps raised reached).storedBound
   exact fun _ ok => pinCoreTotal_bounds_of_sized caps fits pq sized
-    ((Internal.CapStep.epochTrace head).capped cachedCapped) ok
+    ((Internal.CapStep.epochTrace head).capped storedCached cachedCapped) ok
 
 /-- An update's entry limit is its exit churn, at most the exit churn at a bound `T` on its total.
 -/
@@ -612,8 +529,8 @@ theorem coreEntryLimitAt_le_exitCapAt (order : ExitChurnOrder config) {fork : Fo
   unfold coreEntryLimitAt
   split
   · rename_i limit computed
-    have exit : exitChurnLimit config u = .ok limit := by
-      simpa only [exitChurnLimit, gloas, ↓reduceIte, getCoreEntryChurnLimit] using computed
+    have exit : exitChurnLimitAtFork config u = .ok limit := by
+      simpa only [exitChurnLimitAtFork, gloas, ↓reduceIte, getCoreEntryChurnLimit] using computed
     exact exitChurnLimit_le_exitCapAt order totals exit
   · exact Nat.zero_le _
 
@@ -646,8 +563,8 @@ theorem coreEntryLimitAt_le_pinExitChurn (order : ExitChurnOrder config) {fork :
   unfold coreEntryLimitAt
   split
   · rename_i limit computed
-    have exit : exitChurnLimit config u = .ok limit := by
-      simpa only [exitChurnLimit, gloas, ↓reduceIte, getCoreEntryChurnLimit] using computed
+    have exit : exitChurnLimitAtFork config u = .ok limit := by
+      simpa only [exitChurnLimitAtFork, gloas, ↓reduceIte, getCoreEntryChurnLimit] using computed
     exact exitChurnLimit_le_exitCapAt order totals exit
   · exact Nat.zero_le _
 
@@ -655,8 +572,11 @@ theorem coreEntryLimitAt_le_pinExitChurn (order : ExitChurnOrder config) {fork :
 
 Each update's entry limit is the exit churn at its input, whose total is at most `pinCoreTotal`. -/
 theorem Run.CoreLedger.limitSum_le {g : ForkedBeaconState preset}
-    (genesis : Genesis config checks g) (caps : CapOrder preset) (order : ExitChurnOrder config)
-    (fits : RingStakeFits config preset) {fork : Fork} {pq : .pq ≤ fork}
+    (genesis : Genesis config checks g) {fork : Fork} (caps : CapOrder preset)
+    (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (order : ExitChurnOrder config)
+    (fits : RingStakeFits config preset) {pq : .pq ≤ fork}
     {source state : BeaconState preset fork} (toSource : Run config checks g ⟨fork, source⟩)
     {run : Run config checks ⟨fork, source⟩ ⟨fork, state⟩} {churn : ℕ}
     {updates : List (BeaconState preset fork)}
@@ -666,7 +586,7 @@ theorem Run.CoreLedger.limitSum_le {g : ForkedBeaconState preset}
     intro x member
     obtain ⟨u, inside, rfl⟩ := List.mem_map.mp member
     exact coreEntryLimitAt_le_pinExitChurn order pq
-      (Run.CoreLedger.updateTotal_le genesis caps fits toSource ledger inside)
+      (Run.CoreLedger.updateTotal_le genesis caps raised fits toSource ledger inside)
   simpa using List.sum_le_length_nsmul _ _ each
 
 /-- With a ring cap of at least one increment, the exit churn at `pinCoreTotal` is `exitChurnCapPq`.
@@ -684,7 +604,7 @@ theorem pinExitChurn_eq_exitChurnCapPq (fits : RingStakeFits config preset)
     rw [UInt64.toNat_ofNat_of_lt' (Nat.max_lt.mpr ⟨small, fitsWord⟩)]
     exact Nat.max_eq_right floor
   unfold pinExitChurn exitChurnCapPq roundDownToIncrement
-  rw [toNat_roundToIncrement, UInt64.toNat_max, UInt64.toNat_div, total]
+  rw [total]
 
 /-- The mainnet ring cap is at least one increment. -/
 theorem ringTotalCap_floor_mainnet :
@@ -921,8 +841,10 @@ theorem held_or_popped_in (window : RingWindow preset)
 Take a member of the source's next core that is still active at `m`, one epoch after `m`'s.
 
 It is in `m`'s next core, or an update of the run to `m` dropped it while it was still active. -/
-theorem held_or_popped (window : RingWindow preset) (caps : CapOrder preset)
-    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+theorem held_or_popped (window : RingWindow preset) {fork : Fork} (caps : CapOrder preset)
+    (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (pq : .pq ≤ fork) {source m : BeaconState preset fork}
     (toSource : Run config checks g ⟨fork, source⟩)
     (run : Run config checks ⟨fork, source⟩ ⟨fork, m⟩)
@@ -936,7 +858,7 @@ theorem held_or_popped (window : RingWindow preset) (caps : CapOrder preset)
           ∃ validator, updates[i].validators.data[v.toNat]? = some validator ∧
             isActiveValidator validator (getCurrentEpoch updates[i] + 2) = true := by
   obtain ⟨updates, ledger, -⟩ :=
-    Run.coreLedger_of_genesis caps window.lookahead window.three pq genesis toSource run
+    Run.coreLedger_of_genesis caps window.lookahead window.three pq genesis raised toSource run
   exact (held_or_popped_in window genesis toSource ledger start room active).imp_right
     fun popped => ⟨updates, ledger, popped⟩
 
@@ -994,9 +916,12 @@ Take a member of the source's next core, with no exit at a later state `m`.
 It is in `m`'s next core, and its key is a next key of `m` unless that key is slashed.
 
 Or an update of the run to `m` popped it, so its stake is in that update's spend. -/
-theorem held_or_popped_at_booking (window : RingWindow preset) (caps : CapOrder preset)
+theorem held_or_popped_at_booking (window : RingWindow preset)
+    {fork : Fork} (caps : CapOrder preset)
+    (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (pq : .pq ≤ fork) {source m : BeaconState preset fork}
     (toSource : Run config checks g ⟨fork, source⟩)
     (run : Run config checks ⟨fork, source⟩ ⟨fork, m⟩)
@@ -1026,7 +951,7 @@ theorem held_or_popped_at_booking (window : RingWindow preset) (caps : CapOrder 
     rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt room]
     omega
   have active := isActiveAt_of_unexited read unexited activated before
-  rcases held_or_popped window caps genesis pq toSource run start room active with
+  rcases held_or_popped window caps raised genesis pq toSource run start room active with
     held | ⟨updates, ledger, i, h, inRead, notWritten, validator, found, stillActive⟩
   · exact .inl ⟨held, mem_nextRefKeys_of_held pq held read⟩
   · refine .inr ⟨updates, ledger, i, h, ?_⟩
@@ -1216,9 +1141,12 @@ Its member at `x` had its exit set by the tail, landing by `y`'s epoch and charg
 Or its exit was already set at `x`, landing by `y`'s epoch.
 
 Or an update of the run from `x` to a state of the tail popped it. -/
-theorem departedKey_booked_or_popped (window : RingWindow preset) (caps : CapOrder preset)
+theorem departedKey_booked_or_popped (window : RingWindow preset)
+    {fork : Fork} (caps : CapOrder preset)
+    (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (pq : .pq ≤ fork) {x y : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
     (later : (getCurrentEpoch x).toNat < (getCurrentEpoch y).toNat)
@@ -1256,7 +1184,7 @@ theorem departedKey_booked_or_popped (window : RingWindow preset) (caps : CapOrd
     change (getCurrentEpoch z).toNat = _ at epochZ
     omega
   obtain ⟨updates, ledger, -⟩ :=
-    Run.coreLedger_of_genesis caps window.lookahead window.three pq genesis shared pre'
+    Run.coreLedger_of_genesis caps window.lookahead window.three pq genesis raised shared pre'
   rcases departed_booked_or_popped window twoSlots genesis pq shared pre' ledger rest'
       nextEpoch start found read
       (fun inRef => (sameKey.trans key ▸ departed) (refKeys_subset_recentRefKeys y inRef))
@@ -1283,12 +1211,16 @@ There the member holds `old`'s key, the keys are distinct, and a held core of `m
 Or an update of the run from `x` to `ms` popped it, so its stake is in that update's spend.
 
 It needs no collision among the legacy keys that the run derives. -/
-theorem Run.booked_held_or_popped (window : RingWindow preset) (caps : CapOrder preset)
+theorem Run.booked_held_or_popped (window : RingWindow preset)
+    {fork : Fork} (caps : CapOrder preset)
+    (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (pq : .pq ≤ fork) {x u : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, u⟩)
+    (possessed : shared.RegistrationsPossessed)
     (clear : NoLegacyKeyCollision (shared.append tail))
     {v : ValidatorIndex} (start : v ∈ heldCore pq x (getCurrentEpoch x + 1))
     {old : Validator} (found : x.validators.data[v.toNat]? = some old)
@@ -1302,7 +1234,9 @@ theorem Run.booked_held_or_popped (window : RingWindow preset) (caps : CapOrder 
           ∃ i, ∃ h : i < updates.length, v ∈ updatePopped config pq updates[i]) := by
   -- Distinct keys at `ms`: the run to `ms` derives a part of the legacy keys.
   have unique : PubkeysDistinct ms := by
-    refine Run.pubkeysDistinct_of_noLegacyKeyCollision (shared.append pre) genesis fun bad => ?_
+    refine Run.pubkeysDistinct_of_noLegacyKeyCollision (shared.append pre) genesis
+      (registrationsPossessed_append_of_izar shared pre (Nat.le_trans (by decide) pq) possessed)
+      fun bad => ?_
     refine clear (LegacyKeyCollision.mono ?_ bad)
     rw [← split, Run.append_assoc, Run.legacyKeys_append _ rest]
     exact List.subset_append_left _ _
@@ -1315,7 +1249,7 @@ theorem Run.booked_held_or_popped (window : RingWindow preset) (caps : CapOrder 
     cases at'
     exact same
   refine ⟨key, unique, ?_⟩
-  rcases held_or_popped_at_booking window caps twoSlots genesis pq shared pre start read
+  rcases held_or_popped_at_booking window caps raised twoSlots genesis pq shared pre start read
       unexited with ⟨held, inNext⟩ | popped
   · -- An unexited validator is unslashed, and with distinct keys the slashed key would be its.
     refine .inl (Finset.mem_union_right _
@@ -1340,12 +1274,16 @@ The members held by key wherever their bookings can be made cost at least their 
 Each other member was popped by an update of the run from `x` to some state of the tail.
 
 It needs no collision among the legacy keys that the run derives. -/
-theorem Run.bookedKeys_held_or_popped (window : RingWindow preset) (caps : CapOrder preset)
+theorem Run.bookedKeys_held_or_popped (window : RingWindow preset)
+    {fork : Fork} (caps : CapOrder preset)
+    (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (pq : .pq ≤ fork) {x u : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, u⟩)
+    (possessed : shared.RegistrationsPossessed)
     (clear : NoLegacyKeyCollision (shared.append tail))
     (post : Finset ValidatorIndex) (core : post ⊆ heldCore pq x (getCurrentEpoch x + 1))
     (keyOf : ValidatorIndex → BLSPubkey)
@@ -1366,7 +1304,7 @@ theorem Run.bookedKeys_held_or_popped (window : RingWindow preset) (caps : CapOr
       w.exitEpoch = FAR_FUTURE_EPOCH → keyOf v ∈ heldRefKeys ms
   -- The keys at `x` are distinct, so `keyOf` tells the members apart.
   have uniqueX : PubkeysDistinct x := by
-    refine Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis fun bad => ?_
+    refine Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis possessed fun bad => ?_
     refine clear (LegacyKeyCollision.mono ?_ bad)
     rw [Run.legacyKeys_append]
     exact List.subset_append_left _ _
@@ -1386,8 +1324,9 @@ theorem Run.bookedKeys_held_or_popped (window : RingWindow preset) (caps : CapOr
       (fork_eq_pq (Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps))).trans
         (fork_eq_pq pq).symm
     obtain ⟨old, found, oldKey⟩ := keyed v inPost
-    obtain ⟨key, unique, -⟩ := Run.booked_held_or_popped window caps twoSlots delay genesis pq
-      shared tail clear (core inPost) found pre rest split read unexited
+    obtain ⟨key, unique, -⟩ := Run.booked_held_or_popped window caps raised twoSlots delay genesis
+      pq
+      shared tail possessed clear (core inPost) found pre rest split read unexited
     exact ⟨key.trans oldKey, unique, always ms pre rest w split read unexited⟩
   · intro v member
     obtain ⟨inPost, notHeld⟩ := Finset.mem_sdiff.mp member
@@ -1395,8 +1334,8 @@ theorem Run.bookedKeys_held_or_popped (window : RingWindow preset) (caps : CapOr
     push Not at notHeld
     obtain ⟨ms, pre, rest, w, split, read, unexited, missing⟩ := notHeld inPost
     obtain ⟨old, found, oldKey⟩ := keyed v inPost
-    obtain ⟨-, -, heldOr⟩ := Run.booked_held_or_popped window caps twoSlots delay genesis pq
-      shared tail clear (core inPost) found pre rest split read unexited
+    obtain ⟨-, -, heldOr⟩ := Run.booked_held_or_popped window caps raised twoSlots delay genesis pq
+      shared tail possessed clear (core inPost) found pre rest split read unexited
     rcases heldOr with inHeld | popped
     · exact absurd (oldKey ▸ inHeld) missing
     · exact ⟨ms, pre, rest, split, popped⟩
@@ -1415,7 +1354,10 @@ They also fit, once, what `x`'s queues carry above the PQ churns, `pinCarryExces
 
 It is `Run.pinPostBookings_le` with the split at `x`. -/
 theorem Run.windowBookings_le {g : ForkedBeaconState preset} {fork : Fork}
-    (genesis : Genesis config checks g) (caps : CapOrder preset) (order : ExitChurnOrder config)
+    (genesis : Genesis config checks g) (caps : CapOrder preset)
+    (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset)
     (pq : .pq ≤ fork) {x u : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, u⟩)
@@ -1426,12 +1368,13 @@ theorem Run.windowBookings_le {g : ForkedBeaconState preset} {fork : Fork}
       (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < w.exitEpoch.toNat ∧
       w.exitEpoch.toNat ≤ (getCurrentEpoch u).toNat) :
     ∃ booked : ValidatorIndex → ℕ, PinPostBooked config checks tail post booked ∧
-      Models.stake booked post ≤ 2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+      Models.stake booked post ≤ 2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
         ((getCurrentEpoch u).toNat -
             ((getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat)) *
           (pinExitChurn config preset + pinConsolidationChurn config preset) +
         pinCarryExcess (config := config) x :=
-  Run.pinPostBookings_le genesis caps order fits pq shared .nil tail post fresh
+  Run.pinPostBookings_le genesis caps order (fun _ => raised (Nat.le_trans (by decide) pq)) fits pq
+    shared .nil tail post fresh
 
 
 /-- A member of a list of numbers is at most the list's largest member. -/
@@ -1444,12 +1387,22 @@ private theorem le_foldr_max : ∀ (l : List ℕ) (a : ℕ), a ∈ l → a ≤ l
 
 /-- **Each step of a PQ tail reads churns at most the PQ churns at `pinCoreTotal`.** -/
 theorem Run.pinChurnRates {g : ForkedBeaconState preset} {fork : Fork}
-    (genesis : Genesis config checks g) (caps : CapOrder preset) (order : ExitChurnOrder config)
+    -- The state `g` is a genesis state, and the effective-balance caps of the preset are in order.
+    (genesis : Genesis config checks g) (caps : CapOrder preset)
+    -- From Izar, the largest effective balance of Electra is at most that of Izar.
+    (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    -- The churn constants of the config are in order.
+    (order : ExitChurnOrder config)
+    -- A full core and orbit at the Izar maximum fit `2 * 10^17` Gwei, and the fork is PQ or later.
     (fits : RingStakeFits config preset) (pq : .pq ≤ fork) {x u : BeaconState preset fork}
+    -- A run leads from `g` to `x`, and its tail leads from `x` to `u`.
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, u⟩) :
+    -- The exit churn limit at the input of each step of the tail is at most `pinExitChurn`.
     (∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → ∀ rate : Gwei,
-        exitChurnLimit config a.state = .ok rate → rate.toNat ≤ pinExitChurn config preset) ∧
+        exitChurnLimitAtFork config a.state = .ok rate → rate.toNat ≤ pinExitChurn config preset) ∧
+    -- From Electra, the consolidation churn limit there is at most `pinConsolidationChurn`.
     ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → .pectra ≤ a.fork → ∀ rate : Gwei,
         getConsolidationChurnLimit config a.state = .ok rate →
@@ -1460,7 +1413,8 @@ theorem Run.pinChurnRates {g : ForkedBeaconState preset} {fork : Fork}
       ∀ total, getTotalActiveBalance a.state = .ok total →
         total.toNat ≤ (pinCoreTotal config preset).toNat := by
     obtain ⟨pre, -, -⟩ := tail.contains_split step member
-    exact fun _ ok => pinCoreTotal_bounds genesis caps fits
+    exact fun _ ok => pinCoreTotal_bounds genesis caps (fun _ => raised (Nat.le_trans (by decide)
+      pq)) fits
       (Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)) (shared.append pre) ok
   exact ⟨fun _ member _ computed => exitChurnLimit_le_exitCapAt order (stepTotals member) computed,
     fun _ member _ _ computed =>
@@ -1471,12 +1425,14 @@ theorem Run.pinChurnRates {g : ForkedBeaconState preset} {fork : Fork}
 A queue that opens after `c` carries at most its churn and `XE` or `XC`. -/
 private theorem Run.windowExitsPartials_le_open_carry {g : ForkedBeaconState preset} {fork : Fork}
     (genesis : Genesis config checks g) (caps : CapOrder preset)
+    (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (pq : .pq ≤ fork) {x u : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, u⟩)
     (exitCap consolidationCap : ℕ)
     (exitRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → ∀ rate : Gwei,
-        exitChurnLimit config a.state = .ok rate → rate.toNat ≤ exitCap)
+        exitChurnLimitAtFork config a.state = .ok rate → rate.toNat ≤ exitCap)
     (consolidationRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → .pectra ≤ a.fork → ∀ rate : Gwei,
         getConsolidationChurnLimit config a.state = .ok rate → rate.toNat ≤ consolidationCap)
@@ -1504,16 +1460,14 @@ private theorem Run.windowExitsPartials_le_open_carry {g : ForkedBeaconState pre
           p.index.isNone && c < p.call.epoch.toNat && p.call.epoch.toNat ≤ H
         let largest := (partials.map fun p => p.call.amount.toNat).foldr max 0
         Models.stake booked post + (partials.map fun p => p.call.amount.toNat).sum ≤
-          max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat largest +
-            preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+          max preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat largest +
+            preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
             (H + 1 - openExit) * exitCap + (H + 1 - openConsolidation) * consolidationCap +
             (XE + XC) := by
   classical
   -- Each queue takes its churn per epoch, one overshoot and its carry at `x` above the PQ churn.
-  set M := preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
+  set M := preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat
   have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) pq
-  have pqLe : config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch x).toNat :=
-    UInt64.le_iff_toNat_le.mp (shared.pqForkEpoch_le genesis pq)
   have izarLe : config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch x).toNat :=
     UInt64.le_iff_toNat_le.mp
       (shared.izarForkEpoch_le genesis (Nat.le_trans (by decide) pq))
@@ -1538,7 +1492,8 @@ private theorem Run.windowExitsPartials_le_open_carry {g : ForkedBeaconState pre
     intro v member
     obtain ⟨charge, inTail, index, landed, due⟩ := charged v member
     have amount : charge.amount ≤ M := by
-      have bound := charge_amount_le genesis caps (shared.append tail) charge
+      have bound := charge_amount_le genesis caps (shared.append tail)
+          (fun _ => raised (Nat.le_trans (by decide) pq)) charge
         (by rw [Run.departureCharges_append]; exact List.mem_append_right _ inTail)
       simpa [capMaxAt_of_pq pq] using bound
     rcases matched charge inTail with ⟨y, yIn, yIndex, yEpoch, yAmount⟩ | ⟨-, atFork⟩
@@ -1589,7 +1544,7 @@ private theorem Run.windowExitsPartials_le_open_carry {g : ForkedBeaconState pre
         (XE + XC)
     simp only [emptyPost, Models.stake, Finset.sum_empty, Nat.zero_add]
     omega
-  obtain ⟨v0, inPost0⟩ := Finset.nonempty_iff_ne_empty.mpr emptyPost
+  obtain ⟨v0, inPost0⟩ := Finset.ne_empty_iff_nonempty.mp emptyPost
   obtain ⟨y0, -⟩ := pick v0 inPost0
   have : Nonempty (IndexedDepartureCall preset config) := ⟨y0⟩
   choose! call callIn callIndex callAfter callWithin callAmount callCharge using pick
@@ -1693,36 +1648,59 @@ The bookings land by any epoch `H`, which may be after the tail's end.
 
 `Run.windowBookings_le_open` splits it into two disjoint sets and cancels the index-less calls. -/
 private theorem Run.windowExitsPartials_le_open_post {g : ForkedBeaconState preset} {fork : Fork}
+    -- The state `g` is a genesis state, and the effective-balance caps of the preset are in order.
     (genesis : Genesis config checks g) (caps : CapOrder preset)
+    -- From Izar, the largest effective balance of Electra is at most that of Izar.
+    (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    -- The fork is PQ or later.
     (pq : .pq ≤ fork) {x u : BeaconState preset fork}
+    -- A run leads from `g` to `x`, and its tail leads from `x` to `u`.
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, u⟩)
+    -- Two numbers bound the churns, one for exits and one for consolidations.
     (exitCap consolidationCap : ℕ)
+    -- The exit churn limit at the input of each step of the tail is at most `exitCap`.
     (exitRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → ∀ rate : Gwei,
-        exitChurnLimit config a.state = .ok rate → rate.toNat ≤ exitCap)
+        exitChurnLimitAtFork config a.state = .ok rate → rate.toNat ≤ exitCap)
+    -- From Electra, the consolidation churn limit there is at most `consolidationCap`.
     (consolidationRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → .pectra ≤ a.fork → ∀ rate : Gwei,
         getConsolidationChurnLimit config a.state = .ok rate → rate.toNat ≤ consolidationCap)
+    -- The epoch `c` is at least the current epoch of `x` plus `MAX_SEED_LOOKAHEAD`.
     (c : ℕ) (start : (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat ≤ c)
+    -- The window ends at epoch `H`, and `post` is a set of validators.
     (H : ℕ) (post : Finset ValidatorIndex)
+    -- Each validator of `post` has a charge of the tail that lands after `c` and by `H`.
     (charged : ∀ v ∈ post, ∃ charge ∈ tail.departureCharges, charge.index = v.toNat ∧
       c < charge.epoch ∧ charge.epoch ≤ H) :
+    -- Each validator of `post` has a charge of the tail with its amount in `booked`.
     ∃ booked : ValidatorIndex → ℕ, PinPostBooked config checks tail post booked ∧
+      -- There is a list `exits` of calls to the exit queue.
       ∃ exits : List (IndexedDepartureCall preset config),
+        -- The calls lead in order from the exit queue of `x` to that of `u`.
         DepartureQueueTrace (x.earliestExitEpoch (Nat.le_trans (by decide) pq))
           (x.exitBalanceToConsume (Nat.le_trans (by decide) pq)) (exits.map (·.call))
           (u.earliestExitEpoch (Nat.le_trans (by decide) pq))
           (u.exitBalanceToConsume (Nat.le_trans (by decide) pq)) ∧
+        -- The exit queue opens at its epoch at `x`, or at `c + 1` if that is later.
         let openExit := max (x.earliestExitEpoch (Nat.le_trans (by decide) pq)).toNat (c + 1)
+        -- The consolidation queue opens at its epoch at `x`, or at `c + 1` if that is later.
         let openConsolidation :=
           max (x.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)).toNat (c + 1)
+        -- The list `partials` holds the calls without an index that land after `c` and by `H`.
         let partials := exits.filter fun p =>
           p.index.isNone && c < p.call.epoch.toNat && p.call.epoch.toNat ≤ H
+        -- The largest amount of these calls is `largest`, or 0 without a call.
         let largest := (partials.map fun p => p.call.amount.toNat).foldr max 0
+        -- The booked stake of `post` plus the amounts of these calls is at most the terms below.
         Models.stake booked post + (partials.map fun p => p.call.amount.toNat).sum ≤
-          max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat largest +
-            preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+          -- The first terms are one Izar maximum, and the larger of it and `largest`.
+          max preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat largest +
+            preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
+            -- Each churn bound counts once per epoch from the opening of its queue to `H`.
             (H + 1 - openExit) * exitCap + (H + 1 - openConsolidation) * consolidationCap +
+            -- The last term is what the queues of `x` carry above the two bounds.
             queueCarryExcess exitCap consolidationCap x := by
   have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) pq
   -- Where `x`'s queues count, they carry a churn and their excess above it.
@@ -1740,6 +1718,7 @@ private theorem Run.windowExitsPartials_le_open_post {g : ForkedBeaconState pres
     simp only [consolidationCarryExcess, electra, ↓reduceDIte, opens, ↓reduceIte]
     omega
   obtain ⟨booked, priced, exits, trace, ineq⟩ := Run.windowExitsPartials_le_open_carry genesis caps
+    raised
     pq shared tail exitCap consolidationCap exitRates consolidationRates c (by omega) H post
     charged _ _ exitOpen consolidationOpen
   exact ⟨booked, priced, exits, trace, ineq⟩
@@ -1752,34 +1731,57 @@ They also fit two maximal balances and what the queues carry at `x` above the ch
 
 The churns bound each step's churn reads, and two disjoint charged sets share the bound. -/
 theorem Run.windowBookings_le_open {g : ForkedBeaconState preset} {fork : Fork}
+    -- The state `g` is a genesis state, and the effective-balance caps of the preset are in order.
     (genesis : Genesis config checks g) (caps : CapOrder preset)
+    -- From Izar, the largest effective balance of Electra is at most that of Izar.
+    (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    -- The fork is PQ or later.
     (pq : .pq ≤ fork) {x u : BeaconState preset fork}
+    -- A run leads from `g` to `x`, and its tail leads from `x` to `u`.
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, u⟩)
+    -- Two numbers bound the churns, one for exits and one for consolidations.
     (exitCap consolidationCap : ℕ)
+    -- The exit churn limit at the input of each step of the tail is at most `exitCap`.
     (exitRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → ∀ rate : Gwei,
-        exitChurnLimit config a.state = .ok rate → rate.toNat ≤ exitCap)
+        exitChurnLimitAtFork config a.state = .ok rate → rate.toNat ≤ exitCap)
+    -- From Electra, the consolidation churn limit there is at most `consolidationCap`.
     (consolidationRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → .pectra ≤ a.fork → ∀ rate : Gwei,
         getConsolidationChurnLimit config a.state = .ok rate → rate.toNat ≤ consolidationCap)
+    -- The sets `one` and `two` of validators are disjoint.
     (one two : Finset ValidatorIndex) (apart : Disjoint one two)
+    -- Each validator of the two sets has a charge of the tail.
     (charged : ∀ v ∈ one ∪ two, ∃ charge ∈ tail.departureCharges, charge.index = v.toNat ∧
+      -- The charge lands after the current epoch of `x` plus `MAX_SEED_LOOKAHEAD`.
       (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < charge.epoch ∧
+      -- It lands by the current epoch of `u`.
       charge.epoch ≤ (getCurrentEpoch u).toNat) :
+    -- Each validator of `one` has a charge of the tail with its amount in `booked`.
     ∃ booked : ValidatorIndex → ℕ, PinPostBooked config checks tail one booked ∧
+      -- Each validator of `two` has one too.
       PinPostBooked config checks tail two booked ∧
+      -- The booked stakes of the two sets add up to that of their union.
       Models.stake booked one + Models.stake booked two = Models.stake booked (one ∪ two) ∧
+      -- The epoch `c` is the current epoch of `x` plus `MAX_SEED_LOOKAHEAD`.
       let c := (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat
+      -- The epoch `H` is the current epoch of `u`.
       let H := (getCurrentEpoch u).toNat
+      -- The booked stake of the union is at most the sum of the terms below.
       Models.stake booked (one ∪ two) ≤
-        2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+        -- The first term is two Izar maxima.
+        2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
+          -- The exit bound counts once per epoch from the opening of the exit queue to `H`.
           (H + 1 - max (x.earliestExitEpoch (Nat.le_trans (by decide) pq)).toNat (c + 1)) *
             exitCap +
+          -- The consolidation bound counts once per epoch from the opening of its queue to `H`.
           (H + 1 - max (x.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)).toNat
             (c + 1)) * consolidationCap +
+          -- The last term is what the queues of `x` carry above the two bounds.
           queueCarryExcess exitCap consolidationCap x := by
   obtain ⟨booked, priced, exits, -, ineq⟩ :=
-    Run.windowExitsPartials_le_open_post genesis caps pq shared tail exitCap consolidationCap
+    Run.windowExitsPartials_le_open_post genesis caps raised pq shared tail exitCap consolidationCap
       exitRates consolidationRates _ (Nat.le_refl _) (getCurrentEpoch u).toNat (one ∪ two) charged
   refine ⟨booked, fun v member => priced v (Finset.mem_union_left _ member),
     fun v member => priced v (Finset.mem_union_right _ member), ?_, ?_⟩
@@ -1804,32 +1806,52 @@ theorem Run.windowBookings_le_open {g : ForkedBeaconState preset} {fork : Fork}
 
 It is `Run.windowBookings_le_open` with the window's ends as arguments (pq-orbit-swarm task 490). -/
 theorem Run.windowBookings_le_from {g : ForkedBeaconState preset} {fork : Fork}
+    -- The state `g` is a genesis state, and the effective-balance caps of the preset are in order.
     (genesis : Genesis config checks g) (caps : CapOrder preset)
+    -- From Izar, the largest effective balance of Electra is at most that of Izar.
+    (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    -- The fork is PQ or later.
     (pq : .pq ≤ fork) {x u : BeaconState preset fork}
+    -- A run leads from `g` to `x`, and its tail leads from `x` to `u`.
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, u⟩)
+    -- Two numbers bound the churns, one for exits and one for consolidations.
     (exitCap consolidationCap : ℕ)
+    -- The exit churn limit at the input of each step of the tail is at most `exitCap`.
     (exitRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → ∀ rate : Gwei,
-        exitChurnLimit config a.state = .ok rate → rate.toNat ≤ exitCap)
+        exitChurnLimitAtFork config a.state = .ok rate → rate.toNat ≤ exitCap)
+    -- From Electra, the consolidation churn limit there is at most `consolidationCap`.
     (consolidationRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → .pectra ≤ a.fork → ∀ rate : Gwei,
         getConsolidationChurnLimit config a.state = .ok rate → rate.toNat ≤ consolidationCap)
+    -- The epoch `c` is at least the current epoch of `x` plus `MAX_SEED_LOOKAHEAD`.
     (c : ℕ) (start : (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat ≤ c) (H : ℕ)
+    -- The sets `one` and `two` of validators are disjoint.
     (one two : Finset ValidatorIndex) (apart : Disjoint one two)
+    -- Each validator of the two sets has a charge of the tail that lands after `c` and by `H`.
     (charged : ∀ v ∈ one ∪ two, ∃ charge ∈ tail.departureCharges, charge.index = v.toNat ∧
       c < charge.epoch ∧ charge.epoch ≤ H) :
+    -- Each validator of `one` has a charge of the tail with its amount in `booked`.
     ∃ booked : ValidatorIndex → ℕ, PinPostBooked config checks tail one booked ∧
+      -- Each validator of `two` has one too.
       PinPostBooked config checks tail two booked ∧
+      -- The booked stakes of the two sets add up to that of their union.
       Models.stake booked one + Models.stake booked two = Models.stake booked (one ∪ two) ∧
+      -- The booked stake of the union is at most the sum of the terms below.
       Models.stake booked (one ∪ two) ≤
-        2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+        -- The first term is two Izar maxima.
+        2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
+          -- The exit bound counts once per epoch from the opening of the exit queue to `H`.
           (H + 1 - max (x.earliestExitEpoch (Nat.le_trans (by decide) pq)).toNat (c + 1)) *
             exitCap +
+          -- The consolidation bound counts once per epoch from the opening of its queue to `H`.
           (H + 1 - max (x.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)).toNat
             (c + 1)) * consolidationCap +
+          -- The last term is what the queues of `x` carry above the two bounds.
           queueCarryExcess exitCap consolidationCap x := by
   obtain ⟨booked, priced, exits, -, ineq⟩ :=
-    Run.windowExitsPartials_le_open_post genesis caps pq shared tail exitCap consolidationCap
+    Run.windowExitsPartials_le_open_post genesis caps raised pq shared tail exitCap consolidationCap
       exitRates consolidationRates c start H (one ∪ two) charged
   refine ⟨booked, fun v member => priced v (Finset.mem_union_left _ member),
     fun v member => priced v (Finset.mem_union_right _ member), ?_, ?_⟩
@@ -1855,35 +1877,56 @@ Each queue that opens after `c` carries at most its churn and `XE` or `XC`.
 
 It is `Run.windowBookings_le_from` for one set, with each queue's carry as an argument. -/
 theorem Run.windowBookings_le_carry {g : ForkedBeaconState preset} {fork : Fork}
+    -- The state `g` is a genesis state, and the effective-balance caps of the preset are in order.
     (genesis : Genesis config checks g) (caps : CapOrder preset)
+    -- From Izar, the largest effective balance of Electra is at most that of Izar.
+    (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    -- The fork is PQ or later.
     (pq : .pq ≤ fork) {x u : BeaconState preset fork}
+    -- A run leads from `g` to `x`, and its tail leads from `x` to `u`.
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, u⟩)
+    -- Two numbers bound the churns, one for exits and one for consolidations.
     (exitCap consolidationCap : ℕ)
+    -- The exit churn limit at the input of each step of the tail is at most `exitCap`.
     (exitRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → ∀ rate : Gwei,
-        exitChurnLimit config a.state = .ok rate → rate.toNat ≤ exitCap)
+        exitChurnLimitAtFork config a.state = .ok rate → rate.toNat ≤ exitCap)
+    -- From Electra, the consolidation churn limit there is at most `consolidationCap`.
     (consolidationRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → .pectra ≤ a.fork → ∀ rate : Gwei,
         getConsolidationChurnLimit config a.state = .ok rate → rate.toNat ≤ consolidationCap)
+    -- The epoch `c` is at least the current epoch of `x`.
     (c : ℕ) (start : (getCurrentEpoch x).toNat ≤ c) (H : ℕ)
+    -- The set `post` holds validators.
     (post : Finset ValidatorIndex)
+    -- Each validator of `post` has a charge of the tail that lands after `c` and by `H`.
     (charged : ∀ v ∈ post, ∃ charge ∈ tail.departureCharges, charge.index = v.toNat ∧
       c < charge.epoch ∧ charge.epoch ≤ H)
+    -- Two numbers bound the carries, `XE` for the exit queue and `XC` for the consolidation queue.
     (XE XC : ℕ)
+    -- If the exit queue of `x` opens after `c`, its balance left is at most `exitCap + XE`.
     (exitOpen : c < (x.earliestExitEpoch (Nat.le_trans (by decide) pq)).toNat →
       (x.exitBalanceToConsume (Nat.le_trans (by decide) pq)).toNat ≤ exitCap + XE)
+    -- If the consolidation queue opens after `c`, its balance is at most `consolidationCap + XC`.
     (consolidationOpen : c < (x.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)).toNat →
       (x.consolidationBalanceToConsume (Nat.le_trans (by decide) pq)).toNat ≤
         consolidationCap + XC) :
+    -- Each validator of `post` has a charge of the tail with its amount in `booked`.
     ∃ booked : ValidatorIndex → ℕ, PinPostBooked config checks tail post booked ∧
+      -- The booked stake of `post` is at most the sum of the terms below.
       Models.stake booked post ≤
-        2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+        -- The first term is two Izar maxima.
+        2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
+          -- The exit bound counts once per epoch from the opening of the exit queue to `H`.
           (H + 1 - max (x.earliestExitEpoch (Nat.le_trans (by decide) pq)).toNat (c + 1)) *
             exitCap +
+          -- The consolidation bound counts likewise for its queue, and the two carries are added.
           (H + 1 - max (x.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)).toNat
             (c + 1)) * consolidationCap + (XE + XC) := by
   obtain ⟨booked, priced, exits, -, ineq⟩ :=
-    Run.windowExitsPartials_le_open_carry genesis caps pq shared tail exitCap consolidationCap
+    Run.windowExitsPartials_le_open_carry genesis caps raised pq shared tail exitCap
+      consolidationCap
       exitRates consolidationRates c start H post charged XE XC exitOpen consolidationOpen
   refine ⟨booked, priced, ?_⟩
   -- The trace's index-less calls cancel: their largest is at most their sum.
@@ -1906,7 +1949,10 @@ The partial terms are the trace's index-less calls, which the statement does not
 
 It is the open-epoch bound at the PQ churns, counted from the first landing epoch. -/
 theorem Run.windowExitsPartials_le_of_charges {g : ForkedBeaconState preset} {fork : Fork}
-    (genesis : Genesis config checks g) (caps : CapOrder preset) (order : ExitChurnOrder config)
+    (genesis : Genesis config checks g) (caps : CapOrder preset)
+    (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset)
     (pq : .pq ≤ fork) {x u : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, u⟩)
@@ -1926,15 +1972,15 @@ theorem Run.windowExitsPartials_le_of_charges {g : ForkedBeaconState preset} {fo
           p.index.isNone && c < p.call.epoch.toNat && p.call.epoch.toNat ≤ H
         let largest := (partials.map fun p => p.call.amount.toNat).foldr max 0
         Models.stake booked post + (partials.map fun p => p.call.amount.toNat).sum ≤
-          max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat largest +
-            preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+          max preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat largest +
+            preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
             (H - c) * (pinExitChurn config preset + pinConsolidationChurn config preset) +
             pinCarryExcess (config := config) x := by
   have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) pq
   obtain ⟨exitRates, consolidationRates⟩ :=
-    Run.pinChurnRates genesis caps order fits pq shared tail
+    Run.pinChurnRates genesis caps raised order fits pq shared tail
   obtain ⟨booked, priced, exits, trace, bound⟩ :=
-    Run.windowExitsPartials_le_open_post genesis caps pq shared tail
+    Run.windowExitsPartials_le_open_post genesis caps raised pq shared tail
       (pinExitChurn config preset) (pinConsolidationChurn config preset) exitRates
       consolidationRates _ (Nat.le_refl _) (getCurrentEpoch u).toNat post charged
   refine ⟨booked, priced, exits, trace, ?_⟩
@@ -1966,7 +2012,10 @@ The booked prices fit two maximal balances and what `x`'s queues carry above the
 
 The index-less calls cancel as in `Run.windowBookings_le_open`. -/
 theorem Run.windowBookings_le_upTo {g : ForkedBeaconState preset} {fork : Fork}
-    (genesis : Genesis config checks g) (caps : CapOrder preset) (order : ExitChurnOrder config)
+    (genesis : Genesis config checks g) (caps : CapOrder preset)
+    (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset)
     (pq : .pq ≤ fork) {x u : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, u⟩)
@@ -1975,15 +2024,15 @@ theorem Run.windowBookings_le_upTo {g : ForkedBeaconState preset} {fork : Fork}
       (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < charge.epoch ∧
       charge.epoch ≤ H) :
     ∃ booked : ValidatorIndex → ℕ, PinPostBooked config checks tail post booked ∧
-      Models.stake booked post ≤ 2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+      Models.stake booked post ≤ 2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
         (H - ((getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat)) *
           (pinExitChurn config preset + pinConsolidationChurn config preset) +
         pinCarryExcess (config := config) x := by
   have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) pq
   obtain ⟨exitRates, consolidationRates⟩ :=
-    Run.pinChurnRates genesis caps order fits pq shared tail
+    Run.pinChurnRates genesis caps raised order fits pq shared tail
   obtain ⟨booked, priced, exits, -, bound⟩ :=
-    Run.windowExitsPartials_le_open_post genesis caps pq shared tail
+    Run.windowExitsPartials_le_open_post genesis caps raised pq shared tail
       (pinExitChurn config preset) (pinConsolidationChurn config preset) exitRates
       consolidationRates _ (Nat.le_refl _) H post charged
   refine ⟨booked, priced, ?_⟩
@@ -2014,7 +2063,10 @@ Each key has no exit at `x` and one at `u` that lands in the window from `x` to 
 
 It is `Run.windowExitsPartials_le_of_charges`, with each key's charge read from its exit at `u`. -/
 theorem Run.windowExitsPartials_le {g : ForkedBeaconState preset} {fork : Fork}
-    (genesis : Genesis config checks g) (caps : CapOrder preset) (order : ExitChurnOrder config)
+    (genesis : Genesis config checks g) (caps : CapOrder preset)
+    (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset)
     (pq : .pq ≤ fork) {x u : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, u⟩)
@@ -2036,18 +2088,16 @@ theorem Run.windowExitsPartials_le {g : ForkedBeaconState preset} {fork : Fork}
           p.index.isNone && c < p.call.epoch.toNat && p.call.epoch.toNat ≤ H
         let largest := (partials.map fun p => p.call.amount.toNat).foldr max 0
         Models.stake booked post + (partials.map fun p => p.call.amount.toNat).sum ≤
-          max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat largest +
-            preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+          max preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat largest +
+            preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
             (H - c) * (pinExitChurn config preset + pinConsolidationChurn config preset) +
             pinCarryExcess (config := config) x :=
-  Run.windowExitsPartials_le_of_charges genesis caps order fits pq shared tail post
+  Run.windowExitsPartials_le_of_charges genesis caps raised order fits pq shared tail post
     fun v member => by
       obtain ⟨old, w, found, unset, after, finite, landed, due⟩ := fresh v member
       obtain ⟨charge, charged, index, epoch⟩ :=
         departure_charge_of_assigned_lowered tail v.toNat old w found after unset finite
-      -- A charge at the PQ fork epoch lands no later than `x`, before the window.
-      have pqLe : config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch x).toNat :=
-        UInt64.le_iff_toNat_le.mp (shared.pqForkEpoch_le genesis pq)
+      -- A charge at the Izar fork epoch lands no later than `x`, before the window.
       have izarLe : config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch x).toNat :=
         UInt64.le_iff_toNat_le.mp
           (shared.izarForkEpoch_le genesis (Nat.le_trans (by decide) pq))
@@ -2070,13 +2120,16 @@ The members held by key wherever their bookings can be made cost at least their 
 Each other member was popped by an update of the run from `x` to a state of the tail.
 
 It needs no collision among the legacy keys that the run derives. -/
-theorem Run.windowKeyExits_le (window : RingWindow preset) (caps : CapOrder preset)
+theorem Run.windowKeyExits_le (window : RingWindow preset) {fork : Fork} (caps : CapOrder preset)
+    (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (order : ExitChurnOrder config) (fits : RingStakeFits config preset)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (pq : .pq ≤ fork) {x u : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, u⟩)
+    (possessed : shared.RegistrationsPossessed)
     (clear : NoLegacyKeyCollision (shared.append tail))
     (post : Finset ValidatorIndex) (core : post ⊆ heldCore pq x (getCurrentEpoch x + 1))
     (fresh : ∀ v ∈ post, ∃ old w, x.validators.data[v.toNat]? = some old ∧
@@ -2098,8 +2151,8 @@ theorem Run.windowKeyExits_le (window : RingWindow preset) (caps : CapOrder pres
           p.index.isNone && c < p.call.epoch.toNat && p.call.epoch.toNat ≤ H
         let largest := (partials.map fun p => p.call.amount.toNat).foldr max 0
         Models.stake booked post + (partials.map fun p => p.call.amount.toNat).sum ≤
-          max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat largest +
-            preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+          max preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat largest +
+            preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
             (H - c) * (pinExitChurn config preset + pinConsolidationChurn config preset) +
             pinCarryExcess (config := config) x) ∧
       ∃ held ⊆ post,
@@ -2110,9 +2163,10 @@ theorem Run.windowKeyExits_le (window : RingWindow preset) (caps : CapOrder pres
           ∃ updates, Run.CoreLedger pq pre ms (coreEntryChurnCap config preset) updates ∧
             ∃ i, ∃ h : i < updates.length, v ∈ updatePopped config pq updates[i] := by
   obtain ⟨booked, charged, bound⟩ :=
-    Run.windowExitsPartials_le genesis caps order fits pq shared tail post fresh
-  exact ⟨booked, charged, bound, Run.bookedKeys_held_or_popped window caps twoSlots delay genesis
-    pq shared tail clear post core keyOf keyed booked charged⟩
+    Run.windowExitsPartials_le genesis caps raised order fits pq shared tail post fresh
+  exact ⟨booked, charged, bound, Run.bookedKeys_held_or_popped window caps raised twoSlots delay
+    genesis
+    pq shared tail possessed clear post core keyOf keyed booked charged⟩
 
 /-- A reference key of a state is held there: its current core has it. -/
 theorem refKeys_subset_heldRefKeys {fork : Fork} (s : BeaconState preset fork) :
@@ -2288,6 +2342,7 @@ theorem minWeight_le_updateRead (window : RingWindow preset)
     {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
     (pq : .pq ≤ fork) {x y : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (possessed : shared.RegistrationsPossessed)
     (clear : NoLegacyKeyCollision (shared.append tail))
     {mid upd : BeaconState preset fork} (input : Run.UpdateAt tail mid upd)
     {v : ValidatorIndex} (inRead : v ∈ updateRead pq upd) {w : Validator}
@@ -2308,7 +2363,9 @@ theorem minWeight_le_updateRead (window : RingWindow preset)
   rw [split] at priced
   -- Distinct keys at `n`: the run to `n` derives a part of the legacy keys.
   have unique : PubkeysDistinct n := by
-    refine Run.pubkeysDistinct_of_noLegacyKeyCollision (shared.append pre) genesis fun bad => ?_
+    refine Run.pubkeysDistinct_of_noLegacyKeyCollision (shared.append pre) genesis
+      (registrationsPossessed_append_of_izar shared pre (Nat.le_trans (by decide) pq) possessed)
+      fun bad => ?_
     refine clear (LegacyKeyCollision.mono ?_ bad)
     rw [← split, Run.append_assoc, Run.legacyKeys_append _ post]
     exact List.subset_append_left _ _
@@ -2330,6 +2387,7 @@ theorem popped_sum_le (window : RingWindow preset)
     {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
     (pq : .pq ≤ fork) {x z y : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (possessed : shared.RegistrationsPossessed)
     (clear : NoLegacyKeyCollision (shared.append tail))
     (pre : Run config checks ⟨fork, x⟩ ⟨fork, z⟩) (rest : Run config checks ⟨fork, z⟩ ⟨fork, y⟩)
     (split : pre.append rest = tail) {churn : ℕ} {updates : List (BeaconState preset fork)}
@@ -2362,7 +2420,7 @@ theorem popped_sum_le (window : RingWindow preset)
     have inP' := inPopped k inP
     unfold updatePopped at inP'
     have inRead := (Finset.mem_sdiff.mp (Finset.mem_filter.mp inP').1).1
-    have := minWeight_le_updateRead window genesis pq shared tail clear input inRead
+    have := minWeight_le_updateRead window genesis pq shared tail possessed clear input inRead
       (foundV k inP) (by rw [keyV k inP]; exact unslashed k inP)
     rwa [keyV k inP] at this
   -- The updates are at distinct epochs, so the list has no repeats.
@@ -2410,10 +2468,10 @@ theorem slashedIn_eq_false_of_update (window : RingWindow preset) {fork : Fork} 
     {x y : BeaconState preset fork} {tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩}
     {mid u : BeaconState preset fork} (input : Run.UpdateAt tail mid u) {v : ValidatorIndex}
     {w : Validator} (found : u.validators.data[v.toNat]? = some w)
-    (unslashed : ¬ SlashedAt y w.pubkey) : slashedIn u v = false := by
+    (unslashed : ¬ SlashedAt y w.pubkey) : Consensus.slashedIn u v = false := by
   obtain ⟨n, validatorsEq, -, -, -, post, -⟩ := Run.UpdateAt.post window pq input
   cases flag : w.slashed
-  · simp [slashedIn, found, flag]
+  · simp [Consensus.slashedIn, found, flag]
   · exfalso
     have atN : n.validators.data[v.toNat]? = some w := by rw [validatorsEq]; exact found
     exact unslashed (slashedAt_forward post (.of_izar_le (Nat.le_trans (by decide) pq))
@@ -2427,19 +2485,29 @@ The keys are unslashed at the tail's end, so each costs at most what its update 
 
 Distinct keys name distinct members of their update, and the updates are at distinct epochs. -/
 theorem popped_sum_le_unslashed (window : RingWindow preset)
+    -- The state `g` is a genesis state.
     {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
     (pq : .pq ≤ fork) {x z y : BeaconState preset fork}
+    -- A run from genesis to `x`, and a tail from `x` to `y`.
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    -- The registrations of the run to `x` are held by the owners of their keys.
+    (possessed : shared.RegistrationsPossessed)
+    -- The whole run derives no colliding legacy keys.
     (clear : NoLegacyKeyCollision (shared.append tail))
+    -- The tail passes the state `z`.
     (pre : Run config checks ⟨fork, x⟩ ⟨fork, z⟩) (rest : Run config checks ⟨fork, z⟩ ⟨fork, y⟩)
+    -- The ledger covers the part of the tail up to `z`.
     (split : pre.append rest = tail) {churn : ℕ} {updates : List (BeaconState preset fork)}
     (ledger : Run.CoreLedger pq pre z churn updates) (popped : Finset BLSPubkey)
+    -- Each key names a member that one of its updates popped.
     (each : ∀ k ∈ popped, ∃ u ∈ updates, ∃ v ∈ updatePopped config pq u,
       ∃ w, u.validators.data[v.toNat]? = some w ∧ w.pubkey = k)
+    -- No key is slashed at the end.
     (unslashed : ∀ k ∈ popped, ¬ SlashedAt y k) :
+    -- The least weights of the keys on the tail cost at most the unslashed popped stake.
     ∑ k ∈ popped, (minWeight tail k).getD 0 ≤
       (updates.map fun u => Models.stake (effectiveBalanceNat u)
-        ((updatePopped config pq u).filter fun v => slashedIn u v = false)).sum := by
+        ((updatePopped config pq u).filter fun v => Consensus.slashedIn u v = false)).sum := by
   classical
   rcases popped.eq_empty_or_nonempty with rfl | ⟨k0, inP0⟩
   · simp
@@ -2462,7 +2530,7 @@ theorem popped_sum_le_unslashed (window : RingWindow preset)
     have inP' := inPopped k inP
     unfold updatePopped at inP'
     have inRead := (Finset.mem_sdiff.mp (Finset.mem_filter.mp inP').1).1
-    have := minWeight_le_updateRead window genesis pq shared tail clear input inRead
+    have := minWeight_le_updateRead window genesis pq shared tail possessed clear input inRead
       (foundV k inP) (by rw [keyV k inP]; exact unslashed k inP)
     rwa [keyV k inP] at this
   -- The updates are at distinct epochs, so the list has no repeats.
@@ -2498,7 +2566,7 @@ theorem popped_sum_le_unslashed (window : RingWindow preset)
     _ = ∑ v ∈ (popped.filter (fun k => upd k = u)).image member, effectiveBalanceNat u v :=
         (Finset.sum_image injective).symm
     _ ≤ Models.stake (effectiveBalanceNat u)
-          ((updatePopped config pq u).filter fun v => slashedIn u v = false) := by
+          ((updatePopped config pq u).filter fun v => Consensus.slashedIn u v = false) := by
         refine Finset.sum_le_sum_of_subset fun v inImage => ?_
         obtain ⟨k, inK, rfl⟩ := Finset.mem_image.mp inImage
         obtain ⟨inP, uk⟩ := Finset.mem_filter.mp inK
@@ -2527,6 +2595,7 @@ theorem minWeight_le_updateWritten (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNa
     {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
     (pq : .pq ≤ fork) {x y : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (possessed : shared.RegistrationsPossessed)
     (clear : NoLegacyKeyCollision (shared.append tail))
     {mid upd : BeaconState preset fork} (input : Run.UpdateAt tail mid upd)
     {v : ValidatorIndex} (inWritten : v ∈ updateWritten config pq upd) {w : Validator}
@@ -2555,7 +2624,9 @@ theorem minWeight_le_updateWritten (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNa
     (Finset.mem_union_right _ (mem_nextRefKeys_of_held pq held foundN unslashedN))
   rw [split] at priced
   have unique : PubkeysDistinct n := by
-    refine Run.pubkeysDistinct_of_noLegacyKeyCollision (shared.append pre) genesis fun bad => ?_
+    refine Run.pubkeysDistinct_of_noLegacyKeyCollision (shared.append pre) genesis
+      (registrationsPossessed_append_of_izar shared pre (Nat.le_trans (by decide) pq) possessed)
+      fun bad => ?_
     refine clear (LegacyKeyCollision.mono ?_ bad)
     rw [← split, Run.append_assoc, Run.legacyKeys_append _ post]
     exact List.subset_append_left _ _
@@ -2704,9 +2775,11 @@ Queued: a validator of `x` with the key has its exit set there, landing by `y`'s
 Popped: an update of the tail's ledger popped a member with the key.
 
 So the departed keys cost at most the three parts' least held prices. -/
-theorem departedNext_sum_le (window : RingWindow preset) (caps : CapOrder preset)
+theorem departedNext_sum_le (window : RingWindow preset) {fork : Fork} (caps : CapOrder preset)
+    (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (pq : .pq ≤ fork) {x z y : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
     (pre : Run config checks ⟨fork, x⟩ ⟨fork, z⟩) (rest : Run config checks ⟨fork, z⟩ ⟨fork, y⟩)
@@ -2775,7 +2848,8 @@ theorem departedNext_sum_le (window : RingWindow preset) (caps : CapOrder preset
     · -- At some booking the key is not held, so its member was popped before it.
       push Not at always
       obtain ⟨ms, pre', rest', w', split', read', unexited', missing⟩ := always
-      rcases held_or_popped_at_booking window caps twoSlots genesis pq shared pre' start read'
+      rcases held_or_popped_at_booking window caps raised twoSlots genesis pq shared pre' start
+        read'
           unexited' with ⟨-, inNext⟩ | ⟨short, ledger', i, h, popped⟩
       · obtain ⟨atMs, readMs, keyMs⟩ := validators_getElem?_of_validatorKeys_prefix
           (validatorKeys_prefix_and_distinct_of_chainSteps pre'.chainSteps (.of_izar_le
@@ -2879,11 +2953,14 @@ Those outside `x`'s next core cost at most their stake at `x`, part of `openingR
 The rest cost at most the booked keys' least prices and the window's queued exits.
 
 They also add the ledger's popped stake. -/
-theorem departedRef_sum_le (window : RingWindow preset) (caps : CapOrder preset)
+theorem departedRef_sum_le (window : RingWindow preset) {fork : Fork} (caps : CapOrder preset)
+    (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (pq : .pq ≤ fork) {x z y : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (possessed : shared.RegistrationsPossessed)
     (clear : NoLegacyKeyCollision (shared.append tail))
     (pre : Run config checks ⟨fork, x⟩ ⟨fork, z⟩) (rest : Run config checks ⟨fork, z⟩ ⟨fork, y⟩)
     (split : pre.append rest = tail)
@@ -2914,7 +2991,8 @@ theorem departedRef_sum_le (window : RingWindow preset) (caps : CapOrder preset)
   have sub : D ⊆ refKeys x := fun k member =>
     (Finset.mem_filter.mp (Finset.mem_filter.mp member).1).1
   have outer := departed_sum_le_next tail D sub
-  have inner := departedNext_sum_le window caps twoSlots genesis pq shared tail pre rest split
+  have inner := departedNext_sum_le window caps raised twoSlots genesis pq shared tail pre rest
+    split
     next ledger ledgerTail (D.filter (· ∈ nextRefKeys x))
     (fun k member => (Finset.mem_filter.mp member).2)
     (fun k member => by
@@ -2930,7 +3008,8 @@ theorem departedRef_sum_le (window : RingWindow preset) (caps : CapOrder preset)
     (fun k member => by
       obtain ⟨old, inList, key, set, landed⟩ := (Finset.mem_filter.mp member).2
       exact ⟨old, inList, key, set, by omega⟩)
-  have popped := popped_sum_le window genesis pq shared tail clear tail .nil rfl ledgerTail
+  have popped := popped_sum_le window genesis pq shared tail
+    possessed clear tail .nil rfl ledgerTail
     ((D.filter (· ∈ nextRefKeys x)).filter fun k => ∃ u ∈ long,
       ∃ v ∈ updatePopped config pq u, ∃ w, u.validators.data[v.toNat]? = some w ∧ w.pubkey = k)
     (fun k member => (Finset.mem_filter.mp member).2)
@@ -2953,12 +3032,15 @@ Wherever the booking can be made, a held core has the key.
 Then the keys cost at most the booked prices of their members.
 
 Those fit the window's churns, with its partials, by `Run.windowExitsPartials_le`. -/
-theorem bookedHeld_sum_le (window : RingWindow preset) (caps : CapOrder preset)
+theorem bookedHeld_sum_le (window : RingWindow preset) {fork : Fork} (caps : CapOrder preset)
+    (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (order : ExitChurnOrder config) (fits : RingStakeFits config preset)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (pq : .pq ≤ fork) {x y : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (possessed : shared.RegistrationsPossessed)
     (clear : NoLegacyKeyCollision (shared.append tail)) (booked : Finset BLSPubkey)
     (each : ∀ k ∈ booked, ∃ v ∈ heldCore pq x (getCurrentEpoch x + 1), ∃ old w,
       x.validators.data[v.toNat]? = some old ∧ old.pubkey = k ∧
@@ -2983,8 +3065,8 @@ theorem bookedHeld_sum_le (window : RingWindow preset) (caps : CapOrder preset)
           p.index.isNone && c < p.call.epoch.toNat && p.call.epoch.toNat ≤ H
         let largest := (partials.map fun p => p.call.amount.toNat).foldr max 0
         Models.stake price post + (partials.map fun p => p.call.amount.toNat).sum ≤
-          max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat largest +
-            preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+          max preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat largest +
+            preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
             (H - c) * (pinExitChurn config preset + pinConsolidationChurn config preset) +
             pinCarryExcess (config := config) x := by
   classical
@@ -2993,7 +3075,7 @@ theorem bookedHeld_sum_le (window : RingWindow preset) (caps : CapOrder preset)
     ((x.validators.data[v.toNat]?).map (·.pubkey)).getD default
   rcases booked.eq_empty_or_nonempty with rfl | ⟨k0, inB0⟩
   · obtain ⟨price, priced, bound⟩ :=
-      Run.windowExitsPartials_le genesis caps order fits pq shared tail ∅ (by simp)
+      Run.windowExitsPartials_le genesis caps raised order fits pq shared tail ∅ (by simp)
     exact ⟨∅, price, priced, by simp, bound⟩
   obtain ⟨-, -, o0, -⟩ := each k0 inB0
   have : Nonempty Validator := ⟨o0⟩
@@ -3021,10 +3103,10 @@ theorem bookedHeld_sum_le (window : RingWindow preset) (caps : CapOrder preset)
       booked_lands_late window twoSlots genesis pq shared tail (inCore k inB) (found k inB)
         (unset k inB) (read k inB) (assigned k inB), landed k inB⟩
   obtain ⟨price, priced, bound⟩ :=
-    Run.windowExitsPartials_le genesis caps order fits pq shared tail post fresh
+    Run.windowExitsPartials_le genesis caps raised order fits pq shared tail post fresh
   -- The keys at `x` are distinct, so `keyOf` tells the members apart.
   have uniqueX : PubkeysDistinct x := by
-    refine Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis fun bad => ?_
+    refine Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis possessed fun bad => ?_
     refine clear (LegacyKeyCollision.mono ?_ bad)
     rw [Run.legacyKeys_append]
     exact List.subset_append_left _ _
@@ -3054,6 +3136,8 @@ theorem bookedHeld_sum_le (window : RingWindow preset) (caps : CapOrder preset)
     cases readMs
     refine ⟨by rw [keyMs, keyOfMember k inB, key k inB], ?_, ?_⟩
     · refine Run.pubkeysDistinct_of_noLegacyKeyCollision (shared.append pre) genesis
+        (registrationsPossessed_append_of_izar shared pre (Nat.le_trans (by decide) pq)
+          possessed)
         fun bad => clear (LegacyKeyCollision.mono ?_ bad)
       rw [← split, Run.append_assoc, Run.legacyKeys_append _ rest]
       exact List.subset_append_left _ _
@@ -3082,6 +3166,7 @@ theorem bookedHeld_charged (window : RingWindow preset)
     {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
     (pq : .pq ≤ fork) {x y : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (possessed : shared.RegistrationsPossessed)
     (clear : NoLegacyKeyCollision (shared.append tail)) (booked : Finset BLSPubkey)
     (each : ∀ k ∈ booked, ∃ v ∈ heldCore pq x (getCurrentEpoch x + 1), ∃ old w,
       x.validators.data[v.toNat]? = some old ∧ old.pubkey = k ∧
@@ -3131,8 +3216,6 @@ theorem bookedHeld_charged (window : RingWindow preset)
       booked_lands_late window twoSlots genesis pq shared tail (inCore k inB) (found k inB)
         (unset k inB) (read k inB) (assigned k inB), landed k inB⟩
   -- Each booking is a charge of the tail in the window.
-  have pqLe : config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch x).toNat :=
-    UInt64.le_iff_toNat_le.mp (shared.pqForkEpoch_le genesis pq)
   have izarLe : config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch x).toNat :=
     UInt64.le_iff_toNat_le.mp
       (shared.izarForkEpoch_le genesis (Nat.le_trans (by decide) pq))
@@ -3149,7 +3232,7 @@ theorem bookedHeld_charged (window : RingWindow preset)
     exact ⟨charge, charged', index, by omega, by omega⟩
   -- The keys at `x` are distinct, so `keyOf` tells the members apart.
   have uniqueX : PubkeysDistinct x := by
-    refine Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis fun bad => ?_
+    refine Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis possessed fun bad => ?_
     refine clear (LegacyKeyCollision.mono ?_ bad)
     rw [Run.legacyKeys_append]
     exact List.subset_append_left _ _
@@ -3179,6 +3262,8 @@ theorem bookedHeld_charged (window : RingWindow preset)
     cases readMs
     refine ⟨by rw [keyMs, keyOfMember k inB, key k inB], ?_, ?_⟩
     · refine Run.pubkeysDistinct_of_noLegacyKeyCollision (shared.append pre) genesis
+        (registrationsPossessed_append_of_izar shared pre (Nat.le_trans (by decide) pq)
+          possessed)
         fun bad => clear (LegacyKeyCollision.mono ?_ bad)
       rw [← split, Run.append_assoc, Run.legacyKeys_append _ rest]
       exact List.subset_append_left _ _
@@ -3212,12 +3297,15 @@ They also add the popped stake of the tail's ledger.
 They add the stake of `x`'s reference keys outside its next core, as `openingRotation` does.
 
 The booked prices, with the window's partials, fit `Run.windowExitsPartials_le`. -/
-theorem departures_le (window : RingWindow preset) (caps : CapOrder preset)
+theorem departures_le (window : RingWindow preset) {fork : Fork} (caps : CapOrder preset)
+    (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (order : ExitChurnOrder config) (fits : RingStakeFits config preset)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (pq : .pq ≤ fork) {x y : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (possessed : shared.RegistrationsPossessed)
     (clear : NoLegacyKeyCollision (shared.append tail))
     {churn' : ℕ} {long : List (BeaconState preset fork)}
     (ledgerTail : Run.CoreLedger pq tail y churn' long)
@@ -3241,8 +3329,8 @@ theorem departures_le (window : RingWindow preset) (caps : CapOrder preset)
           p.index.isNone && c < p.call.epoch.toNat && p.call.epoch.toNat ≤ H
         let largest := (partials.map fun p => p.call.amount.toNat).foldr max 0
         Models.stake price post + (partials.map fun p => p.call.amount.toNat).sum ≤
-          max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat largest +
-            preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+          max preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat largest +
+            preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
             (H - c) * (pinExitChurn config preset + pinConsolidationChurn config preset) +
             pinCarryExcess (config := config) x := by
   classical
@@ -3251,7 +3339,7 @@ theorem departures_le (window : RingWindow preset) (caps : CapOrder preset)
   by_cases same : (getCurrentEpoch y).toNat = (getCurrentEpoch x).toNat
   · -- Within `x`'s epoch nothing departs.
     obtain ⟨price, priced, bound⟩ :=
-      Run.windowExitsPartials_le genesis caps order fits pq shared tail ∅ (by simp)
+      Run.windowExitsPartials_le genesis caps raised order fits pq shared tail ∅ (by simp)
     refine ⟨∅, price, priced, ?_, bound⟩
     have empty : ((refKeys x).filter (¬ SlashedAt y ·)).filter (· ∉ recentRefKeys y) = ∅ := by
       refine Finset.eq_empty_of_forall_notMem fun k member => ?_
@@ -3274,11 +3362,12 @@ theorem departures_le (window : RingWindow preset) (caps : CapOrder preset)
     change (getCurrentEpoch z).toNat = _ at epochZ
     omega
   obtain ⟨updates, ledger, -⟩ :=
-    Run.coreLedger_of_genesis caps window.lookahead window.three pq genesis shared pre
-  have parts := departedRef_sum_le window caps twoSlots genesis pq shared tail clear pre rest
+    Run.coreLedger_of_genesis caps window.lookahead window.three pq genesis raised shared pre
+  have parts := departedRef_sum_le window caps raised twoSlots genesis pq shared tail
+    possessed clear pre rest
     split.symm next ledger ledgerTail high within
   obtain ⟨post, price, priced, bookedLe, bound⟩ :=
-    bookedHeld_sum_le window caps order fits twoSlots genesis pq shared tail clear
+    bookedHeld_sum_le window caps raised order fits twoSlots genesis pq shared tail possessed clear
       ((((((refKeys x).filter (¬ SlashedAt y ·)).filter (· ∉ recentRefKeys y)).filter
         (· ∈ nextRefKeys x)).filter fun k => ∃ v ∈ heldCore pq x (getCurrentEpoch x + 1),
           ∃ old w, x.validators.data[v.toNat]? = some old ∧ old.pubkey = k ∧
@@ -3303,6 +3392,7 @@ theorem admitted_sum_le (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
     (pq : .pq ≤ fork) {x y : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (possessed : shared.RegistrationsPossessed)
     (clear : NoLegacyKeyCollision (shared.append tail)) {churn : ℕ}
     {updates : List (BeaconState preset fork)} (ledger : Run.CoreLedger pq tail y churn updates)
     (admitted : Finset BLSPubkey)
@@ -3325,7 +3415,7 @@ theorem admitted_sum_le (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     obtain ⟨n, hn, atN⟩ := List.getElem_of_mem (inUpdates k inA)
     obtain ⟨mid, onRun, -, -⟩ := ledger.onRun n hn
     rw [atN] at onRun
-    have := minWeight_le_updateWritten twoSlots genesis pq shared tail clear onRun
+    have := minWeight_le_updateWritten twoSlots genesis pq shared tail possessed clear onRun
       (Finset.mem_sdiff.mp (inAdmitted k inA)).1 (foundV k inA)
       (by rw [keyV k inA]; exact unslashed k inA)
     rwa [keyV k inA] at this
@@ -3503,6 +3593,7 @@ theorem joined_sum_le (window : RingWindow preset)
     {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
     (pq : .pq ≤ fork) {x y : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (possessed : shared.RegistrationsPossessed)
     (clear : NoLegacyKeyCollision (shared.append tail)) {churn : ℕ}
     {long : List (BeaconState preset fork)} (ledgerTail : Run.CoreLedger pq tail y churn long) :
     ∑ k ∈ (recentRefKeys y).filter (· ∉ refKeys x), (minWeight tail k).getD 0 ≤
@@ -3565,7 +3656,7 @@ theorem joined_sum_le (window : RingWindow preset)
       (Finset.mem_sdiff.mp (Finset.mem_filter.mp member).2).1
     rw [eq, Option.getD_some]
     exact le
-  have admittedPart := admitted_sum_le twoSlots genesis pq shared tail clear ledgerTail A
+  have admittedPart := admitted_sum_le twoSlots genesis pq shared tail possessed clear ledgerTail A
     (fun k member => (Finset.mem_filter.mp member).2)
     (fun k member => unslashedJ k (Finset.mem_filter.mp member).1)
   have split := (Finset.sum_le_sum_of_subset (f := fun k => (minWeight tail k).getD 0) cover).trans
@@ -3584,11 +3675,14 @@ Those in `x`'s next core split into held bookings, queued exits and pops (`depar
 Each other key is a recent key of `x`, priced at `x`.
 
 Or an update of the tail's ledger admitted its position. -/
-theorem leaving_sum_le (window : RingWindow preset) (caps : CapOrder preset)
+theorem leaving_sum_le (window : RingWindow preset) {fork : Fork} (caps : CapOrder preset)
+    (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (pq : .pq ≤ fork) {x z y : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (possessed : shared.RegistrationsPossessed)
     (clear : NoLegacyKeyCollision (shared.append tail))
     (pre : Run config checks ⟨fork, x⟩ ⟨fork, z⟩) (rest : Run config checks ⟨fork, z⟩ ⟨fork, y⟩)
     (split : pre.append rest = tail)
@@ -3624,7 +3718,8 @@ theorem leaving_sum_le (window : RingWindow preset) (caps : CapOrder preset)
   set f := fun k => (minWeight tail k).getD 0
   -- The keys in `x`'s next core, and the rest.
   have splitNext := Finset.sum_filter_add_sum_filter_not leaving (· ∈ nextRefKeys x) f
-  have inner := departedNext_sum_le window caps twoSlots genesis pq shared tail pre rest split
+  have inner := departedNext_sum_le window caps raised twoSlots genesis pq shared tail pre rest
+    split
     next ledger ledgerTail (leaving.filter (· ∈ nextRefKeys x))
     (fun k member => (Finset.mem_filter.mp member).2)
     (fun k member => left k (Finset.mem_filter.mp member).1)
@@ -3635,7 +3730,8 @@ theorem leaving_sum_le (window : RingWindow preset) (caps : CapOrder preset)
     (fun k member => by
       obtain ⟨old, inList, key, set, landed⟩ := (Finset.mem_filter.mp member).2
       exact ⟨old, inList, key, set, by omega⟩)
-  have popped := popped_sum_le window genesis pq shared tail clear tail .nil rfl ledgerTail
+  have popped := popped_sum_le window genesis pq shared tail
+    possessed clear tail .nil rfl ledgerTail
     ((leaving.filter (· ∈ nextRefKeys x)).filter fun k => ∃ u ∈ long,
       ∃ v ∈ updatePopped config pq u, ∃ w, u.validators.data[v.toNat]? = some w ∧ w.pubkey = k)
     (fun k member => (Finset.mem_filter.mp member).2)
@@ -3663,7 +3759,7 @@ theorem leaving_sum_le (window : RingWindow preset) (caps : CapOrder preset)
       exact le
     · obtain ⟨inRest, recent⟩ := Finset.mem_filter.mp member
       exact Finset.mem_sdiff.mpr ⟨recent, (Finset.mem_filter.mp inRest).2⟩
-  have admittedPart := admitted_sum_le twoSlots genesis pq shared tail clear ledgerTail A
+  have admittedPart := admitted_sum_le twoSlots genesis pq shared tail possessed clear ledgerTail A
     (fun k member => (Finset.mem_filter.mp member).2)
     (fun k member => (left k (Finset.mem_filter.mp (Finset.mem_filter.mp member).1).1).2)
   have restLe := (Finset.sum_le_sum_of_subset (f := f) cover).trans
@@ -3821,8 +3917,6 @@ theorem admitted_booked_or_popped (window : RingWindow preset)
     departure_charge_of_assigned_lowered postN v.toNat old w found read unset assigned
   have late := booked_lands_late window twoSlots genesis pq toN postN start found unset read
     assigned
-  have pqLe : config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch n).toNat :=
-    UInt64.le_iff_toNat_le.mp (toN.pqForkEpoch_le genesis pq)
   have izarLe : config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch n).toNat :=
     UInt64.le_iff_toNat_le.mp
       (toN.izarForkEpoch_le genesis (Nat.le_trans (by decide) pq))
@@ -3902,24 +3996,28 @@ That is `Run.windowBookings_le`.
 Exits that `x` already queued and that land in the window count twice too. -/
 noncomputable def coreMembershipBudgetPq (x : ForkedBeaconState preset) (high : Nat) : Nat :=
   coreEntryBankAt x + windowEpochs x high * pinExitChurn config preset +
-    2 * (2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+    2 * (2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
       windowEpochs x high * (pinExitChurn config preset + pinConsolidationChurn config preset)) +
     2 * windowQueuedCoreExitStake x high
 
-/-- **On mainnet the budget adds 2,048 ETH per window epoch and 8,192 ETH once.**
+/-- The fixed charge on mainnet is four Izar maxima, or 32,768 ETH.
 
-Per epoch it is one exit churn for entries and twice both churns: 512 + 2 · (512 + 256) ETH.
-
-The one-time term is twice two maximal balances of 2,048 ETH. -/
+Each epoch adds one exit churn for entries and twice both departure churns. -/
 theorem coreMembershipBudgetPq_mainnet (x : ForkedBeaconState Preset.mainnet) (high : Nat) :
     coreMembershipBudgetPq (config := Config.mainnet) x high =
-      coreEntryBankAt x + windowEpochs x high * (2048 * 10 ^ 9) + 8192 * 10 ^ 9 +
+      coreEntryBankAt x + windowEpochs x high *
+        (3 * pinExitChurn Config.mainnet Preset.mainnet +
+          2 * pinConsolidationChurn Config.mainnet Preset.mainnet) + 32768 * 10 ^ 9 +
         2 * windowQueuedCoreExitStake x high := by
   unfold coreMembershipBudgetPq
-  rw [pinExitChurn_mainnet, pinConsolidationChurn_mainnet]
-  have : Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat = 2048 * 10 ^ 9 := by decide
+  have : Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat = 8192 * 10 ^ 9 := by decide
   rw [this]
   ring
+
+example (x : ForkedBeaconState Preset.mainnet) (high : Nat) (zero : windowEpochs x high = 0) :
+    coreMembershipBudgetPq (config := Config.mainnet) x high =
+      coreEntryBankAt x + 32768 * 10 ^ 9 + 2 * windowQueuedCoreExitStake x high := by
+  rw [coreMembershipBudgetPq_mainnet, zero, Nat.zero_mul, Nat.add_zero]
 
 /-- The first epoch in which a booking at or after `x` can land in its exit queue.
 
@@ -3944,7 +4042,7 @@ A booking at or after `x` lands from that epoch through `high + 1`, so `high + 2
 The entry term is `coreMembershipBudgetPq`'s, since core entry has no queue. -/
 noncomputable def coreMembershipBudgetPqNet (x : ForkedBeaconState preset) (high : Nat) : Nat :=
   coreEntryBankAt x + windowEpochs x high * pinExitChurn config preset +
-    2 * (2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+    2 * (2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
       (high + 2 - openExitEpoch x) * pinExitChurn config preset +
       (high + 2 - openConsolidationEpoch x) * pinConsolidationChurn config preset) +
     2 * windowQueuedCoreExitStake x high
@@ -3982,9 +4080,11 @@ They also take the stake fit, two slots an epoch and no legacy key collision in 
 The upgrade is in the prefix. -/
 def CoreMembershipLawPq : Prop := ∀ {g x u : ForkedBeaconState preset}
   (shared : Run config checks g x) (tail : Run config checks x u) (high : Nat),
-  Genesis (config := config) (checks := checks) g → CapOrder preset → RingWindow preset →
+  Genesis (config := config) (checks := checks) g → CapOrder preset →
+  (.izar ≤ x.fork → preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) →
+  RingWindow preset →
   ExitChurnOrder config → RingStakeFits config preset → 2 ≤ preset.SLOTS_PER_EPOCH.toNat →
-  ¬ LegacyKeyCollision shared.legacyKeys → PqInSharedPrefix x →
+  shared.RegistrationsPossessed → ¬ LegacyKeyCollision shared.legacyKeys → PqInSharedPrefix x →
   (getCurrentEpoch u.state).toNat ≤ high + 1 →
     coreMembershipDrift tail ≤
       coreMembershipBudgetPq (config := config) x high + openingRotation x +
@@ -3995,9 +4095,11 @@ def CoreMembershipLawPq : Prop := ∀ {g x u : ForkedBeaconState preset}
 It is `CoreMembershipLawPq` with each departure churn counted from its queue's opening epoch. -/
 def CoreMembershipLawPqNet : Prop := ∀ {g x u : ForkedBeaconState preset}
   (shared : Run config checks g x) (tail : Run config checks x u) (high : Nat),
-  Genesis (config := config) (checks := checks) g → CapOrder preset → RingWindow preset →
+  Genesis (config := config) (checks := checks) g → CapOrder preset →
+  (.izar ≤ x.fork → preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) →
+  RingWindow preset →
   ExitChurnOrder config → RingStakeFits config preset → 2 ≤ preset.SLOTS_PER_EPOCH.toNat →
-  ¬ LegacyKeyCollision shared.legacyKeys → PqInSharedPrefix x →
+  shared.RegistrationsPossessed → ¬ LegacyKeyCollision shared.legacyKeys → PqInSharedPrefix x →
   (getCurrentEpoch u.state).toNat ≤ high + 1 →
     coreMembershipDrift tail ≤
       coreMembershipBudgetPqNet (config := config) x high + openingRotation x +
@@ -4010,7 +4112,7 @@ It reads `exitCapAt A` for each exit churn and `consolidationCapAt A` for the co
 noncomputable def coreMembershipBudgetPqAt (x : ForkedBeaconState preset) (high : Nat)
     (A : Gwei) : Nat :=
   coreEntryBankAt x + windowEpochs x high * exitCapAt config preset A +
-    2 * (2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+    2 * (2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
       windowEpochs x high * (exitCapAt config preset A + consolidationCapAt config preset A)) +
     2 * windowQueuedCoreExitStake x high
 
@@ -4037,10 +4139,13 @@ def TailCeiling {x u : ForkedBeaconState preset} (tail : Run config checks x u) 
 
 It reads a consolidation churn of at most `consolidationCapAt A`. -/
 theorem TailCeiling.rates (order : ExitChurnOrder config) {x u : ForkedBeaconState preset}
+    -- The total active balance is at most `A` at each state and each update input of the tail.
     {tail : Run config checks x u} {A : Gwei} (ceiling : TailCeiling tail A) :
+    -- The exit churn limit at the input of each step of the tail is at most `exitCapAt` of `A`.
     (∀ {a b : ForkedBeaconState preset} (step : Step config checks a b), tail.Contains step →
-      ∀ rate : Gwei, exitChurnLimit config a.state = .ok rate →
+      ∀ rate : Gwei, exitChurnLimitAtFork config a.state = .ok rate →
         rate.toNat ≤ exitCapAt config preset A) ∧
+    -- The consolidation churn limit there is at most `consolidationCapAt` of `A`.
     (∀ {a b : ForkedBeaconState preset} (step : Step config checks a b), tail.Contains step →
       ∀ rate : Gwei, getConsolidationChurnLimit config a.state = .ok rate →
         rate.toNat ≤ consolidationCapAt config preset A) := by
@@ -4064,9 +4169,11 @@ The queues' carried excess is read at `A` too: below `pinCoreTotal` it can excee
 At `A = pinCoreTotal` it gives back `CoreMembershipLawPq`. -/
 def CoreMembershipLawPqAt : Prop := ∀ {g x u : ForkedBeaconState preset}
   (shared : Run config checks g x) (tail : Run config checks x u) (high : Nat) (A : Gwei),
-  Genesis (config := config) (checks := checks) g → CapOrder preset → RingWindow preset →
+  Genesis (config := config) (checks := checks) g → CapOrder preset →
+  (.izar ≤ x.fork → preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) →
+  RingWindow preset →
   ExitChurnOrder config → RingStakeFits config preset → 2 ≤ preset.SLOTS_PER_EPOCH.toNat →
-  ¬ LegacyKeyCollision shared.legacyKeys → PqInSharedPrefix x →
+  shared.RegistrationsPossessed → ¬ LegacyKeyCollision shared.legacyKeys → PqInSharedPrefix x →
   (getCurrentEpoch u.state).toNat ≤ high + 1 → TailCeiling tail A →
     coreMembershipDrift tail ≤
       coreMembershipBudgetPqAt (config := config) x high A + openingRotation x +
@@ -4107,8 +4214,11 @@ Take a member of `y`'s previous core that no core of `x` holds.
 An update of the ledger before its last admitted it: that is task 473's `early` premise.
 
 The ledger to `y`'s previous epoch admitted it, and its last update reads that epoch's core. -/
-theorem previousCore_admitted_early (window : RingWindow preset) (caps : CapOrder preset)
-    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+theorem previousCore_admitted_early (window : RingWindow preset)
+    {fork : Fork} (caps : CapOrder preset)
+    (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (pq : .pq ≤ fork) {x y : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
     (later : (getCurrentEpoch x).toNat < (getCurrentEpoch y).toNat)
@@ -4137,7 +4247,7 @@ theorem previousCore_admitted_early (window : RingWindow preset) (caps : CapOrde
   rw [previousEq, heldCore_congr (kept.attesting pq _ apart)] at previous
   -- The ledger to `z` admitted the member.
   obtain ⟨short, ledger, -⟩ :=
-    Run.coreLedger_of_genesis caps window.lookahead window.three pq genesis shared pre
+    Run.coreLedger_of_genesis caps window.lookahead window.three pq genesis raised shared pre
   have heldZ : v ∈ heldCores pq z := by
     unfold heldCores
     exact Finset.mem_union_left _ (Finset.mem_union_right _ previous)
@@ -4255,6 +4365,7 @@ theorem admitted_held_at_step (window : RingWindow preset)
     {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
     (pq : .pq ≤ fork) {x y : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (possessed : shared.RegistrationsPossessed)
     (clear : NoLegacyKeyCollision (shared.append tail))
     {churn : ℕ} {long : List (BeaconState preset fork)}
     (ledgerTail : Run.CoreLedger pq tail y churn long) {i : ℕ} (hi : i < long.length)
@@ -4291,7 +4402,9 @@ theorem admitted_held_at_step (window : RingWindow preset)
   rw [read] at readY
   cases readY
   refine ⟨key.symm, ?_, heldAfter ms pre restRun w splitM atM unexited later⟩
-  refine Run.pubkeysDistinct_of_noLegacyKeyCollision (shared.append pre) genesis fun bad => ?_
+  refine Run.pubkeysDistinct_of_noLegacyKeyCollision (shared.append pre) genesis
+    (registrationsPossessed_append_of_izar shared pre (Nat.le_trans (by decide) pq) possessed)
+    fun bad => ?_
   refine clear (LegacyKeyCollision.mono ?_ bad)
   rw [← splitM, Run.append_assoc, Run.legacyKeys_append _ restRun]
   exact List.subset_append_left _ _
@@ -4311,6 +4424,7 @@ theorem admittedBooked_sum_le (window : RingWindow preset)
     {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
     (pq : .pq ≤ fork) {x y : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (possessed : shared.RegistrationsPossessed)
     (clear : NoLegacyKeyCollision (shared.append tail))
     {churn : ℕ} {long : List (BeaconState preset fork)}
     (ledgerTail : Run.CoreLedger pq tail y churn long) (post : Finset ValidatorIndex)
@@ -4330,7 +4444,9 @@ theorem admittedBooked_sum_le (window : RingWindow preset)
   classical
   -- The keys at `y` are distinct, so `keyOf` tells the positions apart.
   have uniqueY : PubkeysDistinct y :=
-    Run.pubkeysDistinct_of_noLegacyKeyCollision (shared.append tail) genesis clear
+    Run.pubkeysDistinct_of_noLegacyKeyCollision (shared.append tail) genesis
+      (registrationsPossessed_append_of_izar shared tail (Nat.le_trans (by decide) pq) possessed)
+      clear
   have distinct : ∀ a ∈ post, ∀ b ∈ post, keyOf a = keyOf b → a = b := by
     intro a inA b inB same
     obtain ⟨-, -, -, wa, readA, keyA, -⟩ := each a inA
@@ -4345,7 +4461,8 @@ theorem admittedBooked_sum_le (window : RingWindow preset)
     (fork_eq_pq (Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps))).trans
       (fork_eq_pq pq).symm
   subst forkEq
-  obtain ⟨sameKey, unique, inHeld⟩ := admitted_held_at_step window genesis pq shared tail clear
+  obtain ⟨sameKey, unique, inHeld⟩ := admitted_held_at_step window genesis pq shared tail
+    possessed clear
     ledgerTail hi entered read heldAfter ⟨_, ms⟩ a pre step rest w w' split atM unexited atA setA
   exact ⟨sameKey.trans key, unique, key ▸ inHeld⟩
 
@@ -4357,7 +4474,10 @@ It adds partial terms of an existential trace that the statement does not tie to
 
 Each part keeps the union's prices, and their stakes add to the union's. -/
 theorem Run.windowExitsPartials_le_of_two {g : ForkedBeaconState preset} {fork : Fork}
-    (genesis : Genesis config checks g) (caps : CapOrder preset) (order : ExitChurnOrder config)
+    (genesis : Genesis config checks g) (caps : CapOrder preset)
+    (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (pq : .pq ≤ fork) {x u : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, u⟩)
     (one two : Finset ValidatorIndex) (apart : Disjoint one two)
@@ -4378,12 +4498,13 @@ theorem Run.windowExitsPartials_le_of_two {g : ForkedBeaconState preset} {fork :
           p.index.isNone && c < p.call.epoch.toNat && p.call.epoch.toNat ≤ H
         let largest := (partials.map fun p => p.call.amount.toNat).foldr max 0
         Models.stake booked (one ∪ two) + (partials.map fun p => p.call.amount.toNat).sum ≤
-          max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat largest +
-            preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+          max preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat largest +
+            preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
             (H - c) * (pinExitChurn config preset + pinConsolidationChurn config preset) +
             pinCarryExcess (config := config) x := by
   obtain ⟨booked, priced, bound⟩ :=
-    Run.windowExitsPartials_le_of_charges genesis caps order fits pq shared tail (one ∪ two) charged
+    Run.windowExitsPartials_le_of_charges genesis caps raised order fits pq shared tail (one ∪ two)
+      charged
   refine ⟨booked, fun v member => priced v (Finset.mem_union_left _ member),
     fun v member => priced v (Finset.mem_union_right _ member), ?_, bound⟩
   unfold Models.stake
@@ -4400,9 +4521,11 @@ So an update `i` of the tail's ledger with `i + 1 < long.length` admitted it.
 That is `previousCore_admitted_early`.
 
 Then task 473 gives its booking, held after the update, or a later update popped it. -/
-theorem boundaryAdmitted_cases (window : RingWindow preset) (caps : CapOrder preset)
+theorem boundaryAdmitted_cases (window : RingWindow preset) {fork : Fork} (caps : CapOrder preset)
+    (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (pq : .pq ≤ fork) {x y : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
     {churn : ℕ} {long : List (BeaconState preset fork)}
@@ -4468,7 +4591,8 @@ theorem boundaryAdmitted_cases (window : RingWindow preset) (caps : CapOrder pre
     rw [previousEq] at inCore
     exact notHeld (heldCore_previous_subset pq x inCore)
   obtain ⟨i, hi, early, entered⟩ :=
-    previousCore_admitted_early window caps genesis pq shared tail later ledgerTail inCore notHeld
+    previousCore_admitted_early window caps raised genesis pq shared tail later ledgerTail inCore
+      notHeld
   rcases admitted_booked_or_popped window twoSlots genesis pq shared tail ledgerTail hi early
       entered read (key ▸ notRef) (key ▸ unslashed) with
     ⟨charge, charged, index, low, high, heldAfter⟩ | ⟨j, hj, -, popped⟩
@@ -4514,9 +4638,11 @@ Other recent keys of `x` cost at most their stake at `x`.
 The rest are boundary keys that `x` did not hold.
 
 Each is booked in the window or popped, by `boundaryAdmitted_cases`. -/
-theorem leavingAdmitted_sum_le (window : RingWindow preset) (caps : CapOrder preset)
+theorem leavingAdmitted_sum_le (window : RingWindow preset) {fork : Fork} (caps : CapOrder preset)
+    (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (pq : .pq ≤ fork) {x y : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
     {churn : ℕ} {long : List (BeaconState preset fork)}
@@ -4571,7 +4697,7 @@ theorem leavingAdmitted_sum_le (window : RingWindow preset) (caps : CapOrder pre
       ((kinds k inL).resolve_left next).resolve_left recent
     have fresh : k ∉ recentRefKeys x ∪ nextRefKeys x := fun member =>
       (Finset.mem_union.mp member).elim recent next
-    rcases boundaryAdmitted_cases window caps twoSlots genesis pq shared tail ledgerTail
+    rcases boundaryAdmitted_cases window caps raised twoSlots genesis pq shared tail ledgerTail
         boundary fresh with booked | popped
     · exact Finset.mem_union_left _ (Finset.mem_union_right _ (Finset.mem_filter.mpr
         ⟨inL, next, booked⟩))
@@ -4654,6 +4780,7 @@ theorem coreMembershipDrift_le_parts (window : RingWindow preset)
     {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
     (pq : .pq ≤ fork) {x y : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (possessed : shared.RegistrationsPossessed)
     (clear : NoLegacyKeyCollision (shared.append tail)) {churn : ℕ}
     {long : List (BeaconState preset fork)} (ledgerTail : Run.CoreLedger pq tail y churn long) :
     coreMembershipDrift tail ≤
@@ -4662,7 +4789,7 @@ theorem coreMembershipDrift_le_parts (window : RingWindow preset)
         boundaryStake ⟨fork, x⟩ + Models.stake (effectiveWeight x) (nextRefKeys x \ refKeys x) +
         coreAdmittedSum config pq long := by
   have leave := (leaveDrift_eq tail).1
-  have join := joined_sum_le window twoSlots genesis pq shared tail clear ledgerTail
+  have join := joined_sum_le window twoSlots genesis pq shared tail possessed clear ledgerTail
   have held := joinedHeld_le ⟨fork, x⟩
   unfold coreMembershipDrift
   simp only at leave held ⊢
@@ -4678,11 +4805,15 @@ Twice their sum splits by `leavingAdmitted_sum_le`.
 The recent keys of `x` off its next core are reference keys off it or boundary keys of `x`.
 
 With the joins, `x`'s boundary stake counts three times, as in `openingRotation x`. -/
-theorem coreMembershipDrift_le_opening (window : RingWindow preset) (caps : CapOrder preset)
+theorem coreMembershipDrift_le_opening (window : RingWindow preset)
+    {fork : Fork} (caps : CapOrder preset)
+    (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (pq : .pq ≤ fork) {x y : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (possessed : shared.RegistrationsPossessed)
     (clear : NoLegacyKeyCollision (shared.append tail)) {churn : ℕ}
     {long : List (BeaconState preset fork)} (ledgerTail : Run.CoreLedger pq tail y churn long)
     (leaving : Finset BLSPubkey)
@@ -4707,13 +4838,13 @@ theorem coreMembershipDrift_le_opening (window : RingWindow preset) (caps : CapO
             ∃ w, u.validators.data[v.toNat]? = some w ∧ w.pubkey = k),
           (minWeight tail k).getD 0) +
         openingRotation ⟨fork, x⟩ + coreAdmittedSum config pq long := by
-  have parts := coreMembershipDrift_le_parts window twoSlots genesis pq shared tail clear
+  have parts := coreMembershipDrift_le_parts window twoSlots genesis pq shared tail possessed clear
     ledgerTail
   have kinds : ∀ k ∈ leaving, k ∈ nextRefKeys x ∨ k ∈ recentRefKeys x ∨
       k ∈ recentRefKeys y \ refKeys y := fun k mem => by
     subst hl
     exact .inr ((leaveDrift_eq tail).2 k mem)
-  have split := leavingAdmitted_sum_le window caps twoSlots genesis pq shared tail ledgerTail
+  have split := leavingAdmitted_sum_le window caps raised twoSlots genesis pq shared tail ledgerTail
     leaving kinds
   -- A recent key of `x` off its next core is a reference key off it, or a boundary key.
   have recent : Models.stake (effectiveWeight x) (recentRefKeys x \ nextRefKeys x) ≤
@@ -4757,9 +4888,11 @@ Take a tail whose end `y` is in a later epoch than `x`.
 Split it at `y`'s previous epoch and take the ledger to that split from genesis.
 
 The leaving keys meet `departedNext_sum_le` by `leaving_left`. -/
-theorem nextLeaving_sum_le (window : RingWindow preset) (caps : CapOrder preset)
+theorem nextLeaving_sum_le (window : RingWindow preset) {fork : Fork} (caps : CapOrder preset)
+    (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (pq : .pq ≤ fork) {x y : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
     (later : (getCurrentEpoch x).toNat < (getCurrentEpoch y).toNat)
@@ -4798,8 +4931,8 @@ theorem nextLeaving_sum_le (window : RingWindow preset) (caps : CapOrder preset)
       (fork_eq_pq pq).symm
   change (getCurrentEpoch z).toNat = _ at epochZ
   obtain ⟨short, ledger, -⟩ :=
-    Run.coreLedger_of_genesis caps window.lookahead window.three pq genesis shared pre
-  exact departedNext_sum_le window caps twoSlots genesis pq shared tail pre rest split.symm
+    Run.coreLedger_of_genesis caps window.lookahead window.three pq genesis raised shared pre
+  exact departedNext_sum_le window caps raised twoSlots genesis pq shared tail pre rest split.symm
     (by omega) ledger ledgerTail _ (fun k mem => (Finset.mem_filter.mp mem).2)
     (fun k mem => by
       subst hl
@@ -4818,6 +4951,7 @@ theorem coreMembershipDrift_le_of_sameEpoch (window : RingWindow preset)
     {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
     (pq : .pq ≤ fork) {x y : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (possessed : shared.RegistrationsPossessed)
     (clear : NoLegacyKeyCollision (shared.append tail)) {churn : ℕ}
     {long : List (BeaconState preset fork)} (ledgerTail : Run.CoreLedger pq tail y churn long)
     (same : getCurrentEpoch y = getCurrentEpoch x) :
@@ -4825,7 +4959,7 @@ theorem coreMembershipDrift_le_of_sameEpoch (window : RingWindow preset)
   classical
   have sets : AttestingSetsWellFormed x := Run.attestingSetsWellFormed window.seedRoom
     shared (.of_lt (by rw [genesis.phase0]; decide) _)
-  have join := joined_sum_le window twoSlots genesis pq shared tail clear ledgerTail
+  have join := joined_sum_le window twoSlots genesis pq shared tail possessed clear ledgerTail
   have held := joinedHeld_le ⟨fork, x⟩
   -- Nothing departs.
   have empty : ((refKeys x).filter (¬ SlashedAt y ·)).filter (· ∉ recentRefKeys y) = ∅ := by
@@ -4855,25 +4989,37 @@ Both popped parts read the tail's own ledger, and they split by `x`'s next keys.
 
 Leaving keys are unslashed at the end, so `popped_sum_le_unslashed` prices both parts at once. -/
 theorem leavingPopped_le (window : RingWindow preset)
+    -- The state `g` is a genesis state.
     {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
     (pq : .pq ≤ fork) {x y : BeaconState preset fork}
+    -- A run from genesis to `x`, and a tail from `x` to `y`.
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    -- The registrations of the run to `x` are held by the owners of their keys.
+    (possessed : shared.RegistrationsPossessed)
+    -- The whole run derives no colliding legacy keys.
     (clear : NoLegacyKeyCollision (shared.append tail)) {churn : ℕ}
     {long : List (BeaconState preset fork)} (ledgerTail : Run.CoreLedger pq tail y churn long)
+    -- The leaving keys are in one of two groups.
+    --
+    -- They are unslashed reference keys of `x` and not recent at `y`, or recent at `y` only.
     (leaving : Finset BLSPubkey)
     (hl : leaving = ((refKeys x).filter (¬ SlashedAt y ·)).filter (· ∉ recentRefKeys y) ∪
       (recentRefKeys y \ refKeys y)) :
+    -- The popped leaving keys that are in the next core of `x`,
     ∑ k ∈ (leaving.filter (· ∈ nextRefKeys x)).filter (fun k => ∃ u ∈ long,
         ∃ v ∈ updatePopped config pq u, ∃ w, u.validators.data[v.toNat]? = some w ∧ w.pubkey = k),
       (minWeight tail k).getD 0 +
+    -- and those that are not,
     ∑ k ∈ leaving.filter (fun k => k ∉ nextRefKeys x ∧ ∃ u ∈ long,
         ∃ v ∈ updatePopped config pq u, ∃ w, u.validators.data[v.toNat]? = some w ∧ w.pubkey = k),
       (minWeight tail k).getD 0 ≤
+      -- cost at most the unslashed popped stake.
       (long.map fun u => Models.stake (effectiveBalanceNat u)
-        ((updatePopped config pq u).filter fun v => slashedIn u v = false)).sum := by
+        ((updatePopped config pq u).filter fun v => Consensus.slashedIn u v = false)).sum := by
   rw [← Finset.sum_union (Finset.disjoint_left.mpr fun k inN inP =>
     (Finset.mem_filter.mp inP).2.1 (Finset.mem_filter.mp (Finset.mem_filter.mp inN).1).2)]
-  refine popped_sum_le_unslashed window genesis pq shared tail clear tail .nil rfl ledgerTail _
+  refine popped_sum_le_unslashed window genesis pq shared tail
+    possessed clear tail .nil rfl ledgerTail _
     (fun k mem => ?_) (fun k mem => ?_)
   · rcases Finset.mem_union.mp mem with inN | inP
     · exact (Finset.mem_filter.mp inN).2
@@ -4893,47 +5039,82 @@ open Classical in
 One `Run.windowBookings_le_open` call prices both parts.
 
 Each queue opens after the seed lookahead, so it counts at most the window's epochs after it. -/
-theorem leavingBooked_le_caps (window : RingWindow preset) (caps : CapOrder preset)
+theorem leavingBooked_le_caps (window : RingWindow preset) {fork : Fork} (caps : CapOrder preset)
+    -- From Izar, the largest effective balance of Electra is at most that of Izar.
+    (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    -- The state `g` is a genesis state built from deposits.
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    -- The fork is PQ or later.
     (pq : .pq ≤ fork) {x y : BeaconState preset fork}
+    -- A run leads from `g` to `x`, and its tail leads from `x` to `y`.
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    -- The registrations at the upgrade to Izar are held by the owners of their keys.
+    (possessed : shared.RegistrationsPossessed)
+    -- No two BLS keys of the whole run derive one legacy key at the upgrade.
     (clear : NoLegacyKeyCollision (shared.append tail)) {churn : ℕ}
+    -- The core updates of the tail have the inputs `long`, with the churn `churn`.
     {long : List (BeaconState preset fork)} (ledgerTail : Run.CoreLedger pq tail y churn long)
+    -- Take a set `leaving` of keys, and a bound on each of the two churns.
     (leaving : Finset BLSPubkey) (exitCap consolidationCap : ℕ)
+    -- The exit churn limit at the input of each step of the tail is at most `exitCap`.
     (exitRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → ∀ rate : Gwei,
-        exitChurnLimit config a.state = .ok rate → rate.toNat ≤ exitCap)
+        exitChurnLimitAtFork config a.state = .ok rate → rate.toNat ≤ exitCap)
+    -- From Electra, the consolidation churn limit there is at most `consolidationCap`.
     (consolidationRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → .pectra ≤ a.fork → ∀ rate : Gwei,
         getConsolidationChurnLimit config a.state = .ok rate → rate.toNat ≤ consolidationCap) :
+      -- The first sum is over the leaving keys that are unslashed keys of the next core of `x`.
       ∑ k ∈ (leaving.filter (· ∈ nextRefKeys x)).filter
+        -- The core that `x` holds for the next epoch has a validator `v` with the key.
         (fun k => ∃ v ∈ heldCore pq x (getCurrentEpoch x + 1), ∃ old w,
+          -- The registry of `x` holds `v` with that key.
           x.validators.data[v.toNat]? = some old ∧ old.pubkey = k ∧
+          -- The registry of `y` holds `v` too, and at `x` its exit is not assigned.
           y.validators.data[v.toNat]? = some w ∧ old.exitEpoch = FAR_FUTURE_EPOCH ∧
+          -- At `y` its exit is assigned, and is at most the current epoch of `y`.
           w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧ w.exitEpoch.toNat ≤ (getCurrentEpoch y).toNat ∧
+          -- The tail has a departure charge for `v`.
           (∃ charge ∈ tail.departureCharges, charge.index = v.toNat) ∧
+          -- Take any state `ms` of the tail.
           ∀ (ms : BeaconState preset fork) (pre' : Run config checks ⟨fork, x⟩ ⟨fork, ms⟩)
             (rest' : Run config checks ⟨fork, ms⟩ ⟨fork, y⟩) (w' : Validator),
+            -- If `v` has no assigned exit there, the unslashed held cores of `ms` have the key.
             pre'.append rest' = tail → ms.validators.data[v.toNat]? = some w' →
               w'.exitEpoch = FAR_FUTURE_EPOCH → k ∈ heldRefKeys ms),
+        -- Each key counts its least effective balance over the states of the tail that hold it.
         (minWeight tail k).getD 0 +
+      -- The second sum is over the leaving keys outside that core, for an update input `long[i]`.
       ∑ k ∈ leaving.filter (fun k => k ∉ nextRefKeys x ∧ ∃ v i, ∃ hi : i < long.length,
+          -- The update writes `v` into its core, and the core that it reads does not have `v`.
           v ∈ updateWritten config pq long[i] \ updateRead pq long[i] ∧
+          -- The registry of `y` holds `v` with the key.
           ∃ wy, y.validators.data[v.toNat]? = some wy ∧ wy.pubkey = k ∧
+          -- The tail has a departure charge for `v`.
           (∃ charge ∈ tail.departureCharges, charge.index = v.toNat ∧
+            -- That charge lands after the current epoch of `x` plus `MAX_SEED_LOOKAHEAD`.
             (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < charge.epoch ∧
+            -- It lands by the current epoch of `y`.
             charge.epoch ≤ (getCurrentEpoch y).toNat) ∧
+          -- Take any state `ms` of the tail.
           ∀ (ms : BeaconState preset fork) (pre' : Run config checks ⟨fork, x⟩ ⟨fork, ms⟩)
             (rest' : Run config checks ⟨fork, ms⟩ ⟨fork, y⟩) (w' : Validator),
+            -- Assume that the exit of `v` is not assigned there, and that `ms` is in a later epoch.
             pre'.append rest' = tail → ms.validators.data[v.toNat]? = some w' →
               w'.exitEpoch = FAR_FUTURE_EPOCH →
               (getCurrentEpoch long[i]).toNat < (getCurrentEpoch ms).toNat →
+                -- Then the unslashed held cores of `ms` have the key.
                 wy.pubkey ∈ heldRefKeys ms), (minWeight tail k).getD 0 ≤
-      2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+      -- The two sums are at most two Izar maxima plus the terms below.
+      2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
+        -- Both churn bounds count once per epoch of the window.
         ((getCurrentEpoch y).toNat - ((getCurrentEpoch x).toNat +
           preset.MAX_SEED_LOOKAHEAD.toNat)) *
           (exitCap + consolidationCap) +
+        -- The last term is what the queues of `x` carry above the two bounds.
         queueCarryExcess exitCap consolidationCap x := by
   classical
   set HB := (leaving.filter (· ∈ nextRefKeys x)).filter
@@ -4960,7 +5141,7 @@ theorem leavingBooked_le_caps (window : RingWindow preset) (caps : CapOrder pres
                 wy.pubkey ∈ heldRefKeys ms) with hB
   -- The held bookings: positions charged in the window, keyed into `HB`.
   obtain ⟨post1, charged1, keys1, bound1⟩ := bookedHeld_charged window twoSlots genesis pq
-    shared tail clear HB fun k mem => (Finset.mem_filter.mp mem).2
+    shared tail possessed clear HB fun k mem => (Finset.mem_filter.mp mem).2
   -- The window bookings: one admitted position for each key of `B`.
   let keyOf : ValidatorIndex → BLSPubkey := fun v =>
     ((y.validators.data[v.toNat]?).map (·.pubkey)).getD default
@@ -4992,7 +5173,8 @@ theorem leavingBooked_le_caps (window : RingWindow preset) (caps : CapOrder pres
     obtain ⟨c, inC, index, -⟩ := charge k inB
     exact ⟨iOf k, hiOf k inB, entered k inB, wy k inB, read k inB,
       (key k inB).trans (keyOfV k inB).symm, ⟨c, inC, index⟩, held k inB⟩
-  have bound2 := admittedBooked_sum_le window genesis pq shared tail clear ledgerTail post2
+  have bound2 := admittedBooked_sum_le window genesis pq shared tail
+    possessed clear ledgerTail post2
     keyOf each2
   rw [imageEq] at bound2
   -- The two sets are apart: their keys are in `x`'s next core or not.
@@ -5015,7 +5197,7 @@ theorem leavingBooked_le_caps (window : RingWindow preset) (caps : CapOrder pres
     · obtain ⟨k, inB, rfl⟩ := Finset.mem_image.mp two
       exact charge k inB
   obtain ⟨booked, ok1, ok2, sumEq, ineq⟩ :=
-    Run.windowBookings_le_open genesis caps pq shared tail exitCap consolidationCap
+    Run.windowBookings_le_open genesis caps raised pq shared tail exitCap consolidationCap
       exitRates consolidationRates post1 post2 apart charged
   have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) pq
   -- Each queue opens no earlier than the first landing epoch, so it counts at most `H - c`.
@@ -5042,12 +5224,15 @@ open Classical in
 The held bookings of `x`'s next keys and the other window bookings are charged in the window.
 
 They are apart by key, so one `Run.windowBookings_le_open` call prices both. -/
-theorem leavingBooked_le_open (window : RingWindow preset) (caps : CapOrder preset)
+theorem leavingBooked_le_open (window : RingWindow preset) {fork : Fork} (caps : CapOrder preset)
+    (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (order : ExitChurnOrder config) (fits : RingStakeFits config preset)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (pq : .pq ≤ fork) {x y : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (possessed : shared.RegistrationsPossessed)
     (clear : NoLegacyKeyCollision (shared.append tail)) {churn : ℕ}
     {long : List (BeaconState preset fork)} (ledgerTail : Run.CoreLedger pq tail y churn long)
     (leaving : Finset BLSPubkey) :
@@ -5074,7 +5259,7 @@ theorem leavingBooked_le_open (window : RingWindow preset) (caps : CapOrder pres
               w'.exitEpoch = FAR_FUTURE_EPOCH →
               (getCurrentEpoch long[i]).toNat < (getCurrentEpoch ms).toNat →
                 wy.pubkey ∈ heldRefKeys ms), (minWeight tail k).getD 0 ≤
-      2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+      2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
         ((getCurrentEpoch y).toNat + 1 -
           max (x.earliestExitEpoch (Nat.le_trans (by decide) pq)).toNat
             ((getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat + 1)) *
@@ -5109,7 +5294,7 @@ theorem leavingBooked_le_open (window : RingWindow preset) (caps : CapOrder pres
                 wy.pubkey ∈ heldRefKeys ms) with hB
   -- The held bookings: positions charged in the window, keyed into `HB`.
   obtain ⟨post1, charged1, keys1, bound1⟩ := bookedHeld_charged window twoSlots genesis pq
-    shared tail clear HB fun k mem => (Finset.mem_filter.mp mem).2
+    shared tail possessed clear HB fun k mem => (Finset.mem_filter.mp mem).2
   -- The window bookings: one admitted position for each key of `B`.
   let keyOf : ValidatorIndex → BLSPubkey := fun v =>
     ((y.validators.data[v.toNat]?).map (·.pubkey)).getD default
@@ -5141,7 +5326,8 @@ theorem leavingBooked_le_open (window : RingWindow preset) (caps : CapOrder pres
     obtain ⟨c, inC, index, -⟩ := charge k inB
     exact ⟨iOf k, hiOf k inB, entered k inB, wy k inB, read k inB,
       (key k inB).trans (keyOfV k inB).symm, ⟨c, inC, index⟩, held k inB⟩
-  have bound2 := admittedBooked_sum_le window genesis pq shared tail clear ledgerTail post2
+  have bound2 := admittedBooked_sum_le window genesis pq shared tail
+    possessed clear ledgerTail post2
     keyOf each2
   rw [imageEq] at bound2
   -- The two sets are apart: their keys are in `x`'s next core or not.
@@ -5164,9 +5350,9 @@ theorem leavingBooked_le_open (window : RingWindow preset) (caps : CapOrder pres
     · obtain ⟨k, inB, rfl⟩ := Finset.mem_image.mp two
       exact charge k inB
   obtain ⟨exitRates, consolidationRates⟩ :=
-    Run.pinChurnRates genesis caps order fits pq shared tail
+    Run.pinChurnRates genesis caps raised order fits pq shared tail
   obtain ⟨booked, ok1, ok2, sumEq, ineq⟩ :=
-    Run.windowBookings_le_open genesis caps pq shared tail (pinExitChurn config preset)
+    Run.windowBookings_le_open genesis caps raised pq shared tail (pinExitChurn config preset)
       (pinConsolidationChurn config preset) exitRates consolidationRates post1 post2 apart
       charged
   have le1 := bound1 booked ok1
@@ -5184,12 +5370,15 @@ The held bookings of `x`'s next keys and the other window bookings are charged i
 The booked stake fits two maximal balances, the window's churn and `x`'s carried excess.
 
 It is `leavingBooked_le_open`, since each queue opens after `x`'s epoch plus the seed lookahead. -/
-theorem leavingBooked_le (window : RingWindow preset) (caps : CapOrder preset)
+theorem leavingBooked_le (window : RingWindow preset) {fork : Fork} (caps : CapOrder preset)
+    (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (order : ExitChurnOrder config) (fits : RingStakeFits config preset)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (pq : .pq ≤ fork) {x y : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (possessed : shared.RegistrationsPossessed)
     (clear : NoLegacyKeyCollision (shared.append tail)) {churn : ℕ}
     {long : List (BeaconState preset fork)} (ledgerTail : Run.CoreLedger pq tail y churn long)
     (leaving : Finset BLSPubkey) :
@@ -5216,12 +5405,13 @@ theorem leavingBooked_le (window : RingWindow preset) (caps : CapOrder preset)
               w'.exitEpoch = FAR_FUTURE_EPOCH →
               (getCurrentEpoch long[i]).toNat < (getCurrentEpoch ms).toNat →
                 wy.pubkey ∈ heldRefKeys ms), (minWeight tail k).getD 0 ≤
-      2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+      2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
         ((getCurrentEpoch y).toNat - ((getCurrentEpoch x).toNat +
           preset.MAX_SEED_LOOKAHEAD.toNat)) *
           (pinExitChurn config preset + pinConsolidationChurn config preset) +
         pinCarryExcess (config := config) x := by
-  have bound := leavingBooked_le_open window caps order fits twoSlots genesis pq shared tail clear
+  have bound := leavingBooked_le_open window caps raised order fits twoSlots genesis pq shared tail
+    possessed clear
     ledgerTail leaving
   have exitLe := Nat.mul_le_mul_right (pinExitChurn config preset)
     (show (getCurrentEpoch y).toNat + 1 -
@@ -5246,18 +5436,30 @@ That is the entry bank at `x` and one exit churn at `pinCoreTotal` per epoch of 
 
 The ledger has one update per epoch crossed. -/
 theorem Run.CoreLedger.entries_le_budget {g : ForkedBeaconState preset}
-    (genesis : Genesis config checks g) (caps : CapOrder preset) (order : ExitChurnOrder config)
-    (fits : RingStakeFits config preset) {fork : Fork} {pq : .pq ≤ fork}
+    -- The state `g` is a genesis state.
+    (genesis : Genesis config checks g) {fork : Fork} (caps : CapOrder preset)
+    -- From Izar the largest effective balance is at least the one of Electra.
+    (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    -- The churn constants of the configuration are ordered.
+    (order : ExitChurnOrder config)
+    -- A full core and a full orbit at the largest effective balance fit the bound of the ring.
+    (fits : RingStakeFits config preset) {pq : .pq ≤ fork}
+    -- A run from genesis to `x`, and a tail from `x` to `y`.
     {x y : BeaconState preset fork} (shared : Run config checks g ⟨fork, x⟩)
     {tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩} {churn : ℕ}
+    -- The ledger of the core updates of the tail.
     {long : List (BeaconState preset fork)} (ledger : Run.CoreLedger pq tail y churn long)
+    -- The tail ends by the epoch after `high`.
     (high : Nat) (within : (getCurrentEpoch y).toNat ≤ high + 1) :
+    -- The admissions, plus twice the unslashed popped stake,
     coreAdmittedSum config pq long +
       2 * (long.map fun u => Models.stake (effectiveBalanceNat u)
-        ((updatePopped config pq u).filter fun v => slashedIn u v = false)).sum ≤
+        ((updatePopped config pq u).filter fun v => Consensus.slashedIn u v = false)).sum ≤
+    -- fit the entry bank at `x` plus one exit churn per epoch of the window.
     coreEntryBankAt ⟨fork, x⟩ + windowEpochs ⟨fork, x⟩ high * pinExitChurn config preset := by
   have spent := Run.CoreLedger.unslashedPopped_le (config := config) ledger
-  have limits := Run.CoreLedger.limitSum_le genesis caps order fits shared ledger
+  have limits := Run.CoreLedger.limitSum_le genesis caps raised order fits shared ledger
   have length := ledger.length
   have bank : coreEntryBankAt ⟨fork, x⟩ = (x.coreEntryBalance pq).toNat := by
     unfold coreEntryBankAt
@@ -5280,12 +5482,16 @@ The next ones split by `nextLeaving_sum_le`; their queued part is in `windowQueu
 The two booked parts share one window bound, `leavingBooked_le_open`, from each queue's opening.
 
 The two popped parts and the admissions fit the entry term, by `entries_le_budget`. -/
-theorem coreMembershipDrift_le_of_later_net (window : RingWindow preset) (caps : CapOrder preset)
+theorem coreMembershipDrift_le_of_later_net (window : RingWindow preset)
+    {fork : Fork} (caps : CapOrder preset)
+    (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (order : ExitChurnOrder config) (fits : RingStakeFits config preset)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (pq : .pq ≤ fork) {x y : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (possessed : shared.RegistrationsPossessed)
     (clear : NoLegacyKeyCollision (shared.append tail)) {churn : ℕ}
     {long : List (BeaconState preset fork)} (ledgerTail : Run.CoreLedger pq tail y churn long)
     (high : Nat) (within : (getCurrentEpoch y).toNat ≤ high + 1)
@@ -5296,14 +5502,17 @@ theorem coreMembershipDrift_le_of_later_net (window : RingWindow preset) (caps :
   classical
   set leaving := ((refKeys x).filter (¬ SlashedAt y ·)).filter (· ∉ recentRefKeys y) ∪
     (recentRefKeys y \ refKeys y) with hl
-  have opening := coreMembershipDrift_le_opening window caps twoSlots genesis pq shared tail
-    clear ledgerTail leaving hl
-  have next := nextLeaving_sum_le window caps twoSlots genesis pq shared tail later ledgerTail
+  have opening := coreMembershipDrift_le_opening window caps raised twoSlots genesis pq shared tail
+    possessed clear ledgerTail leaving hl
+  have next := nextLeaving_sum_le window caps raised twoSlots genesis pq shared tail later
+    ledgerTail
     leaving hl
-  have booked := leavingBooked_le_open window caps order fits twoSlots genesis pq shared tail clear
+  have booked := leavingBooked_le_open window caps raised order fits twoSlots genesis pq shared tail
+    possessed clear
     ledgerTail leaving
-  have popped := leavingPopped_le window genesis pq shared tail clear ledgerTail leaving hl
-  have entries := Run.CoreLedger.entries_le_budget genesis caps order fits shared ledgerTail
+  have popped := leavingPopped_le window genesis pq shared tail
+    possessed clear ledgerTail leaving hl
+  have entries := Run.CoreLedger.entries_le_budget genesis caps raised order fits shared ledgerTail
     high within
   have queued := queued_sum_le tail high ((leaving.filter (· ∈ nextRefKeys x)).filter
       (fun k => ∃ old ∈ x.validators.data.toList, old.pubkey = k ∧
@@ -5335,12 +5544,16 @@ theorem coreMembershipDrift_le_of_later_net (window : RingWindow preset) (caps :
 /-- **In a later epoch than `x`, a tail's membership drift fits the drift-weighted budget.**
 
 It is `coreMembershipDrift_le_of_later_net` and `coreMembershipBudgetPqNet_le`. -/
-theorem coreMembershipDrift_le_of_later (window : RingWindow preset) (caps : CapOrder preset)
+theorem coreMembershipDrift_le_of_later (window : RingWindow preset)
+    {fork : Fork} (caps : CapOrder preset)
+    (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (order : ExitChurnOrder config) (fits : RingStakeFits config preset)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (pq : .pq ≤ fork) {x y : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (possessed : shared.RegistrationsPossessed)
     (clear : NoLegacyKeyCollision (shared.append tail)) {churn : ℕ}
     {long : List (BeaconState preset fork)} (ledgerTail : Run.CoreLedger pq tail y churn long)
     (high : Nat) (within : (getCurrentEpoch y).toNat ≤ high + 1)
@@ -5348,7 +5561,8 @@ theorem coreMembershipDrift_le_of_later (window : RingWindow preset) (caps : Cap
     coreMembershipDrift tail ≤
       coreMembershipBudgetPq (config := config) ⟨fork, x⟩ high + openingRotation ⟨fork, x⟩ +
         2 * pinCarryExcess (config := config) x :=
-  (coreMembershipDrift_le_of_later_net window caps order fits twoSlots genesis pq shared tail clear
+  (coreMembershipDrift_le_of_later_net window caps raised order fits twoSlots genesis pq shared tail
+    possessed clear
     ledgerTail high within later).trans
     (Nat.add_le_add_right (Nat.add_le_add_right (coreMembershipBudgetPqNet_le _ high) _) _)
 
@@ -5363,7 +5577,8 @@ Within `x`'s epoch the drift fits the opening rotation and the admissions, insid
 In a later epoch it is `coreMembershipDrift_le_of_later_net`. -/
 theorem coreMembershipLawPqNet :
     CoreMembershipLawPqNet (preset := preset) (config := config) (checks := checks) := by
-  intro g x u shared tail high genesis caps window order fits twoSlots clearShared upgraded within
+  intro g x u shared tail high genesis caps raised window order fits twoSlots
+    possessed clearShared upgraded within
   obtain ⟨fork, x⟩ := x
   obtain ⟨uf, u⟩ := u
   have pq : .pq ≤ fork := upgraded
@@ -5373,42 +5588,54 @@ theorem coreMembershipLawPqNet :
   have clear := noLegacyKeyCollision_append_of_pq shared tail (Nat.le_trans (by decide) pq)
     clearShared
   obtain ⟨long, ledgerTail, -⟩ :=
-    Run.coreLedger_of_genesis caps window.lookahead window.three pq genesis shared tail
+    Run.coreLedger_of_genesis caps window.lookahead window.three pq genesis raised shared tail
   change (getCurrentEpoch u).toNat ≤ high + 1 at within
   have order' := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps tail.chainSteps)
   change (getCurrentEpoch x).toNat ≤ (getCurrentEpoch u).toNat at order'
   by_cases same : (getCurrentEpoch u).toNat = (getCurrentEpoch x).toNat
   · have drift := coreMembershipDrift_le_of_sameEpoch window twoSlots genesis pq shared tail
-      clear ledgerTail (UInt64.toNat_inj.mp same)
-    have entries := Run.CoreLedger.entries_le_budget genesis caps order fits shared ledgerTail
+      possessed clear ledgerTail (UInt64.toNat_inj.mp same)
+    have entries := Run.CoreLedger.entries_le_budget genesis caps raised order fits shared
+      ledgerTail
       high within
+    -- The entry bound names `x` by a nested fork projection; the goal names it by `uf`.
+    dsimp only at entries
     unfold coreMembershipBudgetPqNet
     omega
-  · exact coreMembershipDrift_le_of_later_net window caps order fits twoSlots genesis pq shared tail
-      clear ledgerTail high within (by omega)
+  · exact coreMembershipDrift_le_of_later_net window caps raised order fits twoSlots genesis pq
+      shared tail possessed clear ledgerTail high within (by omega)
 
 /-- **The per-tail core membership law holds.**
 
 It is `coreMembershipLawPqNet` and `coreMembershipBudgetPqNet_le`. -/
 theorem coreMembershipLawPq :
     CoreMembershipLawPq (preset := preset) (config := config) (checks := checks) :=
-  fun shared tail high genesis caps window order fits twoSlots clear upgraded within =>
-    (coreMembershipLawPqNet shared tail high genesis caps window order fits twoSlots clear upgraded
+  fun shared tail high genesis caps raised window order fits twoSlots possessed clear upgraded
+      within =>
+    (coreMembershipLawPqNet shared tail high genesis caps raised window order fits twoSlots
+      possessed clear upgraded
       within).trans
       (Nat.add_le_add_right (Nat.add_le_add_right (coreMembershipBudgetPqNet_le _ high) _) _)
 
 /-- **A tail's admissions and twice its unslashed pops fit the entry term at a ceiling `A`.**
 
 `A` bounds the total at each update input of the tail. -/
-theorem Run.CoreLedger.entries_le_budgetAt (order : ExitChurnOrder config) {fork : Fork}
+theorem Run.CoreLedger.entries_le_budgetAt
+    -- The churn constants of the configuration are ordered.
+    (order : ExitChurnOrder config) {fork : Fork}
     {pq : .pq ≤ fork} {x y : BeaconState preset fork}
     {tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩} {churn : ℕ}
+    -- The ledger of the core updates of the tail.
     {long : List (BeaconState preset fork)} (ledger : Run.CoreLedger pq tail y churn long)
+    -- The tail ends by the epoch after `high`.
     (high : Nat) (within : (getCurrentEpoch y).toNat ≤ high + 1) {A : Gwei}
+    -- The total at each update input of the tail is at most `A`.
     (ceiling : TailCeiling tail A) :
+    -- The admissions, plus twice the unslashed popped stake,
     coreAdmittedSum config pq long +
       2 * (long.map fun u => Models.stake (effectiveBalanceNat u)
-        ((updatePopped config pq u).filter fun v => slashedIn u v = false)).sum ≤
+        ((updatePopped config pq u).filter fun v => Consensus.slashedIn u v = false)).sum ≤
+    -- fit the entry bank at `x` plus one exit churn at `A` per epoch of the window.
     coreEntryBankAt ⟨fork, x⟩ + windowEpochs ⟨fork, x⟩ high * exitCapAt config preset A := by
   have spent := Run.CoreLedger.unslashedPopped_le (config := config) ledger
   have limits := Run.CoreLedger.limitSum_le_of_ceiling order ledger ceiling.2
@@ -5436,11 +5663,15 @@ The two booked parts share one window bound, `leavingBooked_le_caps`, at the chu
 `TailCeiling.rates` bounds the churn reads there, and the window is at most `windowEpochs`.
 
 The two popped parts and the admissions fit the entry term, by `entries_le_budgetAt`. -/
-theorem coreMembershipDrift_le_of_laterAt (window : RingWindow preset) (caps : CapOrder preset)
+theorem coreMembershipDrift_le_of_laterAt (window : RingWindow preset)
+    {fork : Fork} (caps : CapOrder preset)
+    (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (order : ExitChurnOrder config) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (pq : .pq ≤ fork) {x y : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (possessed : shared.RegistrationsPossessed)
     (clear : NoLegacyKeyCollision (shared.append tail)) {churn : ℕ}
     {long : List (BeaconState preset fork)} (ledgerTail : Run.CoreLedger pq tail y churn long)
     (high : Nat) (within : (getCurrentEpoch y).toNat ≤ high + 1)
@@ -5453,14 +5684,17 @@ theorem coreMembershipDrift_le_of_laterAt (window : RingWindow preset) (caps : C
   classical
   set leaving := ((refKeys x).filter (¬ SlashedAt y ·)).filter (· ∉ recentRefKeys y) ∪
     (recentRefKeys y \ refKeys y) with hl
-  have opening := coreMembershipDrift_le_opening window caps twoSlots genesis pq shared tail
-    clear ledgerTail leaving hl
-  have next := nextLeaving_sum_le window caps twoSlots genesis pq shared tail later ledgerTail
+  have opening := coreMembershipDrift_le_opening window caps raised twoSlots genesis pq shared tail
+    possessed clear ledgerTail leaving hl
+  have next := nextLeaving_sum_le window caps raised twoSlots genesis pq shared tail later
+    ledgerTail
     leaving hl
-  have booked := leavingBooked_le_caps window caps twoSlots genesis pq shared tail clear
+  have booked := leavingBooked_le_caps window caps raised twoSlots genesis pq shared tail possessed
+    clear
     ledgerTail leaving (exitCapAt config preset A) (consolidationCapAt config preset A)
     ((ceiling.rates order).1) (fun step member _ => (ceiling.rates order).2 step member)
-  have popped := leavingPopped_le window genesis pq shared tail clear ledgerTail leaving hl
+  have popped := leavingPopped_le window genesis pq shared tail
+    possessed clear ledgerTail leaving hl
   have entries := Run.CoreLedger.entries_le_budgetAt order ledgerTail high within ceiling
   have queued := queued_sum_le tail high ((leaving.filter (· ∈ nextRefKeys x)).filter
       (fun k => ∃ old ∈ x.validators.data.toList, old.pubkey = k ∧
@@ -5486,7 +5720,8 @@ theorem coreMembershipDrift_le_of_laterAt (window : RingWindow preset) (caps : C
 It is `coreMembershipLawPq`'s proof with `TailCeiling` in place of the bounds at `pinCoreTotal`. -/
 theorem coreMembershipLawPqAt :
     CoreMembershipLawPqAt (preset := preset) (config := config) (checks := checks) := by
-  intro g x u shared tail high A genesis caps window order _fits twoSlots clearShared upgraded
+  intro g x u shared tail high A genesis caps raised window order _fits twoSlots
+    possessed clearShared upgraded
     within ceiling
   obtain ⟨fork, x⟩ := x
   obtain ⟨uf, u⟩ := u
@@ -5497,18 +5732,18 @@ theorem coreMembershipLawPqAt :
   have clear := noLegacyKeyCollision_append_of_pq shared tail (Nat.le_trans (by decide) pq)
     clearShared
   obtain ⟨long, ledgerTail, -⟩ :=
-    Run.coreLedger_of_genesis caps window.lookahead window.three pq genesis shared tail
+    Run.coreLedger_of_genesis caps window.lookahead window.three pq genesis raised shared tail
   change (getCurrentEpoch u).toNat ≤ high + 1 at within
   have order' := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps tail.chainSteps)
   change (getCurrentEpoch x).toNat ≤ (getCurrentEpoch u).toNat at order'
   by_cases same : (getCurrentEpoch u).toNat = (getCurrentEpoch x).toNat
   · have drift := coreMembershipDrift_le_of_sameEpoch window twoSlots genesis pq shared tail
-      clear ledgerTail (UInt64.toNat_inj.mp same)
+      possessed clear ledgerTail (UInt64.toNat_inj.mp same)
     have entries := Run.CoreLedger.entries_le_budgetAt order ledgerTail high within ceiling
     unfold coreMembershipBudgetPqAt
     omega
-  · exact coreMembershipDrift_le_of_laterAt window caps order twoSlots genesis pq shared tail
-      clear ledgerTail high within (by omega) ceiling
+  · exact coreMembershipDrift_le_of_laterAt window caps raised order twoSlots genesis pq shared tail
+      possessed clear ledgerTail high within (by omega) ceiling
 
 /-- **A tail from a PQ state of a run from genesis stays under `pinCoreTotal`.**
 
@@ -5519,10 +5754,13 @@ Each update input follows the slot's epoch stages before the attesting-set updat
 Those stages keep the sets within the sizes and each effective balance within its cap. -/
 theorem tailCeiling_pinCoreTotal {g x u : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (fits : RingStakeFits config preset) (pq : .pq ≤ x.fork)
     (shared : Run config checks g x) (tail : Run config checks x u) :
     TailCeiling tail (pinCoreTotal config preset) := by
-  refine ⟨fun pre _ _ total ok => pinCoreTotal_bounds genesis caps fits
+  refine ⟨fun pre _ _ total ok => pinCoreTotal_bounds genesis caps (fun _ => raised (Nat.le_trans
+    (by decide) pq)) fits
     (Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)) (shared.append pre) ok, ?_⟩
   intro fork mid update input
   have input' := input
@@ -5530,6 +5768,8 @@ theorem tailCeiling_pinCoreTotal {g x u : ForkedBeaconState preset}
   obtain ⟨pre, -, -⟩ := tail.contains_split _ member
   have reached := shared.append pre
   have pqMid : .pq ≤ fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+  have rz : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR :=
+    raised (Nat.le_trans (by decide) pq)
   have sized : AttestingSetsSized config update :=
     AttestingSetsSized.of_stagesBefore slotRun head
       (reached.attestingSetsSized_of_lt (by rw [genesis.phase0]; decide))
@@ -5538,9 +5778,13 @@ theorem tailCeiling_pinCoreTotal {g x u : ForkedBeaconState preset}
   have cachedCapped : ∀ v ∈ slotRun.cached.validators.data,
       v.effectiveBalance ≤ capBoundAt preset fork v := by
     rw [cachedValidators]
-    exact reached.effectiveBalance_le_capBoundAt genesis caps
+    exact reached.effectiveBalance_le_capBoundAt genesis caps (fun _ => rz)
+  have storedCached : .izar ≤ fork → ∀ v ∈ slotRun.cached.validators.data,
+      v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR := by
+    rw [cachedValidators]
+    exact (Run.shaped genesis caps (fun _ => rz) reached).storedBound
   exact fun _ ok => pinCoreTotal_bounds_of_sized caps fits pqMid sized
-    ((Internal.CapStep.epochTrace head).capped cachedCapped) ok
+    ((Internal.CapStep.epochTrace head).capped storedCached cachedCapped) ok
 
 /-- `A` bounds each prefix of a tail that ends by epoch `high + 1`, as `TailCeiling` reads it. -/
 def WindowCeiling {x u : ForkedBeaconState preset} (tail : Run config checks x u) (high : Nat)
@@ -5551,10 +5795,12 @@ def WindowCeiling {x u : ForkedBeaconState preset} (tail : Run config checks x u
 /-- On a run from genesis through a PQ state `x`, `pinCoreTotal` bounds every window of a tail. -/
 theorem windowCeiling_pinCoreTotal {g x u : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (fits : RingStakeFits config preset) (pq : .pq ≤ x.fork)
     (shared : Run config checks g x) (tail : Run config checks x u) (high : Nat) :
     WindowCeiling tail high (pinCoreTotal config preset) :=
-  fun pre _ _ _ => tailCeiling_pinCoreTotal genesis caps fits pq shared pre
+  fun pre _ _ _ => tailCeiling_pinCoreTotal genesis caps raised fits pq shared pre
 
 /-- **At `A = pinCoreTotal` the law at a ceiling gives back `CoreMembershipLawPq`.**
 
@@ -5562,9 +5808,12 @@ theorem windowCeiling_pinCoreTotal {g x u : ForkedBeaconState preset}
 theorem coreMembershipLawPq_of_lawPqAt
     (law : CoreMembershipLawPqAt (preset := preset) (config := config) (checks := checks)) :
     CoreMembershipLawPq (preset := preset) (config := config) (checks := checks) := by
-  intro g x u shared tail high genesis caps window order fits twoSlots clearShared upgraded within
-  exact law shared tail high (pinCoreTotal config preset) genesis caps window order fits twoSlots
-    clearShared upgraded within (tailCeiling_pinCoreTotal genesis caps fits upgraded shared tail)
+  intro g x u shared tail high genesis caps raised window order fits twoSlots
+    possessed clearShared upgraded within
+  exact law shared tail high (pinCoreTotal config preset) genesis caps raised window order fits
+    twoSlots
+    possessed clearShared upgraded within
+    (tailCeiling_pinCoreTotal genesis caps raised fits upgraded shared tail)
 
 
 /-! ## The membership law over the voting drift, with an extra booked set (pq-orbit-swarm task 490)
@@ -5696,11 +5945,15 @@ open Classical in
 It is `coreMembershipDrift_le_opening` over the voting leaving keys.
 
 They are among the leaving keys of the membership drift (`votingLeaving_subset`). -/
-theorem votingMembershipDrift_le_opening (window : RingWindow preset) (caps : CapOrder preset)
+theorem votingMembershipDrift_le_opening (window : RingWindow preset)
+    {fork : Fork} (caps : CapOrder preset)
+    (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (pq : .pq ≤ fork) {x y : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (possessed : shared.RegistrationsPossessed)
     (clear : NoLegacyKeyCollision (shared.append tail)) {churn : ℕ}
     {long : List (BeaconState preset fork)} (ledgerTail : Run.CoreLedger pq tail y churn long)
     (acc V : Finset BLSPubkey) :
@@ -5725,12 +5978,12 @@ theorem votingMembershipDrift_le_opening (window : RingWindow preset) (caps : Ca
             ∃ w, u.validators.data[v.toNat]? = some w ∧ w.pubkey = k),
           (minWeight tail k).getD 0) +
         openingRotation ⟨fork, x⟩ + coreAdmittedSum config pq long := by
-  have join := joined_sum_le window twoSlots genesis pq shared tail clear ledgerTail
+  have join := joined_sum_le window twoSlots genesis pq shared tail possessed clear ledgerTail
   have held := joinedHeld_le ⟨fork, x⟩
   have kinds : ∀ k ∈ votingLeaving acc V ⟨fork, x⟩ ⟨fork, y⟩, k ∈ nextRefKeys x ∨
       k ∈ recentRefKeys x ∨ k ∈ recentRefKeys y \ refKeys y := fun k mem =>
     .inr ((leaveDrift_eq tail).2 k (votingLeaving_subset acc V ⟨fork, x⟩ ⟨fork, y⟩ mem))
-  have split := leavingAdmitted_sum_le window caps twoSlots genesis pq shared tail ledgerTail
+  have split := leavingAdmitted_sum_le window caps raised twoSlots genesis pq shared tail ledgerTail
     (votingLeaving acc V ⟨fork, x⟩ ⟨fork, y⟩) kinds
   have recent : Models.stake (effectiveWeight x) (recentRefKeys x \ nextRefKeys x) ≤
       Models.stake (effectiveWeight x) (refKeys x \ nextRefKeys x) + boundaryStake ⟨fork, x⟩ := by
@@ -5747,9 +6000,11 @@ open Classical in
 /-- **The voting leaving keys in `x`'s next core split into held bookings, queued exits and pops.**
 
 It is `nextLeaving_sum_le` over the voting leaving keys. -/
-theorem votingNextLeaving_sum_le (window : RingWindow preset) (caps : CapOrder preset)
+theorem votingNextLeaving_sum_le (window : RingWindow preset) {fork : Fork} (caps : CapOrder preset)
+    (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (pq : .pq ≤ fork) {x y : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
     (later : (getCurrentEpoch x).toNat < (getCurrentEpoch y).toNat)
@@ -5786,8 +6041,8 @@ theorem votingNextLeaving_sum_le (window : RingWindow preset) (caps : CapOrder p
       (fork_eq_pq pq).symm
   change (getCurrentEpoch z).toNat = _ at epochZ
   obtain ⟨short, ledger, -⟩ :=
-    Run.coreLedger_of_genesis caps window.lookahead window.three pq genesis shared pre
-  exact departedNext_sum_le window caps twoSlots genesis pq shared tail pre rest split.symm
+    Run.coreLedger_of_genesis caps window.lookahead window.three pq genesis raised shared pre
+  exact departedNext_sum_le window caps raised twoSlots genesis pq shared tail pre rest split.symm
     (by omega) ledger ledgerTail _ (fun k mem => (Finset.mem_filter.mp mem).2)
     (fun k mem => leaving_left (x := ⟨_, x⟩) (y := ⟨_, y⟩) k
       (votingLeaving_subset acc V _ _ (Finset.mem_filter.mp mem).1))
@@ -5797,25 +6052,35 @@ open Classical in
 
 It is `leavingPopped_le` over the voting leaving keys. -/
 theorem votingLeavingPopped_le (window : RingWindow preset)
+    -- The state `g` is a genesis state.
     {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
     (pq : .pq ≤ fork) {x y : BeaconState preset fork}
+    -- A run from genesis to `x`, and a tail from `x` to `y`.
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    -- The registrations of the run to `x` are held by the owners of their keys.
+    (possessed : shared.RegistrationsPossessed)
+    -- The whole run derives no colliding legacy keys.
     (clear : NoLegacyKeyCollision (shared.append tail)) {churn : ℕ}
     {long : List (BeaconState preset fork)} (ledgerTail : Run.CoreLedger pq tail y churn long)
+    -- The two key sets by which `votingLeaving` picks its keys.
     (acc V : Finset BLSPubkey) :
+    -- The popped ones that are in the next core of `x`,
     ∑ k ∈ ((votingLeaving acc V ⟨fork, x⟩ ⟨fork, y⟩).filter (· ∈ nextRefKeys x)).filter
         (fun k => ∃ u ∈ long, ∃ v ∈ updatePopped config pq u,
           ∃ w, u.validators.data[v.toNat]? = some w ∧ w.pubkey = k),
       (minWeight tail k).getD 0 +
+    -- and those that are not,
     ∑ k ∈ (votingLeaving acc V ⟨fork, x⟩ ⟨fork, y⟩).filter (fun k => k ∉ nextRefKeys x ∧
         ∃ u ∈ long, ∃ v ∈ updatePopped config pq u,
           ∃ w, u.validators.data[v.toNat]? = some w ∧ w.pubkey = k),
       (minWeight tail k).getD 0 ≤
+      -- cost at most the unslashed popped stake.
       (long.map fun u => Models.stake (effectiveBalanceNat u)
-        ((updatePopped config pq u).filter fun v => slashedIn u v = false)).sum := by
+        ((updatePopped config pq u).filter fun v => Consensus.slashedIn u v = false)).sum := by
   rw [← Finset.sum_union (Finset.disjoint_left.mpr fun k inN inP =>
     (Finset.mem_filter.mp inP).2.1 (Finset.mem_filter.mp (Finset.mem_filter.mp inN).1).2)]
-  refine popped_sum_le_unslashed window genesis pq shared tail clear tail .nil rfl ledgerTail _
+  refine popped_sum_le_unslashed window genesis pq shared tail
+    possessed clear tail .nil rfl ledgerTail _
     (fun k mem => ?_) (fun k mem => ?_)
   · rcases Finset.mem_union.mp mem with inN | inP
     · exact (Finset.mem_filter.mp inN).2
@@ -5837,58 +6102,104 @@ None is a leaving key's position whose charge lands by the tail's end, so the th
 The churns are any that bound the extended tail's reads, as in `leavingBooked_le_caps`.
 
 This is `leavingBooked_le_open` with the extra set (pq-orbit-swarm task 490). -/
-theorem leavingBooked_le_open_with (window : RingWindow preset) (caps : CapOrder preset)
+theorem leavingBooked_le_open_with (window : RingWindow preset) {fork : Fork} (caps :
+  CapOrder preset)
+    -- From Izar, the largest effective balance of Electra is at most that of Izar.
+    (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    -- The state `g` is a genesis state built from deposits.
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    -- The fork is PQ or later.
     (pq : .pq ≤ fork) {x y z : BeaconState preset fork}
+    -- A run leads from `g` to `x`, and its tail leads from `x` to `y`.
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    -- A further run leads from `y` to `z`.
     (rest : Run config checks ⟨fork, y⟩ ⟨fork, z⟩)
+    -- The registrations at the upgrade to Izar are held by the owners of their keys.
+    (possessed : shared.RegistrationsPossessed)
+    -- No two BLS keys of the run from `g` to `y` derive one legacy key at the upgrade.
     (clear : NoLegacyKeyCollision (shared.append tail)) {churn : ℕ}
+    -- The core updates of the tail have the inputs `long`, with the churn `churn`.
     {long : List (BeaconState preset fork)} (ledgerTail : Run.CoreLedger pq tail y churn long)
+    -- Take a set `leaving` of keys, and a bound on each of the two churns.
     (leaving : Finset BLSPubkey) (exitCap consolidationCap : ℕ)
+    -- The exit churn limit at the input of each step from `x` to `z` is at most `exitCap`.
     (exitRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       (tail.append rest).Contains step → ∀ rate : Gwei,
-        exitChurnLimit config a.state = .ok rate → rate.toNat ≤ exitCap)
+        exitChurnLimitAtFork config a.state = .ok rate → rate.toNat ≤ exitCap)
+    -- From Electra, the consolidation churn limit there is at most `consolidationCap`.
     (consolidationRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       (tail.append rest).Contains step → .pectra ≤ a.fork → ∀ rate : Gwei,
         getConsolidationChurnLimit config a.state = .ok rate → rate.toNat ≤ consolidationCap)
+    -- The current epoch of `y` is at most `H`, and `extra` is a set of validators.
     (H : ℕ) (within : (getCurrentEpoch y).toNat ≤ H) (extra : Finset ValidatorIndex)
+    -- Each validator of `extra` has a charge on the run from `x` to `z`.
     (chargedExtra : ∀ v ∈ extra, ∃ c ∈ (tail.append rest).departureCharges,
+      -- The charge lands after the current epoch of `x` plus `MAX_SEED_LOOKAHEAD`.
       c.index = v.toNat ∧ (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < c.epoch ∧
+      -- It lands by `H`.
       c.epoch ≤ H)
+    -- Assume that the tail has a charge for a validator of `extra` by the current epoch of `y`.
     (apartExtra : ∀ v ∈ extra, ∀ c ∈ tail.departureCharges, c.index = v.toNat →
       c.epoch ≤ (getCurrentEpoch y).toNat → ∀ w, y.validators.data[v.toNat]? = some w →
+        -- Then its key at `y` is not in `leaving`.
         w.pubkey ∉ leaving) :
+    -- Each validator of `extra` has a charge from `x` to `z` with its amount in `booked`.
     ∃ booked : ValidatorIndex → ℕ, PinPostBooked config checks (tail.append rest) extra booked ∧
+      -- The first sum is over the leaving keys that are unslashed keys of the next core of `x`.
       ∑ k ∈ (leaving.filter (· ∈ nextRefKeys x)).filter
+        -- The core that `x` holds for the next epoch has a validator `v` with the key.
         (fun k => ∃ v ∈ heldCore pq x (getCurrentEpoch x + 1), ∃ old w,
+          -- The registry of `x` holds `v` with that key.
           x.validators.data[v.toNat]? = some old ∧ old.pubkey = k ∧
+          -- The registry of `y` holds `v` too, and at `x` its exit is not assigned.
           y.validators.data[v.toNat]? = some w ∧ old.exitEpoch = FAR_FUTURE_EPOCH ∧
+          -- At `y` its exit is assigned, and is at most the current epoch of `y`.
           w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧ w.exitEpoch.toNat ≤ (getCurrentEpoch y).toNat ∧
+          -- The tail has a departure charge for `v`.
           (∃ charge ∈ tail.departureCharges, charge.index = v.toNat) ∧
+          -- Take any state `ms` of the tail.
           ∀ (ms : BeaconState preset fork) (pre' : Run config checks ⟨fork, x⟩ ⟨fork, ms⟩)
             (rest' : Run config checks ⟨fork, ms⟩ ⟨fork, y⟩) (w' : Validator),
+            -- If `v` has no assigned exit there, the unslashed held cores of `ms` have the key.
             pre'.append rest' = tail → ms.validators.data[v.toNat]? = some w' →
               w'.exitEpoch = FAR_FUTURE_EPOCH → k ∈ heldRefKeys ms),
+        -- Each key counts its least effective balance over the states of the tail that hold it.
         (minWeight tail k).getD 0 +
+      -- The second sum is over the leaving keys outside that core, for an update input `long[i]`.
       ∑ k ∈ leaving.filter (fun k => k ∉ nextRefKeys x ∧ ∃ v i, ∃ hi : i < long.length,
+          -- The update writes `v` into its core, and the core that it reads does not have `v`.
           v ∈ updateWritten config pq long[i] \ updateRead pq long[i] ∧
+          -- The registry of `y` holds `v` with the key.
           ∃ wy, y.validators.data[v.toNat]? = some wy ∧ wy.pubkey = k ∧
+          -- The tail has a departure charge for `v`.
           (∃ charge ∈ tail.departureCharges, charge.index = v.toNat ∧
+            -- That charge lands after the current epoch of `x` plus `MAX_SEED_LOOKAHEAD`.
             (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < charge.epoch ∧
+            -- It lands by the current epoch of `y`.
             charge.epoch ≤ (getCurrentEpoch y).toNat) ∧
+          -- Take any state `ms` of the tail.
           ∀ (ms : BeaconState preset fork) (pre' : Run config checks ⟨fork, x⟩ ⟨fork, ms⟩)
             (rest' : Run config checks ⟨fork, ms⟩ ⟨fork, y⟩) (w' : Validator),
+            -- Assume that the exit of `v` is not assigned there, and that `ms` is in a later epoch.
             pre'.append rest' = tail → ms.validators.data[v.toNat]? = some w' →
               w'.exitEpoch = FAR_FUTURE_EPOCH →
               (getCurrentEpoch long[i]).toNat < (getCurrentEpoch ms).toNat →
+                -- Then the unslashed held cores of `ms` have the key.
                 wy.pubkey ∈ heldRefKeys ms), (minWeight tail k).getD 0 +
+        -- The two sums plus the booked stake of `extra` are at most the terms below.
         Models.stake booked extra ≤
-      2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+      -- The first term is two Izar maxima.
+      2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
+        -- The exit bound counts once per epoch from the opening of the exit queue to `H`.
         (H + 1 - max (x.earliestExitEpoch (Nat.le_trans (by decide) pq)).toNat
           ((getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat + 1)) * exitCap +
+        -- The consolidation bound counts once per epoch from the opening of its queue to `H`.
         (H + 1 - max (x.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)).toNat
           ((getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat + 1)) * consolidationCap +
+        -- The last term is what the queues of `x` carry above the two bounds.
         queueCarryExcess exitCap consolidationCap x := by
   classical
   set HB := (leaving.filter (· ∈ nextRefKeys x)).filter
@@ -5915,7 +6226,7 @@ theorem leavingBooked_le_open_with (window : RingWindow preset) (caps : CapOrder
                 wy.pubkey ∈ heldRefKeys ms) with hB
   -- The held bookings: positions charged in the window, keyed into `HB`.
   obtain ⟨post1, charged1, keys1, bound1⟩ := bookedHeld_charged window twoSlots genesis pq
-    shared tail clear HB fun k mem => (Finset.mem_filter.mp mem).2
+    shared tail possessed clear HB fun k mem => (Finset.mem_filter.mp mem).2
   -- The window bookings: one admitted position for each key of `B`.
   let keyOf : ValidatorIndex → BLSPubkey := fun v =>
     ((y.validators.data[v.toNat]?).map (·.pubkey)).getD default
@@ -5947,7 +6258,8 @@ theorem leavingBooked_le_open_with (window : RingWindow preset) (caps : CapOrder
     obtain ⟨c, inC, index, -⟩ := charge k inB
     exact ⟨iOf k, hiOf k inB, entered k inB, wy k inB, read k inB,
       (key k inB).trans (keyOfV k inB).symm, ⟨c, inC, index⟩, held k inB⟩
-  have bound2 := admittedBooked_sum_le window genesis pq shared tail clear ledgerTail post2
+  have bound2 := admittedBooked_sum_le window genesis pq shared tail
+    possessed clear ledgerTail post2
     keyOf each2
   rw [imageEq] at bound2
   -- The two sets are apart: their keys are in `x`'s next core or not.
@@ -5992,7 +6304,8 @@ theorem leavingBooked_le_open_with (window : RingWindow preset) (caps : CapOrder
       exact ⟨c, inFull c inC, index, after, by omega⟩
     · exact chargedExtra v inE
   obtain ⟨booked, okOld, okE, sumEq, ineq⟩ :=
-    Run.windowBookings_le_from genesis caps pq shared (tail.append rest) exitCap consolidationCap
+    Run.windowBookings_le_from genesis caps raised pq shared (tail.append rest) exitCap
+      consolidationCap
       exitRates consolidationRates _ (Nat.le_refl _) H (post1 ∪ post2) extra apartE chargedAll
   -- A price booked on the extension is the one booked on the tail: each position has one charge.
   have nodup := departureCharges_run_indices (tail.append rest)
@@ -6041,13 +6354,17 @@ No position of `extra` is a voting leaving key's with a charge landing by the pr
 Then the voting membership drift and twice the extra booked stake fit the net budget.
 
 The extra bookings share the window's departure churns with the leaving keys' bookings. -/
-theorem votingMembershipDrift_le_with (window : RingWindow preset) (caps : CapOrder preset)
+theorem votingMembershipDrift_le_with (window : RingWindow preset)
+    {fork : Fork} (caps : CapOrder preset)
+    (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (order : ExitChurnOrder config) (fits : RingStakeFits config preset)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (pq : .pq ≤ fork) {x y z : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
     (rest : Run config checks ⟨fork, y⟩ ⟨fork, z⟩)
+    (possessed : shared.RegistrationsPossessed)
     (clear : NoLegacyKeyCollision (shared.append tail))
     (high : Nat) (within : (getCurrentEpoch y).toNat ≤ high + 1) (acc V : Finset BLSPubkey)
     (extra : Finset ValidatorIndex)
@@ -6063,10 +6380,10 @@ theorem votingMembershipDrift_le_with (window : RingWindow preset) (caps : CapOr
           2 * pinCarryExcess (config := config) x := by
   classical
   obtain ⟨long, ledgerTail, -⟩ :=
-    Run.coreLedger_of_genesis caps window.lookahead window.three pq genesis shared tail
+    Run.coreLedger_of_genesis caps window.lookahead window.three pq genesis raised shared tail
   obtain ⟨exitRates, consolidationRates⟩ :=
-    Run.pinChurnRates genesis caps order fits pq shared (tail.append rest)
-  have entries := Run.CoreLedger.entries_le_budget genesis caps order fits shared ledgerTail
+    Run.pinChurnRates genesis caps raised order fits pq shared (tail.append rest)
+  have entries := Run.CoreLedger.entries_le_budget genesis caps raised order fits shared ledgerTail
     high within
   have carry : queueCarryExcess (pinExitChurn config preset) (pinConsolidationChurn config preset)
       x = pinCarryExcess (config := config) x := rfl
@@ -6086,10 +6403,10 @@ theorem votingMembershipDrift_le_with (window : RingWindow preset) (caps : CapOr
   by_cases same : (getCurrentEpoch y).toNat = (getCurrentEpoch x).toNat
   · -- Within `x`'s epoch nothing departs, and the extra set takes the departure churns alone.
     have drift := coreMembershipDrift_le_of_sameEpoch window twoSlots genesis pq shared tail
-      clear ledgerTail (UInt64.toNat_inj.mp same)
+      possessed clear ledgerTail (UInt64.toNat_inj.mp same)
     have voting := votingMembershipDrift_le acc V tail
     obtain ⟨booked, -, okE, sumEq, ineq⟩ :=
-      Run.windowBookings_le_from genesis caps pq shared (tail.append rest)
+      Run.windowBookings_le_from genesis caps raised pq shared (tail.append rest)
         (pinExitChurn config preset) (pinConsolidationChurn config preset) exitRates
         consolidationRates _ (Nat.le_refl _) (high + 1) ∅ extra (Finset.disjoint_empty_left _)
         (fun v mem => chargedExtra v (by simpa using mem))
@@ -6099,13 +6416,16 @@ theorem votingMembershipDrift_le_with (window : RingWindow preset) (caps : CapOr
     unfold coreMembershipBudgetPqNet
     omega
   have later : (getCurrentEpoch x).toNat < (getCurrentEpoch y).toNat := by omega
-  have opening := votingMembershipDrift_le_opening window caps twoSlots genesis pq shared tail
-    clear ledgerTail acc V
-  have next := votingNextLeaving_sum_le window caps twoSlots genesis pq shared tail later
+  have opening := votingMembershipDrift_le_opening window caps raised twoSlots genesis pq shared
+    tail
+    possessed clear ledgerTail acc V
+  have next := votingNextLeaving_sum_le window caps raised twoSlots genesis pq shared tail later
     ledgerTail acc V
-  have popped := votingLeavingPopped_le window genesis pq shared tail clear ledgerTail acc V
-  obtain ⟨booked, okE, bookedLe⟩ := leavingBooked_le_open_with window caps twoSlots genesis pq
-    shared tail rest clear ledgerTail (votingLeaving acc V ⟨fork, x⟩ ⟨fork, y⟩)
+  have popped := votingLeavingPopped_le window genesis pq shared tail
+    possessed clear ledgerTail acc V
+  obtain ⟨booked, okE, bookedLe⟩ := leavingBooked_le_open_with window caps raised twoSlots genesis
+    pq
+    shared tail rest possessed clear ledgerTail (votingLeaving acc V ⟨fork, x⟩ ⟨fork, y⟩)
     (pinExitChurn config preset) (pinConsolidationChurn config preset) exitRates
     consolidationRates (high + 1) within extra chargedExtra apartExtra
   have queued := queued_sum_le tail high

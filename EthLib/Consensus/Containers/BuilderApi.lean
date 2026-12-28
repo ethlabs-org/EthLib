@@ -32,13 +32,13 @@ The [Gloas validator] document gives their containers.
 
 The [Gloas builder] document gives the authentication data limit and the execution payment cap.
 
-[builder specification]: https://github.com/ethereum/builder-specs/blob/4dc458ecd9febd1ec5b8e2f45a325aac1d493a8e/specs/bellatrix/builder.md#containers
-[Capella]: https://github.com/ethereum/builder-specs/blob/4dc458ecd9febd1ec5b8e2f45a325aac1d493a8e/specs/capella/builder.md#containers
-[Deneb]: https://github.com/ethereum/builder-specs/blob/4dc458ecd9febd1ec5b8e2f45a325aac1d493a8e/specs/deneb/builder.md#containers
-[Electra]: https://github.com/ethereum/builder-specs/blob/4dc458ecd9febd1ec5b8e2f45a325aac1d493a8e/specs/electra/builder.md#containers
-[Fulu]: https://github.com/ethereum/builder-specs/blob/4dc458ecd9febd1ec5b8e2f45a325aac1d493a8e/specs/fulu/builder.md#containers
-[Gloas validator]: https://github.com/ethereum/builder-specs/blob/4dc458ecd9febd1ec5b8e2f45a325aac1d493a8e/specs/gloas/validator.md#containers
-[Gloas builder]: https://github.com/ethereum/builder-specs/blob/4dc458ecd9febd1ec5b8e2f45a325aac1d493a8e/specs/gloas/builder.md#constants
+[builder specification]: https://github.com/ethereum/builder-specs/blob/fdd16ac22577b012460588fef7c9e3e5f816c320/specs/bellatrix/builder.md#containers
+[Capella]: https://github.com/ethereum/builder-specs/blob/fdd16ac22577b012460588fef7c9e3e5f816c320/specs/capella/builder.md#containers
+[Deneb]: https://github.com/ethereum/builder-specs/blob/fdd16ac22577b012460588fef7c9e3e5f816c320/specs/deneb/builder.md#containers
+[Electra]: https://github.com/ethereum/builder-specs/blob/fdd16ac22577b012460588fef7c9e3e5f816c320/specs/electra/builder.md#containers
+[Fulu]: https://github.com/ethereum/builder-specs/blob/fdd16ac22577b012460588fef7c9e3e5f816c320/specs/fulu/builder.md#containers
+[Gloas validator]: https://github.com/ethereum/builder-specs/blob/fdd16ac22577b012460588fef7c9e3e5f816c320/specs/gloas/validator.md#containers
+[Gloas builder]: https://github.com/ethereum/builder-specs/blob/fdd16ac22577b012460588fef7c9e3e5f816c320/specs/gloas/builder.md#constants
 -/
 
 @[expose] public section
@@ -56,10 +56,18 @@ abbrev HasBuilderApi (fork : Fork) : Prop := .bellatrix ≤ fork ∧ fork < .gla
 theorem HasBuilderApi.lt_izar {fork : Fork} (range : HasBuilderApi fork) : fork < .izar :=
   Nat.lt_trans range.2 (by decide)
 
-/-- The largest authentication data of a Gloas builder request, in bytes. -/
+/-- The largest authentication data of a Gloas builder request, in bytes.
+
+The [Gloas builder specification][constants] sets it, §Constants.
+
+[constants]: https://github.com/ethereum/builder-specs/blob/fdd16ac22577b012460588fef7c9e3e5f816c320/specs/gloas/builder.md#constants -/
 def MAX_BUILDER_AUTH_DATA_SIZE : Nat := 4096
 
-/-- The largest execution payment cap, in Gwei. -/
+/-- The largest execution payment cap, in Gwei: `2^64 - 1`.
+
+The [Gloas builder specification][constants] sets it, §Constants.
+
+[constants]: https://github.com/ethereum/builder-specs/blob/fdd16ac22577b012460588fef7c9e3e5f816c320/specs/gloas/builder.md#constants -/
 def MAX_EXECUTION_PAYMENT : Gwei := UINT64_MAX
 
 /-- From Gloas: the agreed authentication data and the proposal slot of a builder request. -/
@@ -71,7 +79,7 @@ structure BuilderRequestAuth where
 
 instance : SszType BuilderRequestAuth :=
   .container ["data", "slot"] (fun a => (a.data, a.slot))
-    (fun (data, slot) => ⟨data, slot⟩)
+    (fun (data, slot) => { data, slot })
 
 /-- From Gloas: request authentication signed by the proposer whose key the endpoint names. -/
 structure SignedBuilderRequestAuth where
@@ -82,7 +90,7 @@ structure SignedBuilderRequestAuth where
 
 instance : SszType SignedBuilderRequestAuth :=
   .container ["message", "signature"] (fun a => (a.message, a.signature))
-    (fun (message, signature) => ⟨message, signature⟩)
+    (fun (message, signature) => { message, signature })
 
 /-- From Gloas: a proposer's cap on the execution payment counted in a builder's bid. -/
 structure BuilderPreferences where
@@ -104,7 +112,7 @@ structure BuilderPreferencesRequest where
 
 instance : SszType BuilderPreferencesRequest :=
   .container ["preferences", "auth"] (fun p => (p.preferences, p.auth))
-    (fun (preferences, auth) => ⟨preferences, auth⟩)
+    (fun (preferences, auth) => { preferences, auth })
 
 /-- The fee recipient and the gas limit that a validator registers with builders. -/
 structure ValidatorRegistrationV1 where
@@ -121,7 +129,8 @@ structure ValidatorRegistrationV1 where
 instance : SszType ValidatorRegistrationV1 :=
   .container ["fee_recipient", "gas_limit", "timestamp", "pubkey"]
     (fun r => (r.feeRecipient, r.gasLimit, r.timestamp, r.pubkey))
-    (fun (feeRecipient, gasLimit, timestamp, pubkey) => ⟨feeRecipient, gasLimit, timestamp, pubkey⟩)
+    (fun (feeRecipient, gasLimit, timestamp, pubkey) =>
+      { feeRecipient, gasLimit, timestamp, pubkey })
 
 /-- A registration with the signature of its validator. -/
 structure SignedValidatorRegistrationV1 where
@@ -133,7 +142,7 @@ structure SignedValidatorRegistrationV1 where
 
 instance : SszType SignedValidatorRegistrationV1 :=
   .container ["message", "signature"] (fun s => (s.message, s.signature))
-    (fun (message, signature) => ⟨message, signature⟩)
+    (fun (message, signature) => { message, signature })
 
 /-- The offer of a builder: the header of a payload, its value to the proposer, and its key.
 
@@ -163,7 +172,7 @@ instance : SszType (BuilderBid preset fork) :=
   .container (names fork)
     (fun b => (b.header, b.blobKzgCommitments, b.executionRequests, b.value, b.pubkey))
     (fun (header, blobKzgCommitments, executionRequests, value, pubkey) =>
-      ⟨header, blobKzgCommitments, executionRequests, value, pubkey⟩)
+      { header, blobKzgCommitments, executionRequests, value, pubkey })
 
 end BuilderBid
 
@@ -176,7 +185,7 @@ structure SignedBuilderBid (preset : Preset) (fork : Fork) where
 
 instance : SszType (SignedBuilderBid preset fork) :=
   .container ["message", "signature"] (fun s => (s.message, s.signature))
-    (fun (message, signature) => ⟨message, signature⟩)
+    (fun (message, signature) => { message, signature })
 
 /-- The bound on the proofs of a blobs bundle at a fork.
 
@@ -186,7 +195,7 @@ From Fusaka the [Fulu] document bounds them by the cells of all extended blobs: 
 
 The bound also sets the depth of the Merkle tree of the proofs.
 
-[Fulu]: https://github.com/ethereum/builder-specs/blob/4dc458ecd9febd1ec5b8e2f45a325aac1d493a8e/specs/fulu/builder.md#blobsbundle
+[Fulu]: https://github.com/ethereum/builder-specs/blob/fdd16ac22577b012460588fef7c9e3e5f816c320/specs/fulu/builder.md#blobsbundle
 -/
 def builderBlobProofsLimit (preset : Preset) (fork : Fork) : Nat :=
   if .fusaka ≤ fork then
@@ -199,8 +208,8 @@ The source calls it a blobs bundle; this name keeps it apart from that of the En
 
 The [Deneb] document defines it, and the [Fulu] document changes the bound on its proofs.
 
-[Deneb]: https://github.com/ethereum/builder-specs/blob/4dc458ecd9febd1ec5b8e2f45a325aac1d493a8e/specs/deneb/builder.md#blobsbundle
-[Fulu]: https://github.com/ethereum/builder-specs/blob/4dc458ecd9febd1ec5b8e2f45a325aac1d493a8e/specs/fulu/builder.md#blobsbundle
+[Deneb]: https://github.com/ethereum/builder-specs/blob/fdd16ac22577b012460588fef7c9e3e5f816c320/specs/deneb/builder.md#blobsbundle
+[Fulu]: https://github.com/ethereum/builder-specs/blob/fdd16ac22577b012460588fef7c9e3e5f816c320/specs/fulu/builder.md#blobsbundle
 -/
 structure BuilderBlobsBundle (preset : Preset) (fork : Fork) where
   /-- The commitments to the blobs. -/
@@ -217,7 +226,7 @@ def names : List String := ["commitments", "proofs", "blobs"]
 
 instance : SszType (BuilderBlobsBundle preset fork) :=
   .container names (fun b => (b.commitments, b.proofs, b.blobs))
-    (fun (commitments, proofs, blobs) => ⟨commitments, proofs, blobs⟩)
+    (fun (commitments, proofs, blobs) => { commitments, proofs, blobs })
 
 end BuilderBlobsBundle
 
@@ -227,9 +236,9 @@ Before Deneb a builder reveals the payload alone, and Electra keeps the containe
 
 The [Deneb] and [Fulu] documents define it, and [`blinded_blocks.yaml`] gives it as the response.
 
-[Deneb]: https://github.com/ethereum/builder-specs/blob/4dc458ecd9febd1ec5b8e2f45a325aac1d493a8e/specs/deneb/builder.md#executionpayloadandblobsbundle
-[Fulu]: https://github.com/ethereum/builder-specs/blob/4dc458ecd9febd1ec5b8e2f45a325aac1d493a8e/specs/fulu/builder.md#executionpayloadandblobsbundle
-[`blinded_blocks.yaml`]: https://github.com/ethereum/builder-specs/blob/4dc458ecd9febd1ec5b8e2f45a325aac1d493a8e/apis/builder/blinded_blocks.yaml
+[Deneb]: https://github.com/ethereum/builder-specs/blob/fdd16ac22577b012460588fef7c9e3e5f816c320/specs/deneb/builder.md#executionpayloadandblobsbundle
+[Fulu]: https://github.com/ethereum/builder-specs/blob/fdd16ac22577b012460588fef7c9e3e5f816c320/specs/fulu/builder.md#executionpayloadandblobsbundle
+[`blinded_blocks.yaml`]: https://github.com/ethereum/builder-specs/blob/fdd16ac22577b012460588fef7c9e3e5f816c320/apis/builder/blinded_blocks.yaml
 -/
 structure ExecutionPayloadAndBlobsBundle (preset : Preset) (fork : Fork) where
   /-- The payload. -/
@@ -244,7 +253,7 @@ def names : List String := ["execution_payload", "blobs_bundle"]
 
 instance : SszType (ExecutionPayloadAndBlobsBundle preset fork) :=
   .container names (fun p => (p.executionPayload, p.blobsBundle))
-    (fun (executionPayload, blobsBundle) => ⟨executionPayload, blobsBundle⟩)
+    (fun (executionPayload, blobsBundle) => { executionPayload, blobsBundle })
 
 end ExecutionPayloadAndBlobsBundle
 
@@ -258,7 +267,7 @@ Its response schema names no Electra form, and its Electra example has the field
 
 Outside Bellatrix to Fulu the type still has a form, which no rule reads.
 
-[`blinded_blocks.yaml`]: https://github.com/ethereum/builder-specs/blob/4dc458ecd9febd1ec5b8e2f45a325aac1d493a8e/apis/builder/blinded_blocks.yaml
+[`blinded_blocks.yaml`]: https://github.com/ethereum/builder-specs/blob/fdd16ac22577b012460588fef7c9e3e5f816c320/apis/builder/blinded_blocks.yaml
 -/
 def RevealedPayload (preset : Preset) (fork : Fork) : Type :=
   if .dencun ≤ fork then ExecutionPayloadAndBlobsBundle preset fork
@@ -341,9 +350,19 @@ instance : SszType (BlindedBeaconBlockBody preset fork) :=
     (fun (randaoReveal, eth1Data, graffiti, proposerSlashings, attesterSlashings, attestations,
         deposits, voluntaryExits, syncAggregate, executionPayloadHeader, blsToExecutionChanges,
         blobKzgCommitments, executionRequests) =>
-      ⟨randaoReveal, eth1Data, graffiti, proposerSlashings, attesterSlashings, attestations,
-        deposits, voluntaryExits, syncAggregate, executionPayloadHeader, blsToExecutionChanges,
-        blobKzgCommitments, executionRequests⟩)
+      { randaoReveal
+        eth1Data
+        graffiti
+        proposerSlashings
+        attesterSlashings
+        attestations
+        deposits
+        voluntaryExits
+        syncAggregate
+        executionPayloadHeader
+        blsToExecutionChanges
+        blobKzgCommitments
+        executionRequests })
 
 end BlindedBeaconBlockBody
 
@@ -364,7 +383,7 @@ instance : SszType (BlindedBeaconBlock preset fork) :=
   .container ["slot", "proposer_index", "parent_root", "state_root", "body"]
     (fun b => (b.slot, b.proposerIndex, b.parentRoot, b.stateRoot, b.body))
     (fun (slot, proposerIndex, parentRoot, stateRoot, body) =>
-      ⟨slot, proposerIndex, parentRoot, stateRoot, body⟩)
+      { slot, proposerIndex, parentRoot, stateRoot, body })
 
 /-- A blinded beacon block with the signature of its proposer. -/
 structure SignedBlindedBeaconBlock (preset : Preset) (fork : Fork) where
@@ -375,6 +394,6 @@ structure SignedBlindedBeaconBlock (preset : Preset) (fork : Fork) where
 
 instance : SszType (SignedBlindedBeaconBlock preset fork) :=
   .container ["message", "signature"] (fun s => (s.message, s.signature))
-    (fun (message, signature) => ⟨message, signature⟩)
+    (fun (message, signature) => { message, signature })
 
 end EthLib.Consensus

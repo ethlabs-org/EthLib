@@ -1,0 +1,13 @@
+topic: payload_attestation_message
+blocks:
+- {block: 
+    block_0x8f1ce20566d7878edda70edfc926aee9597d43b35cc355edd3cdf6b765d24cb5}
+- {block: 
+    block_0xba6885330d7079919da3a15efbf8841a692b7d5ebc1b19e2f89cfbad3045dd7b}
+messages:
+- {current_time_ms: 6100, message: 
+    payload_attestation_message_0xcbc80a821bb10fb8c61acb6585e0d12c7ab6ccaae261074ded988e2c35867260,
+  expected: valid}
+- {current_time_ms: 6200, message: 
+    payload_attestation_message_0xcbc80a821bb10fb8c61acb6585e0d12c7ab6ccaae261074ded988e2c35867260,
+  expected: ignore, reason: already seen payload attestation from this validator}

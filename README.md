@@ -1,44 +1,37 @@
-> **Review only.** This branch shows the Izar rebuild of the PQ fork at consensus-specs `1880af939` so contributors can base draft work on it. Do not merge it or cite it as released.
+> **Review only.** This branch shows the Izar rebuild of the PQ fork at [consensus-specs `0df637d5f`](https://github.com/ethereum/consensus-specs/tree/0df637d5fd58a87d6a21e6c99f728fdc09dc8667/specs/izar) so contributors can base draft work on it. Do not merge it or cite it as released.
 >
-> **The executable model builds and passes four upgrade tests.** Four direct Heze-to-Izar upgrades matched all 42 fields and the native state root. These checks do not establish transition equivalence.
+> **The executable model builds, and 96 test cases upgrade from Heze to Izar as the specification does.** They are the known-answer cases on the minimal preset that end in an Izar state: 15 of `izar-fork`, 48 of `pyspec minimal/izar/fork/fork`, 2 of `izar-transition` and 31 of `pyspec minimal/izar/transition/core`. In each, the whole state matches the specification's: right after the upgrade for the 63 fork cases, and after the last block for the 33 transition cases. These are tests on those states, not a proof that the upgrade always succeeds or that every transition agrees.
 >
-> **The accountable-safety bounds are not valid for Izar.** A sweep request can lower a validator’s stored maximum below its effective balance. The effective balance can fall later without an exit. `StakeFall.window_fall_charged` misses that loss.
-> Do not use `accountable_share_direct`, its net or `At` forms, or `accountable_safety_of_wsPeriodPq` for Izar. They can undercount a loss when **honest validators** have effective balances above their stored maxima and lose that weight on only one branch. No one has run that case. Consolidation targets that exit with more stake than they booked are already charged at Electra and Izar.
+> **No request can lower a validator's stored maximum at Izar.** consensus-specs PR 6069 ([`0a523c914`](https://github.com/ethereum/consensus-specs/commit/0a523c914337c6d275fbac8fed61fecace6a1ff3)) removed the request that could. From Izar on, a validator already in the registry keeps its stored maximum (`Run.maxEffectiveBalance_eq`). On a run from genesis, every effective balance from Izar on is at most that maximum (`Run.effectiveBalance_le_maxEffectiveBalance`). The second theorem assumes `CapOrder`, the order of the preset's balance limits, which mainnet and minimal meet.
 >
-> **The Python run does not disprove these theorems.** They weigh double voters at the shared state `x`, where the double voters held 33.4% of the core. They make no promise about the later amount available to slash. In the 26-validator run (`b0ed6f5e2`), conflicting checkpoints finalized and only 0.53% of the original core remained slashable when the evidence arrived. Losing the double voters’ own weight does not change their weight at `x`.
-> A guarantee about that later amount needs a specification fix. Rejecting thresholds below effective balance left 38.5% slashable in the comparison run, which also finalized conflicting checkpoints. The runs used scaled rewards and applied slashings directly. They are not Lean replays.
+> **Accountable safety is still weak at Izar.** For a core of 7,168 members at 2,048 ETH each, 14,680,064 ETH, `accountable_share_direct` leaves about 1% of the core stake accountable over a window of 860 epochs, and nothing from 887 epochs on, even with every observed charge at zero. These figures are [a calculation from the theorem's charges](PQ-FORK.md#the-direct-share-is-small-at-izar), not a Lean result. The theorem places no bound on the charges. Under its premises it states only that the core total is at most three times the accountable stake, plus fixed charges that grow with the window (`directChargesPq`), plus charges observed at the shared state `x` and on the two branches (`directObservedPq`), unless a hash collision or a legacy key collision occurs. Every observed charge lowers the share below these figures, so a window of 860 epochs is no guarantee. The theorem charges churn as if all 8,192 members of the core and orbit held 8,192 ETH each. `accountable_share_directAt` takes a lower limit on that stake as an assumption, and nobody has proved such a limit for a run. This is a gap in what is proved, not a failure that anyone has shown.
 >
-> **“Unwithdrawn” describes which validators count.** `accountable_unwithdrawn_share` and its `_exited`, `_one` and `_one_net` variants read the left branch’s registry. They count validators marked slashed or with a withdrawal date after the right branch’s finalized epoch. They weigh those validators at `x`. The example satisfies these bounds even though almost none of that stake remained available to slash.
+> **Accountable stake is measured at the shared state `x`.** The theorems do not promise that the same stake can still be slashed when the evidence arrives. No run of these bounds exists on the current Izar rules.
 >
-> **We are checking the Izar fast-confirmation results for the same gap.** Their proofs also rely on the stored maximum never falling and effective balance never exceeding it. Both assumptions can fail. We have not established whether the conclusions fail.
+> **“Unwithdrawn” describes which validators count.** `accountable_unwithdrawn_share` and its `_exited`, `_one` and `_one_net` variants read the left branch’s registry. They count validators marked slashed or with a withdrawal date after the right branch’s finalized epoch. They weigh those validators at `x`.
 >
-> **The first comparison covered the state transition. It did not cover fork choice or peer-to-peer gossip.** Independent reviews confirmed five fixes: removal of obsolete preregistration fields, request layout and sweep dispatch, builder deposit credentials, legacy builder exits, and reward and penalty scaling for slashed orbit members. Broader checks found the following differences from the Izar specification.
+> **Fast confirmation's proofs rest on those two theorems.** They need stored maxima that never fall and effective balances within them. The guarantee covers only calls whose finalized state is at most two epochs behind.
 >
-> 1. **Fork choice cannot import a new Izar block.** `addBlock` calls `recordBlockPtcVotes`, which returns `forkNotYetSpecified` from `.pq` (Izar) onward. Even if the state transition succeeds, the handler cannot grow the store beyond its anchor. Already-known blocks can still take the no-op path. Do not rely on fork choice, fast confirmation or safety results about these stores to describe a growing Izar chain.
-> 2. **An attester slashing can name a validator outside the registry.** The specification rejects the invalid index. `isValidIndexedAttestation` instead passes an all-zero XMSS key to the signature checker. With `SignatureChecks.acceptAll` the model can accept a block the specification rejects. Agreement here would require that no signature verifies under the zero key. This has not been proved.
-> 3. **Attester-slashing gossip lacks the Izar clock check.** With an Izar store and a clock before `IZAR_FORK_EPOCH`, the specification says to ignore the message. `validateAttesterSlashing` takes no clock argument and can accept it.
-> 4. **The network decoders reject Izar messages.** The gossip decoder rejects the PQ fork digest. The request and response protocols also reject that digest for beacon blocks and execution payload envelopes.
-> 5. **This review snapshot still uses `py-lean-pq` 0.24.0b1.** Its verifier rejects signatures from the pinned 0.26.0 implementation.
->    The [separate verifier fix](https://github.com/ethlabs-org/EthLib/commit/8cd7a974083ceea02c6e1baa90176d786ae24b1f) passed the 32 Izar checks with real signature verification.
->    That fix is not in this snapshot. The older known-answer cases still need a separate check.
+> **The first comparison covered only the state transition.** Independent reviews confirmed five fixes: removal of obsolete preregistration fields, request layout and sweep dispatch, builder deposit credentials, legacy builder exits, and reward and penalty scaling for slashed orbit members.
+> The known-answer tests now also run the specification's Izar cases for fork choice, fast confirmation and gossip. They cover the inputs they hold, and do not prove agreement on every input.
+>
+> 1. Fork choice imports Izar blocks. An Izar block carries no votes of the payload committee, so `recordBlockPtcVotes` records the block with empty votes.
+> 2. `isValidIndexedAttestation` gives an error when it reaches an index outside the registry, as the specification does. A signature that fails before that index gives false. Both reject the slashing.
+> 3. The gossip decoder and the response chunks for blocks and payload envelopes read the digest of the `pq` tag, which holds the Izar rules. The other response types and the light client answers of the Beacon API still refuse it.
+> 4. The XMSS verifier and its test cases follow `py-lean-pq` 0.26.0.
 >
 > **Fast confirmation requires an anchor after the Izar epoch.** Set `IZAR_FORK_EPOCH` to a finite epoch on the intended schedule. Both default presets leave it at `FAR_FUTURE_EPOCH`, so neither default admits such an anchor. There is no separate PQ activation date.
 >
 > **The direct upgrade does not guarantee later proposer draws.** For the crossing proof, each of the next three draws needs enough registered validators who remain active and unslashed. See [the upgrade assumptions](PQ-FORK.md#one-epoch-controls-the-direct-upgrade).
 >
-> **Earlier proof checks do not carry over.** Some proofs still refer to removed preregistration fields. In `Transition/OrbitScale.lean`, the statements of `scaleOrbitDeltas_ok`, `scaleOrbitDeltas_eq_of_ok` and `scaleOrbitDeltas_ok_iff` are false for mixed orbits. With five candidates and two seats they predict a penalty of 7 for a slashed member whose penalty stays at 3. This also affects `Transition/Totality/Rewards.lean`.
->
-> **The full `Proofs` library does not build.** `EthLib/Consensus/Proofs/Transition/Totality/Bound.lean:183` contains a false statement, `withdrawalMaxEffectiveBalance_le_capMaxAt`. Its tactic script is not a checked proof. It contains no `sorry` and does not declare the result as an axiom.
->
-> The statement limits every validator’s cap to 2,048 ETH from Electra onward on mainnet. Izar allows an 8,192 ETH cap. For example, with that cap from a finalized self-registration, 2,048 ETH effective and 2,050 ETH actual, the upgrade raises the effective balance to 2,050 ETH. Rewards read that value.
->
-> **Do not rely on the affected proofs.** The false lemma feeds proofs of epoch and slot totality, chain preservation, fast confirmation, the genesis quorum, and the PQ accountable-safety drift and share bounds. These proofs need repair. This does not establish that their conclusions are false.
->
-> Treat `Totality/Bound`, its callers in `Totality/EpochElectra`, `Totality/RunStep`, `Transition/ValidatorStep` and `PinDriftBound/BalanceBounds`, and downstream proofs including `Totality/Rewards` and `Totality/ChainRun` as unverified. The direct Izar upgrade success theorem and its genesis-run form are also open. Do not rely on the full Totality, supply or direct safety proofs for this snapshot.
+> **The library and every proof of the `Proofs` target build at this snapshot.** Some files outside that target do not, and [PQ-FORK.md](PQ-FORK.md#files-that-do-not-build) lists them. The build treats warnings as errors, and the declaration check finds no axiom beyond the three standard ones. This shows that each theorem holds as written, about the model. It does not lift the warnings above.
 
 # EthLib
 
 Formally verified Ethereum primitives, written in Lean.
+The [site of statements](https://ethereum.github.io/EthLib/) shows each definition with the theorems proved about it.
+[SOUNDNESS.md](SOUNDNESS.md) says what a user trusts, and [lists the main theorems](SOUNDNESS.md#what-the-proofs-say).
+
 EthLib is intended to be the shared home for Ethereum definitions and proofs, so that Lean projects can build on a common implementation instead of each maintaining its own.
 Some of these primitives can also be used by Ethereum clients via bindings.
 Clients may use the bindings temporarily until a native implementation exists, or permanently if the performance of this library is sufficient.
@@ -55,7 +48,7 @@ A module imports only from its own layer or from those below it, and the executi
 | Layer | Module | What it specifies |
 | --- | --- | --- |
 | Base | [`U256`](EthLib/Base/U256.lean) | the 256-bit word of the EVM, and its two's complement reading |
-| Cryptography | [`Hash`](EthLib/Cryptography/Hash/) | Keccak-256, Keccak-512, SHA-256, RIPEMD-160, the BLAKE2b compression function, CRC-32, CRC-32C, HMAC-SHA-256, HKDF, the Concatenation KDF, PBKDF2, scrypt |
+| Cryptography | [`Hash`](EthLib/Cryptography/Hash/) | Keccak-256, Keccak-512, SHAKE256, SHA-256, RIPEMD-160, the BLAKE2b compression function, CRC-32, CRC-32C, HMAC-SHA-256, HKDF, the Concatenation KDF, PBKDF2, scrypt |
 | Cryptography | [`Secp256k1`](EthLib/Cryptography/Secp256k1/) | the secp256k1 curve, ECDSA, public key recovery, addresses |
 | Cryptography | [`Secp256r1`](EthLib/Cryptography/Secp256r1/) | the secp256r1 curve, also called P-256, and ECDSA verification |
 | Cryptography | [`AltBn128`](EthLib/Cryptography/AltBn128/) | the alt_bn128 curve of EIP-196 and EIP-197, also called BN254, and its pairing |

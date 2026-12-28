@@ -31,7 +31,11 @@ open Jacobian
 
 namespace MulAdd
 
-/-- A primitive cube root of unity, `2^((p - 1) / 3) mod p`. -/
+/-- A primitive cube root of unity, `2^((p - 1) / 3) mod p`.
+
+It is derived from `p` of SEC 2 v2 §2.4.1, not stated by any standard.
+
+The proofs check that its cube is 1. -/
 def beta : Fp := 0x7ae96a2b657c07106e64479eac3434e99cf0497512f58995c1396c28719501ee
 
 /-- Jacobian coordinates in the Montgomery form of the base field. -/
@@ -141,8 +145,8 @@ inductive Window where
   /-- Fourteen bits, for tables of 4096 odd multiples of a generator point. -/
   | width14
 
-/-- The number of positive odd digits for the window. -/
-@[inline] def Window.entries : Window → Nat
+/-- The size of the table of odd multiples for the window: one entry per positive odd digit. -/
+@[inline] def Window.tableSize : Window → Nat
   | .width5 => 8
   | .width14 => 4096
 
@@ -189,9 +193,9 @@ structure Recoded where
       ⟨up, h + (if up < window.pivot then 1 else 0), digit⟩
 
 /-- Select the odd multiple for a nonzero digit. -/
-@[inline] def packedIndex (window : Window) (digit : UInt64) : Fin window.entries :=
+@[inline] def packedIndex (window : Window) (digit : UInt64) : Fin window.tableSize :=
   let magnitude := if digit < window.pivot then digit else window.mask + 1 - digit
-  ⟨(magnitude >>> 1).toNat % window.entries, Nat.mod_lt _ (by cases window <;> decide)⟩
+  ⟨(magnitude >>> 1).toNat % window.tableSize, Nat.mod_lt _ (by cases window <;> decide)⟩
 
 /-- Multiply the Jacobian denominator by the shared scale. -/
 @[inline] def restoreZ (z : Montgomery) (p : Coordinates) : Coordinates :=
@@ -214,27 +218,27 @@ structure Recoded where
   ⟨x3, y3, z3⟩
 
 /-- Check the four Montgomery residue words for zero. -/
-@[inline] def zeroElement (x : Montgomery) : Bool :=
+@[inline] def isZeroElement (x : Montgomery) : Bool :=
   x.raw.w0 == 0 && x.raw.w1 == 0 && x.raw.w2 == 0 && x.raw.w3 == 0
 
 /-- Add a variable multiple that has the same omitted denominator. -/
 @[noinline] def addCommon (p : Coordinates) (qx qy : Montgomery) : Coordinates :=
-  if zeroElement p.z then ⟨qx, qy, 1⟩
+  if isZeroElement p.z then ⟨qx, qy, 1⟩
   else
     let zz := Montgomery.square p.z
     let qyz := qy * p.z
     let h := qx * zz - p.x
     let r := qyz * zz - p.y
-    if zeroElement h then
-      if zeroElement r then Coords.double 0 p else Coords.infinity
+    if isZeroElement h then
+      if isZeroElement r then Coords.double 0 p else Coords.infinity
     else addFromDifferences p.x p.y p.z h r
 
 /-- Add a fixed multiple with its original denominator. -/
 @[noinline] def addFixed (z : Montgomery) (p : Coordinates) (q : @& Coordinates) (negative : Bool) :
     Coordinates :=
   let y := if negative then (0 : Montgomery) - q.y else q.y
-  if zeroElement p.z then scaleNumerators z ⟨q.x, y, q.z⟩
-  else if zeroElement q.z then p
+  if isZeroElement p.z then scaleNumerators z ⟨q.x, y, q.z⟩
+  else if isZeroElement q.z then p
   else
     let az := p.z * z
     let az2 := Montgomery.square az
@@ -244,8 +248,8 @@ structure Recoded where
     let az3 := az * az2
     let h := q.x * az2 - u1
     let r := y * az3 - s1
-    if zeroElement h then
-      if zeroElement r then Coords.double 0 p else Coords.infinity
+    if isZeroElement h then
+      if isZeroElement r then Coords.double 0 p else Coords.infinity
     else addFromDifferences u1 s1 z12 h r
 
 /-- Add equal-denominator forms and carry the new denominator into the second form. -/
@@ -300,7 +304,7 @@ structure CommonEntry where
 
 /-- Add the selected fixed multiple in the original denominator. -/
 @[inline] def addPackedFixed (z : Montgomery) (p : Coordinates) (window : Window)
-    (table : Vector Coordinates window.entries) (digit : UInt64) : Coordinates :=
+    (table : Vector Coordinates window.tableSize) (digit : UInt64) : Coordinates :=
   if digit == 0 then p else
     let q := table[(packedIndex window digit).val]
     addFixed z p q (digit >= window.pivot)
@@ -310,7 +314,8 @@ structure CommonEntry where
     Coordinates :=
   if p.z.raw.w0 == 0 && decide (p.z = 0) then Coords.infinity else step p
 
-open Montgomery (Raw ProductColumn wordProduct plus minus yes subtractBorrow mulHigh)
+open Montgomery (Raw ProductColumn wordProduct addWithCarry subWithBorrow yes subtractBorrow
+  mulHigh)
 
 /-- The constants of the scalar split. -/
 structure SplitConstants where
@@ -377,6 +382,10 @@ The rounded quotients come from products by the scaled constants, as in Algorith
   -- GLV §4, "Finding v": write `(k, 0) = beta_1 v_1 + beta_2 v_2`.
   --
   -- Here `v_1 = (a, -b)` and `v_2 = (a + b, a)`, of determinant `a^2 + a b + b^2 = n`.
+  --
+  -- In Euclid's algorithm on `n` and `lambda`, `a` is the first remainder below `sqrt(n)`.
+  --
+  -- The preceding remainder is `a + b`.
   --
   -- So `beta_1 = k a / n` and `beta_2 = k b / n`.
   --
@@ -522,7 +531,7 @@ The denominator `z` of the joint table stays omitted from the result.
 
 Up to three doublings combine when the digits between them are zero. -/
 @[specialize window] def packedJointChain (window : Window) (z : Montgomery)
-    (table : Vector JointEntry 6) (rt st : Vector Coordinates window.entries) :
+    (table : Vector JointEntry 6) (rt st : Vector Coordinates window.tableSize) :
     Nat → UInt64 → UInt64 → UInt64 → UInt64 →
       UInt64 → UInt64 → UInt64 → UInt64 → Coordinates
   | 0, _, _, _, _, _, _, _, _ => Coords.infinity
@@ -578,7 +587,7 @@ The signs of `a` and `b` are separate flags, and the denominator `z` of the tabl
 
 Up to three doublings combine when the digits between them are zero. -/
 @[specialize window] def packedCommonChain (window : Window) (z : Montgomery)
-    (table : Vector CommonEntry 8) (pn qn : Bool) (rt st : Vector Coordinates window.entries) :
+    (table : Vector CommonEntry 8) (pn qn : Bool) (rt st : Vector Coordinates window.tableSize) :
     Nat → UInt64 → UInt64 → UInt64 → UInt64 →
       UInt64 → UInt64 → UInt64 → UInt64 → Coordinates
   | 0, _, _, _, _, _, _, _, _ => Coords.infinity

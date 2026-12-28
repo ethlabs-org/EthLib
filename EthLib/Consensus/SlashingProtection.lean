@@ -44,8 +44,8 @@ The conditions of the EIP leave out two more checks, and so does this module:
 
 Import follows the minimal strategy of the EIP, in its section Advice for Minimal Databases.
 
-[EIP-3076]: https://github.com/ethereum/EIPs/blob/46976b2a9bf99f727fb87dc8c809e3a3cdc6b445/EIPS/eip-3076.md
-[schema]: https://github.com/ethereum/EIPs/blob/46976b2a9bf99f727fb87dc8c809e3a3cdc6b445/EIPS/eip-3076.md#L49
+[EIP-3076]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-3076.md
+[schema]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-3076.md#L49
 [tests]: https://github.com/eth-clients/slashing-protection-interchange-tests/blob/bb7900688eecd287d8723154faac6addb5e63336/tests/generated/wrong_genesis_validators_root.json
 -/
 
@@ -57,7 +57,11 @@ open Lean Base Cryptography.Bls
 
 /-! ## The interchange file -/
 
-/-- The version of the interchange format that this module reads and writes. -/
+/-- The version of the interchange format that this module reads and writes.
+
+[EIP-3076 §Additional Information][version] sets it to 5.
+
+[version]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-3076.md#additional-information -/
 def INTERCHANGE_FORMAT_VERSION : String := "5"
 
 /-- A block slot and optional signing root, or an imported slot limit without a root. -/
@@ -114,7 +118,7 @@ inductive SlashingProtectionError where
   | sourceEpochTooLow (sourceEpoch minimum : Epoch)
   /-- A vote has a target epoch at most the least recorded target epoch, and is not a repeat. -/
   | targetEpochTooLow (targetEpoch minimum : Epoch)
-  /-- A file has the genesis validators root of another chain than the signer's. -/
+  /-- A file or a request has the genesis validators root of another chain than the record's. -/
   | wrongChain (expected actual : Root)
   deriving DecidableEq, Repr
 
@@ -251,7 +255,7 @@ def ofJson (document : Json) : Except SlashingProtectionError Interchange := do
     data := ← readArray ".data" readEntry (← field "" "data" document) }
 
 /-- A 64-bit integer as the file writes it. -/
-def uint64Json (value : UInt64) : Json := Serialization.Ssz.decimal value.toNat
+def uint64Json (value : UInt64) : Json := Serialization.Ssz.decimalJson value.toNat
 
 /-- Bytes as the file writes them, in lowercase hex. -/
 def bytesJson {size : Nat} (bytes : Vector UInt8 size) : Json :=
@@ -315,13 +319,21 @@ def entriesOf (interchange : Interchange) (keys : List BLSPubkey) : Interchange 
 def recordBlock (interchange : Interchange) (pubkey : BLSPubkey) (slot : Slot)
     (signingRoot : Root) : Interchange :=
   { interchange with
-    data := interchange.data ++ [⟨pubkey, [⟨slot, some signingRoot⟩], []⟩] }
+    data := interchange.data ++
+      [{ pubkey
+         signedBlocks := [{ slot, signingRoot := some signingRoot }]
+         signedAttestations := [] }] }
 
 /-- The record after a key signs a vote, as one more entry of that key. -/
 def recordAttestation (interchange : Interchange) (pubkey : BLSPubkey)
     (sourceEpoch targetEpoch : Epoch) (signingRoot : Root) : Interchange :=
   { interchange with
-    data := interchange.data ++ [⟨pubkey, [], [⟨sourceEpoch, targetEpoch, some signingRoot⟩]⟩] }
+    data :=
+      interchange.data ++
+        [{ pubkey
+           signedBlocks := []
+           signedAttestations :=
+             [{ sourceEpoch, targetEpoch, signingRoot := some signingRoot }] }] }
 
 end Interchange
 
@@ -517,8 +529,9 @@ def toMinimal (interchange : Interchange) : Interchange :=
   { interchange with
     data := interchange.limits.toList.map fun (pubkey, slot, epochs) =>
       { pubkey
-        signedBlocks := slot.toList.map fun slot => ⟨slot, none⟩
-        signedAttestations := epochs.toList.map fun (source, target) => ⟨source, target, none⟩ } }
+        signedBlocks := slot.toList.map fun slot => { slot, signingRoot := none }
+        signedAttestations := epochs.toList.map fun (source, target) =>
+          { sourceEpoch := source, targetEpoch := target, signingRoot := none } } }
 
 /-- The record after importing a file with the minimal strategy of EIP-3076.
 
@@ -528,7 +541,7 @@ It does not compare the genesis validators roots of the two; the checked import 
 
 [EIP-3076, Advice for Minimal Databases][minimal] recommends keeping these maxima of each key.
 
-[minimal]: https://github.com/ethereum/EIPs/blob/46976b2a9bf99f727fb87dc8c809e3a3cdc6b445/EIPS/eip-3076.md#advice-for-minimal-databases
+[minimal]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-3076.md#advice-for-minimal-databases
 -/
 def importFile (held file : Interchange) : Interchange :=
   -- Advice for Minimal Databases: the maxima of the file, merged with the record held.
@@ -544,10 +557,16 @@ def importFile (held file : Interchange) : Interchange :=
 
 The [schema of EIP-3076][schema] says that the root serves to uniquely identify the chain.
 
-[schema]: https://github.com/ethereum/EIPs/blob/46976b2a9bf99f727fb87dc8c809e3a3cdc6b445/EIPS/eip-3076.md#L49
+[schema]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-3076.md#L49
 -/
 def sameChain (held file : Interchange) : Bool :=
   file.genesisValidatorsRoot == held.genesisValidatorsRoot
+
+/-- Refuse a genesis validators root other than the record's, which names the signer's chain.
+
+It is the test of the chain of a file, for a request that names a root. -/
+def checkChain (record : Interchange) (root : Root) : Except SlashingProtectionError Unit :=
+  ensure (root = record.genesisValidatorsRoot) (.wrongChain record.genesisValidatorsRoot root)
 
 /-- The record after importing a file of the signer's chain, or an error for another chain.
 

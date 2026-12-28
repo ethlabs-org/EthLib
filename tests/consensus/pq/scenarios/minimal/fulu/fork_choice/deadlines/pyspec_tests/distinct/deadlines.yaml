@@ -1,0 +1,2 @@
+{get_proposer_reorg_cutoff_ms: 1000, get_attestation_due_ms: 2000, get_aggregate_due_ms: 4001,
+get_sync_message_due_ms: 2002, get_contribution_due_ms: 4003}

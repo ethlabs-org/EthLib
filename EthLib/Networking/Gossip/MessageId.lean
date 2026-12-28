@@ -11,20 +11,26 @@ public import EthLib.Serialization.Ssz.Codec.Serialize
 
 The message ID of gossip on the consensus layer.
 
-The consensus layer computes it from the content.
+The Phase 0 networking specification computes it from the content, §Topics and messages.
+
+From Altair the hash also covers the topic and its length, in the same section for Altair.
 
 The pubsub interface of libp2p lets the application choose the function that computes that ID:
-<https://github.com/libp2p/specs/blob/dbb98ec63ed3e371e56151dfea694319ab65ed87/pubsub/README.md#message-identification>
+<https://github.com/libp2p/specs/blob/5f432e114507f910297e3c1093c0b9e0eed9a1f6/pubsub/README.md#message-identification>
 -/
 
 @[expose] public section
 
 namespace EthLib.Networking.Gossip
 
-/-- The domain of data that does not decompress, or that declares more than the payload cap. -/
+/-- The domain of data that does not decompress, or that declares more than the payload cap.
+
+§Configs of the Phase 0 networking specification sets it, under the same name. -/
 def MESSAGE_DOMAIN_INVALID_SNAPPY : Vector UInt8 4 := #v[0x00, 0x00, 0x00, 0x00]
 
-/-- The domain of data that decompresses. -/
+/-- The domain of data that decompresses.
+
+§Configs of the Phase 0 networking specification sets it, under the same name. -/
 def MESSAGE_DOMAIN_VALID_SNAPPY : Vector UInt8 4 := #v[0x01, 0x00, 0x00, 0x00]
 
 namespace Phase0
@@ -86,7 +92,9 @@ def messageId (fork : Base.Fork) (maxPayloadSize : UInt64) (topic data : ByteArr
   --
   -- Data decompresses when the Snappy block decoder accepts it.
   --
-  -- That decoder reads at most five preamble bytes, which hold any length up to 2^32 - 1.
+  -- That decoder rejects a preamble with no last byte among its first five.
+  --
+  -- Five bytes hold any length up to 2^32 - 1 (§1).
   --
   -- Clients reject a payload above the payload cap, and the message ID rules do not mention it.
   --

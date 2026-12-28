@@ -20,15 +20,15 @@ The parts of a struct in field order, each body taken from the span its offset o
 
 It cuts the same bytes as the fields filled from the bodies, and some proofs read a struct this way.
 -/
-def takeSlots (data : Bytes) : List Slot → List Nat → Except Err (List Bytes)
+def takeSlots (data : Bytes) : List FixedPartSlot → List Nat → Except Err (List Bytes)
   | [], _ => .ok []
   -- An inline field consumes no body span because its payload is already present.
   | .inline bytes :: rest, spans => do return bytes :: (← takeSlots data rest spans)
   -- A variable field consumes exactly one validated span and extracts those payload bytes.
-  | .body start :: rest, span :: spans => do
+  | .offset start :: rest, span :: spans => do
       return data.extract start (start + span) :: (← takeSlots data rest spans)
   -- A body with no span left means a table shorter than the fields that read it.
-  | .body _ :: _, [] => .error .badDeclaration
+  | .offset _ :: _, [] => .error .badDeclaration
 
 /-- A successful offset table gives one span per body. -/
 theorem offsetSpans_length {offsets spans : List Nat} {scope : Nat}
@@ -52,7 +52,7 @@ theorem offsetSpans_length {offsets spans : List Nat} {scope : Nat}
         simp [ih tail]
 
 private theorem readSlots_length {fields : List Desc} {data : Bytes} {position : Nat}
-    {slots : List Slot} {leading : Nat}
+    {slots : List FixedPartSlot} {leading : Nat}
     (read : readSlots fields data position = .ok (slots, leading)) :
     slots.length = fields.length := by
   induction fields generalizing position slots leading with
@@ -65,9 +65,9 @@ private theorem readSlots_length {fields : List Desc} {data : Bytes} {position :
     rcases hf : field.fixedSize with _ | width
     · rw [hf] at read
       by_cases h : position + bytesPerOffset > data.size
-      · simp only [h, ite_true] at read
+      · simp only [h] at read
         cases read
-      · simp only [h, ite_false] at read
+      · simp only [h] at read
         cases hr : readSlots fields data (position + bytesPerOffset) with
         | error e => simp [hr, Functor.map, Except.map] at read
         | ok r =>
@@ -87,7 +87,7 @@ private theorem readSlots_length {fields : List Desc} {data : Bytes} {position :
           simp [ih hr]
 
 /-- A struct has one slot for each field. -/
-theorem structSlots_length {fields : List Desc} {data : Bytes} {slots : List Slot}
+theorem structSlots_length {fields : List Desc} {data : Bytes} {slots : List FixedPartSlot}
     {leading : Nat} (read : structSlots fields data = .ok (slots, leading)) :
     slots.length = fields.length := by
   unfold structSlots at read
@@ -100,7 +100,7 @@ theorem structSlots_length {fields : List Desc} {data : Bytes} {slots : List Slo
     | ok u => simp [hb] at read; exact readSlots_length read
 
 /-- A struct has one body for each slot behind an offset. -/
-theorem offsetBodies_length {data : Bytes} {slots : List Slot} {leading : Nat}
+theorem offsetBodies_length {data : Bytes} {slots : List FixedPartSlot} {leading : Nat}
     {bodies : List Bytes} (cut : offsetBodies data slots leading = .ok bodies) :
     bodies.length = (bodyStarts slots).length := by
   unfold offsetBodies at cut
@@ -128,7 +128,7 @@ theorem offsetBodies_length {data : Bytes} {slots : List Slot} {leading : Nat}
         simp [offsetSpans_length hs]
 
 /-- Taking each slot's body from its span is filling the slots with the sliced bodies. -/
-private theorem takeSlots_eq (data : Bytes) (slots : List Slot) (spans : List Nat)
+private theorem takeSlots_eq (data : Bytes) (slots : List FixedPartSlot) (spans : List Nat)
     (h : spans.length = (bodyStarts slots).length) :
     takeSlots data slots spans =
       .ok (fillSlots slots (List.zipWith (fun start span => data.extract start (start + span))
@@ -140,7 +140,7 @@ private theorem takeSlots_eq (data : Bytes) (slots : List Slot) (spans : List Na
     | inline bytes =>
       simp only [bodyStarts] at h ⊢
       simp [takeSlots, fillSlots, ih spans h, Functor.map, Except.map]
-    | body start =>
+    | offset start =>
       cases spans with
       | nil => simp [bodyStarts] at h
       | cons span spans =>
@@ -148,24 +148,32 @@ private theorem takeSlots_eq (data : Bytes) (slots : List Slot) (spans : List Na
         simp [takeSlots, bodyStarts, List.zipWith_cons_cons, ih spans h,
           Functor.map, Except.map, fillSlots]
 
-private theorem fillSlots_nil (slots : List Slot) (h : bodyStarts slots = []) :
-    fillSlots slots [] = slots.map Slot.held := by
+private theorem fillSlots_nil (slots : List FixedPartSlot) (h : bodyStarts slots = []) :
+    fillSlots slots [] = slots.map FixedPartSlot.held := by
   induction slots with
   | nil => rfl
   | cons slot slots ih =>
     cases slot with
-    | inline bytes => simp_all [bodyStarts, fillSlots, Slot.held]
-    | body start => simp [bodyStarts] at h
+    | inline bytes => simp_all [bodyStarts, fillSlots, FixedPartSlot.held]
+    | offset start => simp [bodyStarts] at h
 
 /-- The bytes of the fields are the fields cut slot by slot, once the offsets are checked. -/
-theorem structBodies_eq_takeSlots (data : Bytes) (slots : List Slot) (leading : Nat) :
+theorem structBodies_eq_takeSlots (data : Bytes) (slots : List FixedPartSlot) (leading : Nat) :
+    -- The bytes of the fields are what the steps below give.
     structBodies data slots leading = (do
+      -- The offsets are the body starts that the slots name, in order.
       let offsets := bodyStarts slots
+      -- With no offset, the input holds the slots only.
       if offsets.isEmpty then
+        -- An input whose length is not `leading` fails.
         if data.size != leading then throw (.scope leading data.size)
-        return slots.map Slot.held
+        -- Otherwise each slot gives the bytes it holds in place.
+        return slots.map FixedPartSlot.held
+      -- A first offset other than `leading` fails.
       if offsets.headD 0 != leading then throw (.firstOffset leading (offsets.headD 0))
+      -- The offsets are checked against the input length and give the span of each body.
       let spans ← offsetSpans offsets data.size
+      -- The slots are then cut one by one, each body over its span.
       takeSlots data slots spans) := by
   rw [structBodies]
   symm

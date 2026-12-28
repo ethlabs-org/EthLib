@@ -42,10 +42,6 @@ variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureCh
 
 /-! ## The witness -/
 
-/-- The keys of the builders of a state, from Gloas, in registry order. -/
-def builderKeys (state : BeaconState preset fork) : List BLSPubkey :=
-  if gloas : .glamsterdam ≤ fork then (state.builders gloas).data.toList.map (·.pubkey) else []
-
 /-- Two different BLS keys of the list derive one XMSS key.
 
 `compute_legacy_xmss_pubkey` hashes the BLS key and one domain byte with Keccak-256.
@@ -499,10 +495,11 @@ def Step.legacyKeys {before after : ForkedBeaconState preset} :
   | .slot _ =>
     if before.fork < .izar ∧ .izar ≤ after.fork then
       match advanceSlot config checks before.state with
-      | .ok advanced => validatorKeys advanced ++ builderKeys advanced
+      | .ok advanced => validatorKeys advanced ++
+          (if gloas : .glamsterdam ≤ before.fork then builderKeys advanced gloas else [])
       | .error _ => []
     else []
-  | .block .. => []
+  | .block (fork := _fork) .. => []
 
 /-- The BLS keys from which the upgrade to Izar of a run derives XMSS keys. -/
 def Run.legacyKeys {first last : ForkedBeaconState preset} :
@@ -527,7 +524,7 @@ def Step.RegistrationsPossessed {before after : ForkedBeaconState preset} :
       advanceSlot config checks before.state = .ok advanced →
       ∀ heze : .hegota ≤ before.fork ∧ before.fork < .izar,
         EthLib.Consensus.RegistrationsPossessed advanced heze
-  | .block .. => True
+  | .block (fork := _fork) .. => True
 
 /-- Every step of a run that crosses into Izar holds `Step.RegistrationsPossessed`. -/
 def Run.RegistrationsPossessed {first last : ForkedBeaconState preset} :

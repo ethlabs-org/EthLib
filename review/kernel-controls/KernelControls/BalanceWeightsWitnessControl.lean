@@ -11,7 +11,9 @@ It also runs the slot's balance replay and reads the facts at the end and on the
 
 `witness` is `BalanceWeightsWitness.WeightsWitnessed`, from `check_true`.
 
-The crossing is that of `EpochCrossingControl`, which peaked at 22.8 GiB in one process.
+This file does not build now: `decide` fails to reduce `processSlot`.
+
+Compiled evaluation of `check` gives `true`.
 
 The replay adds only the stages before the payments, so it sits in `KernelControls`.
 

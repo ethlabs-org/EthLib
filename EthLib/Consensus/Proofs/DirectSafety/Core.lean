@@ -84,19 +84,29 @@ theorem not_slashedAt {fork : Fork} {state : BeaconState preset fork}
 /-- The keys counted for a link are recent FFG voters at the state that counts them.
 
 Both participation flags and pending votes select unslashed validators active at the target epoch.
-The count keeps those among the FFG voters of the target epoch.
 
-Only the pending votes of the state and distinct keys are inputs. -/
-private theorem counted_recent {fork : Fork} {state : BeaconState preset fork}
+The count keeps those among the FFG voters of the target epoch. -/
+private theorem counted_recent
+    -- The state that counts the votes.
+    {fork : Fork} {state : BeaconState preset fork}
+    -- Two facts are inputs: first, before Altair its pending attestations are votes of `votes`.
     {votes : Set (ValidatorIndex × AttestationData)} (pending : PendingVoted votes state)
+    -- Second, no two validators of the state share a key.
     (unique : PubkeysDistinct state)
-    (later : GENESIS_EPOCH + 1 < getCurrentEpoch state) (current : Bool) (target : Checkpoint)
+    -- The state is more than one epoch past genesis.
+    (later : GENESIS_EPOCH + 1 < getCurrentEpoch state)
+    -- The flag `current` selects the current epoch when true, and the previous epoch when false.
+    (current : Bool) (target : Checkpoint)
+    -- The target is a checkpoint at the epoch that `current` selects.
     (targetEpoch : target.epoch =
       if current then getCurrentEpoch state else getPreviousEpoch state)
+    -- The indices counted for the target epoch are `indices`.
     {indices : List ValidatorIndex}
     (counted : justificationTargetIndices state target.epoch = .ok indices) :
+    -- Their keys are recent: unslashed and active at the current or at the previous epoch.
     keysAt state indices ⊆ recentRefKeys state := by
   classical
+  -- Participation flags and pending votes pick unslashed validators active at the target epoch.
   have facts : ∀ i ∈ indices, i ∈ justificationVoters state
       (if current then getCurrentEpoch state else getPreviousEpoch state) ∧
       ∃ v, getValidator state i = .ok v ∧ v.slashed = false := by

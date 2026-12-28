@@ -21,7 +21,7 @@ A node ID of 2^256 or more, an unknown name or a fork with no rules yet has code
 
 The bound of a topic that the fork does not list has the code of its error.
 
-A preset and a configuration are named together, by `mainnet` or `minimal`.
+A preset and a configuration are named together, by `mainnet`, `minimal`, `sepolia` or `hoodi`.
 -/
 
 public section
@@ -51,13 +51,18 @@ The arguments are the name of the configuration and the name of the fork. -/
 @[export eth_consensus_gossip_topics]
 def gossipTopicsExport (args : PyValue) : Result PyValue := pyExport gossipTopicsOf args
 
-/-- The subnet of an attestation, from the committees per slot, its slot and its committee. -/
+/-- The subnet of an attestation, from the committees per slot, its slot and its committee.
+
+The fork is the one at the slot, whose topics an honest attester uses. -/
 @[export eth_consensus_compute_subnet_for_attestation]
 def computeSubnetForAttestationExport (name : ByteArray)
     (committeesPerSlot slot committeeIndex : UInt64) : Result UInt64 := do
   let name ← nameOf name
-  toResult "subnet rejected" (computeSubnetForAttestation (← presetOf name) (← configOf name)
-    committeesPerSlot slot committeeIndex)
+  let preset ← presetOf name
+  let config ← configOf name
+  let fork := config.consensusForkAtEpoch (computeEpochAtSlot preset slot)
+  toResult "subnet rejected"
+    (computeSubnetForAttestation preset config fork committeesPerSlot slot committeeIndex)
 
 /-- The subnet of a blob sidecar at a fork, from its blob index. -/
 @[export eth_consensus_compute_subnet_for_blob_sidecar]
@@ -96,8 +101,8 @@ def gossipTopicBoundExport (name fork topic : ByteArray) : Result UInt64 := do
   let some topic := GossipTopic.ofName? topicName
     | rejectArgument none s!"{topicName} names no topic"
   -- Only a topic that the fork lists has a bound.
-  let some bound := topicBound preset config fork topic
-    | throw (BoundsError.topicNotAtFork topicName fork).fault
+  let some bound := topicPayloadBound preset config fork topic
+    | throw (BoundsError.topicNotAtFork topicName fork).codeAndMessage
   return bound
 
 /-- The code and the message of an error of a gossip message.

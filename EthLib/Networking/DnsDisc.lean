@@ -1,6 +1,5 @@
 module
 
-public import EthLib.Base.List
 public import EthLib.Networking.Encoding.Base32
 public import EthLib.Networking.Enr.V4
 public import EthLib.Networking.Rlpx.Handshake
@@ -18,8 +17,8 @@ The sections are DNS Record Structure, URL Scheme and Client Protocol of [dnsdis
 
 Each text has one value, and each value one text.
 
-[EIP-1459]: https://github.com/ethereum/EIPs/blob/1464f938e7851f2dd4b6104690e5f570615a0454/EIPS/eip-1459.md
-[dnsdisc]: https://github.com/ethereum/devp2p/blob/277ceb399c15df86efb17d51eb58200c26879784/dnsdisc.md#L20-L102
+[EIP-1459]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-1459.md
+[dnsdisc]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/discovery/dnsdisc.md#L20-L102
 -/
 
 @[expose] public section
@@ -30,16 +29,34 @@ open EthLib.Base
 open EthLib.Networking.Encoding
 open EthLib.Cryptography.Secp256k1
 
-/-- The number of bytes of the hash that names an entry. -/
+/-- The number of bytes of the hash that names an entry, an EthLib choice.
+
+[§DNS Record Structure][records] abbreviates the keccak256 hash without a length.
+
+EthLib keeps 16 bytes, the length of the hashes in the examples of that section.
+
+[records]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/discovery/dnsdisc.md#dns-record-structure -/
 def HASH_SIZE : Nat := 16
 
-/-- The number of characters of a hash name: the base32 of 16 bytes. -/
+/-- The number of characters of a hash name: the base32 of 16 bytes.
+
+The hash names in the example of [§DNS Record Structure][records] have 26 characters.
+
+[records]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/discovery/dnsdisc.md#dns-record-structure -/
 def HASH_TEXT_SIZE : Nat := 26
 
-/-- The number of characters of a key: the base32 of a compressed public key of 33 bytes. -/
+/-- The number of characters of a key: the base32 of a compressed public key of 33 bytes.
+
+The key is the base32 of the compressed 33-byte public key, in [§URL Scheme][url].
+
+[url]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/discovery/dnsdisc.md#url-scheme -/
 def KEY_TEXT_SIZE : Nat := 53
 
-/-- The number of characters of a signature: the base64 of 65 bytes. -/
+/-- The number of characters of a signature: the base64 of 65 bytes.
+
+The signature has 65 bytes in URL-safe base64, in [§DNS Record Structure][records].
+
+[records]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/discovery/dnsdisc.md#dns-record-structure -/
 def SIGNATURE_TEXT_SIZE : Nat := 87
 
 /-- Why a text is not an entry of a node list. -/
@@ -140,7 +157,9 @@ structure Root where
   signature : Vector UInt8 65
   deriving DecidableEq
 
-/-- The prefix of a root, up to its first hash. -/
+/-- The prefix of a root, up to its first hash, from [§DNS Record Structure][records].
+
+[records]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/discovery/dnsdisc.md#dns-record-structure -/
 def ROOT_PREFIX : List Char := "enrtree-root:v1 e=".toList
 
 /-- The text that a root signs: everything before ` sig=`. -/
@@ -166,7 +185,7 @@ def Root.toText (r : Root) : List Char :=
 /-- The sequence number of a decimal text with no leading zero and no separator.
 
 Any other text, such as one with a sign, a space or a letter, is rejected. -/
-def seqOf (cs : List Char) : Except DnsError Nat :=
+def parseSeq (cs : List Char) : Except DnsError Nat :=
   -- `sequence-number` is a decimal integer.
   --
   -- Not in the source: EthLib reads only the text that writes the value back, with no leading zero.
@@ -174,7 +193,7 @@ def seqOf (cs : List Char) : Except DnsError Nat :=
   if (Nat.repr n).toList = cs then return n else throw .seq
 
 /-- The signature of a base64 text of 65 bytes. -/
-def signatureOf (cs : List Char) : Except DnsError (Vector UInt8 65) := do
+def parseSignature (cs : List Char) : Except DnsError (Vector UInt8 65) := do
   -- `signature` is a 65-byte secp256k1 signature, in the URL-safe base64 of RFC 4648 §5.
   let bytes ← (Base64.decodeList 0 cs).mapError fun _ => .encoding
   exactBytes 65 ⟨bytes.toArray⟩ fun _ => .encoding
@@ -185,15 +204,19 @@ The hashes have 26 characters and the signature 87, so the sequence number is wh
 def Root.parseFields (rest : List Char) : Except DnsError Root := do
   -- `e=<enr-root>`, the hash of the root of the subtree of node records.
   let enrRoot ← Hash.ofText (rest.take HASH_TEXT_SIZE)
-  let some rest := dropPrefix? " l=".toList (rest.drop HASH_TEXT_SIZE) | throw .rootFields
+  let some rest := List.isPrefixOf? " l=".toList (rest.drop HASH_TEXT_SIZE) | throw .rootFields
   -- `l=<link-root>`, the hash of the root of the subtree of links.
   let linkRoot ← Hash.ofText (rest.take HASH_TEXT_SIZE)
-  let some rest := dropPrefix? " seq=".toList (rest.drop HASH_TEXT_SIZE) | throw .rootFields
+  let some rest := List.isPrefixOf? " seq=".toList (rest.drop HASH_TEXT_SIZE) | throw .rootFields
   -- The text ends with the 5 characters of ` sig=`, then the 87 of the signature.
   let tail := rest.length - (5 + SIGNATURE_TEXT_SIZE)
-  let some sig := dropPrefix? " sig=".toList (rest.drop tail) | throw .rootFields
+  let some sig := List.isPrefixOf? " sig=".toList (rest.drop tail) | throw .rootFields
   -- `seq=<sequence-number>` is what lies between.
-  return ⟨enrRoot, linkRoot, ← seqOf (rest.take tail), ← signatureOf sig⟩
+  return {
+    enrRoot
+    linkRoot
+    seq := ← parseSeq (rest.take tail)
+    signature := ← parseSignature sig }
 
 /-- The Keccak-256 hash that a root signs. -/
 def signingHash (enrRoot linkRoot : Hash) (seq : Nat) : Vector UInt8 32 :=
@@ -217,7 +240,7 @@ def Root.sign (sk : Fn) (enrRoot linkRoot : Hash) (seq : Nat) : Except DnsError 
   --
   -- Not in the source: the nonce is that of RFC 6979, and `s` is low.
   let sig ← (Ecdsa.sign sk (signingHash enrRoot linkRoot seq)).mapError fun _ => .signing
-  return ⟨enrRoot, linkRoot, seq, Rlpx.signatureBytes sig⟩
+  return { enrRoot, linkRoot, seq, signature := Rlpx.signatureBytes sig }
 
 /-! ## Links and URLs -/
 
@@ -231,14 +254,14 @@ structure Url where
   domain : String
   deriving DecidableEq
 
-/-- The prefix of a URL and of a link entry. -/
+/-- The prefix of a URL and of a link entry, from [§URL Scheme][url].
+
+[url]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/discovery/dnsdisc.md#url-scheme -/
 def URL_PREFIX : List Char := "enrtree://".toList
 
 /-- The text of a URL, which is also the text of a link entry. -/
 def Url.toText (u : Url) : List Char :=
   -- URL Scheme: `enrtree://<key>@<fqdn>`, the key the base32 of the compressed public key.
-  --
-  -- The source writes 32 bytes, but a compressed secp256k1 key has 33, as its example decodes.
   URL_PREFIX ++ Base32.encodeList u.key.toList ++ '@' :: u.domain.toList
 
 /-- The URL in the text after its prefix. -/
@@ -250,11 +273,13 @@ def Url.parseFields (rest : List Char) : Except DnsError Url := do
   unless (Point.decode ⟨key.toArray⟩).toBool do throw .publicKey
   -- Then `@<fqdn>`: the domain is the rest of the text.
   let '@' :: domain := rest.drop KEY_TEXT_SIZE | throw .linkFields
-  return ⟨key, String.ofList domain⟩
+  return { key, domain := String.ofList domain }
 
 /-! ## Branches -/
 
-/-- The prefix of a branch. -/
+/-- The prefix of a branch, from [§DNS Record Structure][records].
+
+[records]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/discovery/dnsdisc.md#dns-record-structure -/
 def BRANCH_PREFIX : List Char := "enrtree-branch:".toList
 
 /-- The hashes of a branch, separated by commas. -/
@@ -265,7 +290,7 @@ def hashesText : List Hash → List Char
   | h :: rest => h.toText ++ ',' :: hashesText rest
 
 /-- The hashes of a non-empty text, each 26 characters, separated by commas. -/
-def hashesOf (cs : List Char) : Except DnsError (List Hash) := do
+def parseHashes (cs : List Char) : Except DnsError (List Hash) := do
   -- Each `<h_i>` is a hash name of 26 characters.
   let h ← Hash.ofText (cs.take HASH_TEXT_SIZE)
   match hrest : cs.drop HASH_TEXT_SIZE with
@@ -275,14 +300,14 @@ def hashesOf (cs : List Char) : Except DnsError (List Hash) := do
       have := congrArg List.length hrest
       simp only [List.length_drop, List.length_cons] at this
       omega
-    return h :: (← hashesOf rest)
+    return h :: (← parseHashes rest)
   | _ => throw .branchHashes
 termination_by cs.length
 
 /-- The hashes of a branch, in the text after its prefix; an empty text has none. -/
-def branchOf (rest : List Char) : Except DnsError (List Hash) :=
+def parseBranch (rest : List Char) : Except DnsError (List Hash) :=
   -- Not in the source: a branch with no hash is read, as one with no entry below it.
-  if rest = [] then return [] else hashesOf rest
+  if rest = [] then return [] else parseHashes rest
 
 /-! ## Entries -/
 
@@ -312,26 +337,26 @@ def Entry.toText : Entry → Except DnsError String
 /-- The entry of a text, by its prefix. -/
 def Entry.parse (text : String) : Except DnsError Entry :=
   -- The root: `enrtree-root:v1 e=<enr-root> l=<link-root> seq=<sequence-number> sig=<signature>`.
-  match dropPrefix? ROOT_PREFIX text.toList with
+  match List.isPrefixOf? ROOT_PREFIX text.toList with
   | some rest => .root <$> Root.parseFields rest
   | none =>
     -- An intermediate tree entry: `enrtree-branch:<h_1>,<h_2>,...,<h_n>`.
-    match dropPrefix? BRANCH_PREFIX text.toList with
-    | some rest => .branch <$> branchOf rest
+    match List.isPrefixOf? BRANCH_PREFIX text.toList with
+    | some rest => .branch <$> parseBranch rest
     | none =>
       -- A leaf pointing to a different list: `enrtree://<key>@<fqdn>`.
-      match dropPrefix? URL_PREFIX text.toList with
+      match List.isPrefixOf? URL_PREFIX text.toList with
       | some rest => .link <$> Url.parseFields rest
       | none =>
         -- A leaf containing a node record: `enr:<node-record>`, in the text form of EIP-778.
-        match dropPrefix? Enr.TEXT_PREFIX text.toList with
+        match List.isPrefixOf? Enr.TEXT_PREFIX text.toList with
         | some _ => .enr <$> (Enr.fromText text).mapError .enr
         -- The source defines no other entry type.
         | none => throw .unknownEntry
 
 /-- The URL of a text. -/
 def Url.parse (text : String) : Except DnsError Url :=
-  match dropPrefix? URL_PREFIX text.toList with
+  match List.isPrefixOf? URL_PREFIX text.toList with
   | some rest => Url.parseFields rest
   | none => throw .unknownEntry
 
@@ -364,7 +389,8 @@ The lookup is the DNS: any function from a name to the text of its TXT record.
 
 Each text must have the hash of its name, so a resolver cannot change it unseen. -/
 def walk (lookup : String → Option String) (domain : String) :
-    Nat → List (Subtree × Hash) → List (Subtree × Hash) → Found → Except DnsError Found
+    (budget : Nat) → (pending visited : List (Subtree × Hash)) → (found : Found) →
+      Except DnsError Found
   | _, [], _, found => return found
   -- Not in the source: a budget bounds the hashes taken, since a lookup can make an endless tree.
   --
@@ -429,14 +455,10 @@ def resolve (lookup : String → Option String) (key : Vector UInt8 33) (seenSeq
   --
   -- Not in the source: both trees are read at once, where it advises reading entries when needed.
   let found ← walk lookup domain budget [(.records, root.enrRoot), (.links, root.linkRoot)] []
-    ⟨[], []⟩
+    { records := [], links := [] }
   return (root.seq, found)
 
 /-! ## Two lookups that disagree -/
-
-/-- Two texts that differ and have one hash: a collision of the truncated Keccak-256. -/
-def IsCollision (pair : String × String) : Prop :=
-  pair.1 ≠ pair.2 ∧ hashOf pair.1 = hashOf pair.2
 
 /-- The first place where two lookups give two different texts with one hash, at the name of a hash.
 
@@ -448,7 +470,7 @@ It also finds nothing when the first two texts that differ have different hashes
 
 It tracks each hash with its subtree, as the walk does. -/
 def walkCollision (lookup1 lookup2 : String → Option String) (domain : String) :
-    Nat → List (Subtree × Hash) → List (Subtree × Hash) → Option (String × String)
+    (budget : Nat) → (pending visited : List (Subtree × Hash)) → Option (String × String)
   | _, [], _ => none
   | 0, _ :: _, _ => none
   | budget + 1, (tree, hash) :: pending, visited =>

@@ -58,6 +58,16 @@ theorem pushWord_of_length_eq {evm : Evm fork Nat} (h : evm.stack.val.length = S
     (x : U256) : pushWord evm x = .error .stackOverflow := by
   simp [pushWord, Stack.push, h, bind, Except.bind]
 
+/-- A step that fails when its charge fails, and fails after each charge that passes, fails. -/
+private theorem fails_of_charge {run : Evm fork Nat → Except EvmError (Evm fork Nat)}
+    {evm : Evm fork Nat} {cost : Nat}
+    (hfail : ∀ {e}, GasMeter.charge evm.gas cost = .error e → run evm = .error e) {e : EvmError}
+    (h : ∀ g, GasMeter.charge evm.gas cost = .ok g → run evm = .error e) :
+    ∃ e', run evm = .error e' := by
+  rcases hc : GasMeter.charge evm.gas cost with e' | g
+  · exact ⟨e', hfail hc⟩
+  · exact ⟨e, h g hc⟩
+
 /-- A two-operand instruction of the stack is monotone in gas. -/
 theorem runMono_binaryOp (cost : Nat) (f : U256 → U256 → U256) :
     RunMono (fork := fork) (binaryOp cost f) := by
@@ -154,15 +164,16 @@ theorem runMono_return : RunMono (fork := fork) returnStep := by
     rw [returnStep_cons h, returnStep_cons (evm := addGas k evm) h]
     exact follows_map_charge fun _ => rfl
 
-/-- REVERT is monotone in gas, since it always fails.
+/-- REVERT is monotone in gas, since RETURN is.
 
-It gives an error, or halts the frame with the error of a revert. -/
+It gives an error, or the frame of RETURN with the error of a revert. -/
 theorem runMono_revert : RunMono (fork := fork) revertStep := by
   intro evm k
-  rw [revertStep_eq]
-  rcases hr : returnStep evm with e | c
-  · exact .inl (.inl ⟨e, rfl⟩)
-  · exact .inl (.inr ⟨_, rfl, (haltWithOutput_stops hr).2, by simp⟩)
+  rw [revertStep_eq, revertStep_eq]
+  rcases runMono_return evm k with (⟨e, he⟩ | ⟨b, hb, stopped, -, empty⟩) | ⟨b, hb, hk⟩
+  · exact .inl (.inl ⟨e, by rw [he]; rfl⟩)
+  · exact .inl (.inr ⟨{ b with error := some .revert }, by rw [hb]; rfl, stopped, by simp, empty⟩)
+  · exact .inr ⟨{ b with error := some .revert }, by rw [hb]; rfl, by rw [hk]; rfl⟩
 
 /-- STOP is monotone in gas. -/
 theorem runMono_stop : RunMono (fork := fork) stopStep := by
@@ -222,6 +233,25 @@ theorem runMono_readFrame (cost : Nat) (f : Evm fork Nat → U256)
     RunMono (readFrame cost f) :=
   fun evm _ => follows_readFrame cost f (hf evm)
 
+/-- An instruction that pushes a number from the environment is monotone in gas.
+
+The number must not depend on the gas of the frame. -/
+theorem runMono_readNumber (cost : Nat) (f : Evm fork Nat → Nat)
+    (hf : ∀ (evm : Evm fork Nat) gas, f { evm with gas := gas } = f evm) :
+    RunMono (readNumber cost f) := by
+  intro evm k
+  have same : f (addGas k evm) = f evm := hf evm _
+  simp only [readNumber, same]
+  by_cases fits : f evm < 2 ^ 256
+  · simp only [fits, ↓reduceIte]
+    exact follows_readFrame cost _ fun _ => rfl
+  -- A number that fits no word fails after the charge, with any gas.
+  · simp only [fits, ↓reduceIte, bind, Except.bind]
+    refine .inl (.inl ?_)
+    cases chargeGas evm cost with
+    | error e => exact ⟨e, rfl⟩
+    | ok _ => exact ⟨_, rfl⟩
+
 /-- Each of PUSH0 to PUSH32 is monotone in gas. -/
 theorem runMono_pushN (n : Fin 33) : RunMono (fork := fork) (pushN n) := by
   intro evm k
@@ -260,12 +290,8 @@ theorem runMono_dupN (n : Fin 16) : RunMono (fork := fork) (dupN n) := by
 /-- Each of SWAP1 to SWAP16 is monotone in gas. -/
 theorem runMono_swapN (n : Fin 16) : RunMono (fork := fork) (swapN n) := by
   intro evm k
-  have fails : ∀ {e : EvmError}, (∀ g, GasMeter.charge evm.gas OPCODE_SWAP = .ok g →
-      swapN n evm = .error e) → ∃ e', swapN n evm = .error e' := by
-    intro e h
-    rcases hc : GasMeter.charge evm.gas OPCODE_SWAP with e' | g
-    · exact ⟨e', by simp [swapN, chargeGas, hc, bind, Except.bind]⟩
-    · exact ⟨e, h g hc⟩
+  have fails := @fails_of_charge _ (swapN n) evm OPCODE_SWAP fun hc => by
+    simp [swapN, chargeGas, hc, bind, Except.bind]
   rcases hs : evm.stack with ⟨_ | ⟨top, rest⟩, hp⟩
   · exact .inl (.inl (fails fun _ hc => swapN_of_length_le hc (by rw [hs]; simp)))
   · have h : evm.stack.val = top :: rest := by rw [hs]
@@ -273,6 +299,68 @@ theorem runMono_swapN (n : Fin 16) : RunMono (fork := fork) (swapN n) := by
     · exact .inl (.inl (fails fun _ hc => swapN_of_length_le hc (by
         rw [h, List.length_cons]; have := List.getElem?_eq_none_iff.mp hx; omega)))
     · rw [swapN_of_getElem? h hx, swapN_of_getElem? (evm := addGas k evm) h hx]
+      exact follows_map_charge fun _ => rfl
+
+/-- DUPN is monotone in gas. -/
+theorem runMono_dupn : RunMono (fork := fork) dupnStep := by
+  intro evm k
+  have fails := @fails_of_charge _ dupnStep evm OPCODE_DUPN dupnStep_of_charge_eq_error
+  rcases hn : decodeSingle (immediateByte evm.code evm.pc) with _ | n
+  · exact .inl (.inl (fails fun _ hc => (dupnStep_eq_error_iff hc).mpr (.inl ⟨hn, rfl⟩)))
+  · have h17 := (encodeSingle_of_decodeSingle hn).2.1
+    rcases hx : evm.stack.val[n - 1]? with _ | x
+    · have short : evm.stack.val.length < n := by
+        have := List.getElem?_eq_none_iff.mp hx
+        omega
+      exact .inl (.inl (fails fun _ hc =>
+        (dupnStep_eq_error_iff hc).mpr (.inr ⟨n, hn, .inl ⟨short, rfl⟩⟩)))
+    · by_cases room : evm.stack.val.length < STACK_LIMIT
+      · rw [dupnStep_of_getElem? hn hx room, dupnStep_of_getElem? (evm := addGas k evm) hn hx room]
+        exact follows_map_charge fun _ => rfl
+      · have deep : n ≤ evm.stack.val.length := by
+          have := (List.getElem?_eq_some_iff.mp hx).1
+          omega
+        have full : evm.stack.val.length = STACK_LIMIT := by
+          have := evm.stack.property
+          omega
+        exact .inl (.inl (fails fun _ hc =>
+          (dupnStep_eq_error_iff hc).mpr (.inr ⟨n, hn, .inr ⟨deep, full, rfl⟩⟩)))
+
+/-- SWAPN is monotone in gas. -/
+theorem runMono_swapn : RunMono (fork := fork) swapnStep := by
+  intro evm k
+  have fails := @fails_of_charge _ swapnStep evm OPCODE_SWAPN swapnStep_of_charge_eq_error
+  rcases hn : decodeSingle (immediateByte evm.code evm.pc) with _ | n
+  · exact .inl (.inl (fails fun _ hc => (swapnStep_eq_error_iff hc).mpr (.inl ⟨hn, rfl⟩)))
+  · rcases hs : exchangeItems evm.stack 0 n with _ | stack
+    · have short : evm.stack.val.length ≤ n := by
+        have := exchangeItems_isSome (stack := evm.stack) (i := 0) (j := n)
+        rw [hs] at this
+        simp only [Option.isSome_none, Bool.false_eq_true, false_iff, not_and] at this
+        exact Nat.not_lt.mp fun hlt => this (by omega) hlt
+      exact .inl (.inl (fails fun _ hc =>
+        (swapnStep_eq_error_iff hc).mpr (.inr ⟨n, hn, short, rfl⟩)))
+    · rw [swapnStep_of_exchangeItems hn hs,
+        swapnStep_of_exchangeItems (evm := addGas k evm) hn hs]
+      exact follows_map_charge fun _ => rfl
+
+/-- EXCHANGE is monotone in gas. -/
+theorem runMono_exchange : RunMono (fork := fork) exchangeStep := by
+  intro evm k
+  have fails := @fails_of_charge _ exchangeStep evm OPCODE_EXCHANGE exchangeStep_of_charge_eq_error
+  rcases hnm : decodePair (immediateByte evm.code evm.pc) with _ | ⟨n, m⟩
+  · exact .inl (.inl (fails fun _ hc => (exchangeStep_eq_error_iff hc).mpr (.inl ⟨hnm, rfl⟩)))
+  · have below := (encodePair_of_decodePair hnm).2.2.1
+    rcases hs : exchangeItems evm.stack n m with _ | stack
+    · have short : evm.stack.val.length ≤ m := by
+        have := exchangeItems_isSome (stack := evm.stack) (i := n) (j := m)
+        rw [hs] at this
+        simp only [Option.isSome_none, Bool.false_eq_true, false_iff, not_and] at this
+        exact Nat.not_lt.mp fun hlt => this (by omega) hlt
+      exact .inl (.inl (fails fun _ hc =>
+        (exchangeStep_eq_error_iff hc).mpr (.inr ⟨n, m, hnm, short, rfl⟩)))
+    · rw [exchangeStep_of_exchangeItems hnm hs,
+        exchangeStep_of_exchangeItems (evm := addGas k evm) hnm hs]
       exact follows_map_charge fun _ => rfl
 
 /-- JUMP is monotone in gas. -/
@@ -383,6 +471,63 @@ theorem runMono_log (n : Nat) : RunMono (fork := fork) (logStep n) := by
       simp only [hst, hst', Bool.false_eq_true, ↓reduceIte]
       exact .inr ⟨_, rfl, rfl⟩
 
+/-- A charge of `cost` and of the growth of memory, then a success, follows with `k` more gas.
+
+The success must give its frame with `k` more gas from the frame with `k` more gas. -/
+theorem follows_chargeGasAndMemory {evm : Evm fork Nat} {k cost : Nat}
+    {ranges : List (U256 × U256)} {f : Evm fork Nat → Evm fork Nat}
+    (hf : ∀ b, f (addGas k b) = addGas k (f b)) :
+    Follows k ((chargeGasAndMemory evm cost ranges).map f)
+      ((chargeGasAndMemory (addGas k evm) cost ranges).map f) := by
+  simp only [chargeGasAndMemory, chargeGas, GasMeter.charge, bind, Except.bind, pure,
+    Except.pure, gas_addGas]
+  have hm : (addGas k evm).memory = evm.memory := rfl
+  rw [hm]
+  generalize cost + (extendMemory evm.memory.size ranges).cost = c
+  by_cases hg : evm.gas < c
+  · exact .inl (.inl ⟨.outOfGas, by simp [hg, Except.map]⟩)
+  · have hg' : ¬evm.gas + k < c := by omega
+    have he : evm.gas + k - c = evm.gas - c + k := by omega
+    simp only [hg, hg', ↓reduceIte, he, Except.map]
+    exact .inr ⟨_, rfl, by rw [← hf]; rfl⟩
+
+/-- MSTORE8 is monotone in gas. -/
+theorem runMono_mstore8 : RunMono (fork := fork) mstore8Step := by
+  intro evm k
+  simp only [mstore8Step, bind, Except.bind]
+  rw [popWord_addGas]
+  rcases popWord evm with e | ⟨start, a1⟩
+  · exact .inl (.inl ⟨e, rfl⟩)
+  simp only [Except.map]
+  rw [popWord_addGas]
+  rcases popWord a1 with e | ⟨value, a2⟩
+  · exact .inl (.inl ⟨e, rfl⟩)
+  simp only [Except.map]
+  exact follows_chargeGasAndMemory (f := fun v =>
+    advance { v with memory := memoryWrite v.memory start.toNat ⟨#[UInt8.ofNat value.toNat]⟩ })
+    fun _ => rfl
+
+/-- A copy of a buffer to memory, as CALLDATACOPY and CODECOPY do, is monotone in gas. -/
+theorem runMono_copyToMemory (base : Nat) (source : ByteArray) :
+    RunMono (fork := fork) (copyToMemory base source) := by
+  intro evm k
+  simp only [copyToMemory, bind, Except.bind]
+  rw [popWord_addGas]
+  rcases popWord evm with e | ⟨start, a1⟩
+  · exact .inl (.inl ⟨e, rfl⟩)
+  simp only [Except.map]
+  rw [popWord_addGas]
+  rcases popWord a1 with e | ⟨offset, a2⟩
+  · exact .inl (.inl ⟨e, rfl⟩)
+  simp only [Except.map]
+  rw [popWord_addGas]
+  rcases popWord a2 with e | ⟨size, a3⟩
+  · exact .inl (.inl ⟨e, rfl⟩)
+  simp only [Except.map]
+  exact follows_chargeGasAndMemory (f := fun v => advance { v with
+    memory := memoryWrite v.memory start.toNat (bufferBytes source offset.toNat size.toNat) })
+    fun _ => rfl
+
 /-- A failure after the reads gives an error, or halts the frame with an error. -/
 theorem fails_keepReads {evm : Evm fork Nat} {err : EvmError} :
     Fails (keepReads evm id (.error err)) := by
@@ -443,7 +588,7 @@ theorem runMono_sstore : RunMono (fork := fork) sstoreStep := by
     split <;> rfl
   rw [hacc]
   generalize accessStorageKey a2 a2.message.currentTarget word.toBeBytes = p
-  rcases p with ⟨cold, b0⟩
+  rcases p with ⟨access, b0⟩
   have hrec : recordStorageRead (addGas k b0) a2.message.currentTarget word.toBeBytes =
       addGas k (recordStorageRead b0 a2.message.currentTarget word.toBeBytes) := rfl
   simp only [hrec]
@@ -455,7 +600,7 @@ theorem runMono_sstore : RunMono (fork := fork) sstoreStep := by
   simp only [hrefill']
   generalize sstoreCost fork
     (a2.state.getStorageOriginal a2.message.currentTarget word.toBeBytes)
-    (a2.state.getStorage a2.message.currentTarget word.toBeBytes) new cold = c
+    (a2.state.getStorage a2.message.currentTarget word.toBeBytes) new access = c
   by_cases hc : b.gas < c
   · rw [(chargeGas_eq_error_iff).mpr ⟨hc, rfl⟩]
     exact .inl fails_keepReads
@@ -495,25 +640,26 @@ theorem runMono_extcodesize : RunMono (fork := fork) extcodesizeStep := by
     split <;> rfl
   rw [hacc]
   generalize accessAddress a1 (Base.toAddressMasked word) = p
-  rcases p with ⟨cold, b⟩
+  rcases p with ⟨access, b⟩
   simp only
   -- The charge fails with less gas, or leaves `k` more gas.
-  by_cases hc : b.gas < externalBaseCost fork cold
+  by_cases hc : b.gas < externalBaseCost fork access
   · rw [(chargeGas_eq_error_iff).mpr ⟨hc, rfl⟩]
     exact .inl (.inl ⟨_, rfl⟩)
   obtain ⟨h1, h2⟩ := chargeGas_addGas (k := k) hc
   rw [h1, h2]
   simp only
-  generalize ({ b with gas := b.gas - externalBaseCost fork cold } : Evm fork Nat) = c
+  generalize ({ b with gas := b.gas - externalBaseCost fork access } : Evm fork Nat) = c
   -- The read of the account and the lookup of its code ignore the gas.
   have hrec : recordAccountRead (addGas k c) (Base.toAddressMasked word) =
       addGas k (recordAccountRead c (Base.toAddressMasked word)) := rfl
   rw [hrec]
   generalize recordAccountRead c (Base.toAddressMasked word) = d
-  have hcode : accountCode (addGas k d) (Base.toAddressMasked word) =
-      accountCode d (Base.toAddressMasked word) := rfl
+  have hcode : ((addGas k d).state.getAccountCode
+    (Base.toAddressMasked word)).mapError EvmError.state =
+      (d.state.getAccountCode (Base.toAddressMasked word)).mapError EvmError.state := rfl
   rw [hcode]
-  rcases accountCode d (Base.toAddressMasked word) with e | code
+  rcases (d.state.getAccountCode (Base.toAddressMasked word)).mapError EvmError.state with e | code
   · exact .inl (.inl ⟨e, rfl⟩)
   -- The push fails on a full stack, or gives its frame with `k` more gas.
   by_cases room : d.stack.val.length = STACK_LIMIT

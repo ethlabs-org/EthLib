@@ -1,5 +1,7 @@
 module
 
+public import EthLib.Base.Nat
+
 /-!
 The SSZ type universe, written as data.
 
@@ -9,16 +11,20 @@ The core typing rules are stated in EthLib's own terms, one rule per comment.
 
 [EIP-7495][eip7495] adds the progressive container, and [EIP-8016][eip8016] the compatible union.
 
-[eip7916]: https://github.com/ethereum/EIPs/blob/875fcf6d084c096195fec170310514444f537133/EIPS/eip-7916.md#progressivelisttype-and-progressivebitlist
-[eip7495]: https://github.com/ethereum/EIPs/blob/875fcf6d084c096195fec170310514444f537133/EIPS/eip-7495.md#progressivecontaineractive_fields
-[eip8016]: https://github.com/ethereum/EIPs/blob/f2a1996987ca6753f026f7265dfac9c036bcfa58/EIPS/eip-8016.md#compatibleunionselector-type
+[eip7916]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7916.md#progressivelisttype-and-progressivebitlist
+[eip7495]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7495.md#progressivecontaineractive_fields
+[eip8016]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8016.md#compatibleunionselector-type
 -/
 
 @[expose] public section
 
 namespace EthLib.Serialization.Ssz
 
-/-- Width of the offset an encoding puts in front of each variable-size part. -/
+/-- Width of the offset an encoding puts in front of each variable-size part.
+
+It is `BYTES_PER_LENGTH_OFFSET = 4` of [`offsets.py`][offsets] in the SSZ specification.
+
+[offsets]: https://github.com/ethereum/ssz-specs/blob/ce349963b90f029d510a28279b5042ed199c3bc6/src/ssz/offsets.py#L9 -/
 abbrev bytesPerOffset : Nat := 4
 
 /--
@@ -47,7 +53,7 @@ inductive Desc where
 
   EIP-7916 gives a progressive bitlist no limit; [the reference][bitfields] admits an optional one.
 
-  [bitfields]: https://github.com/ethereum/ssz-specs/blob/8bdebc44a091bd19a6e33df6cddea14aeb623aa9/src/ssz/bitfields.py#L612
+  [bitfields]: https://github.com/ethereum/ssz-specs/blob/ce349963b90f029d510a28279b5042ed199c3bc6/src/ssz/bitfields.py#L612
   -/
   | progressiveBitList (limit : Option Nat)
   /-- A fixed number of elements. -/
@@ -58,7 +64,7 @@ inductive Desc where
 
   EIP-7916 gives a progressive list no limit; [the reference][collections] admits an optional one.
 
-  [collections]: https://github.com/ethereum/ssz-specs/blob/8bdebc44a091bd19a6e33df6cddea14aeb623aa9/src/ssz/collections.py#L678
+  [collections]: https://github.com/ethereum/ssz-specs/blob/ce349963b90f029d510a28279b5042ed199c3bc6/src/ssz/collections.py#L678
   -/
   | progressiveList (element : Desc) (limit : Option Nat)
   /-- A fixed sequence of named fields. -/
@@ -73,7 +79,7 @@ inductive Desc where
 
 Source: [EIP-8016, the selector range][range].
 
-[range]: https://github.com/ethereum/EIPs/blob/f2a1996987ca6753f026f7265dfac9c036bcfa58/EIPS/eip-8016.md#why-are-compatibleunion-selectors-limited-to-1--127
+[range]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8016.md#why-are-compatibleunion-selectors-limited-to-1--127
 -/
 abbrev minSelector : Nat := 1
 
@@ -81,7 +87,7 @@ abbrev minSelector : Nat := 1
 
 Source: [EIP-8016, the selector range][range].
 
-[range]: https://github.com/ethereum/EIPs/blob/f2a1996987ca6753f026f7265dfac9c036bcfa58/EIPS/eip-8016.md#why-are-compatibleunion-selectors-limited-to-1--127
+[range]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8016.md#why-are-compatibleunion-selectors-limited-to-1--127
 -/
 abbrev maxSelector : Nat := 127
 
@@ -140,7 +146,7 @@ def Desc.fixedSize : Desc → Option Nat
   -- Bitvector[N]: `ceil(N / 8)` bytes.
   --
   -- A fixed bit count still takes whole bytes, so the last one may be part padding.
-  | .bitVector length => some ((length + 7) / 8)
+  | .bitVector length => some (length.ceilDiv 8)
   -- Vector[type, N]: fixed-size when its element type is, then `N` times the element width.
   | .vector element length => element.fixedSize.map (· * length)
   -- Container: fixed-size when every field is, then the sum of the field widths.
@@ -191,10 +197,39 @@ def Desc.deepestNesting : List Desc → Nat
 
 end
 
+mutual
+
+/--
+Whether a declared limit below 2^256 bounds every count that a value of the type mixes in.
+
+The root of a value that fits such a type refuses no count: each count fits its length word.
+-/
+def Desc.countsBounded : Desc → Bool
+  | .byteList limit | .bitList limit => decide (limit < 2 ^ 256)
+  | .progressiveBitList limit => limit.any (· < 2 ^ 256)
+  | .vector element _ => element.countsBounded
+  | .list element limit => decide (limit < 2 ^ 256) && element.countsBounded
+  | .progressiveList element limit => limit.any (· < 2 ^ 256) && element.countsBounded
+  | .container _ fields | .progressiveContainer _ _ fields => Desc.allCountsBounded fields
+  | .compatibleUnion _ options => Desc.allCountsBounded options
+  -- A boolean, an integer and a fixed byte or bit count mix in no count.
+  | _ => true
+
+/-- Whether every type in a list has its counts bounded. -/
+def Desc.allCountsBounded : List Desc → Bool
+  | [] => true
+  | shape :: rest => shape.countsBounded && Desc.allCountsBounded rest
+
+end
+
 /--
 The six unsigned integers SSZ defines, uintN for N in 8, 16, 32, 64, 128 and 256.
 
+They are the `UINT_WIDTHS` of [`uint.py`][uint] in the SSZ specification.
+
 A width in a declaration is a byte count, so eight bytes is a sixty-four-bit integer.
+
+[uint]: https://github.com/ethereum/ssz-specs/blob/ce349963b90f029d510a28279b5042ed199c3bc6/src/ssz/uint.py#L16
 -/
 def Desc.uint8 : Desc := .uint 1
 

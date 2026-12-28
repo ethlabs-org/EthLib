@@ -73,13 +73,9 @@ theorem potentialRise_blsToExecutionChanges {epoch : Nat} {s t : BeaconState pre
     {body : BeaconBlockBody preset fork}
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (computed : processBlsToExecutionChanges config checks s body = .ok t) :
-    PotentialRise epoch 0 s t := by
-  unfold processBlsToExecutionChanges at computed
-  split at computed
-  · rw [← Array.foldlM_toList] at computed
-    exact PotentialRiseOn.foldlM_zero (fun _ _ _ ok => potentialRise_blsChange delay ok) computed
-  · simp only [pure, Except.pure, Except.ok.injEq] at computed
-    exact computed ▸ PotentialRiseOn.refl epoch _
+    PotentialRise epoch 0 s t :=
+  processBlsToExecutionChanges_step_of (PotentialRise epoch 0) (PotentialRiseOn.refl epoch)
+    (fun one two => one.trans two) (potentialRise_blsChange delay) computed
 
 /-- From Electra to Fulu, the requests of a block raise the potential by at most their deposits.
 -/
@@ -102,21 +98,30 @@ theorem potentialRise_executionRequests {epoch : Nat} {s t : BeaconState preset 
         consolidations)
   simpa using whole
 
-/-- The operations run the slashings, the attestations, then the steps that bring deposits.
-
-The slashings bring only their share of the new slashed balances. -/
-theorem potentialRise_operations {epoch : Nat} {input last : BeaconState preset fork}
+/-- The operations run the slashings, the attestations, then the steps that bring deposits. -/
+theorem potentialRise_operations
+    -- An epoch, the states before and after the operations, a block body and the parent slot.
+    {epoch : Nat} {input last : BeaconState preset fork}
     {body : BeaconBlockBody preset fork} {parentSlot : Slot}
-    (caps : CapOrder preset) (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- The caps of the preset are in order.
+    (caps : CapOrder preset)
+    -- The withdrawal delay is positive.
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- The operations of the body take `input` to `last`.
     (computed : processOperations config checks input body parentSlot = .ok last) :
+    -- The proposer slashings take `input` to a state `proposersDone`.
     ∃ proposersDone slashingsDone attested,
       body.proposerSlashings.data.toList.foldlM (processProposerSlashing config checks) input =
         .ok proposersDone ∧
+      -- The attester slashings then give `slashingsDone`.
       body.attesterSlashings.data.toList.foldlM (processAttesterSlashing config checks)
         proposersDone = .ok slashingsDone ∧
+      -- The attestations then give `attested`.
       body.attestations.data.toList.foldlM (processAttestation config checks · parentSlot ·)
         slashingsDone = .ok attested ∧
+      -- The slashings bring only their share of the new slashed balances.
       PotentialRise epoch 0 input slashingsDone ∧
+      -- The rest brings deposits before Heze, and deposit requests from Electra and before Gloas.
       PotentialRise epoch
         ((if before : fork < .hegota then
           ((body.deposits before).data.toList.map (·.data.amount.toNat)).sum else 0) +
@@ -175,28 +180,33 @@ theorem potentialRise_operations {epoch : Nat} {input last : BeaconState preset 
   simp only [early, gloas, ↓reduceDIte]
   simpa using whole
 
-/-- A block raises the supply potential at its epoch by at most what flows in.
-
-Those amounts are the bound of a block on the rise of the supply. -/
+/-- A block raises the supply potential at its epoch by at most what flows in. -/
 theorem processBlock_supplyPotential_le {engine : ExecutionEngine preset fork}
     {state after : BeaconState preset fork} {block : BeaconBlock preset fork}
     -- Each validator has a balance.
     (matched : BalancesMatch state)
     -- Each effective balance is at most the cap of its validator.
-    --
+    (capped : EffectiveBalancesCapped state)
     -- The caps of the preset are in order.
-    (capped : EffectiveBalancesCapped state) (caps : CapOrder preset)
+    (caps : CapOrder preset)
     -- Each slashed validator has an assigned exit, so it cannot switch to compounding credentials.
     (exiting : SlashedExitAssigned state)
     -- The withdrawal delay is positive, so a slashing in the block starts an exit.
     (withdrawable : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- The block takes `state` to `after`.
     (computed : processBlock config checks engine state block = .ok after) :
+    -- The supply potential at the current epoch of `state` rises by at most these amounts.
     supplyPotential after (getCurrentEpoch state).toNat ≤
+      -- The amounts of the deposits and the deposit requests of the block flow in.
       supplyPotential state (getCurrentEpoch state).toNat + blockDepositAmount block.body +
         -- A slashing pays at most the whistleblower reward.
         (slashedBalanceSum after - slashedBalanceSum state) /
           (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat +
         -- From Altair, the attestations pay at most the rise of the weight of the flags, over 448.
+        --
+        -- The 448 is `(64 - 8) * 64 / 8`, from the weights 8 and 64.
+        --
+        -- The weights: Altair beacon chain specification, §Constants, Incentivization weights.
         --
         -- From PQ the weight of the orbit's flags adds its rise, and it is zero before PQ.
         (flagRewardWeight preset (blockPerIncrement preset config state) after +
@@ -205,10 +215,11 @@ theorem processBlock_supplyPotential_le {engine : ExecutionEngine preset fork}
             orbitFlagWeight preset (blockPerIncrement preset config state) state)) / 448 +
         -- The sync aggregate pays at most its own bound.
         syncRewardCap preset state := by
-  obtain ⟨input, last, started, operated, -, synced⟩ := processBlock_operationsInput computed
+  obtain ⟨run, rfl⟩ := processBlock_ok computed
+  have started := OperationsInput.of_run run.input
   obtain ⟨proposersDone, first, attested, proposersOk, slashingsOk, attestedOk, slashed,
     tail⟩ := potentialRise_operations (epoch := (getCurrentEpoch state).toNat) caps withdrawable
-      operated
+      run.operatedOk
   have head := potentialRise_operationsInput (epoch := (getCurrentEpoch state).toNat) caps
     withdrawable started
   -- The attestations raise the potential by at most what they raise the balances.
@@ -216,8 +227,8 @@ theorem processBlock_supplyPotential_le {engine : ExecutionEngine preset fork}
     attestations_potential attestedOk (getCurrentEpoch state).toNat
   have supplied := attestations_supply_le computed started proposersOk slashingsOk attestedOk
   have votes : PotentialRise (getCurrentEpoch state).toNat
-      ((flagRewardWeight preset (blockPerIncrement preset config state) after +
-          orbitFlagWeight preset (blockPerIncrement preset config state) after -
+      ((flagRewardWeight preset (blockPerIncrement preset config state) run.result +
+          orbitFlagWeight preset (blockPerIncrement preset config state) run.result -
         (flagRewardWeight preset (blockPerIncrement preset config state) state +
           orbitFlagWeight preset (blockPerIncrement preset config state) state)) / 448) first
         attested := by
@@ -228,18 +239,18 @@ theorem processBlock_supplyPotential_le {engine : ExecutionEngine preset fork}
         rw [pending]
       omega
   -- From Altair the sync aggregate pays at most its bound, read before the block.
-  have sync : PotentialRise (getCurrentEpoch state).toNat (syncRewardCap preset state) last
-      after := by
+  have sync : PotentialRise (getCurrentEpoch state).toNat (syncRewardCap preset state)
+      run.operated run.result := by
     -- From PQ there is no sync aggregate, as before Altair.
     by_cases altair : .altair ≤ fork ∧ fork < .izar
-    · simp only [altair, and_self, ↓reduceDIte] at synced
-      have same : syncRewardCap preset last = syncRewardCap preset state := by
+    · have synced := run.syncedOk altair
+      have same : syncRewardCap preset run.operated = syncRewardCap preset state := by
         unfold syncRewardCap
         rw [syncStart_same computed altair synced]
       rw [← same]
       exact potentialRise_syncAggregate synced
-    · simp only [altair, ↓reduceDIte, pure, Except.pure, Except.ok.injEq] at synced
-      subst synced
+    -- Without a sync aggregate, the result is the state after the operations.
+    · rw [run.result_of_no_syncAggregate altair]
       exact (PotentialRiseOn.refl _ _).mono (Nat.zero_le _)
   have whole := head.trans (slashed.trans (votes.trans (tail.trans sync)))
   obtain ⟨-, -, bound⟩ := whole ⟨matched, fun _ => capped, exiting, rfl⟩

@@ -1,6 +1,8 @@
 module
 
+import EthLib.Base.Except
 public import EthLib.Execution.State.Tracker
+public import EthLib.Execution.Proofs.State.Nonce
 import EthLib.Base.Proofs.CodeInjective
 
 /-!
@@ -81,75 +83,77 @@ theorem setStorage_eq_error_iff (tx : TransactionState) (address : Address) (key
     simp only [Option.isNone_iff_eq_none] at hsome
     simp [reduceCtorEq, hsome]
 
-/-- A storage write keeps the block of the state. -/
-theorem parent_setStorage {tx tx' : TransactionState} {address : Address} {key : Bytes32}
-    {value : U256} (h : tx.setStorage address key value = .ok tx') : tx'.parent = tx.parent := by
-  unfold setStorage at h
-  split at h
-  · cases h
-  · cases h
-    rfl
+/-- A storage write succeeds exactly when the address has an account.
+
+It then records the read of the account and writes the word at the key. -/
+theorem setStorage_eq_ok_iff (tx tx' : TransactionState) (address : Address) (key : Bytes32)
+    (value : U256) :
+    tx.setStorage address key value = .ok tx' ↔
+      tx.getAccountOptional address ≠ none ∧
+        tx' = { tx.recordAccountRead address with
+          storageWrites := tx.storageWrites.insert address
+            ((tx.storageWrites.getD address ∅).insert key value) } := by
+  unfold setStorage
+  split
+  · rename_i hnone
+    simp [Option.isNone_iff_eq_none.mp hnone]
+  · rename_i hsome
+    simp only [Option.isNone_iff_eq_none] at hsome
+    simp only [Except.ok.injEq, ne_eq, hsome, not_false_eq_true, true_and]
+    exact eq_comm
+
+/-- A storage write keeps the block state. -/
+theorem blockState_setStorage {tx tx' : TransactionState} {address : Address} {key : Bytes32}
+    {value : U256} (h : tx.setStorage address key value = .ok tx') :
+    tx'.blockState = tx.blockState := by
+  obtain ⟨-, rfl⟩ := (setStorage_eq_ok_iff ..).1 h
+  rfl
 
 /-- A storage write keeps the code of every code hash. -/
 theorem getCode_setStorage {tx tx' : TransactionState} {address : Address} {key : Bytes32}
     {value : U256} (h : tx.setStorage address key value = .ok tx') (codeHash : Hash32) :
     tx'.getCode codeHash = tx.getCode codeHash := by
-  unfold setStorage at h
-  split at h
-  · cases h
-  · cases h
-    rfl
+  obtain ⟨-, rfl⟩ := (setStorage_eq_ok_iff ..).1 h
+  rfl
 
 /-- Reading the word just written gives it. -/
 theorem getStorage_setStorage_self {tx tx' : TransactionState} {address : Address}
     {key : Bytes32} {value : U256} (h : tx.setStorage address key value = .ok tx') :
     tx'.getStorage address key = value := by
-  unfold setStorage at h
-  split at h
-  · cases h
-  · cases h
-    simp [getStorage, StorageMap.slot]
+  obtain ⟨-, rfl⟩ := (setStorage_eq_ok_iff ..).1 h
+  simp [getStorage, StorageMap.slot]
 
 /-- A storage write leaves every other key of every address. -/
 theorem getStorage_setStorage_of_ne {tx tx' : TransactionState} {address other : Address}
     {key otherKey : Bytes32} {value : U256} (h : tx.setStorage address key value = .ok tx')
     (hne : other ≠ address ∨ otherKey ≠ key) :
     tx'.getStorage other otherKey = tx.getStorage other otherKey := by
-  unfold setStorage at h
-  split at h
-  · cases h
-  · cases h
-    rcases hne with hne | hne
-    · simp [getStorage, StorageMap.slot, recordAccountRead, Std.ExtTreeMap.getElem?_insert,
-        Ne.symm hne] <;> rfl
-    · by_cases haddress : other = address
-      · subst haddress
-        simp [getStorage, StorageMap.slot, recordAccountRead, Std.ExtTreeMap.getElem?_insert,
-          Ne.symm hne, Std.ExtTreeMap.getD_eq_getD_getElem?] <;> try rfl
-        cases tx.storageWrites[other]? <;> simp <;> rfl
-      · simp [getStorage, StorageMap.slot, recordAccountRead, Std.ExtTreeMap.getElem?_insert,
-          Ne.symm haddress] <;> rfl
+  obtain ⟨-, rfl⟩ := (setStorage_eq_ok_iff ..).1 h
+  by_cases haddress : other = address
+  -- At the same address the key differs, so the write misses it.
+  · subst haddress
+    simp [getStorage, StorageMap.slot, recordAccountRead, Std.ExtTreeMap.getElem?_insert,
+      Ne.symm (hne.resolve_left (· rfl)), Std.ExtTreeMap.getD_eq_getD_getElem?]
+    cases tx.storageWrites[other]? <;> simp <;> rfl
+  -- At another address the write leaves its storage.
+  · simp [getStorage, StorageMap.slot, recordAccountRead, Std.ExtTreeMap.getElem?_insert,
+      Ne.symm haddress]
+    rfl
 
 /-- A storage write leaves every word of the transient storage. -/
 theorem getTransientStorage_setStorage {tx tx' : TransactionState} {address : Address}
     {key : Bytes32} {value : U256} (h : tx.setStorage address key value = .ok tx')
     (other : Address) (otherKey : Bytes32) :
     tx'.getTransientStorage other otherKey = tx.getTransientStorage other otherKey := by
-  unfold setStorage at h
-  split at h
-  · cases h
-  · cases h
-    rfl
+  obtain ⟨-, rfl⟩ := (setStorage_eq_ok_iff ..).1 h
+  rfl
 
 /-- A storage write leaves the words before the transaction. -/
 theorem getStorageOriginal_setStorage {tx tx' : TransactionState} {address : Address}
     {key : Bytes32} {value : U256} (h : tx.setStorage address key value = .ok tx') :
     tx'.getStorageOriginal = tx.getStorageOriginal := by
-  unfold setStorage at h
-  split at h
-  · cases h
-  · cases h
-    rfl
+  obtain ⟨-, rfl⟩ := (setStorage_eq_ok_iff ..).1 h
+  rfl
 
 /-- After a wipe, every word of the storage of the address is zero. -/
 theorem getStorage_destroyStorage (tx : TransactionState) (address : Address) (key : Bytes32) :
@@ -212,16 +216,16 @@ theorem getTransientStorage_incorporateTxIntoBlock (tx : TransactionState) (addr
 
 /-- After a rollback, every account reads as in the snapshot. -/
 theorem getAccountOptional_restoreTxState {tx snapshot : TransactionState}
-    (hparent : tx.parent = snapshot.parent) (address : Address) :
+    (hblockState : tx.blockState = snapshot.blockState) (address : Address) :
     (tx.restoreTxState snapshot).getAccountOptional address =
       snapshot.getAccountOptional address := by
-  simp [restoreTxState, getAccountOptional, hparent]
+  simp [restoreTxState, getAccountOptional, hblockState]
 
 /-- After a rollback, every word of storage reads as in the snapshot. -/
 theorem getStorage_restoreTxState {tx snapshot : TransactionState}
-    (hparent : tx.parent = snapshot.parent) (address : Address) (key : Bytes32) :
+    (hblockState : tx.blockState = snapshot.blockState) (address : Address) (key : Bytes32) :
     (tx.restoreTxState snapshot).getStorage address key = snapshot.getStorage address key := by
-  simp [restoreTxState, getStorage, hparent]
+  simp [restoreTxState, getStorage, hblockState]
 
 /-- A rollback keeps every word before the transaction. -/
 theorem getStorageOriginal_restoreTxState (tx snapshot : TransactionState) :
@@ -229,9 +233,9 @@ theorem getStorageOriginal_restoreTxState (tx snapshot : TransactionState) :
 
 /-- After a rollback, every code reads as in the snapshot. -/
 theorem getCode_restoreTxState {tx snapshot : TransactionState}
-    (hparent : tx.parent = snapshot.parent) (codeHash : Hash32) :
+    (hblockState : tx.blockState = snapshot.blockState) (codeHash : Hash32) :
     (tx.restoreTxState snapshot).getCode codeHash = snapshot.getCode codeHash := by
-  simp [restoreTxState, getCode, hparent]
+  simp [restoreTxState, getCode, hblockState]
 
 /-- After a rollback, every transient word reads as in the snapshot. -/
 theorem getTransientStorage_restoreTxState (tx snapshot : TransactionState) (address : Address)
@@ -242,6 +246,10 @@ theorem getTransientStorage_restoreTxState (tx snapshot : TransactionState) (add
 /-- A rollback keeps the accounts that the transaction created. -/
 theorem createdAccounts_restoreTxState (tx snapshot : TransactionState) :
     (tx.restoreTxState snapshot).createdAccounts = tx.createdAccounts := rfl
+
+/-- Two rollbacks in a row are the second one alone. -/
+theorem restoreTxState_restoreTxState (tx first second : TransactionState) :
+    (tx.restoreTxState first).restoreTxState second = tx.restoreTxState second := rfl
 
 /-! ## Changing an account -/
 
@@ -258,6 +266,29 @@ theorem eq_empty_of_accountExistsAndIsEmpty {tx : TransactionState} {address : A
     simp_all [EMPTY_ACCOUNT]
   · cases h
 
+/-- When an address holds no empty account, it has an account exactly when it reads nonempty. -/
+theorem accountExists_iff_getAccount_ne_empty {tx : TransactionState} {address : Address}
+    (h : tx.accountExistsAndIsEmpty address = false) :
+    tx.accountExists address = true ↔ tx.getAccount address ≠ EMPTY_ACCOUNT := by
+  unfold accountExists getAccount
+  unfold accountExistsAndIsEmpty at h
+  cases hopt : tx.getAccountOptional address with
+  | none => simp
+  | some account =>
+    rw [hopt] at h
+    simp only [Option.isSome_some, Option.getD_some, true_iff]
+    rintro rfl
+    simp [EMPTY_ACCOUNT] at h
+
+/-- An address is dead exactly when it reads as the empty account.
+
+That covers an address with no account, and one whose account is empty. -/
+theorem isAccountAlive_eq_false_iff_getAccount_eq_empty {tx : TransactionState}
+    {address : Address} :
+    tx.isAccountAlive address = false ↔ tx.getAccount address = EMPTY_ACCOUNT := by
+  unfold isAccountAlive getAccount
+  cases tx.getAccountOptional address <;> simp
+
 /-- A deleted account reads as the empty account, and every other account is unchanged. -/
 theorem getAccount_destroyAccount (tx : TransactionState) (address other : Address) :
     (tx.destroyAccount address).getAccount other =
@@ -267,6 +298,17 @@ theorem getAccount_destroyAccount (tx : TransactionState) (address other : Addre
   · subst other
     rw [getAccountOptional_setAccount_self]
     rfl
+  · rename_i hne
+    rw [getAccountOptional_setAccount_of_ne _ _ hne, getAccountOptional_destroyStorage]
+
+/-- A deleted account reads as absent, and every other account is unchanged. -/
+theorem getAccountOptional_destroyAccount (tx : TransactionState) (address other : Address) :
+    (tx.destroyAccount address).getAccountOptional other =
+      if other = address then none else tx.getAccountOptional other := by
+  unfold destroyAccount
+  split
+  · subst other
+    exact getAccountOptional_setAccount_self _ _ _
   · rename_i hne
     rw [getAccountOptional_setAccount_of_ne _ _ hne, getAccountOptional_destroyStorage]
 
@@ -284,49 +326,55 @@ theorem accountExists_destroyAccount_of_ne (tx : TransactionState) {address othe
   unfold accountExists destroyAccount
   rw [getAccountOptional_setAccount_of_ne _ _ hne, getAccountOptional_destroyStorage]
 
+/-- A property of a state still holds after the removal of the touched accounts that are empty.
+
+It suffices that each deletion of a touched account that exists and is empty keeps the property. -/
+theorem destroyTouchedEmptyAccounts_invariant {fork : Fork} {tx : TransactionState}
+    {touched : List Address}
+    -- The property of a state.
+    (P : TransactionState → Prop)
+    -- The property holds before the deletions.
+    (initial : P tx)
+    -- Each deletion of a touched account that exists and is empty keeps it.
+    (step : ∀ s, P s → ∀ address ∈ touched,
+      s.accountExistsAndIsEmpty address = true → P (s.destroyAccount address)) :
+    -- The property holds after the deletions.
+    P (tx.destroyTouchedEmptyAccounts fork touched) := by
+  unfold destroyTouchedEmptyAccounts
+  split
+  · exact initial
+  · refine List.foldlRecOn (motive := P) _ _ initial fun s hs address hmem => ?_
+    split
+    · rename_i hempty
+      exact step s hs address hmem hempty
+    · exact hs
+
 /-- The removal of the empty touched accounts leaves no account where there was none. -/
 theorem accountExists_destroyTouchedEmptyAccounts {fork : Fork} {tx : TransactionState}
     {touched : List Address} {address : Address} (h : tx.accountExists address = false) :
-    (tx.destroyTouchedEmptyAccounts fork touched).accountExists address = false := by
-  unfold destroyTouchedEmptyAccounts
-  split
-  · exact h
-  · induction touched generalizing tx with
-    | nil => exact h
-    | cons removed rest ih =>
-      refine ih ?_
-      dsimp only
-      split
-      · by_cases hne : address = removed
-        · subst hne
-          exact accountExists_destroyAccount_self _ _
-        · rw [accountExists_destroyAccount_of_ne _ hne]
-          exact h
-      · exact h
+    (tx.destroyTouchedEmptyAccounts fork touched).accountExists address = false :=
+  destroyTouchedEmptyAccounts_invariant (fun s => s.accountExists address = false) h
+    fun s hs a _ _ => by
+      by_cases hne : address = a
+      · subst hne
+        exact accountExists_destroyAccount_self _ _
+      · rw [accountExists_destroyAccount_of_ne _ hne]
+        exact hs
 
 /-- The removal of the empty touched accounts keeps an account with a nonce above 0. -/
 theorem getAccount_destroyTouchedEmptyAccounts {fork : Fork} {tx : TransactionState}
     {touched : List Address} {address : Address} (nonce : 1 ≤ (tx.getAccount address).nonce) :
-    (tx.destroyTouchedEmptyAccounts fork touched).getAccount address = tx.getAccount address := by
-  unfold destroyTouchedEmptyAccounts
-  split
-  · rfl
-  · induction touched generalizing tx with
-    | nil => rfl
-    | cons other rest ih =>
-      have step : (if tx.accountExistsAndIsEmpty other then tx.destroyAccount other
-          else tx).getAccount address = tx.getAccount address := by
-        split
-        · rename_i hempty
-          rw [getAccount_destroyAccount]
-          split
-          · rename_i heq
-            subst heq
-            rw [eq_empty_of_accountExistsAndIsEmpty hempty] at nonce
-            simp [EMPTY_ACCOUNT] at nonce
-          · rfl
-        · rfl
-      rw [List.foldl_cons, ih (step ▸ nonce), step]
+    (tx.destroyTouchedEmptyAccounts fork touched).getAccount address = tx.getAccount address :=
+  destroyTouchedEmptyAccounts_invariant (fun s => s.getAccount address = tx.getAccount address)
+    rfl fun s hs a _ hempty => by
+      rw [getAccount_destroyAccount]
+      split
+      · rename_i heq
+        subst heq
+        rw [eq_empty_of_accountExistsAndIsEmpty hempty] at hs
+        rw [← hs] at nonce
+        simp [EMPTY_ACCOUNT] at nonce
+      · exact hs
 
 /-- A contract may be deployed at an address exactly when its account has nonce 0 and no code. -/
 theorem accountDeployable_eq_true_iff {tx : TransactionState} {address : Address} :
@@ -472,33 +520,65 @@ theorem getAccount_incrementNonce {fork : Fork} {tx tx' : TransactionState} {add
   cases hf
   exact ⟨hself, fun other hne => getAccountOptional_modifyState_of_ne h hne⟩
 
+/-- A rise of a nonce that is not the greatest nonce of EIP-2681 adds exactly one to it. -/
+theorem nonce_incrementNonce {fork : Fork} {tx tx' : TransactionState} {address : Address}
+    -- The nonce of the address is not the greatest nonce.
+    (guard : (tx.getAccount address).nonce ≠ MAX_NONCE)
+    -- The rise succeeds with `tx'`.
+    (h : tx.incrementNonce fork address = .ok tx') :
+    -- The nonce after is the nonce before plus one, without wrapping.
+    (tx'.getAccount address).nonce.toNat = (tx.getAccount address).nonce.toNat + 1 := by
+  rw [(getAccount_incrementNonce h).1]
+  exact nonce_add_one_toNat guard
+
 /-- Adding one to the nonce of an address never fails. -/
 theorem incrementNonce_isOk (fork : Fork) (tx : TransactionState) (address : Address) :
     ∃ tx', tx.incrementNonce fork address = .ok tx' :=
   modifyState_isOk rfl
 
+/-- A successful write of a balance sets it, and changes no other field and no other account. -/
+theorem getAccount_setAccountBalance {fork : Fork} {tx tx' : TransactionState}
+    {address : Address} {amount : U256} (h : tx.setAccountBalance fork address amount = .ok tx') :
+    tx'.getAccount address = { tx.getAccount address with balance := amount } ∧
+      ∀ other, other ≠ address → tx'.getAccountOptional other = tx.getAccountOptional other := by
+  obtain ⟨account, hf, hself, -⟩ := modifyState_eq_ok h
+  cases hf
+  exact ⟨hself, fun other hne => getAccountOptional_modifyState_of_ne h hne⟩
+
 /-! ## The record of reads -/
 
 /-- A record of an account read changes no read of the state. -/
 theorem recordAccountRead_reads (tx : TransactionState) (address other : Address)
+    -- The reads are compared at the slot `key` and the code hash `codeHash`.
     (key : Bytes32) (codeHash : Hash32) :
+    -- The account at `other`, or its absence, stays.
     (tx.recordAccountRead address).getAccountOptional other = tx.getAccountOptional other ∧
+      -- The word of the slot `key` of `other` stays.
       (tx.recordAccountRead address).getStorage other key = tx.getStorage other key ∧
+      -- The word of that slot before the transaction stays.
       (tx.recordAccountRead address).getStorageOriginal other key =
         tx.getStorageOriginal other key ∧
+      -- The code under `codeHash` stays.
       (tx.recordAccountRead address).getCode codeHash = tx.getCode codeHash ∧
+      -- The transient word of the slot `key` of `other` stays.
       (tx.recordAccountRead address).getTransientStorage other key =
         tx.getTransientStorage other key :=
   ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 /-- A record of a storage read changes no read of the state. -/
 theorem recordStorageRead_reads (tx : TransactionState) (address other : Address)
+    -- The slot `slot` is read, and the reads are compared at `key` and `codeHash`.
     (slot key : Bytes32) (codeHash : Hash32) :
+    -- The account at `other`, or its absence, stays.
     (tx.recordStorageRead address slot).getAccountOptional other = tx.getAccountOptional other ∧
+      -- The word of the slot `key` of `other` stays.
       (tx.recordStorageRead address slot).getStorage other key = tx.getStorage other key ∧
+      -- The word of that slot before the transaction stays.
       (tx.recordStorageRead address slot).getStorageOriginal other key =
         tx.getStorageOriginal other key ∧
+      -- The code under `codeHash` stays.
       (tx.recordStorageRead address slot).getCode codeHash = tx.getCode codeHash ∧
+      -- The transient word of the slot `key` of `other` stays.
       (tx.recordStorageRead address slot).getTransientStorage other key =
         tx.getTransientStorage other key :=
   ⟨rfl, rfl, rfl, rfl, rfl⟩
@@ -603,26 +683,71 @@ theorem _root_.EthLib.Execution.State.Account.credit_frame {address : Address} {
   split at h <;> cases h
   rfl
 
+/-- A debit succeeds exactly when the account holds the amount, and then takes it. -/
+theorem _root_.EthLib.Execution.State.Account.debit_eq_ok_iff {address : Address}
+    {amount : U256} {account after : Account} :
+    -- The debit of `amount` from `account` succeeds with the account `after` exactly when
+    account.debit address amount = .ok after ↔
+      -- the balance is at least the amount,
+      ¬ account.balance < amount ∧
+        -- and `after` has the amount taken from the balance and keeps every other field.
+        after = { account with balance := account.balance - amount } := by
+  unfold Account.debit
+  split
+  · rename_i short
+    exact ⟨nofun, fun h => absurd short h.1⟩
+  · rename_i funds
+    exact ⟨fun h => ⟨funds, by cases h; rfl⟩, fun h => by rw [h.2]⟩
+
+/-- A credit succeeds exactly when the new balance stays below 2^256, and then adds the amount. -/
+theorem _root_.EthLib.Execution.State.Account.credit_eq_ok_iff {address : Address}
+    {amount : U256} {account after : Account} :
+    -- The credit of `amount` to `account` succeeds with the account `after` exactly when
+    account.credit address amount = .ok after ↔
+      -- the sum of the balance and the amount is below 2^256,
+      account.balance.toNat + amount.toNat < 2 ^ 256 ∧
+        -- and `after` has the amount added to the balance and keeps every other field.
+        after = { account with balance := account.balance + amount } := by
+  unfold Account.credit
+  split
+  · rename_i fits
+    exact ⟨fun h => ⟨fits, by cases h; rfl⟩, fun h => by rw [h.2]⟩
+  · rename_i over
+    exact ⟨nofun, fun h => absurd h.1 over⟩
+
+/-- A move of ether succeeds exactly when its debit, then its credit, succeed: the definition. -/
+theorem moveEther_eq_ok_iff_debit_credit {fork : Fork} {tx moved : TransactionState}
+    {sender recipient : Address} {amount : U256} :
+    -- The move of `amount` from the sender to the recipient gives the state `moved` exactly when
+    tx.moveEther fork sender recipient amount = .ok moved ↔
+      -- the debit of the sender gives some state `debited`,
+      ∃ debited, tx.modifyState fork sender (Account.debit sender amount) = .ok debited ∧
+        -- and the credit of the recipient in `debited` gives `moved`.
+        debited.modifyState fork recipient (Account.credit recipient amount) = .ok moved :=
+  Base.bind_ok_iff
+
 /-- Moving ether fails when the sender holds less than the amount. -/
 theorem moveEther_insufficient (fork : Fork) (tx : TransactionState) (sender recipient : Address)
     (amount : U256) (h : (tx.getAccount sender).balance < amount) :
     tx.moveEther fork sender recipient amount = .error (.insufficientBalance sender) := by
   simp [moveEther, modifyState, Account.debit, h, bind, Except.bind]
 
-/-- The debit of the sender, the first step of a move of ether, has two outcomes.
-
-It fails when the sender holds less than the amount.
-
-Otherwise it takes the amount from the sender, and every other account is unchanged. -/
+/-- The debit of the sender, the first step of a move of ether, has two outcomes. -/
 theorem modifyState_debit (fork : Fork) (tx : TransactionState) (sender : Address)
+    -- The debit takes `amount` from the sender.
     (amount : U256) :
+    -- Either the sender holds less than the amount.
     ((tx.getAccount sender).balance < amount ∧
+        -- The debit then fails with the error of an insufficient balance.
         tx.modifyState fork sender (Account.debit sender amount) =
           .error (.insufficientBalance sender)) ∨
+      -- Or the sender holds at least the amount, and the debit gives a state `mid`.
       (¬ (tx.getAccount sender).balance < amount ∧ ∃ mid,
         tx.modifyState fork sender (Account.debit sender amount) = .ok mid ∧
+        -- The debit takes the amount from the balance of the sender, and changes no other field.
         mid.getAccount sender =
           { tx.getAccount sender with balance := (tx.getAccount sender).balance - amount } ∧
+        -- Every other account is unchanged.
         ∀ other, other ≠ sender → mid.getAccount other = tx.getAccount other) := by
   by_cases hlt : (tx.getAccount sender).balance < amount
   · exact .inl ⟨hlt, by simp [modifyState, Account.debit, hlt, bind, Except.bind]⟩
@@ -651,20 +776,15 @@ theorem createdAccounts_moveEther {fork : Fork} {tx tx' : TransactionState}
     (h : tx.moveEther fork sender recipient amount = .ok tx') :
     tx'.createdAccounts = tx.createdAccounts := by
   unfold moveEther at h
-  rcases modifyState_debit fork tx sender amount with ⟨-, hmid⟩ | ⟨-, mid, hmid, -⟩
-  · simp [hmid, bind, Except.bind] at h
-  · simp only [hmid, bind, Except.bind] at h
-    rw [createdAccounts_modifyState h, createdAccounts_modifyState hmid]
+  obtain ⟨mid, hmid, h⟩ := Base.bind_ok_iff.mp h
+  rw [createdAccounts_modifyState h, createdAccounts_modifyState hmid]
 
 /-- A write of storage keeps the record of the accounts that the transaction created. -/
 theorem createdAccounts_setStorage {tx tx' : TransactionState} {address : Address}
     {key : Bytes32} {value : U256} (h : tx.setStorage address key value = .ok tx') :
     tx'.createdAccounts = tx.createdAccounts := by
-  unfold setStorage at h
-  split at h
-  · cases h
-  · cases h
-    rfl
+  obtain ⟨-, rfl⟩ := (setStorage_eq_ok_iff ..).1 h
+  rfl
 
 /-- A new code keeps the record of the accounts that the transaction created. -/
 theorem createdAccounts_setCode {fork : Fork} {tx tx' : TransactionState} {address : Address}
@@ -834,28 +954,40 @@ theorem getStorageOriginal_modifyState {fork : Fork} {tx tx' : TransactionState}
   obtain ⟨account, -, rfl⟩ := modifyState_eq_ok_iff.mp h
   split <;> rfl
 
+/-- A new code keeps every word before the transaction. -/
+theorem getStorageOriginal_setCode {fork : Fork} {tx tx' : TransactionState} {address : Address}
+    {code : ByteArray} (h : tx.setCode fork address code = .ok tx') :
+    tx'.getStorageOriginal = tx.getStorageOriginal := by
+  dsimp only [setCode] at h
+  split at h
+  · exact getStorageOriginal_modifyState h
+  · exact (getStorageOriginal_modifyState h).trans rfl
+
 /-- A wipe of the storage keeps every word before the transaction. -/
 theorem getStorageOriginal_destroyStorage (tx : TransactionState) (address : Address) :
     (tx.destroyStorage address).getStorageOriginal = tx.getStorageOriginal := rfl
 
 /-! ## The outcomes of moving ether -/
 
-/-- A move of ether between two addresses that succeeds meets two conditions.
-
-The sender held the amount, and the recipient's balance stays below 2^256.
-
-The two accounts then hold the moved balances and keep every other field.
-
-Every other account is unchanged. -/
+/-- A move of ether between two addresses that succeeds meets two conditions. -/
 theorem moveEther_eq_ok {fork : Fork} {tx tx' : TransactionState} {sender recipient : Address}
-    {amount : U256} (hne : sender ≠ recipient)
+    -- The move carries `amount`.
+    {amount : U256}
+    -- The sender and the recipient are two different addresses.
+    (hne : sender ≠ recipient)
+    -- The move of `amount` from the sender to the recipient succeeds with the state `tx'`.
     (h : tx.moveEther fork sender recipient amount = .ok tx') :
+    -- The sender held at least the amount.
     ¬ (tx.getAccount sender).balance < amount ∧
+      -- The balance of the recipient plus the amount is less than 2^256.
       (tx.getAccount recipient).balance.toNat + amount.toNat < 2 ^ 256 ∧
+      -- The sender loses the amount from its balance and keeps every other field.
       tx'.getAccount sender =
         { tx.getAccount sender with balance := (tx.getAccount sender).balance - amount } ∧
+      -- The recipient gains the amount in its balance and keeps every other field.
       tx'.getAccount recipient =
         { tx.getAccount recipient with balance := (tx.getAccount recipient).balance + amount } ∧
+      -- Every other account is unchanged.
       ∀ other, other ≠ sender → other ≠ recipient → tx'.getAccount other = tx.getAccount other := by
   unfold moveEther at h
   rcases modifyState_debit fork tx sender amount with
@@ -1088,16 +1220,20 @@ theorem getAccount_createEther {fork : Fork} {tx tx' : TransactionState}
   · rw [hother address (Ne.symm hsame)]
     simp [hsame]
 
-/-- Creating ether for each item of a list, in order, adds to each balance the amounts of its items.
-
-Every nonce and every code hash stays the same. -/
+/-- Creating ether item by item adds to each balance the amounts of the items that target it. -/
 theorem getAccount_foldlM_createEther {α : Type} {fork : Fork} (target : α → Address)
+    -- Each item has an amount, and `items` lists the items in order.
     (amount : α → U256) (items : List α) :
+    -- The rest holds for any two transaction states `tx` and `tx'`.
     ∀ {tx tx' : TransactionState},
+      -- Creating the amount of each item at its target, in order, from `tx` gives `tx'`.
       items.foldlM (fun tx x => tx.createEther fork (target x) (amount x)) tx = .ok tx' →
+      -- Then each balance grows by the sum of the amounts of the items that target its address.
       ∀ address, (tx'.getAccount address).balance.toNat = (tx.getAccount address).balance.toNat +
           ((items.filter (target · = address)).map fun x => (amount x).toNat).sum ∧
+        -- Every nonce stays.
         (tx'.getAccount address).nonce = (tx.getAccount address).nonce ∧
+        -- Every code hash stays.
         (tx'.getAccount address).codeHash = (tx.getAccount address).codeHash := by
   induction items with
   | nil =>
@@ -1107,17 +1243,13 @@ theorem getAccount_foldlM_createEther {α : Type} {fork : Fork} (target : α →
   | cons x rest ih =>
     intro tx tx' h address
     rw [List.foldlM_cons] at h
-    cases hmid : tx.createEther fork (target x) (amount x) with
-    | error e =>
-      rw [hmid] at h
-      cases h
-    | ok mid =>
-      rw [hmid] at h
-      obtain ⟨hb, hn, hc⟩ := getAccount_createEther hmid address
-      obtain ⟨hb', hn', hc'⟩ := ih h address
-      refine ⟨?_, hn'.trans hn, hc'.trans hc⟩
-      rw [hb', hb]
-      by_cases hsame : target x = address <;> simp [hsame] <;> omega
+    obtain ⟨mid, hmid, h⟩ := Base.bind_ok_iff.mp h
+    obtain ⟨hb, hn, hc⟩ := getAccount_createEther hmid address
+    obtain ⟨hb', hn', hc'⟩ := ih h address
+    refine ⟨?_, hn'.trans hn, hc'.trans hc⟩
+    rw [hb', hb]
+    by_cases hsame : target x = address <;> simp [hsame]
+    omega
 
 /-- Creating ether for each item of a list succeeds exactly when no balance would reach 2^256.
 
@@ -1154,7 +1286,85 @@ theorem foldlM_createEther_isOk_iff {α : Type} {fork : Fork} (target : α → A
       rw [ih]
       refine forall_congr' fun address => ?_
       rw [(getAccount_createEther hmid address).1]
-      by_cases hsame : target x = address <;> simp [hsame] <;> omega
+      by_cases hsame : target x = address <;> simp [hsame]
+      omega
+
+/-- Creating ether for each item of a list fails only at an address whose balance overflows.
+
+Its balance before, with the amounts of all its items, reaches `2^256`. -/
+theorem error_foldlM_createEther {α : Type} {fork : Fork} (target : α → Address)
+    (amount : α → U256) (items : List α) :
+    ∀ {tx : TransactionState} {e : StateError},
+      items.foldlM (fun tx x => tx.createEther fork (target x) (amount x)) tx = .error e →
+      ∃ address, e = .balanceOverflow address ∧ 2 ^ 256 ≤ (tx.getAccount address).balance.toNat +
+          ((items.filter (target · = address)).map fun x => (amount x).toNat).sum := by
+  induction items with
+  | nil =>
+    intro tx e h
+    cases h
+  | cons x rest ih =>
+    intro tx e h
+    rw [List.foldlM_cons] at h
+    cases hmid : tx.createEther fork (target x) (amount x) with
+    | error e' =>
+      rw [hmid] at h
+      cases h
+      refine ⟨target x, error_createEther hmid, ?_⟩
+      -- The first item already overflows the balance of its address.
+      have hover : ¬ (tx.getAccount (target x)).balance.toNat + (amount x).toNat < 2 ^ 256 :=
+        fun hfit => by
+          obtain ⟨tx', h⟩ := createEther_isOk_iff.mpr hfit
+          rw [hmid] at h
+          cases h
+      simp only [List.filter_cons, decide_true, ↓reduceIte, List.map_cons, List.sum_cons]
+      omega
+    | ok mid =>
+      rw [hmid] at h
+      obtain ⟨address, he, hover⟩ := ih h
+      refine ⟨address, he, ?_⟩
+      rw [(getAccount_createEther hmid address).1] at hover
+      by_cases hsame : target x = address <;> simp [hsame] at hover ⊢ <;> omega
+
+/-- Creating ether for a list keeps the account, or its absence, of an address no item targets. -/
+theorem getAccountOptional_foldlM_createEther_of_not_mem {α : Type} {fork : Fork}
+    (target : α → Address) (amount : α → U256) (items : List α) {address : Address}
+    (hnot : address ∉ items.map target) :
+    ∀ {tx tx' : TransactionState},
+      items.foldlM (fun tx x => tx.createEther fork (target x) (amount x)) tx = .ok tx' →
+      tx'.getAccountOptional address = tx.getAccountOptional address := by
+  induction items with
+  | nil =>
+    intro tx tx' h
+    cases h
+    rfl
+  | cons x rest ih =>
+    intro tx tx' h
+    simp only [List.map_cons, List.mem_cons, not_or] at hnot
+    rw [List.foldlM_cons] at h
+    obtain ⟨mid, hmid, h⟩ := Base.bind_ok_iff.mp h
+    exact (ih hnot.2 h).trans (getAccountOptional_modifyState_of_ne hmid hnot.1)
+
+/-- From Paris, creating ether for each item of a list leaves no empty account at any target. -/
+theorem accountExistsAndIsEmpty_foldlM_createEther {α : Type} {fork : Fork} (hfork : fork ≥ .paris)
+    (target : α → Address) (amount : α → U256) (items : List α) {address : Address}
+    (hmem : address ∈ items.map target) :
+    ∀ {tx tx' : TransactionState},
+      items.foldlM (fun tx x => tx.createEther fork (target x) (amount x)) tx = .ok tx' →
+      tx'.accountExistsAndIsEmpty address = false := by
+  induction items with
+  | nil => cases hmem
+  | cons x rest ih =>
+    intro tx tx' h
+    rw [List.foldlM_cons] at h
+    obtain ⟨mid, hmid, h⟩ := Base.bind_ok_iff.mp h
+    by_cases hrest : address ∈ rest.map target
+    · exact ih hrest h
+    · -- Only the first item targets the address, and the rest leave its account unchanged.
+      have hsame : address = target x := by
+        simpa [hrest] using hmem
+      unfold accountExistsAndIsEmpty
+      rw [getAccountOptional_foldlM_createEther_of_not_mem target amount rest hrest h, hsame]
+      exact accountExistsAndIsEmpty_modifyState hfork hmid
 
 /-- Moving ether keeps every code. -/
 theorem getCode_moveEther {fork : Fork} {tx tx' : TransactionState}
@@ -1162,10 +1372,8 @@ theorem getCode_moveEther {fork : Fork} {tx tx' : TransactionState}
     (h : tx.moveEther fork sender recipient amount = .ok tx') :
     tx'.getCode = tx.getCode := by
   unfold moveEther at h
-  rcases modifyState_debit fork tx sender amount with ⟨-, hmid⟩ | ⟨-, mid, hmid, -⟩
-  · simp [hmid, bind, Except.bind] at h
-  · simp only [hmid, bind, Except.bind] at h
-    rw [getCode_modifyState h, getCode_modifyState hmid]
+  obtain ⟨mid, hmid, h⟩ := Base.bind_ok_iff.mp h
+  rw [getCode_modifyState h, getCode_modifyState hmid]
 
 /-- Moving ether keeps every word before the transaction. -/
 theorem getStorageOriginal_moveEther {fork : Fork} {tx tx' : TransactionState}
@@ -1173,10 +1381,8 @@ theorem getStorageOriginal_moveEther {fork : Fork} {tx tx' : TransactionState}
     (h : tx.moveEther fork sender recipient amount = .ok tx') :
     tx'.getStorageOriginal = tx.getStorageOriginal := by
   unfold moveEther at h
-  rcases modifyState_debit fork tx sender amount with ⟨-, hmid⟩ | ⟨-, mid, hmid, -⟩
-  · simp [hmid, bind, Except.bind] at h
-  · simp only [hmid, bind, Except.bind] at h
-    rw [getStorageOriginal_modifyState h, getStorageOriginal_modifyState hmid]
+  obtain ⟨mid, hmid, h⟩ := Base.bind_ok_iff.mp h
+  rw [getStorageOriginal_modifyState h, getStorageOriginal_modifyState hmid]
 
 /-! ## The exact record of reads -/
 
@@ -1224,14 +1430,11 @@ It keeps the storage reads. -/
 theorem reads_setStorage {tx tx' : TransactionState} {address : Address} {key : Bytes32}
     {value : U256} (h : tx.setStorage address key value = .ok tx') :
     tx'.accountReads = tx.accountReads.insert address ∧ tx'.storageReads = tx.storageReads := by
-  unfold setStorage at h
-  split at h
-  · cases h
-  · cases h
-    exact ⟨rfl, rfl⟩
+  obtain ⟨-, rfl⟩ := (setStorage_eq_ok_iff ..).1 h
+  exact ⟨rfl, rfl⟩
 
 /-- A written account exists, so it is empty exactly when it is the empty account. -/
-private theorem accountExistsAndIsEmpty_setAccount_self (tx : TransactionState)
+theorem accountExistsAndIsEmpty_setAccount_self (tx : TransactionState)
     (address : Address) (account : Account) :
     (tx.setAccount address (some account)).accountExistsAndIsEmpty address =
       decide (account = EMPTY_ACCOUNT) := by
@@ -1372,20 +1575,27 @@ theorem getD_storageWrites_modifyState_self {fork : Fork} {tx tx' : TransactionS
     rw [ite_eq_right_of_eq_false _ _ (eq_false hc)]
     rfl
 
-/-- Two changes of accounts in sequence give the storage reads at every address.
-
-From Paris, an address that either change leaves empty has its earlier written keys read.
-
-Otherwise they keep the storage reads at that address. -/
+/-- Two changes of accounts in sequence give the storage reads at every address. -/
 theorem getElem?_storageReads_modifyState_modifyState {fork : Fork}
+    -- Let `tx`, `mid` and `tx'` be the states around the changes at `address` and `other`.
     {tx mid tx' : TransactionState} {address other : Address}
+    -- Let `f` and `g` be the two changes of an account.
     {f g : Account → Except StateError Account}
+    -- The change of the account at `address` succeeds with the state `mid`.
     (h1 : tx.modifyState fork address f = .ok mid)
-    (h2 : mid.modifyState fork other g = .ok tx') (z : Address) :
+    -- The change of the account at `other` then succeeds with the state `tx'`.
+    (h2 : mid.modifyState fork other g = .ok tx')
+    -- The statement is about the storage reads at any address `z`.
+    (z : Address) :
+    -- The storage reads at `z` after both changes are given by cases.
     tx'.storageReads[z]? =
+      -- The first case holds from Paris, if `z` is `address` and the first change leaves it empty.
       if fork ≥ .paris ∧ ((z = address ∧ mid.getAccount address = EMPTY_ACCOUNT) ∨
+          -- Or `z` is `other`, and the second change leaves it empty.
           (z = other ∧ tx'.getAccount other = EMPTY_ACCOUNT)) then
+        -- In that case the reads at `z` are those of `tx` with the keys that `tx` wrote there.
         (tx.destroyStorage z).storageReads[z]?
+      -- Otherwise the reads at `z` are those of `tx`.
       else tx.storageReads[z]? := by
   by_cases hz2 : z = other
   · subst hz2
@@ -1446,33 +1656,36 @@ theorem reads_moveEther {fork : Fork} {tx tx' : TransactionState} {sender recipi
         tx'.storageReads[other]? = tx.storageReads[other]?) ∧
       (fork < .paris → tx'.storageReads = tx.storageReads) := by
   unfold moveEther at h
-  cases hmid : tx.modifyState fork sender (Account.debit sender amount) with
-  | error e => simp [hmid, bind, Except.bind] at h
-  | ok mid =>
-    simp only [hmid, bind, Except.bind] at h
-    obtain ⟨_, _, hmidReads, _⟩ := reads_modifyState hmid
-    obtain ⟨_, _, hReads, _⟩ := reads_modifyState h
-    refine ⟨by rw [hReads, hmidReads], fun other hs hr => ?_, fun hfork => ?_⟩
-    · rw [getElem?_storageReads_modifyState_of_ne hr h,
-        getElem?_storageReads_modifyState_of_ne hs hmid]
-    · rw [storageReads_modifyState_of_lt_paris hfork h,
-        storageReads_modifyState_of_lt_paris hfork hmid]
+  obtain ⟨mid, hmid, h⟩ := Base.bind_ok_iff.mp h
+  obtain ⟨_, _, hmidReads, _⟩ := reads_modifyState hmid
+  obtain ⟨_, _, hReads, _⟩ := reads_modifyState h
+  refine ⟨by rw [hReads, hmidReads], fun other hs hr => ?_, fun hfork => ?_⟩
+  · rw [getElem?_storageReads_modifyState_of_ne hr h,
+      getElem?_storageReads_modifyState_of_ne hs hmid]
+  · rw [storageReads_modifyState_of_lt_paris hfork h,
+      storageReads_modifyState_of_lt_paris hfork hmid]
 
-/-- A move of ether gives the storage reads at every address.
-
-From Paris, an address that the debit or the credit leaves empty has its written keys read.
-
-Every other address keeps its storage reads, and before Paris every address keeps them. -/
+/-- A move of ether gives the storage reads at every address. -/
 theorem getElem?_storageReads_moveEther {fork : Fork} {tx tx' : TransactionState}
+    -- The move carries `amount` from `sender` to `recipient`.
     {sender recipient : Address} {amount : U256}
-    (h : tx.moveEther fork sender recipient amount = .ok tx') (address : Address) :
+    -- The move of `amount` from the sender to the recipient succeeds with the state `tx'`.
+    (h : tx.moveEther fork sender recipient amount = .ok tx')
+    -- The statement is about the storage reads at any address `address`.
+    (address : Address) :
+    -- The storage reads at `address` after the move are given by cases.
     tx'.storageReads[address]? =
+      -- The first case holds from Paris, when one of the two conditions below holds.
       if fork ≥ .paris ∧
+          -- The address is the sender, and the debit leaves the account of the sender empty.
           ((address = sender ∧
               { tx.getAccount sender with balance := (tx.getAccount sender).balance - amount } =
                 EMPTY_ACCOUNT) ∨
+            -- Or the address is the recipient, and its account ends empty.
             (address = recipient ∧ tx'.getAccount recipient = EMPTY_ACCOUNT)) then
+        -- In that case the reads there are those of `tx` with the keys that `tx` wrote there.
         (tx.destroyStorage address).storageReads[address]?
+      -- Otherwise, and always before Paris, the reads there are those of `tx`.
       else tx.storageReads[address]? := by
   unfold moveEther at h
   rcases modifyState_debit fork tx sender amount with
@@ -1481,18 +1694,27 @@ theorem getElem?_storageReads_moveEther {fork : Fork} {tx tx' : TransactionState
   · simp only [hmid, bind, Except.bind] at h
     rw [getElem?_storageReads_modifyState_modifyState hmid h address, hsender]
 
-/-- From Paris, a move of ether clears the storage writes of an address that it deletes.
-
-It keeps the storage writes at every other address. -/
+/-- From Paris, a move of ether clears the storage writes of an address that it deletes. -/
 theorem getD_storageWrites_moveEther {fork : Fork} {tx tx' : TransactionState}
+    -- The move carries `amount` from `sender` to `recipient`.
     {sender recipient : Address} {amount : U256}
-    (h : tx.moveEther fork sender recipient amount = .ok tx') (address : Address) :
+    -- The move of `amount` from the sender to the recipient succeeds with the state `tx'`.
+    (h : tx.moveEther fork sender recipient amount = .ok tx')
+    -- The statement is about the storage writes at any address `address`.
+    (address : Address) :
+    -- The storage writes at `address` after the move are given by cases.
     tx'.storageWrites.getD address ∅ =
+      -- The first case holds from Paris, when one of the two conditions below holds.
       if fork ≥ .paris ∧
+          -- The address is the sender, and the debit leaves the account of the sender empty.
           ((address = sender ∧
               { tx.getAccount sender with balance := (tx.getAccount sender).balance - amount } =
                 EMPTY_ACCOUNT) ∨
-            (address = recipient ∧ tx'.getAccount recipient = EMPTY_ACCOUNT)) then ∅
+            -- Or the address is the recipient, and its account ends empty.
+            (address = recipient ∧ tx'.getAccount recipient = EMPTY_ACCOUNT)) then
+        -- In that case the address has no storage write.
+        ∅
+      -- Otherwise the storage writes there are those of `tx`.
       else tx.storageWrites.getD address ∅ := by
   unfold moveEther at h
   rcases modifyState_debit fork tx sender amount with
@@ -1576,6 +1798,29 @@ theorem reads_createEther {fork : Fork} {tx tx' : TransactionState} {address : A
       (fork < .paris → tx'.storageReads = tx.storageReads) :=
   reads_modifyState_eq_insert h
 
+/-- Credits of ether for each item of a list, in order, add exactly their targets to the reads.
+
+The amounts do not matter, so a credit of 0 wei reads its target too. -/
+theorem mem_accountReads_foldlM_createEther {α : Type} {fork : Fork} (target : α → Address)
+    (amount : α → U256) (items : List α) {address : Address} :
+    ∀ {tx tx' : TransactionState},
+      items.foldlM (fun tx x => tx.createEther fork (target x) (amount x)) tx = .ok tx' →
+      (address ∈ tx'.accountReads ↔ address ∈ tx.accountReads ∨ address ∈ items.map target) := by
+  induction items with
+  | nil =>
+    intro tx tx' h
+    cases h
+    simp
+  | cons x rest ih =>
+    intro tx tx' h
+    rw [List.foldlM_cons] at h
+    obtain ⟨mid, hmid, h⟩ := Base.bind_ok_iff.mp h
+    -- The first credit adds its target to the reads, and the rest of the list adds its targets.
+    rw [ih h, (reads_createEther hmid).1]
+    simp only [Std.ExtTreeSet.mem_insert, Std.compare_eq_iff_eq, List.map_cons, List.mem_cons,
+      eq_comm (a := target x)]
+    rw [or_left_comm, or_assoc]
+
 /-- A change of the balance adds the address to the account reads.
 
 It keeps the storage reads of every other address.
@@ -1590,16 +1835,20 @@ theorem reads_setAccountBalance {fork : Fork} {tx tx' : TransactionState} {addre
 
 /-- A change of the nonce adds the address to the account reads, and keeps the storage reads.
 
-The account it leaves has a nonce that is not zero, so it is never deleted. -/
+Below the greatest nonce, the account it leaves has a nonce that is not zero.
+
+So it is never deleted. -/
 theorem reads_incrementNonce {fork : Fork} {tx tx' : TransactionState} {address : Address}
+    -- The nonce of the address is not the greatest nonce of EIP-2681.
+    (guard : (tx.getAccount address).nonce ≠ MAX_NONCE)
+    -- The rise succeeds with `tx'`.
     (h : tx.incrementNonce fork address = .ok tx') :
     tx'.accountReads = tx.accountReads.insert address ∧ tx'.storageReads = tx.storageReads := by
   obtain ⟨account, hf, hacc, hst⟩ := reads_modifyState h
   cases hf
   refine ⟨hacc, ?_⟩
   rw [hst, ite_eq_right_of_eq_false _ _ (eq_false fun hc => ?_)]
-  have := congrArg Account.nonce hc.2
-  simp [EMPTY_ACCOUNT] at this
+  exact nonce_add_one_ne_zero guard (by simpa [EMPTY_ACCOUNT] using congrArg Account.nonce hc.2)
 
 /-- A write of code adds the address to the account reads.
 
@@ -1631,35 +1880,29 @@ theorem reads_clearAccountPreservingBalance {fork : Fork} {tx tx' : TransactionS
   · exact storageReads_destroyStorage_destroyStorage tx address
   · rfl
 
-/-- The deletion of the touched empty accounts keeps the account reads and every storage read.
-
-It keeps the storage reads of every address that is not touched. -/
+/-- The deletion of the touched empty accounts keeps the account reads and every storage read. -/
 theorem reads_destroyTouchedEmptyAccounts (fork : Fork) (tx : TransactionState)
+    -- Let `touched` be the touched addresses.
     (touched : List Address) :
+    -- The account reads stay.
     (tx.destroyTouchedEmptyAccounts fork touched).accountReads = tx.accountReads ∧
+      -- Every address that is not touched keeps its storage reads.
       (∀ other, other ∉ touched →
         (tx.destroyTouchedEmptyAccounts fork touched).storageReads[other]? =
           tx.storageReads[other]?) ∧
+      -- Every storage read of every address stays a storage read.
       (∀ other key, key ∈ tx.storageReads.getD other ∅ →
         key ∈ (tx.destroyTouchedEmptyAccounts fork touched).storageReads.getD other ∅) := by
-  unfold destroyTouchedEmptyAccounts
-  split
-  · exact ⟨rfl, fun _ _ => rfl, fun _ _ h => h⟩
-  induction touched generalizing tx with
-  | nil => exact ⟨rfl, fun _ _ => rfl, fun _ _ h => h⟩
-  | cons address rest ih =>
-    by_cases he : tx.accountExistsAndIsEmpty address = true
-    · simp only [List.foldl_cons, he, ite_true]
-      obtain ⟨hacc, hother, hmem⟩ := ih (tx.destroyAccount address)
-      refine ⟨hacc, fun other hn => ?_, fun other key hk => hmem other key
-        (mem_storageReads_destroyStorage_of_mem hk)⟩
-      rw [hother other (fun hm => hn (List.mem_cons_of_mem _ hm))]
-      have hne : address ≠ other := fun he => hn (he ▸ List.mem_cons_self)
-      simp [destroyAccount, setAccount, destroyStorage, Std.ExtTreeMap.getElem?_insert, hne]
-    · simp only [List.foldl_cons, he, Bool.false_eq_true, ite_false]
-      obtain ⟨hacc, hother, hmem⟩ := ih tx
-      exact ⟨hacc, fun other hn => hother other (fun hm => hn (List.mem_cons_of_mem _ hm)),
-        hmem⟩
+  refine destroyTouchedEmptyAccounts_invariant (fun s => s.accountReads = tx.accountReads ∧
+    (∀ other, other ∉ touched → s.storageReads[other]? = tx.storageReads[other]?) ∧
+    (∀ other key, key ∈ tx.storageReads.getD other ∅ → key ∈ s.storageReads.getD other ∅))
+    ⟨rfl, fun _ _ => rfl, fun _ _ h => h⟩ ?_
+  rintro s ⟨hacc, hother, hmem⟩ address haddr -
+  refine ⟨hacc, fun other hn => ?_, fun other key hk => mem_storageReads_destroyStorage_of_mem
+    (hmem other key hk)⟩
+  rw [← hother other hn]
+  have hne : address ≠ other := fun he => hn (he ▸ haddr)
+  simp [destroyAccount, setAccount, destroyStorage, Std.ExtTreeMap.getElem?_insert, hne]
 
 /-- The next transaction starts with no account read and no storage read. -/
 theorem reads_incorporateTxIntoBlock (tx : TransactionState) :
@@ -1671,20 +1914,15 @@ theorem reads_incorporateTxIntoBlock (tx : TransactionState) :
 /-- A storage write to an address with an account succeeds. -/
 theorem exists_setStorage {tx : TransactionState} {address : Address} (key : Bytes32)
     (value : U256) (h : (tx.getAccountOptional address).isSome = true) :
-    ∃ tx', tx.setStorage address key value = .ok tx' := by
-  unfold setStorage
-  rw [ite_eq_right (by simpa [Option.isNone_iff_eq_none, Option.isSome_iff_ne_none] using h)]
-  exact ⟨_, rfl⟩
+    ∃ tx', tx.setStorage address key value = .ok tx' :=
+  ⟨_, (setStorage_eq_ok_iff ..).2 ⟨Option.isSome_iff_ne_none.mp h, rfl⟩⟩
 
 /-- A storage write leaves the account of every address. -/
 theorem getAccountOptional_setStorage {tx tx' : TransactionState} {address other : Address}
     {key : Bytes32} {value : U256} (h : tx.setStorage address key value = .ok tx') :
     tx'.getAccountOptional other = tx.getAccountOptional other := by
-  unfold setStorage at h
-  split at h
-  · cases h
-  · cases h
-    rfl
+  obtain ⟨-, rfl⟩ := (setStorage_eq_ok_iff ..).1 h
+  rfl
 
 /-- Recording a storage read twice records it once. -/
 theorem recordStorageRead_recordStorageRead (tx : TransactionState) (address : Address)
@@ -1718,12 +1956,19 @@ variable {α β γ : Type} [Ord α] [TransOrd α] [LawfulEqOrd α] [DecidableEq 
 
 /-- A fold over a list with distinct keys, whose step changes only the key it reads. -/
 private theorem getElem?_foldl_list
+    -- Let `step` be the step that the fold applies for each entry of the list.
     {step : ExtTreeMap α γ compare → α → β → ExtTreeMap α γ compare}
+    -- Let `F` be the change that a step makes to the entry at its key.
     {F : α → β → Option γ → Option γ}
+    -- A step at `k` with `v` sets the entry at `k` by `F` from its old entry, and keeps the others.
     (hstep : ∀ acc k v k', (step acc k v)[k']? = if k = k' then F k v acc[k]? else acc[k']?)
+    -- The rest holds for a key `k`, a list `l` and a starting map `base`.
     (k : α) : ∀ (l : List (α × β)) (base : ExtTreeMap α γ compare),
+      -- The keys of the list are distinct.
       l.Pairwise (fun a b => ¬ compare a.1 b.1 = .eq) →
+      -- When `k` has the value `v` in the list, the fold sets its entry by `F` from `base`.
       (∀ v, (k, v) ∈ l → (l.foldl (fun acc p => step acc p.1 p.2) base)[k]? = F k v base[k]?) ∧
+      -- When `k` is not in the list, the fold keeps its entry of `base`.
       ((∀ v, (k, v) ∉ l) → (l.foldl (fun acc p => step acc p.1 p.2) base)[k]? = base[k]?)
   | [], _, _ => ⟨by simp, fun _ => rfl⟩
   | (k', v') :: rest, base, hl => by
@@ -1746,12 +1991,19 @@ private theorem getElem?_foldl_list
 
 /-- A fold whose step changes only the key it reads gives, at each key, the change of that key. -/
 theorem getElem?_foldl_of_step (m : ExtTreeMap α β compare) (base : ExtTreeMap α γ compare)
+    -- Let `step` be the step that the fold applies for each entry of the map.
     {step : ExtTreeMap α γ compare → α → β → ExtTreeMap α γ compare}
+    -- Let `F` be the change that a step makes to the entry at its key.
     {F : α → β → Option γ → Option γ}
+    -- A step at `k` with `v` sets the entry at `k` by `F` from its old entry, and keeps the others.
     (hstep : ∀ acc k v k', (step acc k v)[k']? = if k = k' then F k v acc[k]? else acc[k']?)
+    -- The fold is read at the key `k`.
     (k : α) :
+    -- The fold over `m` from `base` gives at `k` an entry that depends on the value of `m` at `k`.
     (m.foldl step base)[k]? = match m[k]? with
+      -- When `m` has the value `v` at `k`, the entry is set by `F` from that of `base`.
       | some v => F k v base[k]?
+      -- When `m` has no value at `k`, the entry is that of `base`.
       | none => base[k]? := by
   have h := getElem?_foldl_list hstep k m.toList base m.distinct_keys_toList
   rw [ExtTreeMap.foldl_eq_foldl_toList]
@@ -1906,10 +2158,17 @@ theorem getAccountOptional_incorporateTxIntoBlock (tx : TransactionState) (addre
 
 /-- The block that a transaction joins reads each account as the transaction left it. -/
 theorem getAccount_ofBlock_incorporateTxIntoBlock (tx : TransactionState) (address : Address) :
-    (ofBlock tx.incorporateTxIntoBlock.parent).getAccount address = tx.getAccount address := by
+    (ofBlock tx.incorporateTxIntoBlock.blockState).getAccount address = tx.getAccount address := by
   unfold getAccount
   rw [← getAccountOptional_incorporateTxIntoBlock tx address]
   rfl
+
+/-- The block a transaction joins has the accounts, and the absences, that the transaction left. -/
+theorem getAccountOptional_ofBlock_incorporateTxIntoBlock (tx : TransactionState)
+    (address : Address) :
+    (ofBlock tx.incorporateTxIntoBlock.blockState).getAccountOptional address =
+      tx.getAccountOptional address :=
+  getAccountOptional_incorporateTxIntoBlock tx address
 
 /-- After the end of a transaction, each code reads as it did in the transaction. -/
 theorem getCode_incorporateTxIntoBlock (tx : TransactionState) (codeHash : Hash32) :
@@ -1941,7 +2200,7 @@ theorem getStorage_incorporateTxIntoBlock (tx : TransactionState) (address : Add
       | none =>
         by_cases hc : address ∈ tx.storageClears
         · simp [hc]
-        · cases tx.parent.storageWrites[address]? <;> simp [hc]
+        · cases tx.blockState.storageWrites[address]? <;> simp [hc]
   · intro acc k v k'
     by_cases hk : k = k' <;> simp_all [Std.ExtTreeMap.getElem?_insert,
       Std.ExtTreeMap.getD_eq_getD_getElem?]

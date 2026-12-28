@@ -2,6 +2,7 @@ module
 
 public import EthLib.Base.Address
 public import EthLib.Base.Fork
+public import EthLib.Base.Nat
 public import EthLib.Serialization.Rlp.Scalar
 
 /-!
@@ -23,6 +24,8 @@ A codec writes a value as an item, and reads an item back as a value.
 - So the recipient of a transaction is 20 bytes, or the empty byte string for a contract creation.
 
 Decoding a value is strict: it accepts exactly the items that the codec writes.
+
+A value can also be read from the front of a byte string, with the bytes after it left unread.
 
 [paper]: https://github.com/ethereum/yellowpaper/blob/efc5f9a1f356cba376c978eedb63cb0363c2aa85/Paper.tex
 -/
@@ -53,10 +56,17 @@ It fails unless `input` is exactly the encoding of one item, and that item holds
 def decode (input : ByteArray) : Except RlpError α := do
   ofItem (← Rlp.decode input)
 
+/-- The value whose encoding starts `input`, and the size of that encoding.
+
+The bytes after the encoding are not read, so a stream of values decodes one after another. -/
+def decodePrefix (input : ByteArray) : Except RlpError (α × Nat) := do
+  let (item, ⟨next, _⟩) ← decodeItem input 0 input.size
+  .ok (← ofItem item, next)
+
 end Codec
 
 /-- The bytes of a byte string, or an error for a list. -/
-def Item.toBytes : Item → Except RlpError ByteArray
+def Item.toByteString : Item → Except RlpError ByteArray
   | .bytes data => .ok data
   | .list _ => .error .listAsBytes
 
@@ -112,13 +122,13 @@ def Item.toScalarBelow (bits : Nat) (item : Item) : Except RlpError Nat := do
   --
   -- Here `x` is the number of bits.
   --
-  -- `BE` writes no leading zero, so a scalar below `2^x` has at most `(x + 7) / 8` bytes.
+  -- `BE` writes no leading zero, so a scalar below `2^x` has at most `ceil(x / 8)` bytes.
   --
   -- A longer byte string fails on its length, before its value is read.
   --
   -- One with a leading zero byte is left to the scalar reader, which rejects it for that zero.
   if let .bytes data := item then
-    if (bits + 7) / 8 < data.size ∧ data[0]? ≠ some 0 then throw (.scalarTooLong data.size bits)
+    if bits.ceilDiv 8 < data.size ∧ data[0]? ≠ some 0 then throw (.scalarTooLong data.size bits)
   let n ← item.toScalar
   if n < 2 ^ bits then .ok n else .error (.scalarTooLarge n bits)
 
@@ -161,7 +171,7 @@ instance : Codec Bool where
 /-- A byte string of any length is itself. -/
 instance : Codec ByteArray where
   toItem := .bytes
-  ofItem := Item.toBytes
+  ofItem := Item.toByteString
 
 /-- A byte string of `n` bytes, such as an address or a 32-byte hash.
 
@@ -169,7 +179,7 @@ Any other length is an error. -/
 instance {n : Nat} : Codec (Vector UInt8 n) where
   toItem v := .bytes ⟨v.toArray⟩
   ofItem item := do
-    exactBytes n (← item.toBytes) (.wrongLength n)
+    exactBytes n (← item.toByteString) (.wrongLength n)
 
 /-- The item of a structure around one value: the item of that value.
 

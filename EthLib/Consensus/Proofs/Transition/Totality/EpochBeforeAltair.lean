@@ -65,7 +65,7 @@ private theorem registryKept_initiateValidatorExit {config : Config}
   obtain ⟨validator, found, ⟨_, rfl⟩ | ⟨_, queued, _, _, queue, _, set⟩⟩ :=
     initiateValidatorExit_ok computed
   · exact RegistryKept.refl _
-  obtain ⟨_, _, rfl⟩ := exitQueue_eq queue
+  obtain ⟨_, _, rfl⟩ := exitEpochAndUpdateChurnAtFork_eq queue
   rw [setValidator_eq_setValidatorAt] at set
   rw [getValidator_eq_getValidatorAt] at found
   have last := registryKept_setValidatorAt (old := validator) set (by exact found) rfl
@@ -91,13 +91,8 @@ theorem processRegistryUpdates_registryKept {config : Config} {after : BeaconSta
     simp only [updateRegistryEntry, bind_ok_iff, liftAccessor_ok] at ok
     obtain ⟨validator, found, queued, queuedOk, marked, markedOk, ok⟩ := ok
     have same : queued.effectiveBalance = validator.effectiveBalance := by
-      unfold queueForActivation at queuedOk
-      split at queuedOk
-      · simp only [bind_ok_iff, liftAccessor_ok, pure, Except.pure, Except.ok.injEq] at queuedOk
-        obtain ⟨_, _, rfl⟩ := queuedOk
-        rfl
-      · simp only [pure, Except.pure, Except.ok.injEq] at queuedOk
-        rw [queuedOk]
+      obtain ⟨_, rfl, -⟩ := queueForActivation_ok queuedOk
+      rfl
     have set := registryKept_setValidatorAt markedOk found same
     split at ok
     · simp only [bind_ok_iff, liftAccessor_ok] at ok
@@ -147,31 +142,55 @@ private theorem getPendingAttestingIndices_eq_of_eq {other : BeaconState preset 
     (attestation : PendingAttestation preset) :
     getPendingAttestingIndices other attestation =
       getPendingAttestingIndices state attestation := by
-  unfold getPendingAttestingIndices getBeaconCommittee attesterShuffle
-    getCommitteeCountPerSlotChecked getActiveValidatorIndicesChecked getSeed getRandaoMix
+  unfold getPendingAttestingIndices getBeaconCommittee getActiveValidatorIndicesChecked getSeed
+    getRandaoMix
   -- Before PQ the active indices read the registry, not the attester records.
   have early : ¬Fork.pq ≤ fork := fun pq => absurd (Nat.lt_of_le_of_lt pq before) (by decide)
   simp only [validators, mixes, early, ↓reduceDIte]
 
-/-- Before Altair, the epoch transition succeeds under bounds.
+/-- Justification and finalization keep the recent pending attestations resolved. -/
+theorem PendingResolved.of_processJustificationAndFinalization {after : BeaconState preset fork}
+    (computed : processJustificationAndFinalization state = .ok after)
+    (resolved : PendingResolved state) : PendingResolved after := by
+  -- The step keeps the registry, the mixes and the pending attestations.
+  have kept : after.validators = state.validators ∧ after.randaoMixes = state.randaoMixes ∧
+      after.previousEpochAttestations = state.previousEpochAttestations ∧
+      after.currentEpochAttestations = state.currentEpochAttestations := by
+    rw [processJustificationAndFinalization_eq computed]
+    exact ⟨rfl, rfl, rfl, rfl⟩
+  obtain ⟨validators, mixes, previous, current⟩ := kept
+  intro early attestation member
+  rw [previous, current] at member
+  rw [getPendingAttestingIndices_eq_of_eq (other := after) (state := state) early
+    (by rw [validators]) (by rw [mixes])]
+  exact resolved early attestation member
 
-The preset has circular buffers of slashed balances and of RANDAO mixes.
+/-- Justification and finalization keep the recent pending attestations well formed. -/
+theorem PendingWellFormed.of_processJustificationAndFinalization
+    {after : BeaconState preset fork}
+    (computed : processJustificationAndFinalization state = .ok after)
+    (wellFormed : PendingWellFormed state) : PendingWellFormed after := by
+  -- The step keeps the slot, the pending attestations and the registry.
+  rw [processJustificationAndFinalization_eq computed]
+  exact wellFormed
 
-Both must have a positive length, and the churn quotient of the configuration must not be 0. -/
+/-- Before Altair, the epoch transition succeeds under bounds. -/
 theorem processEpoch_total_of_lt_altair {config : Config} {checks : SignatureChecks}
     {budget epochBound ceiling : Nat}
+    -- The circular buffer of slashed balances of the preset must have a positive length.
     [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat]
+    -- The circular buffer of RANDAO mixes of the preset must have a positive length.
     [NeZero preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat]
+    -- The fork is before Altair.
+    (before : fork < .altair)
     -- The divisors of the preset must be positive.
-    (before : fork < .altair) (positive : preset.DivisorsPositive)
+    (positive : preset.DivisorsPositive)
     -- The churn quotient of the configuration must not be 0.
     (quotient : config.CHURN_LIMIT_QUOTIENT ≠ 0)
-    -- An epoch of the preset must have two slots at least.
-    --
-    -- The buffer of block roots of the preset must reach the epoch before.
-    --
+    -- An epoch must have two slots at least, and the buffer of block roots reach the epoch before.
+    (roots : preset.RootsReachPreviousEpoch)
     -- The hysteresis bands of the preset must be below 2^63.
-    (roots : preset.RootsReachPreviousEpoch) (bands : preset.HysteresisBandsBelow)
+    (bands : preset.HysteresisBandsBelow)
     -- The rewards and penalties must fit in 64 bits under the budget and the epoch bound.
     (fit : RewardsFitBeforeAltair preset budget epochBound)
     -- The ceiling of the balances after the rewards must be below 2^63.
@@ -182,8 +201,10 @@ theorem processEpoch_total_of_lt_altair {config : Config} {checks : SignatureChe
     (room : state.slot.toNat + preset.SLOTS_PER_HISTORICAL_ROOT.toNat < 2 ^ 64)
     -- The current epoch must be at most the epoch bound.
     (horizon : (getCurrentEpoch state).toNat ≤ epochBound)
-    -- The registry must stay within its limit, with one balance for each validator.
-    (within : state.RegistryWithinLimit) (matched : BalancesMatch state)
+    -- The registry must stay within its limit.
+    (within : state.RegistryWithinLimit)
+    -- There must be one balance for each validator.
+    (matched : BalancesMatch state)
     -- Each effective balance must be at most the largest cap.
     (capped : ∀ validator ∈ state.validators.data,
       validator.effectiveBalance.toNat ≤ preset.largestEffectiveBalance)
@@ -194,37 +215,36 @@ theorem processEpoch_total_of_lt_altair {config : Config} {checks : SignatureChe
     -- Each balance must be at most the budget.
     (funded : ∀ balance ∈ state.balances.data, balance.toNat ≤ budget)
     -- The finalized, previous justified and current justified epochs must be in order.
-    --
+    (ordered : CheckpointsOrdered state)
     -- The current justified epoch must be at most the previous epoch.
-    (ordered : CheckpointsOrdered state) (settled : JustifiedSettled state)
+    (settled : JustifiedSettled state)
     -- The committee and the signers of each recent pending attestation must succeed.
-    --
+    (resolved : PendingResolved state)
     -- Each recent pending attestation must be as inclusion in a block stored it.
-    (resolved : PendingResolved state) (wellFormed : PendingWellFormed state)
-    -- An epoch must bound the first activation epoch and every finite exit epoch.
+    (wellFormed : PendingWellFormed state)
+    -- The epoch `ceiling` must be at least the first epoch that a new activation or exit may take.
     (first : (getCurrentEpoch state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤ ceiling)
+    -- Every finite exit epoch must be at most `ceiling`.
     (exits : ∀ validator ∈ state.validators.data, validator.exitEpoch ≠ FAR_FUTURE_EPOCH →
       validator.exitEpoch.toNat ≤ ceiling)
-    -- That epoch plus the registry size plus the withdrawability delay must be below 2^64.
+    -- The ceiling plus the registry size plus the withdrawability delay must be below 2^64.
     (exitRoom : ceiling + state.validators.data.size +
       config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64)
     -- The sum of the slashed balances must be below 2^64.
-    --
-    -- So must that sum times the multiplier.
     (slashedFits : slashedBalanceSum state < 2 ^ 64)
+    -- That sum times the proportional slashing multiplier must be below 2^64.
     (slashedProduct : slashedBalanceSum state *
       (parameters preset fork).PROPORTIONAL_SLASHING_MULTIPLIER.toNat < 2 ^ 64)
     -- The current epoch plus half the length of the slashings vector must be below 2^64.
     (halfway : (getCurrentEpoch state).toNat + (preset.EPOCHS_PER_SLASHINGS_VECTOR / 2).toNat <
       2 ^ 64)
-    -- Count each effective balance in increments.
-    --
-    -- That count times the sum of the effective balances must be below 2^64.
+    -- Each effective balance in increments times the sum of effective balances must be below 2^64.
     (product : ∀ validator ∈ state.validators.data,
       (validator.effectiveBalance / preset.EFFECTIVE_BALANCE_INCREMENT).toNat *
         effectiveBalanceSum state < 2 ^ 64)
     -- The list of historical roots must have room for one more entry.
     (history : state.historicalRoots.data.size < preset.HISTORICAL_ROOTS_LIMIT.toNat) :
+    -- The epoch transition succeeds.
     ∃ after, processEpoch config checks state = .ok after := by
   have notAltair : ¬ Fork.altair ≤ fork := Nat.not_le_of_lt before
   have electra : fork < .pectra := Nat.lt_trans before (by decide)
@@ -242,30 +262,15 @@ theorem processEpoch_total_of_lt_altair {config : Config} {checks : SignatureChe
     processJustificationAndFinalization_total_of_lt (Nat.lt_trans before (by decide)) roots last
       room within ordered settled tripled (fun altair => absurd altair notAltair) resolved
   have kept1 : justified.slot = state.slot ∧ justified.validators = state.validators ∧
-      justified.balances = state.balances ∧ justified.randaoMixes = state.randaoMixes ∧
-      justified.slashings = state.slashings ∧ justified.historicalRoots = state.historicalRoots ∧
-      justified.previousEpochAttestations = state.previousEpochAttestations ∧
-      justified.currentEpochAttestations = state.currentEpochAttestations := by
-    obtain rfl | ⟨_, _, _, weighed⟩ := processJustificationAndFinalization_ok justifiedOk
-    · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-    · obtain ⟨_, _, _, rest⟩ := weighJustificationAndFinalization_checkpoints weighed
-      rw [← rest]
-      exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  obtain ⟨slot1, validators1, balances1, mixes1, slashings1, roots1, previous1, current1⟩ := kept1
+      justified.balances = state.balances ∧ justified.slashings = state.slashings ∧
+      justified.historicalRoots = state.historicalRoots := by
+    rw [processJustificationAndFinalization_eq justifiedOk]
+    exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+  obtain ⟨slot1, validators1, balances1, slashings1, roots1⟩ := kept1
   have currentEpoch1 : getCurrentEpoch justified = getCurrentEpoch state := by
     simp only [getCurrentEpoch, slot1]
-  have previousEpoch1 : getPreviousEpoch justified = getPreviousEpoch state := by
-    simp only [getPreviousEpoch, currentEpoch1]
-  have resolved1 : PendingResolved justified := by
-    intro early attestation member
-    rw [previous1, current1] at member
-    rw [getPendingAttestingIndices_eq_of_eq (other := justified) (state := state) early
-      (by rw [validators1]) (by rw [mixes1])]
-    exact resolved early attestation member
-  have wellFormed1 : PendingWellFormed justified := by
-    intro early
-    simp only [previous1, current1, previousEpoch1, currentEpoch1, validators1]
-    exact wellFormed early
+  have resolved1 := resolved.of_processJustificationAndFinalization justifiedOk
+  have wellFormed1 := wellFormed.of_processJustificationAndFinalization justifiedOk
   -- The rewards and penalties change only the balances, each to at most the ceiling.
   have matched1 : BalancesMatch justified := by
     unfold BalancesMatch at matched ⊢
@@ -354,7 +359,7 @@ theorem processEpoch_total_of_lt_altair {config : Config} {checks : SignatureChe
       rw [Array.getElem?_eq_getElem inside] at past
       exact ceilinged _ (by rw [← balances3]; exact Array.mem_of_getElem? past.symm)
   -- The reset of the deposit votes changes only those votes.
-  obtain ⟨reset, resetOk⟩ := processEth1DataReset_total hegota
+  obtain ⟨reset, resetOk⟩ := processEth1DataReset_total hegota positive.votingPeriod
     (by rw [(frame_processSlashings slashedOk).slot, slot3, slot2]; exact next)
   have frame5 := processEth1DataReset_frame resetOk
   have balances5 : reset.balances = slashed.balances :=
@@ -365,7 +370,8 @@ theorem processEpoch_total_of_lt_altair {config : Config} {checks : SignatureChe
   -- The effective balances move toward the balances, which stay below 2^63.
   --
   -- The update of the effective balances needs the ceiling of the balances below 2^63.
-  obtain ⟨updated, updatedOk⟩ := processEffectiveBalanceUpdates_total bands
+  obtain ⟨updated, updatedOk⟩ := processEffectiveBalanceUpdates_total positive.increment
+    positive.hysteresis bands
     (by unfold BalancesMatch at matched4 ⊢; rw [balances5, validators5, matched4,
       ← congrArg BeaconState.validators frame4])
     (fun balance member => by
@@ -391,6 +397,7 @@ theorem processEpoch_total_of_lt_altair {config : Config} {checks : SignatureChe
     (by rw [frame7]; exact slot6 ▸ next)
   obtain ⟨_, _, _, _, _, _, frame8⟩ := processRandaoMixesReset_eq mixedOk
   obtain ⟨recorded, recordedOk⟩ := processHistoricalRootsUpdate_total (state := mixed) capella
+    positive.historicalPeriod
     (by rw [frame8, frame7]; exact slot6 ▸ next)
     (by rw [frame8, frame7]; exact roots6 ▸ history)
   obtain ⟨rotated, rotatedOk, -⟩ := processParticipationRecordUpdates_eq (state := recorded) before

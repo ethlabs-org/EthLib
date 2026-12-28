@@ -171,25 +171,26 @@ private theorem upgradeTerm_compounding (validator : Validator) (balance epoch :
   · simp only [slashed]
     split_ifs <;> omega
 
-/-- Queueing a validator not yet active never raises the potential plus the slashed queue.
-
-It keeps each activation epoch, and only zeroes an effective balance. -/
+/-- Queueing a validator not yet active never raises the potential plus the slashed queue. -/
 private theorem queuePreActivation_step {state after : BeaconState preset .pectra}
+    -- Queueing the balance of the validator at `index` takes `state` to `after`.
     {index : ValidatorIndex} (computed : queuePreActivation state (by decide) index = .ok after)
+    -- An epoch at which the potential is read.
     (epoch : Nat)
+    -- The validator at `index` has no activation epoch.
     (waiting : ∀ validator, state.validators.data[index.toNat]? = some validator →
       validator.activationEpoch = FAR_FUTURE_EPOCH) :
+    -- The potential plus the slashed queue does not rise.
     supplyPotential after epoch + slashedExcess after ≤
         supplyPotential state epoch + slashedExcess state ∧
+      -- Each activation epoch stays.
       (∀ j : Nat, (after.validators.data[j]?).map Validator.activationEpoch =
         (state.validators.data[j]?).map Validator.activationEpoch) ∧
+      -- Each validator was there before, or has a zero effective balance.
       ∀ validator ∈ after.validators.data,
         validator ∈ state.validators.data ∨ validator.effectiveBalance = 0 := by
-  simp only [queuePreActivation, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
-    Except.ok.injEq] at computed
-  obtain ⟨validator, found, balance, gotBalance, pending, appended, _, set₁, _, set₂, shape⟩ :=
-    computed
-  obtain ⟨inside₁, rfl⟩ := setBalance_ok set₁
+  obtain ⟨validator, balance, pending, inside₁, _, found, gotBalance, appended, set₂, shape⟩ :=
+    queuePreActivation_steps computed
   obtain ⟨inside₂, rfl⟩ := setValidator_ok set₂
   have read := getValidator_eq_ok_iff.mp found
   have readBalance := getBalance_eq_ok_iff.mp gotBalance
@@ -198,22 +199,22 @@ private theorem queuePreActivation_step {state after : BeaconState preset .pectr
   have validators : after.validators.data = state.validators.data.set index.toNat
       { validator with effectiveBalance := 0, activationEligibilityEpoch := FAR_FUTURE_EPOCH }
       inside := by
-    rw [← shape]
+    rw [shape]
     simp [BeaconState.putValidator, BeaconState.putBalance]
   have balances : after.balances.data = state.balances.data.set index.toNat 0 inside₁ := by
-    rw [← shape]
+    rw [shape]
     simp [BeaconState.putValidator, BeaconState.putBalance]
   have slashings : after.slashings = state.slashings := by
-    rw [← shape]
+    rw [shape]
     rfl
   -- Its balance waits as a pending deposit.
   have pendingSum : pendingDepositSum after = pendingDepositSum state + balance.toNat := by
     have queued : after.pendingDeposits (by decide) = pending := by
-      rw [← shape]
+      rw [shape]
     rw [pendingDepositSum_of_electra (by decide), pendingDepositSum_of_electra (by decide), queued]
     simp only [appendWithinLimit_data appended, Array.toList_push, pendingAmount, List.map_append,
       List.sum_append, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
-  clear shape set₁ set₂ inside₂
+  clear shape set₂ inside₂
   refine ⟨?_, fun j => ?_, fun member mem => ?_⟩
   · rw [supplyPotential_add_slashedExcess, supplyPotential_add_slashedExcess,
       slashedBalanceSum_eq_of_slashings slashings, pendingSum]
@@ -242,87 +243,85 @@ private theorem queuePreActivation_step {state after : BeaconState preset .pectr
     · exact .inl old
     · exact .inr rfl
 
-/-- Queueing a compounding excess never raises the potential plus the slashed queue.
-
-Each effective balance must be at most the least balance to activate.
-
-It keeps the registry. -/
+/-- Queueing a compounding excess never raises the potential plus the slashed queue. -/
 private theorem queueCompoundingExcess_step {state after : BeaconState preset .pectra}
+    -- Queueing the excess of the validator at `index` takes `state` to `after`.
     {index : Nat} (computed : queueCompoundingExcess state (by decide) index = .ok after)
+    -- An epoch at which the potential is read.
     (epoch : Nat)
+    -- Each effective balance is at most the least balance to activate.
     (capped : ∀ validator ∈ state.validators.data,
       validator.effectiveBalance.toNat ≤ preset.MIN_ACTIVATION_BALANCE.toNat) :
+    -- The potential plus the slashed queue does not rise.
     supplyPotential after epoch + slashedExcess after ≤
         supplyPotential state epoch + slashedExcess state ∧
+      -- The registry stays.
       after.validators = state.validators := by
-  unfold queueCompoundingExcess at computed
-  split at computed
-  · rename_i validator read
-    split at computed
-    · rename_i compounding
-      obtain ⟨run, rfl⟩ := queueExcessActiveBalance_steps (liftAccessor_ok.mp computed)
-      have inside := (Array.getElem?_eq_some_iff.mp read).1
-      -- The registry is within its limit, so the index names the position.
-      have small : index.toUInt64.toNat = index :=
-        toNat_toUInt64_of_lt (BeaconState.registryWithinLimit_of_lt (by decide) state) inside
-      by_cases above : preset.MIN_ACTIVATION_BALANCE < run.balance
-      · obtain ⟨insideBalance, lowered⟩ := setBalance_ok (run.loweredOk above)
-        have readBalance := getBalance_eq_ok_iff.mp run.balanceOk
-        have result : run.result = { state.putBalance _ insideBalance preset.MIN_ACTIVATION_BALANCE
-            with pendingDeposits := fun _ => run.pending } := by
-          simp only [QueueExcessActiveBalanceRun.result, above, ↓reduceIte, lowered]
-        rw [result]
-        refine ⟨?_, rfl⟩
-        have below := UInt64.lt_iff_toNat_lt.mp above
-        -- The excess above the least balance to activate waits as a pending deposit.
-        have pendingSum : pendingDepositSum { state.putBalance _ insideBalance
-              preset.MIN_ACTIVATION_BALANCE with pendingDeposits := fun _ => run.pending } =
-            pendingDepositSum state +
-              (run.balance.toNat - preset.MIN_ACTIVATION_BALANCE.toNat) := by
-          rw [pendingDepositSum_of_electra (by decide), pendingDepositSum_of_electra (by decide)]
-          simp only [appendWithinLimit_data (run.pendingOk above), Array.toList_push,
-            pendingAmount, List.map_append, List.sum_append, List.map_cons, List.map_nil,
-            List.sum_cons, List.sum_nil, Nat.add_zero]
-          rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_of_lt above)]
-        rw [supplyPotential_add_slashedExcess, supplyPotential_add_slashedExcess, pendingSum]
-        have terms := upgradeTerms_add_le (state := state) (epoch := epoch) (index := index)
-          (after := { state.putBalance _ insideBalance preset.MIN_ACTIVATION_BALANCE
-            with pendingDeposits := fun _ => run.pending })
-          (amount := run.balance.toNat - preset.MIN_ACTIVATION_BALANCE.toNat) rfl inside
-          (fun j other => by
-            refine ⟨rfl, ?_⟩
-            simp only [BeaconState.putBalance, Array.getElem?_set, small]
-            rw [ite_eq_right (Ne.symm other)])
-          (by
-            unfold upgradeTermAt
-            simp only [BeaconState.putBalance, Array.getElem?_set, small, ite_true, read]
-            rw [small] at readBalance insideBalance
-            simp only [readBalance, Option.map_some, Option.getD_some]
-            exact upgradeTerm_compounding validator _ epoch compounding
-              (capped validator (Array.mem_of_getElem? read)) below)
-        have : slashedBalanceSum { state.putBalance _ insideBalance
+  rcases queueCompoundingExcess_cases computed with rfl | ⟨validator, read, compounding, queueOk⟩
+  · exact ⟨le_rfl, rfl⟩
+  · obtain ⟨run, rfl⟩ := queueExcessActiveBalance_steps queueOk
+    have inside := (Array.getElem?_eq_some_iff.mp read).1
+    -- The registry is within its limit, so the index names the position.
+    have small : index.toUInt64.toNat = index :=
+      toNat_toUInt64_of_lt (BeaconState.registryWithinLimit_of_lt (by decide) state) inside
+    by_cases above : preset.MIN_ACTIVATION_BALANCE < run.balance
+    · obtain ⟨insideBalance, lowered⟩ := setBalance_ok (run.loweredOk above)
+      have readBalance := getBalance_eq_ok_iff.mp run.balanceOk
+      have result : run.result = { state.putBalance _ insideBalance preset.MIN_ACTIVATION_BALANCE
+          with pendingDeposits := fun _ => run.pending } := by
+        simp only [QueueExcessActiveBalanceRun.result, above, ↓reduceIte, lowered]
+      rw [result]
+      refine ⟨?_, rfl⟩
+      have below := UInt64.lt_iff_toNat_lt.mp above
+      -- The excess above the least balance to activate waits as a pending deposit.
+      have pendingSum : pendingDepositSum { state.putBalance _ insideBalance
             preset.MIN_ACTIVATION_BALANCE with pendingDeposits := fun _ => run.pending } =
-            slashedBalanceSum state := rfl
-        omega
-      · have result : run.result = state := by
-          simp only [QueueExcessActiveBalanceRun.result, above, ↓reduceIte]
-        rw [result]
-        exact ⟨le_rfl, rfl⟩
-    · cases computed
+          pendingDepositSum state +
+            (run.balance.toNat - preset.MIN_ACTIVATION_BALANCE.toNat) := by
+        rw [pendingDepositSum_of_electra (by decide), pendingDepositSum_of_electra (by decide)]
+        simp only [appendWithinLimit_data (run.pendingOk above), Array.toList_push,
+          pendingAmount, List.map_append, List.sum_append, List.map_cons, List.map_nil,
+          List.sum_cons, List.sum_nil, Nat.add_zero]
+        rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_of_lt above)]
+      rw [supplyPotential_add_slashedExcess, supplyPotential_add_slashedExcess, pendingSum]
+      have terms := upgradeTerms_add_le (state := state) (epoch := epoch) (index := index)
+        (after := { state.putBalance _ insideBalance preset.MIN_ACTIVATION_BALANCE
+          with pendingDeposits := fun _ => run.pending })
+        (amount := run.balance.toNat - preset.MIN_ACTIVATION_BALANCE.toNat) rfl inside
+        (fun j other => by
+          refine ⟨rfl, ?_⟩
+          simp only [BeaconState.putBalance, Array.getElem?_set, small]
+          rw [ite_eq_right (Ne.symm other)])
+        (by
+          unfold upgradeTermAt
+          simp only [BeaconState.putBalance, Array.getElem?_set, small, ite_true, read]
+          rw [small] at readBalance insideBalance
+          simp only [readBalance, Option.map_some, Option.getD_some]
+          exact upgradeTerm_compounding validator _ epoch compounding
+            (capped validator (Array.mem_of_getElem? read)) below)
+      have : slashedBalanceSum { state.putBalance _ insideBalance
+          preset.MIN_ACTIVATION_BALANCE with pendingDeposits := fun _ => run.pending } =
+          slashedBalanceSum state := rfl
+      omega
+    · have result : run.result = state := by
+        simp only [QueueExcessActiveBalanceRun.result, above, ↓reduceIte]
+      rw [result]
       exact ⟨le_rfl, rfl⟩
-  · cases computed
-    exact ⟨le_rfl, rfl⟩
 
-/-- Queueing the validators not yet active never raises the potential plus the slashed queue.
-
-It keeps each effective balance at most the least balance to activate. -/
-private theorem queuePreActivations_le {start middle : BeaconState preset .pectra} (epoch : Nat)
+/-- Queueing the validators not yet active never raises the potential plus the slashed queue. -/
+private theorem queuePreActivations_le
+    -- Two states, and an epoch at which the potential is read.
+    {start middle : BeaconState preset .pectra} (epoch : Nat)
+    -- Queueing each validator not yet active, in order, takes `start` to `middle`.
     (computed : (preActivationIndices start).foldlM
       (fun state index => queuePreActivation state (by decide) index) start = .ok middle)
+    -- Each effective balance is at most the least balance to activate.
     (capped : ∀ validator ∈ start.validators.data,
       validator.effectiveBalance.toNat ≤ preset.MIN_ACTIVATION_BALANCE.toNat) :
+    -- The potential plus the slashed queue does not rise.
     supplyPotential middle epoch + slashedExcess middle ≤
         supplyPotential start epoch + slashedExcess start ∧
+      -- Each effective balance stays at most the least balance to activate.
       ∀ validator ∈ middle.validators.data,
         validator.effectiveBalance.toNat ≤ preset.MIN_ACTIVATION_BALANCE.toNat := by
   refine (foldlM_ok_invariant_of_mem (xs := preActivationIndices start)
@@ -337,7 +336,7 @@ private theorem queuePreActivations_le {start middle : BeaconState preset .pectr
   intro state index after member ⟨bound, least, epochs⟩ step
   -- The validator at the index is still not active.
   obtain ⟨waiting, found, far⟩ := preActivation_waiting
-    (BeaconState.RegistryWithinLimit.indexable (start.validators.bound (by decide))) member
+    (BeaconState.RegistryWithinLimit.indexable (start.validators.size_le (by decide))) member
   have still : ∀ validator, state.validators.data[index.toNat]? = some validator →
       validator.activationEpoch = FAR_FUTURE_EPOCH := by
     intro validator read
@@ -352,15 +351,17 @@ private theorem queuePreActivations_le {start middle : BeaconState preset .pectr
   · rw [zero]
     exact Nat.zero_le _
 
-/-- Queueing the compounding excesses never raises the potential plus the slashed queue.
-
-Each effective balance must be at most the least balance to activate. -/
+/-- Queueing the compounding excesses never raises the potential plus the slashed queue. -/
 private theorem queueCompoundingExcesses_le {start after : BeaconState preset .pectra}
+    -- A list of positions, and an epoch at which the potential is read.
     {indices : List Nat} (epoch : Nat)
+    -- Queueing the excess at each position, in order, takes `start` to `after`.
     (computed : indices.foldlM
       (fun state index => queueCompoundingExcess state (by decide) index) start = .ok after)
+    -- Each effective balance is at most the least balance to activate.
     (capped : ∀ validator ∈ start.validators.data,
       validator.effectiveBalance.toNat ≤ preset.MIN_ACTIVATION_BALANCE.toNat) :
+    -- The potential plus the slashed queue does not rise.
     supplyPotential after epoch + slashedExcess after ≤
       supplyPotential start epoch + slashedExcess start :=
   (foldlM_ok_invariant
@@ -392,7 +393,7 @@ private theorem upgradeToElectra_supplyPotential_le {pre : BeaconState preset .d
     have order := UInt64.le_iff_toNat_le.mp caps.activation
     -- Before PQ the bound is the cap, and before Electra the cap is the least balance.
     rw [capBoundAt_of_lt_izar (show Fork.dencun < .izar by decide)] at cap
-    simp only [withdrawalMaxEffectiveBalance,
+    simp only [maxEffectiveBalanceAtFork,
       show ¬Fork.izar ≤ Fork.dencun by decide, show ¬Fork.pectra ≤ Fork.dencun by decide,
       ↓reduceIte] at cap
     omega
@@ -530,15 +531,9 @@ theorem upgradeNext_supplyPotential_le {pre : ForkedBeaconState preset}
   case fusaka =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
-    unfold upgradeToGloas at upgraded
-    obtain ⟨root, -, rest⟩ := bind_ok_iff.mp upgraded
-    obtain ⟨window, -, onboarded⟩ := bind_ok_iff.mp rest
-    obtain ⟨⟨builders, pending, rfl⟩, funded⟩ := onboardBuildersFromPendingDeposits_spec onboarded
-    have empty : builderBalanceSum { upgradeFields config state root with
-        ptcWindow := fun _ => window } (by decide) = 0 := rfl
-    rw [empty, Nat.zero_add] at funded
+    obtain ⟨root, window, builders, pending, rfl, funded⟩ := upgradeToGloas_steps upgraded
     refine Nat.le_trans ?_ (Nat.le_add_right _ _)
-    obtain ⟨validators, balances, -⟩ := upgradeFields_lists (config := config) state root
+    obtain ⟨validators, balances, -⟩ := upgradeGloasFields_lists (config := config) state root
     refine supplyPotential_le_of_kept (state := state) ?_ ?_ ?_ ?_ epoch
     · exact validators
     · exact balances

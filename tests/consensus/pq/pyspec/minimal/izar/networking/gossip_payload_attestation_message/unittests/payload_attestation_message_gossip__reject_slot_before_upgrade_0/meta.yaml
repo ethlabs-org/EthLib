@@ -1,0 +1,12 @@
+topic: payload_attestation_message
+blocks:
+- {block: block_0xaf28228731f68c900723c46acf9b6462ded91b8154a1c3ef71657aac941abd95}
+- {block: block_0xc75f724da3a0000114d2930542c267fe3e09524c3c11968df7a27bf6cee7d89d}
+- {block: block_0xb09b9249d09052f45ac119cdc64464da9f286801372ac98d0a2fc26d89a3994d}
+- {block: block_0x4050a2b82ac62999135d64b258a415c07c0e69c92c0d1993dafae08695d34a16}
+- {block: block_0x47506313b3293c2ed0919b14ee65d0696d3acbb42201128183ed659d900d168d}
+- {block: block_0x13a4ce15b49485aad1da5a360c547fc4a625942cfdeaca8951ed9d05d0c0006c}
+- {block: block_0xfde6123fe3c5ea7f77b83477f85c6673b38f0a2a0ded9cdf4396e9d253becf46}
+- {block: block_0xfe8a7de3ddfd83d8c103ad1df7e27e4325e7e1a031f5e24d06ce242b769560bd}
+messages:
+- {current_time_ms: 48000, message: payload_attestation_message_0x480e0d9d0cdd4394f1df945d6282b9efa4a999006f5f9d6df6023036602fa96e, expected: reject, reason: "payload attestation's slot is pre-izar"}

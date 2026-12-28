@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Lean v4.36.0, Source Files and Modules, sections 5.4 and 5.6.1.
+# Lean v4.37.0, Source Files and Modules, sections 5.4 and 5.6.1.
 # Check ordinary consumers and proof-only invalidation without editing library sources.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -34,10 +34,10 @@ import EthLib
 import EthLib.Proofs
 import EthLib.Exports
 
-example : EthLib.Networking.Encoding.Varint.groupSize = 128 := rfl
+example : EthLib.Networking.Encoding.Varint.radix = 128 := rfl
 
-example : EthLib.Networking.Encoding.Varint.groupSize = 128 :=
-  EthLib.Networking.Proofs.Encoding.Varint.groupSize_eq
+example : EthLib.Networking.Encoding.Varint.radix = 128 :=
+  EthLib.Networking.Proofs.Encoding.Varint.radix_eq
 
 #check EthLib.Cryptography.Bls.Exports.constBytesPerPubkey
 EOF
@@ -62,6 +62,9 @@ module
 public import Provider
 public theorem consumer : True := proofOnly
 EOF
+# The checks below read what Lake compiles.
+# With the artifact cache on, Lake can restore a module from an earlier run instead of compiling it.
+export LAKE_ARTIFACT_CACHE=false
 (cd "$module_test_dir" && lake build --wfail) > "$module_test_dir/first.log" 2>&1
 cp "$module_test_dir/.lake/build/lib/lean/Provider.olean" "$module_test_dir/public-before.olean"
 cp "$module_test_dir/.lake/build/lib/lean/Provider.olean.private" "$module_test_dir/private-before.olean"

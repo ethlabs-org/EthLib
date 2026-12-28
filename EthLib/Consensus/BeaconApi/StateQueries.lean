@@ -14,7 +14,7 @@ The flags `execution_optimistic` and `finalized` come from the store, not from t
 
 SOUNDNESS.md records the points that the source leaves open.
 
-[states endpoints]: https://github.com/ethereum/beacon-APIs/tree/2178c8426a92d514d179a8c5ef7e00e948da3a50/apis/beacon/states
+[states endpoints]: https://github.com/ethereum/beacon-APIs/tree/0145e001d497de23313ea9263469f43077067afd/apis/beacon/states
 -/
 
 @[expose] public section
@@ -39,7 +39,7 @@ instance : SszType FinalityCheckpoints :=
   .container ["previous_justified", "current_justified", "finalized"]
     (fun c => (c.previousJustified, c.currentJustified, c.finalized))
     (fun (previousJustified, currentJustified, finalized) =>
-      ⟨previousJustified, currentJustified, finalized⟩)
+      { previousJustified, currentJustified, finalized })
 
 instance : ApiSpelling FinalityCheckpoints := .unmarked
 instance : ApiSpelling (PendingDeposits preset fork) := .unmarked
@@ -84,7 +84,7 @@ def holdsRandaoMix (state : BeaconState preset fork) (epoch : Epoch) : Bool :=
 /-- The error of a query on a state before the fork that adds its field, with code 400.
 
 The message names the fork by its consensus version, or by its own name without one. -/
-def beforeFork (query : String) (first : Fork) : ErrorMessage :=
+def beforeForkError (query : String) (first : Fork) : ErrorMessage :=
   let name := (first.consensusVersion?.map (·.name)).getD first.name
   -- The source gives code 400 and no message, so the message is EthLib's.
   { code := 400, message := s!"{query} is not in a state before {name}" }
@@ -93,7 +93,7 @@ def beforeFork (query : String) (first : Fork) : ErrorMessage :=
 def sinceFork {α : Type} (query : String) (first : Fork) (field : Since first fork α) :
     Except ErrorMessage α :=
   -- The endpoints: code 400 for a state before the fork that adds the field.
-  if since : first ≤ fork then .ok (field since) else .error (beforeFork query first)
+  if since : first ≤ fork then .ok (field since) else .error (beforeForkError query first)
 
 /-- The deposits that wait in a state, from Electra. -/
 def pendingDeposits (state : BeaconState preset fork) :
@@ -197,7 +197,7 @@ def randaoOutOfRange : ErrorMessage :=
 
 [beacon-APIs, `getStateRandao`][randao] gives the error with code 400 for an epoch out of range.
 
-[randao]: https://github.com/ethereum/beacon-APIs/blob/2178c8426a92d514d179a8c5ef7e00e948da3a50/apis/beacon/states/randao.yaml
+[randao]: https://github.com/ethereum/beacon-APIs/blob/0145e001d497de23313ea9263469f43077067afd/apis/beacon/states/randao.yaml
 -/
 def stateRandao (state : BeaconState preset fork) (epoch : Option Epoch) :
     Except ErrorMessage Bytes32 := do

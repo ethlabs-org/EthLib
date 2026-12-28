@@ -11,7 +11,7 @@ import EthLib.Consensus.Proofs.Transition.ValidatorCaps
 
 Each such state follows from genesis by a run, which keeps its attesting sets and balances sized.
 
-On mainnet the bound is 8192 seats at Electra's 2048 ETH cap, `8192 * 2048 * 10^9` Gwei.
+On mainnet the bound is 8192 seats at Izar's 8192 ETH cap, `8192 * 8192 * 10^9` Gwei.
 
 On mainnet and minimal it is below `2 * 10^17`.
 -/
@@ -47,14 +47,17 @@ theorem card_getActiveValidatorIndices_le_of_sized (pq : .pq ≤ fork)
 
 /-- From PQ, a run from genesis caps the active stake of honest checkpoint states.
 
-The cap is at least `CORE_SIZE + ORBIT_SIZE` validators at `MAX_EFFECTIVE_BALANCE_ELECTRA` each. -/
+The cap is at least `CORE_SIZE + ORBIT_SIZE` validators at `MAX_EFFECTIVE_BALANCE_IZAR` each. -/
 theorem CheckpointStakeCeiling.of_run_of_pq {anchor : Store preset fork} {cap last : Nat}
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (start : ∀ w ∈ J, e.start w = anchor) {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (pre : Run config checks g ⟨fork, anchorState⟩)
     (pq : .pq ≤ fork) (caps : CapOrder preset)
+    -- From Izar the cap of Izar is at least that of Electra.
+    (izarCap : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (fits : (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
-      preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ≤ cap) :
+      preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat ≤ cap) :
     CheckpointStakeCeiling (e := e) cap last := by
   intro w member k checkpoint state _ stateOk
   -- The checkpoint state follows from genesis, which is before PQ.
@@ -66,14 +69,14 @@ theorem CheckpointStakeCeiling.of_run_of_pq {anchor : Store preset fork} {cap la
   have count := card_getActiveValidatorIndices_le_of_sized pq
     (run.attestingSetsSized_of_lt early) (getCurrentEpoch state)
   -- Each effective balance is at most the PQ cap.
-  have capped : ∀ index, balanceAt state index ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+  have capped : ∀ index, balanceAt state index ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
     intro index
     unfold balanceAt
     cases found : state.validators.data[index]? with
     | none => simp
     | some validator =>
       have bound := UInt64.le_iff_toNat_le.mp
-        (run.effectiveBalance_capped genesis caps validator (Array.mem_of_getElem? found))
+        (run.effectiveBalance_capped genesis caps izarCap validator (Array.mem_of_getElem? found))
       simpa [capMaxAt_of_pq pq] using bound
   unfold ActiveStakeAtMost stake
   exact ((Finset.sum_le_sum fun v _ => capped v.toNat).trans_eq
@@ -83,13 +86,13 @@ theorem CheckpointStakeCeiling.of_run_of_pq {anchor : Store preset fork} {cap la
 /-- On mainnet the attesting sets at the PQ cap hold at most `2 * 10^17` Gwei. -/
 theorem checkpointStakeFits_mainnet :
     (Config.mainnet.CORE_SIZE.toNat + Config.mainnet.ORBIT_SIZE.toNat) *
-      Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ≤ 2 * 10 ^ 17 := by
+      Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat ≤ 2 * 10 ^ 17 := by
   decide
 
 /-- On minimal the attesting sets at the PQ cap hold at most `2 * 10^17` Gwei. -/
 theorem checkpointStakeFits_minimal :
     (Config.minimal.CORE_SIZE.toNat + Config.minimal.ORBIT_SIZE.toNat) *
-      Preset.minimal.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ≤ 2 * 10 ^ 17 := by
+      Preset.minimal.MAX_EFFECTIVE_BALANCE_IZAR.toNat ≤ 2 * 10 ^ 17 := by
   decide
 
 end EthLib.Consensus.Models.Network

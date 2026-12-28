@@ -38,7 +38,7 @@ private theorem updateRegistryEntryElectra_cursor {config : Config} {activationE
     obtain ⟨_, _, exited⟩ := computed
     obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, _, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok exited
     · rfl
-    · obtain ⟨_, _, rfl⟩ := exitQueue_eq queue
+    · obtain ⟨_, _, rfl⟩ := exitEpochAndUpdateChurnAtFork_eq queue
       obtain ⟨_, rfl⟩ := setValidator_ok set
       rfl
   split at computed
@@ -157,8 +157,8 @@ private theorem updateRegistryEntryElectra_keepsActive {config : Config} (pq : .
     obtain ⟨old, oldOk, ⟨_, rfl⟩ | ⟨_, queued, exitEpoch, withdrawableEpoch, queue, _, set⟩⟩ :=
       initiateValidatorExit_ok exited
     · exact ⟨rfl, rfl, rfl, fun i w _ at_ active _ => ⟨w, at_, active⟩⟩
-    obtain ⟨_, _, rfl⟩ := exitQueue_eq queue
-    simp only [exitQueue, electra, ↓reduceDIte] at queue
+    obtain ⟨_, _, rfl⟩ := exitEpochAndUpdateChurnAtFork_eq queue
+    simp only [exitEpochAndUpdateChurnAtFork, electra, ↓reduceDIte] at queue
     have first := (computeExitEpochAndUpdateChurn_first queue).1
     obtain ⟨inside, rfl⟩ := setValidator_ok set
     have oldRead := getValidator_eq_ok_iff.mp oldOk

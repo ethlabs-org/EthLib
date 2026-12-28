@@ -37,6 +37,22 @@ open Base Serialization.Ssz Cryptography.Bls
 
 variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureChecks}
 
+/-! ## Credentials -/
+
+/-- Credentials `later` keep bytes 1 to 31 of `first`.
+
+Their prefix byte is that of `first`, or it moves from 0x01 to the compounding prefix 0x02. -/
+def CredentialsFrom (first later : Bytes32) : Prop :=
+  (∀ (j : Nat) (inside : j < 32), 0 < j → later[j] = first[j]) ∧
+    (later[0] = first[0] ∨
+      (first[0] = ETH1_ADDRESS_WITHDRAWAL_PREFIX[0] ∧ later[0] = COMPOUNDING_WITHDRAWAL_PREFIX[0]))
+
+/-- The switch to compounding credentials rewrites only the prefix, from 0x01 to 0x02. -/
+theorem credentialsFrom_switch {credentials : Bytes32}
+    (eth1 : credentials[0] = ETH1_ADDRESS_WITHDRAWAL_PREFIX[0]) :
+    CredentialsFrom credentials (credentials.set 0 COMPOUNDING_WITHDRAWAL_PREFIX[0]) :=
+  ⟨fun j _ positive => by simp [Nat.ne_of_lt positive], .inr ⟨eth1, by simp⟩⟩
+
 /-! ## The records of the registry -/
 
 /-- Each validator keeps its position, its key and its execution address. -/
@@ -140,7 +156,7 @@ theorem recordKept_initiateValidatorExit {state after : BeaconState preset fork}
   obtain ⟨validator, found, ⟨_, rfl⟩ | ⟨-, queued, _, _, queue, _, set⟩⟩ :=
     initiateValidatorExit_ok computed
   · exact .refl _
-  · have same := (exitQueue_validators queue).1
+  · have same := (exitEpochAndUpdateChurnAtFork_validators queue).1
     exact (RecordKept.of_validators same).trans <|
       .setValidator ((getValidator_of_validators_eq same index).trans found) set rfl rfl
 
@@ -149,15 +165,15 @@ theorem recordKept_slashValidator {state after : BeaconState preset fork}
     (computed : slashValidator config state slashedIndex whistleblowerIndex = .ok after) :
     RecordKept state after := by
   obtain ⟨run, done⟩ := slashValidator_ok computed
-  have cancelled : after.validators = run.last.validators := by
+  have cancelled : after.validators = run.whistleblowerPaid.validators := by
     rw [done, run.validators_result]
   have lowered : run.lowered.validators = run.marked.validators := by
     have same := decreaseBalance_validators run.loweredOk
     exact same
   have raised : run.raised.validators = run.lowered.validators :=
     increaseBalance_validators run.raisedOk
-  have last : run.last.validators = run.raised.validators :=
-    increaseBalance_validators run.lastOk
+  have last : run.whistleblowerPaid.validators = run.raised.validators :=
+    increaseBalance_validators run.whistleblowerPaidOk
   exact (recordKept_initiateValidatorExit run.exitedOk).trans <|
     (RecordKept.setValidator run.validatorOk run.markedOk rfl rfl).trans
       (.of_validators (by rw [cancelled, last, raised, lowered]))
@@ -262,14 +278,6 @@ theorem recordKept_processConsolidationRequest {state after : BeaconState preset
     simp only [isValidSwitchToCompoundingRequest, Bool.and_eq_true] at valid
     exact recordKept_switchToCompoundingValidator accepted.found valid.1.1.2 switched
   · exact recordKept_queueConsolidation accepted.sourceAt queued
-
-theorem recordKept_processVoluntaryExitRequest {state after : BeaconState preset fork}
-    {pq : .izar ≤ fork} {request : VoluntaryExitRequest}
-    (computed : processVoluntaryExitRequest config state pq request = .ok after) :
-    RecordKept state after := by
-  rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, exited⟩
-  · exact .refl _
-  · exact recordKept_initiateValidatorExit exited
 
 /-! ## The queue of pending deposits through the writes of a block -/
 
@@ -410,25 +418,6 @@ theorem depositsKept_initiateValidatorExit {state after : BeaconState preset for
     DepositsKept state after :=
   .of_load (recordKept_initiateValidatorExit computed) (loadKeptLaws.initiateValidatorExit computed)
 
-theorem depositsKept_processVoluntaryExitRequest {state after : BeaconState preset fork}
-    {pq : .izar ≤ fork} {request : VoluntaryExitRequest}
-    (computed : processVoluntaryExitRequest config state pq request = .ok after) :
-    DepositsKept state after := by
-  rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, exited⟩
-  · exact .refl _
-  · exact depositsKept_initiateValidatorExit exited
-
-/-- From Izar, a sweep threshold request keeps each record and the queue of pending deposits.
-
-It writes at most the stored maximum effective balance of one validator. -/
-theorem depositsKept_processSetSweepThresholdRequest {state after : BeaconState preset fork}
-    {pq : .izar ≤ fork} {request : SetSweepThresholdRequest}
-    (computed : processSetSweepThresholdRequest state pq request = .ok after) :
-    DepositsKept state after := by
-  rcases processSetSweepThresholdRequest_frame computed with rfl | ⟨position, -, rfl⟩
-  · exact .refl _
-  · exact .of_queue (.putValidator position.isLt rfl rfl) rfl
-
 /-- From Izar, the payload of the parent block keeps each record and only appends to the queue.
 -/
 theorem depositsKept_processParentExecutionPayload (izar : .izar ≤ fork)
@@ -436,7 +425,7 @@ theorem depositsKept_processParentExecutionPayload (izar : .izar ≤ fork)
     {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
     DepositsKept state after := by
-  rcases processParentExecutionPayload_cases computed with rfl | applied
+  rcases processParentExecutionPayload_eq_or_applied computed with rfl | applied
   · exact .refl _
   obtain ⟨settled, requested, _, settledOk, requestedOk, -, rfl⟩ :=
     applyParentExecutionPayload_writes applied
@@ -459,12 +448,8 @@ theorem depositsKept_processParentExecutionPayload (izar : .izar ≤ fork)
       obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
       exact .of_validators) exitsOk
   have six : DepositsKept exited requested := by
-    simp only [izar, ↓reduceDIte, bind_ok_iff] at rest
-    obtain ⟨_, exitedOk, thresholdsOk⟩ := rest
-    exact (DepositsKept.foldlM (fun _ _ _ _ ok => depositsKept_processVoluntaryExitRequest ok)
-        (by simpa only [← Array.foldlM_toList] using exitedOk)).trans
-      (DepositsKept.foldlM (fun _ _ _ _ ok => depositsKept_processSetSweepThresholdRequest ok)
-        (by simpa only [← Array.foldlM_toList] using thresholdsOk))
+    obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq rest
+    exact .of_validators
   exact zero.trans (one.trans (two.trans (three.trans (four.trans (five.trans
     (six.trans .of_validators))))))
 
@@ -712,9 +697,9 @@ theorem applyPendingDeposit_registry_izar (izar : .izar ≤ fork)
     obtain ⟨added, addedOk, ⟨-, rfl⟩ | ⟨-, index, validator, withdrawable, position, read, -,
       written⟩⟩ := applyPendingDeposit_new_pq izar located bls computed
     · exact .inr ⟨rfl, _, addValidatorToRegistry_validators_eq_push addedOk, rfl,
-        by simp only [getValidatorFromDeposit, izar, ↓reduceIte, and_self]⟩
+        by simp only [validatorOfDeposit, validatorOfRounded, izar, ↓reduceIte, and_self]⟩
     · exact .inr ⟨rfl, _, (exitAtOnce_spec addedOk position read written).1, rfl,
-        by simp only [getValidatorFromDeposit, izar, ↓reduceIte, and_self]⟩
+        by simp only [validatorOfDeposit, validatorOfRounded, izar, ↓reduceIte, and_self]⟩
 
 /-- A walk along the deposits that a pass reads.
 
@@ -870,5 +855,47 @@ theorem processPendingDeposits_walk {electra : .pectra ≤ fork}
   obtain ⟨_, _, _, _, facts⟩ := passPendingDeposits_applied passed
   obtain ⟨-, last⟩ := facts.walk move apply holds
   exact ⟨_, _, _, last, validators, balances, by rw [queue]; simp⟩
+
+/-! ## The records across a slot -/
+
+/-- From Izar, the pending deposits keep each validator's position, key and execution address.
+
+A new validator goes at the end. -/
+private theorem recordKept_processPendingDeposits (izar : .izar ≤ fork) {electra : .pectra ≤ fork}
+    {state after : BeaconState preset fork}
+    (computed : processPendingDeposits config checks state electra = .ok after) :
+    RecordKept state after := by
+  obtain ⟨last, _, _, kept, validators, -, -⟩ := processPendingDeposits_walk computed
+    (walk := fun reached _ _ => RecordKept state reached) (fun kept _ => kept)
+    (fun kept applied => by
+      rcases applyPendingDeposit_registry_izar izar applied with ⟨same, -⟩ | ⟨-, v, pushed, -⟩
+      · exact kept.trans (.of_validators same)
+      · refine kept.trans fun i old found => ⟨old, ?_, rfl, rfl⟩
+        have inside := (Array.getElem?_eq_some_iff.mp found).1
+        simpa [pushed, Array.getElem?_push, Nat.ne_of_lt inside] using found)
+    (.refl state)
+  exact kept.trans (.of_validators validators)
+
+/-- From Izar, a slot keeps each validator's position, key and execution address.
+
+That includes the epoch transition. -/
+theorem recordKept_advanceSlot (izar : .izar ≤ fork) {state after : BeaconState preset fork}
+    (computed : advanceSlot config checks state = .ok after) : RecordKept state after := by
+  obtain ⟨run, rfl⟩ := advanceSlot_steps computed
+  have cached := (recordsKept_processSlot run.cachedOk).kept.records
+  have epoched : RecordKept run.cached run.epoched := by
+    rcases processEpochIfLastSlot_cases run.epochedOk with ⟨-, crossed⟩ | ⟨-, same⟩
+    · refine (processEpoch_trace crossed).transport RecordKept .refl
+        (fun one two => one.trans two) fun k _ _ _ action => ?_
+      have edge := EpochStage.action_cases.mp action
+      by_cases deposits : k = .pendingDeposits
+      · subst deposits
+        simp only [EpochStage.Edge] at edge
+        split at edge
+        · exact recordKept_processPendingDeposits izar edge
+        · exact edge ▸ .refl _
+      · exact recordKept_epochStage deposits edge
+    · exact same ▸ .refl _
+  exact cached.trans (epoched.trans (.of_validators rfl))
 
 end EthLib.Consensus

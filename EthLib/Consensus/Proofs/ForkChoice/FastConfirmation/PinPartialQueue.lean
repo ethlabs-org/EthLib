@@ -222,11 +222,11 @@ private theorem parent_requests {fork : Fork}
     (fun _ _ _ called => consolidationRequest_partialsSame called) consolidationsOk
   have builders : PartialsSame consolidated builderDeposited :=
     PartialsSame.foldlM (fun _ _ _ called => by
-      obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders called
+      obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders called
       exact PartialsSame.refl _) buildersOk
   have exits : PartialsSame builderDeposited exited :=
     PartialsSame.foldlM (fun _ _ _ called => by
-      obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders called
+      obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders called
       exact PartialsSame.refl _) exitsOk
   exact fun cutoff short => ((first.trans (deposits.trans withdrawals)).2 cutoff short).trans
     (.of_same (consolidations.trans (builders.trans exits)))
@@ -237,22 +237,12 @@ private theorem parent_payload {fork : Fork} {s t : BeaconState preset fork}
     RequestsKeep (config := config) s t := by
   refine ⟨(frame_processParentExecutionPayload ok).slot, ?_⟩
   rcases processParentExecutionPayload_ok ok with ⟨-, -, rfl⟩ |
-    ⟨-, -, settled, deposited, withdrawn, consolidated, builderDeposited, exited, _, _, bits,
-      settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk, -, -, rfl⟩ |
-    ⟨-, pq, applied⟩
+    ⟨-, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, -, -, rfl⟩
   · exact fun cutoff _ => Inherited.refl cutoff _
   · exact fun cutoff short =>
       (parent_requests settledOk depositsOk withdrawalsOk consolidationsOk
         buildersOk exitsOk cutoff short).trans (.of_same fun _ => rfl)
-  · obtain ⟨settled, deposited, withdrawn, consolidated, builderDeposited, exited, preregistered,
-      _, requested, bits, settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk,
-      exitsOk, preregisteredOk, builderPreregisteredOk, requestedOk, -, rfl⟩ :=
-      applyParentExecutionPayload_ok_of_pq pq applied
-    exact fun cutoff short =>
-      (parent_requests settledOk depositsOk withdrawalsOk consolidationsOk
-        buildersOk exitsOk cutoff short).trans (.of_same
-          ((partialsSame_parentPq preregisteredOk builderPreregisteredOk requestedOk).trans
-            fun _ => rfl))
 
 private theorem execution_queue {fork : Fork} {s t : BeaconState preset fork}
     (electra : .pectra ≤ fork) {engine : ExecutionEngine preset fork}

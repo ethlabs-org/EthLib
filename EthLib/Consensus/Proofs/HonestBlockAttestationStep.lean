@@ -43,17 +43,23 @@ variable {preset : Preset}
 
 The inputs are the committees of the slots of the epoch and the count of committees of a slot.
 
-They are also the fork versions, the genesis root and the key fields of the validators. -/
+They are also the fork versions, the genesis root and the key fields of the validators.
+
+The slot, the block roots and the two justified checkpoints give the data checks of each single. -/
 theorem AttesterReadsKept.of_frames {config : Config} {epoch : Epoch}
     {s t : BeaconState preset .pq} (committees : CommitteesKept epoch s t)
     (count : getCommitteeCountPerSlotChecked t epoch = getCommitteeCountPerSlotChecked s epoch)
     (forkVersions : t.forkVersions = s.forkVersions)
     (genesisValidatorsRoot : t.genesisValidatorsRoot = s.genesisValidatorsRoot)
+    (slot : t.slot = s.slot) (blockRoots : t.blockRoots = s.blockRoots)
+    (currentJustified : t.currentJustifiedCheckpoint = s.currentJustifiedCheckpoint)
+    (previousJustified : t.previousJustifiedCheckpoint = s.previousJustifiedCheckpoint)
     (keys : XmssKeysKept s t) : AttesterReadsKept config epoch s t where
   committees := committees
   count := count
   domain _ := by simp only [getDomain, forkVersions, genesisValidatorsRoot, Option.getD_some]
   keys := keys
+  includable := singleDataIncludable_congr slot blockRoots currentJustified previousJustified
 
 /-- From PQ, the attestation step accepts a group that the collector emitted before operations.
 
@@ -63,7 +69,7 @@ The step premises on `t` are those of `processAttestation_exists_ok`.
 
 The group discharges its committee and signature checks.
 
-The preset has a committee position per slot, and a signature cap within the attesters of one.
+The preset has a committee position per slot.
 
 The data index is below 2.
 
@@ -77,9 +83,6 @@ theorem processAttestation_collectedGroup {budget scoreBound : Nat} {config : Co
     (group : CollectedGroup config checks s singles data members a)
     (kept : AttesterReadsKept config (computeEpochAtSlot preset data.slot) s t)
     (positions : 0 < preset.MAX_COMMITTEES_PER_SLOT.toNat)
-    (signatureBudget : preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ≤
-      preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat)
-    (few : members.length ≤ preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat)
     (payload : data.index < 2)
     (roots : preset.RootsReachPreviousEpoch)
     (gloasRoots : 2 * preset.SLOTS_PER_EPOCH.toNat ≤ preset.SLOTS_PER_HISTORICAL_ROOT.toNat)
@@ -131,8 +134,7 @@ theorem processAttestation_collectedGroup {budget scoreBound : Nat} {config : Co
           (data.target.epoch == getCurrentEpoch t)) m.attesterIndex.toNat) := by
   have sameData := group.1
   obtain ⟨committeesOk, indicesOk, valid⟩ :=
-    (group.transport kept).reads holds.within positions signatureBudget few slotEpoch
-      payload
+    (group.transport kept).reads positions slotEpoch payload
   subst sameData
   -- The attesters are members of the attesting set, so validators of the registry.
   have attestersInside : ∀ attesters, getAttestingIndices t a = .ok attesters →
@@ -233,8 +235,9 @@ theorem attesterReadsKept_operationsPrefix {parentSlot : Slot}
   refine AttesterReadsKept.of_frames
     (CommitteesKept.of_seed checked seed)
     (by simp only [getCommitteeCountPerSlotChecked, checked])
-    frame.forkVersions
-    frame.genesisValidatorsRoot (xmssKeysKept_operationsPrefix proposers attesters earlier)
+    frame.forkVersions frame.genesisValidatorsRoot frame.slot inputs.blockRoots
+    frame.currentJustified frame.previousJustified
+    (xmssKeysKept_operationsPrefix proposers attesters earlier)
 
 end Prefix
 

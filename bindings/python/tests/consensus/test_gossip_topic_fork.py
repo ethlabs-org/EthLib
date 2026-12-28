@@ -27,7 +27,7 @@ def test_sepolia_record_digest() -> None:
 
 @pytest.mark.parametrize(("start", "fork"), MAINNET_DIGEST_FORKS)
 def test_each_digest_epoch(start: int, fork: str) -> None:
-    # A message on the topic of each digest of the mainnet schedule has the fork of that digest.
+    # A message on the topic of each fork digest of mainnet has the fork of that digest.
     digest = consensus.compute_fork_digest("mainnet", ROOT, start)
     payload = bytes(consensus.gossip_topic_bound(fork, "beacon_aggregate_and_proof") // 2)
     decoded = consensus.gossip_decode_at_topic(
@@ -105,7 +105,8 @@ def test_unknown_digest() -> None:
 
 
 def test_unscheduled_digest() -> None:
-    # Mainnet leaves Gloas, Heze and PQ unscheduled. PQ supplies the far-future version.
+    # Mainnet leaves Heze, Izar and PQ at the far future epoch.
+    # So no epoch but the far future one has its digest, which uses the version of PQ.
     # No slot has that epoch, so no message has that digest.
     digest = consensus.compute_fork_digest("mainnet", ROOT, FAR_FUTURE_EPOCH)
     assert consensus.fork_of_digest("mainnet", ROOT, digest) == (FAR_FUTURE_EPOCH, "pq")

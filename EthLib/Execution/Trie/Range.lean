@@ -1,5 +1,6 @@
 module
 
+public import EthLib.Base.ListChain
 public import EthLib.Execution.Trie.Proof
 
 /-!
@@ -11,7 +12,7 @@ A client checks against a root alone that the range holds every key between its 
 
 That holds when the hash resists collisions, as Keccak-256 is assumed to.
 
-The snap capability of devp2p sends such ranges, as [`caps/snap.md`][snap] says.
+The snap capability of devp2p sends such ranges, as [`execution/snap.md`][snap] says.
 
 Its sections AccountRange (0x01) and StorageRanges (0x03) describe the proofs.
 
@@ -19,7 +20,7 @@ Those sections state what the proof shows, not how to check it.
 
 The check below is EthLib's own algorithm.
 
-[snap]: https://github.com/ethereum/devp2p/blob/277ceb399c15df86efb17d51eb58200c26879784/caps/snap.md
+[snap]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/snap.md
 -/
 
 @[expose] public section
@@ -46,23 +47,7 @@ inductive RangeError where
   | branchValue
   /-- The entries do not build the trie of the root that the proof shows. -/
   | mismatch
-  deriving DecidableEq
-
-/-- A constructor of the error, named in full, applied to its arguments. -/
-def rangeErrorFormat (name : String) (args : List Std.Format) (prec : Nat) : Std.Format :=
-  constructorFormat ("EthLib.Execution.Trie.RangeError." ++ name) args prec
-
-/-- The form of the error in Lean syntax, with each value named. -/
-def RangeError.reprPrec : RangeError → Nat → Std.Format
-  | .unsorted index, p => rangeErrorFormat "unsorted" [namedArg "index" index] p
-  | .beforeStart index, p => rangeErrorFormat "beforeStart" [namedArg "index" index] p
-  | .emptyValue index, p => rangeErrorFormat "emptyValue" [namedArg "index" index] p
-  | .proof error, p => rangeErrorFormat "proof" [reprArg error] p
-  | .rlp error, p => rangeErrorFormat "rlp" [reprArg error] p
-  | .branchValue, p => rangeErrorFormat "branchValue" [] p
-  | .mismatch, p => rangeErrorFormat "mismatch" [] p
-
-instance : Repr RangeError := ⟨RangeError.reprPrec⟩
+  deriving DecidableEq, ErrorRepr
 
 /-- The stable code of an error, one per constructor.
 
@@ -114,7 +99,8 @@ def rangePlace (left : List Nibble) (right : Option (List Nibble)) (pre : List N
 - A list is a node held inside its parent.
 
 Unlike a proof of one key, a range proof is a set of nodes, so the nodes come in any order. -/
-def lookupNode (nodes : List (Hash32 × ByteArray)) (reference : Item) : Except ProofError Item :=
+def lookupNode (nodes : List (Hash32 × ByteArray)) (reference : Item) (isRoot : Bool := false) :
+    Except ProofError Item :=
   match reference with
   -- `n(I, i) = c(I, i)` when `||RLP(c(I, i))|| < 32`: the node inside its parent, Appendix D.
   | .list _ => .ok reference
@@ -125,7 +111,10 @@ def lookupNode (nodes : List (Hash32 × ByteArray)) (reference : Item) : Except 
     -- `n(I, i) = KEC(RLP(c(I, i)))`: the proof node with that hash.
     else if digest.size = 32 then
       match nodes.find? fun (hash, _) => hash.toList == digest.data.toList with
-      | some (_, encoded) => (decode encoded).mapError .rlp
+      | some (_, encoded) =>
+        -- `n` holds a node by hash only from 32 bytes on, and the root at any size.
+        if isRoot || 32 ≤ encoded.size then (decode encoded).mapError .rlp
+        else .error (.hashedNode encoded.size)
       | none => .error (.missingNode (some digest))
     else
       .error (.invalidReference digest.size)
@@ -173,12 +162,16 @@ def checkSubtree (hash : ByteArray → Hash32) (nodes : List (Hash32 × ByteArra
       if held = reference then .ok false else .error .mismatch
     -- A node on the path of an end: held inside its parent, or a proof node found by its hash.
     | .boundary => do
-      let item ← (lookupNode nodes reference).mapError .proof
+      -- Only the root, at the empty path, is held by hash at any size.
+      let item ← (lookupNode nodes reference (isRoot := pre.isEmpty)).mapError .proof
       if item = .bytes .empty then
         if entries.isEmpty then return false else throw .mismatch
       match ← (decodeNode item).mapError .proof with
       | .leaf restOfKey value =>
         let key := pre ++ restOfKey
+        -- The empty value `()` sets no key, as in the check of a proof for one key.
+        if value.size = 0 then
+          if entries.isEmpty then return false else throw .mismatch
         if left ≤ key && right.all (key ≤ ·) then
           -- The key is inside the range, so it is the one entry here.
           if entries = [(key, value)] then return false else throw .mismatch
@@ -188,10 +181,18 @@ def checkSubtree (hash : ByteArray → Hash32) (nodes : List (Hash32 × ByteArra
           throw .mismatch
       | .extension keySegment subnode =>
         let deeper := pre ++ keySegment
-        if entries.all fun (key, _) => deeper.isPrefixOf key then
-          checkSubtree hash nodes left right fuel subnode deeper entries
-        else
-          throw .mismatch
+        -- `c(I, j)`: the child of an extension is a branch, checked where the proof holds it.
+        if rangePlace left right deeper = .boundary then
+          let child ← (lookupNode nodes subnode).mapError .proof
+          unless isBranchItem child do throw (.proof .extensionChild)
+        -- Each entry below the extension goes on with its run of nibbles.
+        unless entries.all fun (key, _) => deeper.isPrefixOf key do throw .mismatch
+        -- Between the ends, the entries build the child, which must be a branch too.
+        if rangePlace left right deeper = .inside then
+          match ← (patricialize hash entries deeper.length).mapError .rlp with
+          | some (.branch _ _) => pure ()
+          | _ => throw (.proof .extensionChild)
+        checkSubtree hash nodes left right fuel subnode deeper entries
       | .branch subnodes value =>
         -- Each key has 64 nibbles, so no key ends at a branch.
         --
@@ -203,10 +204,6 @@ def checkSubtree (hash : ByteArray → Hash32) (nodes : List (Hash32 × ByteArra
           checkSubtree hash nodes left right fuel subnodes[nibble] (pre ++ [nibble])
             (entries.filter fun (key, _) => key[pre.length]? = some nibble)
         return afterRange.any id
-
-/-- Whether the keys are in strictly increasing order. -/
-def strictlyIncreasing (keys : List (List Nibble)) : Bool :=
-  (keys.zip keys.tail).all fun (a, b) => a < b
 
 /-- Check a range of the trie of `root` from `start`, against its proof.
 
@@ -225,9 +222,12 @@ def verifyRange (hash : ByteArray → Hash32) (root start : Hash32)
   let left := bytesToNibbleList ⟨start.toArray⟩
   -- Each error names the first entry that breaks its rule, which exists when the rule fails.
   let keys := obj.map Prod.fst
-  -- The sections send consecutive entries; EthLib reads that as strictly increasing hashes.
-  unless strictlyIncreasing keys do
-    throw (.unsorted (((keys.zip keys.tail).findIdx fun (a, b) => !decide (a < b)) + 1))
+  -- snap, AccountRange (0x01) and StorageRanges (0x03): the entries are consecutive.
+  --
+  -- EthLib reads that as strictly increasing hashes.
+  if let some (place, _, _) := findChainBreak? (· < ·) keys then
+    -- The error gives the place of the second key of the first pair out of order.
+    throw (.unsorted (place + 1))
   -- No entry lies below the starting hash, where the range starts.
   if obj.any fun (key, _) => key < left then
     throw (.beforeStart (obj.findIdx fun (key, _) => key < left))
@@ -237,7 +237,8 @@ def verifyRange (hash : ByteArray → Hash32) (root start : Hash32)
   -- With no proof, the entries must be the whole trie.
   if proof.isEmpty then
     -- The whole trie: the entries must build the root.
-    let trie : Trie := ⟨false, entries.map fun (key, value) => (⟨key.toArray⟩, value)⟩
+    let trie : Trie :=
+      { secured := false, data := entries.map fun (key, value) => (⟨key.toArray⟩, value) }
     match Trie.root hash trie with
     | .ok built => if built = root then return false else throw .mismatch
     | .error (.rlp error) => throw (.rlp error)

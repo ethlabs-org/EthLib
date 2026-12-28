@@ -7,6 +7,8 @@ public import EthLib.Consensus.Proofs.Transition.FfgRoots
 
 The epoch step finalizes by four rules on the bits of justification.
 
+The rules: Phase 0 beacon chain specification, §Epoch processing, Justification and finalization.
+
 Between two slots, bit `i` of a state stands for the epoch `i + 1` before the current one.
 
 In the model, each rule is `k`-finalization with `k = 1` or `k = 2`, as in Gasper Definition 4.9.
@@ -75,11 +77,19 @@ structure SlackBits (V U : Models.Ffg.Checkpoint β → Finset ValidatorIndex)
 /-- A state with the same slot, roots, bits and justified checkpoints as another has its bits. -/
 theorem SlackBits.congr {block : Root → β} {epoch : ℕ} {fork post : Fork}
     {state : BeaconState preset fork} {other : BeaconState preset post}
-    (slot : other.slot = state.slot) (roots : other.blockRoots = state.blockRoots)
+    -- The state `other` has the slot of `state`.
+    (slot : other.slot = state.slot)
+    -- It has the block roots of `state`.
+    (roots : other.blockRoots = state.blockRoots)
+    -- It has the justification bits of `state`.
     (bitsEq : other.justificationBits = state.justificationBits)
+    -- It has the previous justified checkpoint of `state`.
     (previous : other.previousJustifiedCheckpoint = state.previousJustifiedCheckpoint)
+    -- It has the current justified checkpoint of `state`.
     (current : other.currentJustifiedCheckpoint = state.currentJustifiedCheckpoint)
+    -- The two newest bits of `state` carry their facts for `epoch`.
     (holds : SlackBits V U W genesis votes block epoch state) :
+    -- The two newest bits of `other` carry them too.
     SlackBits V U W genesis votes block epoch other := by
   have rootEq : ∀ epoch, getBlockRoot other epoch = getBlockRoot state epoch := fun epoch => by
     simp only [getBlockRoot, getBlockRootAtSlot_congr slot roots]
@@ -101,16 +111,19 @@ private theorem toNat_sub_two {epoch : Epoch} (late : GENESIS_EPOCH + 1 < epoch)
   rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by simp; omega))]
   simp
 
-/-- Justification keeps the facts of the bits and the finalized checkpoint slack-finalized.
-
-The hypotheses on the votes and the stake are those of the bound of a link up to churn. -/
+/-- Justification keeps the facts of the bits and the finalized checkpoint slack-finalized. -/
 theorem processJustificationAndFinalization_slackBits
+    -- From Altair each target flag must come from a vote of `attested` for the link of its epoch.
     (flagsVoted : TargetFlagsVoted attested state)
+    -- Before Altair each recent pending attestation must be a vote of `attested` for its link.
     (pendingVoted : PendingVoted attested state)
+    -- For links with churn, the current voter stake must be more than one and a half increments.
     (large : 3 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat <
       2 * stake (fun index => balanceAt state index.toNat)
         (justificationVoters state (getCurrentEpoch state)).toFinset)
+    -- The map `block` sends each root to a block of the model.
     (block : Root → β)
+    -- As for a link up to churn, the votes of the model must hold those that `attested` casts.
     (contains : ffgVotes block attested ⊆ votes)
     -- The current justified epoch must be at most the previous epoch.
     (settled : JustifiedSettled state)
@@ -122,13 +135,15 @@ theorem processJustificationAndFinalization_slackBits
     (sets : ∀ current : Bool, (.pq ≤ fork → StepJustifies state current) →
       TargetSetsMatch V U W block state
         (if current then getCurrentEpoch state else getPreviousEpoch state))
-    -- Take a justified checkpoint and an epoch, from its own epoch on and at most two back.
-    --
-    -- The block of the checkpoint must be below that of the root the state records for that epoch.
+    -- For each epoch, the justified checkpoint that `current` selects satisfies the rule below.
     (chain : ∀ (current : Bool) (epoch : Epoch) (root : Root),
+      -- The epoch is at or after the epoch of the checkpoint.
       (recentJustified state current).epoch ≤ epoch →
+      -- The epoch is at most two before the current epoch.
       (getCurrentEpoch state).toNat ≤ epoch.toNat + 2 →
+      -- The state records the root `root` for that epoch.
       getBlockRoot state epoch = .ok root →
+        -- The block of the checkpoint must be below that of `root`, or equal to it.
         block (recentJustified state current).root ≤ block root)
     -- The blocks of the roots that the state records for epochs at most two back must be in order.
     (ordered : ∀ (older newer : Epoch) (olderRoot newerRoot : Root), older ≤ newer →
@@ -145,6 +160,7 @@ theorem processJustificationAndFinalization_slackBits
     (bits : SlackBits V U W genesis votes block (getCurrentEpoch state).toNat state)
     -- The finalized checkpoint must be slack-finalized.
     (finalized : SlackFinalized V U W genesis votes (state.finalizedCheckpoint.toFfg block))
+    -- Justification and finalization succeed on `state` with the state `after`.
     (computed : processJustificationAndFinalization state = .ok after) :
     -- Then the bits carry their facts for the next epoch after the step.
     SlackBits V U W genesis votes block ((getCurrentEpoch state).toNat + 1) after ∧
@@ -168,7 +184,8 @@ theorem processJustificationAndFinalization_slackBits
   -- Within the step, after the shift, bit `i` stands for the epoch `i` before the current one.
   obtain ⟨threshold, previousWeight, currentWeight, thresholdOk, previousOk, currentOk, newCurrent,
     newPrevious, newOlder, -, finalizedCases⟩ := weighJustificationAndFinalization_bits weighed
-  obtain ⟨previousJustified, -, -, rest⟩ := weighJustificationAndFinalization_checkpoints weighed
+  obtain ⟨previousJustified, -, -, -⟩ := weighJustificationAndFinalization_checkpoints weighed
+  have rest := weighJustificationAndFinalization_frame weighed
   -- A test that passes is a passing test of the reads of the state.
   have justifies : ∀ (recent : Bool) {weight : Gwei},
       mulChecked (if recent then currentBalance else previousBalance) 3 = .ok weight →
@@ -288,49 +305,46 @@ theorem processJustificationAndFinalization_slackBits
       (by simp only [Checkpoint.toFfg]; omega) (by simp only [Checkpoint.toFfg]; omega) linkP
 
 
-/-- One slot keeps the facts of the bits and the finalized checkpoint slack-finalized.
-
-When the slot ends an epoch, justification runs at the state after the caching of the slot.
-
-That caching keeps the roots of the three latest epochs, the flags, the checkpoints and the stakes.
-
-So the hypotheses of justification are asked of the state before the slot. -/
+/-- One slot keeps the facts of the bits and the finalized checkpoint slack-finalized. -/
 theorem advanceSlot_slackBits
     -- The buffer of roots must cover three epochs, as both presets do.
-    --
-    -- Then the caching keeps the roots of the three latest epochs.
-    --
-    -- The rule on bits 1 to 3 has a middle checkpoint.
-    --
-    -- The proof names it by the root of the epoch two back.
-    --
-    -- So the buffer must cover three epochs, while the step itself needs two.
     (window : 3 * preset.SLOTS_PER_EPOCH.toNat ≤ preset.SLOTS_PER_HISTORICAL_ROOT.toNat)
+    -- From Altair each target flag must come from a vote of `attested` for the link of its epoch.
     (flagsVoted : TargetFlagsVoted attested state)
+    -- Before Altair each recent pending attestation must be a vote of `attested` for its link.
     (pendingVoted : PendingVoted attested state)
-    -- The bound on the active stake and the sets are asked only when the slot ends an epoch.
+    -- The stake bound is asked of the state before the slot, and only if the slot ends an epoch.
     (large : (state.slot + 1) % preset.SLOTS_PER_EPOCH = 0 →
+      -- The current voter stake must then be more than one and a half increments.
       3 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat <
         2 * stake (fun index => balanceAt state index.toNat)
           (justificationVoters state (getCurrentEpoch state)).toFinset)
+    -- The map `block` sends each root to a block of the model.
     (block : Root → β)
+    -- The votes of the model must hold those that `attested` casts.
     (contains : ffgVotes block attested ⊆ votes)
     -- The current justified epoch must be at most the previous epoch.
-    --
+    (settled : JustifiedSettled state)
     -- The previous justified epoch must be below the previous epoch once justification runs.
-    (settled : JustifiedSettled state) (separated : JustifiedSeparated state)
-    -- From PQ the sets need to match only for an epoch whose test passes.
+    (separated : JustifiedSeparated state)
+    -- If the slot ends an epoch, the sets and weights of the model must match the state.
     (sets : (state.slot + 1) % preset.SLOTS_PER_EPOCH = 0 → ∀ current : Bool,
+      -- From PQ they need to match only for an epoch whose test passes.
       (.pq ≤ fork → StepJustifies state current) →
+      -- Before PQ they must match for both recent epochs.
       TargetSetsMatch V U W block state
         (if current then getCurrentEpoch state else getPreviousEpoch state))
     -- Each justified checkpoint must be below the roots that the state records from its epoch on.
     (roots : RootsAbove block state)
     -- The map from roots to blocks must keep in order the roots recorded at consecutive slots.
     (links : ∀ link ∈ rootLinks state, block link.1 ≤ block link.2)
+    -- The two justified checkpoints must be slack-justified.
     (holds : SlackJustifiedCheckpoints V U W genesis votes block state)
+    -- The bits must carry their facts for the current epoch.
     (bits : SlackBits V U W genesis votes block (getCurrentEpoch state).toNat state)
+    -- The finalized checkpoint must be slack-finalized.
     (finalized : SlackFinalized V U W genesis votes (state.finalizedCheckpoint.toFfg block))
+    -- The slot step succeeds on `state` with the state `after`.
     (computed : advanceSlot config checks state = .ok after) :
     -- Then the bits carry their facts for the current epoch after the slot.
     SlackBits V U W genesis votes block (getCurrentEpoch after).toNat after ∧
@@ -345,16 +359,12 @@ theorem advanceSlot_slackBits
   rw [run.cachedOk, Except.ok.injEq] at cachedOk'
   subst cachedOk'
   have validators : run.cached.validators = state.validators := by rw [cachedEq]
-  have currentEq : getCurrentEpoch run.cached = getCurrentEpoch state := by
-    simp only [getCurrentEpoch, cachedFrame.slot]
-  have previousEq : getPreviousEpoch run.cached = getPreviousEpoch state := by
-    unfold getPreviousEpoch
-    rw [currentEq]
+  obtain ⟨currentEq, previousEq⟩ := cachedFrame.epochs
   have startLe : (getCurrentEpoch state).toNat * preset.SLOTS_PER_EPOCH.toNat ≤
       state.slot.toNat := by
     rw [getCurrentEpoch_toNat]
     exact Nat.div_mul_le_self _ _
-  -- The caching keeps the roots of the three latest epochs.
+  -- Three epochs of roots stay, so the root two back names the middle checkpoint of bits 1 to 3.
   have cachedRoots : ∀ epoch : Epoch, 0 < preset.SLOTS_PER_EPOCH.toNat →
       (getCurrentEpoch state).toNat ≤ epoch.toNat + 2 →
         getBlockRoot run.cached epoch = getBlockRoot state epoch := fun epoch positive near =>
@@ -376,8 +386,9 @@ theorem advanceSlot_slackBits
   -- That caching keeps the roots of the three latest epochs, the flags and the checkpoints.
   --
   -- It also keeps the stakes.
-  obtain ⟨boundary, epochedOk⟩ | ⟨inside, same⟩ := epochIfLast_cases run.epochedOk
+  obtain ⟨boundary, epochedOk⟩ | ⟨inside, same⟩ := processEpochIfLastSlot_cases run.epochedOk
   · have positive := slotsPerEpoch_pos_of_mod sum boundary
+    -- The step itself needs a buffer of only two epochs.
     have window' : 2 * preset.SLOTS_PER_EPOCH.toNat ≤ preset.SLOTS_PER_HISTORICAL_ROOT.toNat := by
       omega
     have last : (state.slot + 1) % preset.SLOTS_PER_EPOCH = 0 := by
@@ -419,7 +430,7 @@ theorem advanceSlot_slackBits
     have justifiedSlot : justified.slot = run.cached.slot := by
       rcases processJustificationAndFinalization_ok justifiedOk with same | ⟨_, _, _, weighed⟩
       · rw [same]
-      · obtain ⟨-, -, -, rest⟩ := weighJustificationAndFinalization_checkpoints weighed
+      · have rest := weighJustificationAndFinalization_frame weighed
         rw [← rest]
     obtain ⟨-, justifiedRoots, -⟩ := processJustificationAndFinalization_keeps justifiedOk
     have justifiedReads :

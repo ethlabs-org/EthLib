@@ -2,7 +2,7 @@ module
 
 public import EthLib.Execution.Blocks.Block
 public import EthLib.Execution.Blocks.DaoFork
-public import EthLib.Execution.Blocks.Validate
+public import EthLib.Execution.Blocks.Validity
 
 /-!
 # `Blocks.Ommers`
@@ -22,10 +22,18 @@ open EthLib.Base
 open EthLib.Serialization.Rlp
 open EthLib.Cryptography.Hash.Keccak (keccak256)
 
-/-- The most ommers of a block, by section 11.1 of the Yellow Paper. -/
+/-- The most ommers of a block.
+
+It is the 2 of `‖B_U‖ ≤ 2` in §11.1 of the [Yellow Paper][yp], Berlin version.
+
+[yp]: https://github.com/ethereum/yellowpaper/blob/beacfbd29ccc04dfd790f2282d4c4b1c0afc9b5a/Paper.tex -/
 def MAX_OMMERS : Nat := 2
 
-/-- The most blocks by which an ommer can be older than the block that holds it, by section 11.1. -/
+/-- The most blocks by which an ommer can be older than the block that holds it.
+
+It is the 6 of `k(U, P(B_H)_H, 6)` in §11.1 of the [Yellow Paper][yp], Berlin version.
+
+[yp]: https://github.com/ethereum/yellowpaper/blob/beacfbd29ccc04dfd790f2282d4c4b1c0afc9b5a/Paper.tex -/
 def MAX_OMMER_DEPTH : Nat := 6
 
 /-- A block of the recent chain: its fork, its header and its ommers. -/
@@ -72,7 +80,7 @@ def checkOmmerHeader (config : ChainConfig) (checkSeal : Bool) (recent : List Re
     --
     -- With the seal check off, the proof of work is left out, as for chains that run without one.
     let check := if checkSeal then validateHeader hFork parent.header ommer.2
-      else checkHeader hFork parent.header ommer.2
+      else checkHeaderWithoutSeal hFork parent.header ommer.2
     check.mapError .invalidHeader
   -- A parent at a later fork than the ommer cannot be its parent.
   else .error (.invalidHeader

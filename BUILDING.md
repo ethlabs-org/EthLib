@@ -6,12 +6,12 @@ Two commands build everything.
 
 ## Module boundaries
 
-EthLib uses the module system of Lean v4.36.0.
+EthLib uses the module system of Lean v4.37.0.
 A module decides which of its declarations other files can see, and how much of each one they see.
 That matters for two reasons.
 Clients need the definitions of the specification, and sometimes their bodies, to state and prove things about them.
 A proof, on the other hand, is nobody else's business, so when only a proof changes, the files that import it should not have to rebuild.
-The language rules are in [Source Files and Modules, sections 5.4 and 5.6.1](https://lean-lang.org/doc/reference/4.36.0/Source-Files-and-Modules/).
+The language rules are in [Source Files and Modules, sections 5.4 and 5.6.1](https://lean-lang.org/doc/reference/4.37.0/Source-Files-and-Modules/).
 
 A definition file has this shape:
 
@@ -60,7 +60,7 @@ Other proofs import that module with a plain `import` and cite its theorems.
 A new version then breaks one file per module outside EthLib, apart from the exceptions below.
 `scripts/check_layers.py` checks this rule, and `scripts/check_layers_baseline.txt` lists the exceptions under the label `import-all`, each with its reason.
 EthLib does not set Lake's option `allowImportAll`, so a package that depends on EthLib cites the laws of a hidden module instead.
-Lake v4.36.0 does not enforce that option, so the build allows such an import, and this is a rule of the repository.
+Lake v4.37.0 does not enforce that option, so the build allows such an import, and this is a rule of the repository.
 Give a public definition an explicit result type when a delayed proof cannot infer it.
 Keep compatibility options such as `backward.proofsInPublic` disabled.
 
@@ -203,7 +203,7 @@ The job runs even when a shard fails, so every check still reports, and the job 
 The job summary reports the wall time and the CPU work of each build and test stage.
 The exports are measured before the bindings are installed, to keep their timing separate from the uv package build.
 The `ethlib-build-timing` artifact holds the logs, the timing records, the module tables and the report of the `build` job.
-The `ethlib-suites-timing` artifact holds the logs and the report of the `suites` job.
+Each `suites` job uploads `ethlib-suites-timing-python-<version>`, with its logs, its timing records and its report.
 The `ethlib-spec-timing` artifact holds the logs and the timing records of the `spec-exports` job.
 Each proof shard uploads `ethlib-shard-timing-<shard>`, with its build log, its timing record and its report.
 The report gives the number of modules that the shard rebuilt, and the 20 slowest.
@@ -259,29 +259,24 @@ uv run --no-project --python 3.12 python scripts/check_memory.py <file>...
 
 ## Kernel controls
 
-`lake build KernelControls` builds the controls under `review/kernel-controls`, which run PQ transition steps or their checks by `decide +kernel`. `QuorumWitnessRun` checks its steps by compiled evaluation (`#guard`) instead.
+`lake build KernelControls` builds the controls under `review/kernel-controls`, which run PQ transition steps or their checks by `decide +kernel`.
 They are not in the `PqRing` glob, no default target imports them, and CI does not build them: one needs more memory than a 16 GB runner has.
 
 | Control | What it checks | Wall time | Peak memory |
 |---|---|---|---|
-| `EpochCrossingControl.crosses` | one slot across an epoch boundary of an eight-validator minimal PQ state | 2 min 33 s | 22.8 GiB in one process |
-| `BalanceWeightsWitnessControl.check_true` | the same crossing with its balance replay, for the balance charge weights (pq-orbit-swarm task 466) | 2 min 16 s | 26.4 GiB in one process |
+| `BalanceWeightsWitnessControl.check_true` | one slot across an epoch boundary with its balance replay, for the balance charge weights (pq-orbit-swarm task 466) | 2 min 16 s | 26.4 GiB in one process |
 | `SelfBuildBidControl` | the empty signature of a PQ self-built bid, and a non-empty one | 3 s | 1.7 GiB in one process |
 | `LeakWitnessSlots` | eleven slot cachings and nine slots of the leaking-run witness (pq-orbit-swarm task 442) | 4 min 41 s with the next two | 10.7 GiB |
 | `LeakWitnessBlock`, `LeakWitnessBlockHeader` | the parent, bid, operations and header stages of its block | with the row above | with the row above |
 | `LeakWitnessCross0`, `LeakWitnessCross1` | its two epoch crossings, each alone | 1 min 59 s, 2 min 11 s | 24.1 GiB, 24.0 GiB |
 | `LeakWitnessBlockReveal` | the VRF reveal of its block | 1 min 26 s | 16.1 GiB |
 | `LeakWitness` | the witness of `twoThirds_of_coreTarget_leakRun`, from the modules above | 2 s | 2.5 GiB |
-| `QuorumWitnessChecks` | the honest core quorum witness's premises and conclusions on written states, with no transition step (pq-orbit-swarm task 465) | 1 min 25 s | 7.0 GiB in one process |
 
-The crossing-control row is from the landing gate's run of `lake build KernelControls` on a server at 47ac871ab, under `/usr/bin/time -v`, with the library already built.
-An earlier run of the same proof at 2e85072f1 took 1 min 56 s and peaked at 22.9 GiB.
 The leaking-run witness rows are from one server job at ebede29a6.
 `LeakWitnessSlots`, `LeakWitnessBlock` and `LeakWitnessBlockHeader` were built together as one measured warm-up.
 Then the two crossings, the reveal and `LeakWitness` were each built and measured alone.
 The balance weights row is from the landing gate's run of `lake build KernelControls.BalanceWeightsWitnessControl` at ef0ebfc86, alone: 2 min 15.53 s wall time and a peak of 27,670,904 kB.
 `SelfBuildBidControl` was measured on a 32 GiB machine at 51ce25928, with `lake env lean` on the file, the library already built.
-The `QuorumWitnessChecks` row is from a worker's run of `lake env lean` on the file at 53443a272, under `/usr/bin/time -v`, with the library already built: a peak of 7,390,180 kB.
 A gate that checks these controls runs `lake build KernelControls` alone, after the other targets, with at least 30 GiB of memory.
 
 pq-orbit-swarm task 469 routes the vector comparisons of the PQ slot and block through lists.
@@ -289,7 +284,7 @@ The landing gate measured two kernel checks on a server before and after it, eac
 
 | Check | Before (pq-ring 568fe826e, or 442's 2877f7af1) | After (469's 1050d2d52, or its merge into 442) |
 |---|---|---|
-| `EpochCrossingControl.crosses` | 1 min 49 s, 22.8 GiB | 2 min 06 s, 21.9 GiB |
+| one slot across an epoch boundary (`EpochCrossingControl`, since removed) | 1 min 49 s, 22.8 GiB | 2 min 06 s, 21.9 GiB |
 | the bid stage of the PQ block in task 442's witness (`LeakWitnessBidStage`) | killed at 30.0 GiB | 3.2 s, 2.4 GiB |
 
 The crossing barely changes, since its cost lies elsewhere.
@@ -320,3 +315,95 @@ No check raises it, so a pull request that upgrades the toolchain raises it to t
 
 Only the library `EthLib` has pages, not `Proofs`, `Exports` or `PythonConversions`.
 Most of the output documents `Init`, `Lean`, `Lake` and `Std`, which doc-gen4 always includes.
+
+## The site of statements
+
+The site shows each definition of the specification with the theorems that state its properties.
+A reader can check what is proven without reading a proof.
+The kernel checks the proofs, so a theorem shows its statement only, and a definition shows its code without the proofs that its recursion terminates.
+Each theorem shows its doc comment, its statement and any axiom beyond the three of Lean's logic.
+It links to its proof on GitHub, at the commit of the build.
+A name in the code links to the page that defines it, on this site or in the documentation of Mathlib, and hovering it shows its signature.
+
+```bash
+site/build.sh
+cd site && npx astro preview
+```
+
+The script needs Bash 4.4 or newer, Python 3.12 or newer, and Node at the version in `site/.node-version`.
+Bash 3.2, the default on macOS, has no `mapfile`.
+Bash before 4.4 fails on an empty array under `set -u`.
+With `SITE_SKIP_LAKE=1` the script uses the existing build of the library and its proofs instead of running `lake build`.
+With `SITE_NO_CAP=1` it runs without the memory cap, which needs a systemd user session.
+CI sets both variables.
+On macOS, put a newer Bash first on `PATH` and set `SITE_NO_CAP=1`, since macOS has no systemd.
+
+### How the site is built
+
+The build reads only what `lake build` writes, so it elaborates no file again.
+It has three steps:
+
+1. `site/extract/Extract.lean` imports every module of `EthLib` and of the proof libraries that `lakefile.lean` lists.
+   It imports them at the `server` level, which loads the doc comments without the proof bodies.
+   The `.olean` files give the kind, the doc comment, the signature and the axioms of each declaration.
+   The `.ilean` files give the range of each declaration and the position of each name that it refers to.
+2. `site/model.py` turns these into one JSON page per module, in `site/.build/model`.
+   It fails when no root imports a tracked module, so a new proof library cannot drop pages silently.
+3. Astro renders the pages into `site/dist`, Shiki colors the Lean code, and Pagefind indexes every page for search.
+   `npm run check` checks the TypeScript of the front end first, under its strictest settings.
+
+`site/test_model.py` and `site/test_publish.py` test the model and the publication, and CI runs them next to the unit tests of the scripts.
+
+### Where a theorem appears
+
+Each page shows one specification module, with its definitions in the order of its file.
+It also shows each proof module that mirrors it, whose name is the same without `Proofs`, such as `Base/Proofs/Address` for `Base/Address`.
+A proof module that mirrors no specification module has a page of its own.
+
+A theorem of a page shows under the definition of that page that it is about, which `site/model.py` chooses in this order:
+
+- the definition that `coverage/characterizes.txt` names for it;
+- the definition that the theorem is named after, such as `toAddressMasked` for `toAddressMasked_toU256`;
+- a definition that its statement mentions, a function before a type or a constant, one of its conclusion first, then the one that the fewest theorems of the page mention.
+
+The choice is only among the definitions that the page's own module declares.
+So a theorem never leaves the page of its file, and never shows on the page of a definition that it only uses.
+A theorem about no such definition shows after the definitions, in the section of its file.
+`site/model.py` fails when a declaration would show on no page or on two.
+
+An instance of a class whose fields are proofs, such as `LawfulCodec`, also lists under each definition that it covers, on any page.
+It covers the types and the instances that its class is applied to, and each named function that a field of such an instance holds.
+So the instance that proves the RLP codec of a receipt outcome lawful lists under `Outcome.toItem` and `Outcome.ofItem`.
+The list shows each law of the class for that instance, with the function in place of the field.
+It leaves out the definition that the instance shows under already.
+
+### Branches and previews
+
+CI builds the site after the proofs, on `master`, on `pq` and on every pull request, and keeps it as the `site` artifact of the run for 7 days.
+The workflow `site.yml` then publishes it with GitHub Pages:
+
+- `master` is the root of the site, and `pq` is `branch/pq/`, whose changes page lists the statements that differ from `master`;
+- a passing pull request from a branch of this repository goes to `pr/<number>/`, and a comment gives its link;
+- a pull request from a fork goes there only when a maintainer adds the label `site-preview`, once per label;
+- the preview of a closed pull request goes.
+
+The site of a fork runs on the domain of the repository, so a maintainer reads the change before adding the label.
+The version switcher at the top of every page lists the branches and the previews, from `versions.json` at the root.
+
+A preview keeps only the pages that differ from its base branch, and its changes page lists the statements that it adds, changes or removes.
+The root `404.html` sends a reader of any other page of a preview to the same page of the base, with a banner that says so.
+GitHub Pages serves at most 1 GB, so above 950 MB the oldest previews go first.
+
+GitHub Pages keeps no files between deployments.
+So each run of `site.yml` starts from the files of the previous deployment, which it keeps for 90 days as the artifact `site-pages`.
+It takes that artifact only from its own runs on the default branch, since a pull request can upload an artifact of any name.
+Each run then brings `master` and `pq` to their last passing build, adds its preview if it has one, and removes the previews of closed pull requests.
+So a run that GitHub drops from its queue delays the branches only until the next run.
+A run that has no build of `master` to show deploys nothing, so the live site never loses its root.
+
+The label and the closing of a pull request start `site.yml` again on the default branch, since by default the environment `github-pages` accepts deployments only from there.
+A build comes from code that a pull request controls, so `site/publish.py` checks the paths, the commit and the date that it gives before it uses them.
+To add a branch, add it to `BRANCHES` in `site/publish.py`, to the two lists of branches in `site.yml`, and to the push branches of `ci.yml`.
+
+The repository needs one setting: in Settings, Pages, the source is "GitHub Actions".
+After a change of settings, running `site.yml` by hand deploys the site again.

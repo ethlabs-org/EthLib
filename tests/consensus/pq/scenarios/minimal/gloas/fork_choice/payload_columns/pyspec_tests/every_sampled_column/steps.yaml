@@ -1,0 +1,48 @@
+- {tick: 6}
+- checks:
+    time: 6
+    head:
+      slot: 0
+      root: '0x3c8bf4fdb3585537fc5d3d7241f1c1347c2d33b01eb8bc5cbefb9cd14340ce28'
+      payload_status: 0
+    justified_checkpoint:
+      epoch: 0
+      root: '0x3c8bf4fdb3585537fc5d3d7241f1c1347c2d33b01eb8bc5cbefb9cd14340ce28'
+    finalized_checkpoint:
+      epoch: 0
+      root: '0x3c8bf4fdb3585537fc5d3d7241f1c1347c2d33b01eb8bc5cbefb9cd14340ce28'
+    proposer_boost_root: '0x0000000000000000000000000000000000000000000000000000000000000000'
+- {block: 
+    block_0x2e77183aa542c8bcf49d1c4c24bf445c89b19bd0981422241cd00b33e077757d, 
+    valid: true}
+- checks:
+    time: 6
+    head:
+      slot: 1
+      root: '0x2e77183aa542c8bcf49d1c4c24bf445c89b19bd0981422241cd00b33e077757d'
+      payload_status: 0
+    justified_checkpoint:
+      epoch: 0
+      root: '0x3c8bf4fdb3585537fc5d3d7241f1c1347c2d33b01eb8bc5cbefb9cd14340ce28'
+    finalized_checkpoint:
+      epoch: 0
+      root: '0x3c8bf4fdb3585537fc5d3d7241f1c1347c2d33b01eb8bc5cbefb9cd14340ce28'
+    proposer_boost_root: '0x2e77183aa542c8bcf49d1c4c24bf445c89b19bd0981422241cd00b33e077757d'
+- execution_payload: 
+    execution_payload_envelope_0xfefc861dbc3c6b9479fd3a009d0870a77f7e1fab4363f6aaf40134b70532e202
+  sampled: [6, 23, 26, 27, 44, 52, 93, 117]
+  columns: [
+      column_0xa0c6ca6b0f2f80c8aa11bf0339d92ad9a52157e44e96a2b4cfe9edc246c6d8ad, 
+      column_0x8544b4866fc692d15dbec4914cf8a1345ded9fb2a5739b0f6b92c7dfee8ddbdb, 
+      column_0x1fbaf598ed6d91660e63faa43a786902e51e73835a154bc3cf721b08f34f78e1, 
+      column_0xed9f2c3e33589539577da391b8cd395f364dec85b223140ebd479fbca8ed2892, 
+      column_0xfae12e2a23cc79192c26d77422fd6e9aab5b13d9f116d614a36e91c5c36517af, 
+      column_0xaebb7e0c0b0665019d921b4bb14d086b1be7dcee9d2e04d448fdb270423b40d7, 
+      column_0x8447dfb62cdfba19ceb3aacbaa31d1ca9b832343183c88f285a2563065879dfa, 
+      column_0xb3c3ea1abcc2c48b35f1ceb8f623985cf9343037f131e33128f847de629e6656]
+  valid: true
+- checks:
+    head:
+      slot: 1
+      root: '0x2e77183aa542c8bcf49d1c4c24bf445c89b19bd0981422241cd00b33e077757d'
+      payload_status: 1

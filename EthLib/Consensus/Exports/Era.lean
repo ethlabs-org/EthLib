@@ -10,7 +10,7 @@ public import EthLib.Consensus.History.Era
 
 C-ABI exports for era files, callable from the Python C extension.
 
-A preset and a configuration are named together, by `mainnet` or `minimal`.
+A preset and a configuration are named together, by `mainnet`, `minimal`, `sepolia` or `hoodi`.
 
 The configuration takes the replacements that a `dict` gives, such as the epochs of the forks.
 
@@ -21,7 +21,7 @@ public section
 
 namespace EthLib.Consensus.History.Exports
 
-open EthLib.Exports (ExportError Result PyValue UnreadArgument pyExport toResult)
+open EthLib.Exports (ExportError Result PyValue UnreadArgument pyExport rejectArgument toResult)
 open EthLib.Consensus.Exports (configWithValue presetOf)
 open Serialization.Ssz
 
@@ -85,5 +85,33 @@ A file that is not a valid era file has the code of its fault. -/
 @[export eth_era_decode]
 def decodeEraExport (args : PyValue) : Result PyValue :=
   pyExport decodeEraOf args
+
+/-- Whether a group of each file, by position, passes the check at the first slot of the later era.
+
+The check does not establish that the two groups belong to one chain.
+
+An absent group has code 0. -/
+def checkEraBoundaryOf (args : String × Option PyValue × ByteArray × ByteArray × Nat × Nat) :
+    Result Bool := do
+  let (name, replacements, previous, current, previousIndex, currentIndex) := args
+  let preset ← presetOf name
+  let config ← configWithValue name replacements
+  -- A file can hold several groups in any order.
+  let previousGroups ← toResult "era file rejected" (decodeEra preset config previous)
+  let some earlier := previousGroups[previousIndex]?
+    | rejectArgument none "previous group index out of range"
+  let currentGroups ← toResult "era file rejected" (decodeEra preset config current)
+  let some later := currentGroups[currentIndex]?
+    | rejectArgument none "current group index out of range"
+  return checkEraBoundary earlier later
+
+/-- Check two groups by their zero-based positions in their files.
+
+An argument of the wrong shape, an unknown name, or an absent group has code 0.
+
+A rejected file has the code of its fault. -/
+@[export eth_era_check_boundary]
+def checkEraBoundaryExport (args : PyValue) : Result PyValue :=
+  pyExport checkEraBoundaryOf args
 
 end EthLib.Consensus.History.Exports

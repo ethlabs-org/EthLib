@@ -35,27 +35,34 @@ export G1 (zero neg add mul)
 
 variable {F : Type} [BaseField F]
 
-/-- The coordinate `x.c0` of the generator of G2, as an integer. -/
+/-- The coordinate `x.c0` of the generator of G2, as an integer.
+
+It is `x'_0` of the base point `BP'` in the [pairing-friendly curves draft, §4.2.1][pfc].
+
+[pfc]: https://datatracker.ietf.org/doc/html/draft-irtf-cfrg-pairing-friendly-curves-11#section-4.2.1
+-/
 def generatorX0 : Nat :=
   0x024aa2b2f08f0a91260805272dc51051c6e47ad4fa403b02b4510b647ae3d1770bac0326a805bbefd48056c8c121bdb8
 
-/-- The coordinate `x.c1` of the generator of G2, as an integer. -/
+/-- The coordinate `x.c1` of the generator of G2, as an integer: `x'_1`, draft §4.2.1. -/
 def generatorX1 : Nat :=
   0x13e02b6052719f607dacd3a088274f65596bd0d09920b61ab5da61bbdc7f5049334cf11213945d57e5ac7d055d042b7e
 
-/-- The coordinate `y.c0` of the generator of G2, as an integer. -/
+/-- The coordinate `y.c0` of the generator of G2, as an integer: `y'_0`, draft §4.2.1. -/
 def generatorY0 : Nat :=
   0x0ce5d527727d6e118cc9cdc6da2e351aadfd9baa8cbdd3a76d429a695160d12c923ac9cc3baca289e193548608b82801
 
-/-- The coordinate `y.c1` of the generator of G2, as an integer. -/
+/-- The coordinate `y.c1` of the generator of G2, as an integer: `y'_1`, draft §4.2.1. -/
 def generatorY1 : Nat :=
   0x0606c4a02ea734cc32acd2b02bc28b99cb3e287e85a763af267492ab572e99ab3f370d275cec1da1aaa9075ff05f79be
 
 /-- Affine generator of G2, embedded with `z = 1`. -/
 def generator : G2 F :=
-  ⟨Fp2.ofNats generatorX0 generatorX1, Fp2.ofNats generatorY0 generatorY1, Fp2.one⟩
+  { x := Fp2.ofNats generatorX0 generatorX1, y := Fp2.ofNats generatorY0 generatorY1, z := Fp2.one }
 
-/-- The constant `b' = 4·(1 + i)` defining the G2 curve. -/
+/-- The constant `b' = 4·(1 + i)` defining the G2 curve.
+
+It is `b' = 4 * (u + 1)` of the pairing-friendly curves draft, §4.2.1, whose `u` is `i` here. -/
 def bTwist : Fp2 F := Fp2.ofNats 4 4
 
 /-! ## The endomorphism `psi`
@@ -70,14 +77,14 @@ The source is RFC 9380, Appendix G.3.
 <https://www.rfc-editor.org/rfc/rfc9380#appendix-G.3>
 -/
 
-/-- `c1_psi = 1 / (1 + I)^((p − 1) / 3)`. -/
+/-- `c1_psi = 1 / (1 + I)^((p − 1) / 3)`, constant `c1` of `psi`, RFC 9380 Appendix G.3. -/
 def c1Psi : Fp2 F :=
-  let oneI : Fp2 F := ⟨BaseField.one, BaseField.one⟩
+  let oneI : Fp2 F := { c0 := BaseField.one, c1 := BaseField.one }
   (Fp2.powNat oneI ((Fp.modulus - 1) / 3)).inverse
 
-/-- `c2_psi = 1 / (1 + I)^((p − 1) / 2)`. -/
+/-- `c2_psi = 1 / (1 + I)^((p − 1) / 2)`, constant `c2` of `psi`, RFC 9380 Appendix G.3. -/
 def c2Psi : Fp2 F :=
-  let oneI : Fp2 F := ⟨BaseField.one, BaseField.one⟩
+  let oneI : Fp2 F := { c0 := BaseField.one, c1 := BaseField.one }
   (Fp2.powNat oneI ((Fp.modulus - 1) / 2)).inverse
 
 /-- `psi(x, y) = (c1_psi · frobenius(x), c2_psi · frobenius(y))`, RFC 9380, Appendix G.3. -/
@@ -97,7 +104,7 @@ def psi (P : G2 F) : G2 F :=
     -- Steps 2, 4 and 5: the denominators `Z^2` and `Z^3` map to those powers of `frobenius(Z)`.
     --
     -- So the result keeps the Jacobian form, with `frobenius(Z)`.
-    ⟨qx, qy, P.z.conjugate⟩
+    { x := qx, y := qy, z := P.z.conjugate }
 
 end G2
 

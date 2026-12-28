@@ -1,0 +1,11 @@
+topic: execution_payload
+blocks:
+- {block: 
+    block_0x8f1ce20566d7878edda70edfc926aee9597d43b35cc355edd3cdf6b765d24cb5}
+- {block: 
+    block_0xc185f5f72810cd84728e01bcb89d05cd78c72c49d48efd8f0a14f0161253cb39}
+messages:
+- {message: 
+    execution_payload_envelope_0xbffb95ad481cc73ba4d2c10e58e64c2fb94ced0f2ef07cf6b00622df9fb8f37c,
+  expected: reject, reason: payload's block hash does not match the bid's block 
+    hash}

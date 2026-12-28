@@ -10,13 +10,13 @@ public import EthLib.Execution.Network.Blocks
 
 The check of a block body against the header that it was requested for.
 
-It follows the section Block Encoding and Validity of [`caps/eth.md`][eth].
+It follows the section Block Encoding and Validity of [`execution/eth.md`][eth].
 
 A node fetches headers first, then asks for their bodies with GetBlockBodies (0x05).
 
 BlockBodies (0x06) answers with one body for each hash.
 
-[eth]: https://github.com/ethereum/devp2p/blob/277ceb399c15df86efb17d51eb58200c26879784/caps/eth.md#block-encoding-and-validity
+[eth]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/eth.md#block-encoding-and-validity
 -/
 
 @[expose] public section
@@ -87,7 +87,9 @@ def transactionBytes (tx : Encoded) : Except BodyError ByteArray :=
   -- A byte string is a typed transaction, and it stands for itself.
   --
   -- `typed-tx = tx-type || tx-data`, with `tx-type` at most `0x7f` by EIP-2718; empty is refused.
-  -- https://eips.ethereum.org/EIPS/eip-2718#transactiontype-only-goes-up-to-0x7f
+  --
+  -- EIP-2718 §Transactions puts `TransactionType` between `0` and `0x7f`:
+  -- https://eips.ethereum.org/EIPS/eip-2718#transactions
   --
   -- An RLP list starts with a byte of at least `0xc0`.
   --

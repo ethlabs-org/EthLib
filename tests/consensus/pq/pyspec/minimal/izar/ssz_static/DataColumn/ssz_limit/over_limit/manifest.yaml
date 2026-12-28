@@ -1,0 +1,6 @@
+preset: minimal
+fork: izar
+runner: ssz_static
+handler: DataColumn
+suite: ssz_limit
+case: over_limit

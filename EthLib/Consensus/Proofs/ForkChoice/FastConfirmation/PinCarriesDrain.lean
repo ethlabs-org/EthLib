@@ -37,8 +37,11 @@ variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureCh
 The total reads the attesting set, of at most `CORE_SIZE + ORBIT_SIZE` members at the PQ cap. -/
 theorem pinCoreTotal_bounds {g x : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (caps : CapOrder preset)
+    -- From Izar the cap of Izar is at least that of Electra.
+    (izarCap : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (fits : (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
-      preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ≤ 2 * 10 ^ 17)
+      preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat ≤ 2 * 10 ^ 17)
     (pq : .pq ≤ x.fork) (run : Run config checks g x) {total : Gwei}
     (ok : getTotalActiveBalance x.state = .ok total) :
     total.toNat ≤ (pinCoreTotal config preset).toNat := by
@@ -60,18 +63,18 @@ theorem pinCoreTotal_bounds {g x : ForkedBeaconState preset} (genesis : Genesis 
     have := List.toFinset_card_le attestingSet.members
     omega
   -- Each member weighs at most the PQ cap.
-  have capped : ∀ index, balanceAt s index ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+  have capped : ∀ index, balanceAt s index ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
     intro index
     unfold balanceAt
     cases found : s.validators.data[index]? with
     | none => simp
     | some validator =>
       have bound := UInt64.le_iff_toNat_le.mp
-        (run.effectiveBalance_capped genesis caps validator (Array.mem_of_getElem? found))
+        (run.effectiveBalance_capped genesis caps izarCap validator (Array.mem_of_getElem? found))
       simpa [capMaxAt_of_pq pq] using bound
   have weight : stake (fun index => balanceAt s index.toNat) attestingSet.members.toFinset ≤
       (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
-        preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat :=
+        preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat :=
     (Finset.sum_le_card_nsmul _ _ _ fun index _ => capped index.toNat).trans
       (Nat.mul_le_mul_right _ count)
   have small := preset.EFFECTIVE_BALANCE_INCREMENT.toNat_lt
@@ -88,8 +91,11 @@ A queue whose epoch the run moved carries at most one churn at `pinCoreTotal` at
 A queue whose epoch the run kept carries at most what it carried at `x`. -/
 theorem Run.pinCarries_drain {g x y : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (caps : CapOrder preset) (order : ExitChurnOrder config)
+    -- From Izar the cap of Izar is at least that of Electra.
+    (izarCap : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (fits : (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
-      preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ≤ 2 * 10 ^ 17)
+      preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat ≤ 2 * 10 ^ 17)
     (pq : .pq ≤ x.fork) (toX : Run config checks g x) (tail : Run config checks x y) :
     let ex : .pectra ≤ x.fork := Nat.le_trans (by decide) pq
     let ey : .pectra ≤ y.fork :=
@@ -112,7 +118,8 @@ theorem Run.pinCarries_drain {g x y : ForkedBeaconState preset}
       ∀ total, getTotalActiveBalance a.state = .ok total →
         total.toNat ≤ (pinCoreTotal config preset).toNat := by
     obtain ⟨pre, -, -⟩ := tail.contains_split step member
-    exact fun _ ok => pinCoreTotal_bounds genesis caps fits
+    exact fun _ ok => pinCoreTotal_bounds genesis caps
+      (fun _ => izarCap (Nat.le_trans (by decide) pq)) fits
       (Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)) (toX.append pre) ok
   obtain ⟨exitsBefore, exitsAfter, consolidations, -, exitCases, consolidationTrace, exitRates,
       consolidationRates⟩ :=
@@ -150,8 +157,11 @@ When that is past `x`'s queue epoch, that queue's carry fits one churn at `pinCo
 theorem Run.pinCarries_past_horizon {g x : ForkedBeaconState preset}
     {split : BeaconState preset fork} (genesis : Genesis config checks g) (caps : CapOrder preset)
     (order : ExitChurnOrder config)
+    -- From Izar the cap of Izar is at least that of Electra.
+    (izarCap : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (fits : (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
-      preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ≤ 2 * 10 ^ 17)
+      preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat ≤ 2 * 10 ^ 17)
     (pqx : .pq ≤ x.fork) (pq : .pq ≤ fork) (toX : Run config checks g x)
     (tail : Run config checks x ⟨fork, split⟩) :
     let ex : .pectra ≤ x.fork := Nat.le_trans (by decide) pqx
@@ -166,7 +176,7 @@ theorem Run.pinCarries_past_horizon {g x : ForkedBeaconState preset}
           pinConsolidationChurn config preset) := by
   intro ex electra opens
   obtain ⟨exitMoved, -, consolidationMoved, -⟩ :=
-    Run.pinCarries_drain genesis caps order fits pqx toX tail
+    Run.pinCarries_drain genesis caps order izarCap fits pqx toX tail
   exact ⟨fun past opened => exitMoved (Nat.lt_of_lt_of_le past opened),
     fun past opened => consolidationMoved (Nat.lt_of_lt_of_le past opened)⟩
 
@@ -183,8 +193,11 @@ A queue whose epoch moved since `fin` fits one churn (`Run.pinCarries_drain`).
 A queue that kept it carries no more than at `fin`, where the same guard holds. -/
 theorem Run.pinCarries_within {g : ForkedBeaconState preset} {fin split : BeaconState preset fork}
     (genesis : Genesis config checks g) (caps : CapOrder preset) (order : ExitChurnOrder config)
+    -- From Izar the cap of Izar is at least that of Electra.
+    (izarCap : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (fits : (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
-      preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ≤ 2 * 10 ^ 17)
+      preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat ≤ 2 * 10 ^ 17)
     (pq : .pq ≤ fork) (toFin : Run config checks g ⟨fork, fin⟩)
     (tail : Run config checks ⟨fork, fin⟩ ⟨fork, split⟩) :
     let electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
@@ -198,7 +211,7 @@ theorem Run.pinCarries_within {g : ForkedBeaconState preset} {fin split : Beacon
           consolidationCarryExcess (pinConsolidationChurn config preset) fin) := by
   intro electra opens
   obtain ⟨exitMoved, exitKept, consolidationMoved, consolidationKept⟩ :=
-    Run.pinCarries_drain genesis caps order fits pq toFin tail
+    Run.pinCarries_drain genesis caps order izarCap fits pq toFin tail
   -- The drain reads both states at `fork`, with the same queues.
   replace exitMoved : (fin.earliestExitEpoch electra).toNat <
       (split.earliestExitEpoch electra).toNat →
@@ -252,8 +265,11 @@ This is the witness of the restated readers: their term is `0` past the queue ep
 theorem pinCarryExcess_eq_zero_of_moved {g x : ForkedBeaconState preset}
     {fin : BeaconState preset fork} (genesis : Genesis config checks g) (caps : CapOrder preset)
     (order : ExitChurnOrder config)
+    -- From Izar the cap of Izar is at least that of Electra.
+    (izarCap : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (fits : (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
-      preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ≤ 2 * 10 ^ 17)
+      preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat ≤ 2 * 10 ^ 17)
     (pq : .pq ≤ x.fork) (toX : Run config checks g x) (tail : Run config checks x ⟨fork, fin⟩) :
     let ex : .pectra ≤ x.fork := Nat.le_trans (by decide) pq
     let electra : .pectra ≤ fork :=
@@ -263,7 +279,8 @@ theorem pinCarryExcess_eq_zero_of_moved {g x : ForkedBeaconState preset}
       (fin.earliestConsolidationEpoch electra).toNat →
     pinCarryExcess (config := config) fin = 0 := by
   intro ex electra exitMoved consolidationMoved
-  obtain ⟨exitLe, -, consolidationLe, -⟩ := Run.pinCarries_drain genesis caps order fits pq toX tail
+  obtain ⟨exitLe, -, consolidationLe, -⟩ :=
+    Run.pinCarries_drain genesis caps order izarCap fits pq toX tail
   have exitFits : (fin.exitBalanceToConsume electra).toNat ≤ pinExitChurn config preset :=
     exitLe exitMoved
   have consolidationFits : (fin.consolidationBalanceToConsume electra).toNat ≤
@@ -357,8 +374,9 @@ theorem Run.upgradeCarryExcess_le_of_run {checks : SignatureChecks}
       (exitCapAt config preset T - exitCap) +
         (consolidationCapAt config preset T - consolidationCap) :=
   Run.upgradeCarryExcess_le genesis order separate toX
-    (Nat.le_trans (by decide) (step.hegota_le_of_pq early pq)) early step pq totals
-    exitCap consolidationCap
+    (Nat.le_of_not_lt fun before => Nat.lt_irrefl _ (Nat.lt_of_lt_of_le
+      (Nat.lt_trans (crossing_before_izar step before separate) (by decide)) pq))
+    early step pq totals exitCap consolidationCap
 
 /-- The mainnet preset has 32 slots an epoch, so it meets `twoSlots`. -/
 theorem twoSlots_mainnet : 2 ≤ Preset.mainnet.SLOTS_PER_EPOCH.toNat := by decide
@@ -378,97 +396,98 @@ Each check below reads one formula on mainnet, one increment past `pinCoreTotal`
 
 /-- The exit churn of a Gloas total of 67,141,632 ETH is 2,049 ETH, above 2,048 ETH. -/
 theorem pinGloasExitChurn_past :
-    (roundToIncrement Preset.mainnet (max Config.mainnet.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA
-      ((67141632 * 10 ^ 9 : UInt64) / Config.mainnet.CHURN_LIMIT_QUOTIENT_GLOAS))).toNat =
-      2049 * 10 ^ 9 ∧ pinExitChurn Config.mainnet Preset.mainnet < 2049 * 10 ^ 9 := by
+    roundToIncrement Preset.mainnet (max Config.mainnet.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA
+      ((67141632 * 10 ^ 9 : UInt64) / Config.mainnet.CHURN_LIMIT_QUOTIENT_GLOAS)) =
+      .ok (2049 * 10 ^ 9) ∧ pinExitChurn Config.mainnet Preset.mainnet < 2049 * 10 ^ 9 := by
+  rw [roundToIncrement_ok_iff]
   decide
 
 /-- The consolidation churn of a Gloas total of 67,174,400 ETH is 1,025 ETH, above 1,024 ETH. -/
 theorem pinGloasConsolidationChurn_past :
-    (roundToIncrement Preset.mainnet
-      ((67174400 * 10 ^ 9 : UInt64) / Config.mainnet.CONSOLIDATION_CHURN_LIMIT_QUOTIENT)).toNat =
-      1025 * 10 ^ 9 ∧ pinConsolidationChurn Config.mainnet Preset.mainnet < 1025 * 10 ^ 9 := by
+    roundToIncrement Preset.mainnet
+      ((67174400 * 10 ^ 9 : UInt64) / Config.mainnet.CONSOLIDATION_CHURN_LIMIT_QUOTIENT) =
+      .ok (1025 * 10 ^ 9) ∧
+        pinConsolidationChurn Config.mainnet Preset.mainnet < 1025 * 10 ^ 9 := by
+  rw [roundToIncrement_ok_iff]
   decide
 
 /-! ### Illustrations of the drain
 
-Each `churnQueue` call below reads an inherited carry of 5 above the rate 2 of a later booking.
+Each `placeInChurnQueue` call below reads an inherited carry of 5.
+
+That is above the rate 2 of a later booking.
 -/
 
 /-- A booking that keeps the epoch spends from the carry and can leave more than its own rate.
 
 So the wrong reading that every booking from PQ leaves at most its churn fails: 4 is above 2. -/
-theorem pinDrain_kept_carry : churnQueue 10 6 2 5 1 = .ok (10, 4) := rfl
+theorem pinDrain_kept_carry : placeInChurnQueue { epoch := 10, churnLeft := 5 } 6 2 1 =
+    .ok { epoch := 10, churnLeft := 4 } := rfl
 
 /-- A booking that moves the epoch leaves at most its rate: 8 takes epochs 10 to 12 and leaves 1.
 -/
-theorem pinDrain_moved_carry : churnQueue 10 6 2 5 8 = .ok (12, 1) := rfl
+theorem pinDrain_moved_carry : placeInChurnQueue { epoch := 10, churnLeft := 5 } 6 2 8 =
+    .ok { epoch := 12, churnLeft := 1 } := rfl
 
 /-! ### The counterexample to the old premise
 
 Each check below is queue arithmetic on mainnet, not a replayed run.
 
-Take 34.8M ETH active in the last Heze epoch, with PQ at epoch 12.
+Take 68,190,208 ETH active in the last Heze epoch, with PQ at epoch 12.
 
-One attester slashing books 34 exits of 32 ETH; they land from epoch 16, at Heze's churn.
+Slashings book 66 exits of 32 ETH; they land from epoch 16, at Heze's churn.
 
-The 34th moves the queue to epoch 17 and leaves 1,036 ETH, which the upgrade to PQ copies.
+The 66th moves the queue to epoch 17 and leaves 2,050 ETH, which the upgrades copy.
 
 Epoch 17 is no earlier than `12 + 1 + MAX_SEED_LOOKAHEAD`, so the removed premise read that queue.
 
-It asked for 1,036 ETH within 512 ETH, which fails. -/
+It asked for 2,050 ETH within 2,048 ETH, which fails.
 
-/-- At 34.8M ETH active, Heze's exit churn is 1,062 ETH and its consolidation churn 531 ETH. -/
+It needs more active stake than the 67,108,864 ETH of the largest PQ total. -/
+
+/-- At 68,190,208 ETH active, Heze's exit churn is 2,081 ETH and its consolidation churn 1,040 ETH.
+-/
 theorem upgradeCarry_counterexample_churns :
-    exitCapAt Config.mainnet Preset.mainnet (34800000 * 10 ^ 9) = 1062 * 10 ^ 9 ∧
-      consolidationCapAt Config.mainnet Preset.mainnet (34800000 * 10 ^ 9) = 531 * 10 ^ 9 := by
+    exitCapAt Config.mainnet Preset.mainnet (68190208 * 10 ^ 9) = 2081 * 10 ^ 9 ∧
+      consolidationCapAt Config.mainnet Preset.mainnet (68190208 * 10 ^ 9) = 1040 * 10 ^ 9 := by
   decide
 
-/-- 34 exits of 32 ETH from an empty queue before epoch 16 leave 1,036 ETH at epoch 17. -/
+/-- 66 exits of 32 ETH from an empty queue before epoch 16 leave 2,050 ETH at epoch 17.
+
+65 exits leave 1 ETH, and the 66th opens the next epoch. -/
 theorem upgradeCarry_counterexample_queue :
-    (List.replicate 34 (32 * 10 ^ 9 : Gwei)).foldlM
-        (fun (queue : Epoch × Gwei) amount => churnQueue queue.1 16 (1062 * 10 ^ 9) queue.2 amount)
-        (15, 0) =
-      .ok (17, 1036 * 10 ^ 9) := by
+    (List.replicate 66 (32 * 10 ^ 9 : Gwei)).foldlM
+        (fun (queue : ChurnQueue) amount => placeInChurnQueue queue 16 (2081 * 10 ^ 9) amount)
+        { epoch := 15, churnLeft := 0 } =
+      .ok { epoch := 17, churnLeft := 2050 * 10 ^ 9 } := by
   rfl
 
 /-- The queue lands at the first PQ booking's epoch, and its carry is above the PQ churn. -/
 theorem upgradeCarry_counterexample_guard :
     12 + 1 + Preset.mainnet.MAX_SEED_LOOKAHEAD.toNat ≤ 17 ∧
-      pinExitChurn Config.mainnet Preset.mainnet < 1036 * 10 ^ 9 := by
+      pinExitChurn Config.mainnet Preset.mainnet < 2050 * 10 ^ 9 := by
   rw [pinExitChurn_mainnet]
   decide
 
-/-- The counterexample carries 524 ETH above the PQ churn, within the 550 ETH that 34.8M ETH allows.
+/-- The counterexample carries 2 ETH above the PQ churn, within the 33 ETH that its stake allows.
 -/
 theorem upgradeCarry_counterexample_excess :
-    1036 * 10 ^ 9 - pinExitChurn Config.mainnet Preset.mainnet = 524 * 10 ^ 9 ∧
-      524 * 10 ^ 9 ≤
-        exitCapAt Config.mainnet Preset.mainnet (34800000 * 10 ^ 9) -
+    2050 * 10 ^ 9 - pinExitChurn Config.mainnet Preset.mainnet = 2 * 10 ^ 9 ∧
+      2 * 10 ^ 9 ≤
+        exitCapAt Config.mainnet Preset.mainnet (68190208 * 10 ^ 9) -
           pinExitChurn Config.mainnet Preset.mainnet := by
   rw [pinExitChurn_mainnet]
   decide
 
-/-- At 34.8M ETH the inherited carries exceed the PQ churns by at most 825 ETH, once. -/
+/-- At 34.8M ETH active, the inherited carries do not exceed the PQ churns at all.
+
+The PQ churns are those of 67,108,864 ETH. -/
 theorem upgradeCarryExcess_mainnet :
     (exitCapAt Config.mainnet Preset.mainnet (34800000 * 10 ^ 9) -
         pinExitChurn Config.mainnet Preset.mainnet) +
       (consolidationCapAt Config.mainnet Preset.mainnet (34800000 * 10 ^ 9) -
-        pinConsolidationChurn Config.mainnet Preset.mainnet) = 825 * 10 ^ 9 := by
+        pinConsolidationChurn Config.mainnet Preset.mainnet) = 0 := by
   rw [pinExitChurn_mainnet, pinConsolidationChurn_mainnet]
   decide
-
-/-- At a 2,048 ETH cap, 66 exits at 68,190,208 ETH active leave 2,050 ETH, above the cap.
-
-The churn there is 2,081 ETH; 65 exits leave 1 ETH, and the 66th opens the next epoch. -/
-theorem upgradeCarry_counterexample_highCap :
-    exitCapAt Config.mainnet Preset.mainnet (68190208 * 10 ^ 9) = 2081 * 10 ^ 9 ∧
-      (List.replicate 66 (32 * 10 ^ 9 : Gwei)).foldlM
-          (fun (queue : Epoch × Gwei) amount =>
-            churnQueue queue.1 16 (2081 * 10 ^ 9) queue.2 amount)
-          (15, 0) =
-        .ok (17, 2050 * 10 ^ 9) ∧
-      2048 * 10 ^ 9 < 2050 * 10 ^ 9 := by
-  refine ⟨by decide, by rfl, by decide⟩
 
 end EthLib.Consensus.Models.Network

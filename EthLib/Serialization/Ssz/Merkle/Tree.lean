@@ -18,8 +18,8 @@ The core rules of packing, bounded trees and mixing in are stated in EthLib's ow
 
 [EIP-7916][eip7916] defines the progressive tree, and [EIP-7495][eip7495] the layout word.
 
-[eip7916]: https://github.com/ethereum/EIPs/blob/875fcf6d084c096195fec170310514444f537133/EIPS/eip-7916.md#progressive-merkle-tree
-[eip7495]: https://github.com/ethereum/EIPs/blob/875fcf6d084c096195fec170310514444f537133/EIPS/eip-7495.md#merkleization
+[eip7916]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7916.md#progressive-merkle-tree
+[eip7495]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7495.md#merkleization
 -/
 
 @[expose] public section
@@ -83,19 +83,19 @@ structure Hasher (m : Type → Type) where
 
 /-- SHA-256, with the roots of the all-zero subtrees read from the table. -/
 def sha256Hasher : Hasher Id :=
-  ⟨Cryptography.Hash.Sha256.hash, zeroSubtree⟩
+  { hash := Cryptography.Hash.Sha256.hash, zeroSubtree }
 
 /-- A hasher that computes the roots of the all-zero subtrees with its own hash, one per level. -/
 def Hasher.ofHash {m : Type → Type} [Monad m] (hash : ByteArray → m ByteArray) : Hasher m :=
   -- The root of an all-zero subtree is itself a hash of zero nodes.
-  ⟨hash, zeroRootM (combineM hash) zeroChunk⟩
+  { hash, zeroSubtree := zeroRootM (combineM hash) zeroChunk }
 
 /-- Bytes right-padded to a node boundary and split into nodes. -/
 def packBytes (data : Bytes) : Array Bytes :=
   -- Packing: `n` bytes take `ceil(n / 32)` chunks, chunk `i` starting at byte `32i`.
   --
   -- No bytes give no chunk, so the tree over them holds only zero leaves.
-  Array.ofFn (n := (data.size + bytesPerChunk - 1) / bytesPerChunk) fun position =>
+  Array.ofFn (n := data.size.ceilDiv bytesPerChunk) fun position =>
     let start := position.val * bytesPerChunk
     let piece := data.extract start (start + bytesPerChunk)
     -- The last chunk is right-padded with zero bytes to 32.

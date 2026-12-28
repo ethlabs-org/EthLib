@@ -5,7 +5,7 @@ import pytest
 from ethlib.networking.libp2p import yamux
 from raising import raises
 
-# The format is yamux/README.md of libp2p/specs at commit dbb98ec63ed3e371e56151dfea694319ab65ed87.
+# The format is yamux/README.md of libp2p/specs at commit 5f432e114507f910297e3c1093c0b9e0eed9a1f6.
 # Its sections are "Framing" with its field sections, "Flow Control" and "Session termination".
 # A header is version 0, the type, two bytes of flags, then the stream ID and the length in four.
 # The flags are SYN 1, ACK 2, FIN 4 and RST 8.
@@ -101,6 +101,9 @@ PREFIX = "yamux frame rejected: EthLib.Networking.Libp2p.Yamux.YamuxError."
         # No header, and eleven bytes of a twelve-byte header.
         ("", "shortHeader 0", 1),
         ("0000000000000000000000", "shortHeader 11", 1),
+        # Only the first byte of the version 1 header below, so the header is short.
+        # EthLib checks the header length before the version.
+        ("01", "shortHeader 1", 1),
         # Version 1.
         ("010000000000000000000000", "version 1", 2),
         # Type 4 names no frame.

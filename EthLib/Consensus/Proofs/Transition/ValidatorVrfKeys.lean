@@ -79,7 +79,7 @@ private theorem initiateValidatorExit {index : ValidatorIndex}
   obtain ⟨validator, found, ⟨_, rfl⟩ | ⟨_, queued, _, _, queue, _, set⟩⟩ :=
     initiateValidatorExit_ok computed
   · exact refl _
-  · have same := (exitQueue_validators queue).1
+  · have same := (exitEpochAndUpdateChurnAtFork_validators queue).1
     exact (of_data (by rw [same])).trans
       (setValidator ((getValidator_of_validators_eq same index).trans found) set rfl)
 
@@ -91,7 +91,7 @@ private theorem slashValidator {slashedIndex : ValidatorIndex}
   obtain ⟨run, done⟩ := slashValidator_ok computed
   refine (initiateValidatorExit run.exitedOk).trans <|
     (setValidator run.validatorOk run.markedOk rfl).trans (of_data ?_)
-  rw [done, run.validators_result, increaseBalance_validators run.lastOk,
+  rw [done, run.validators_result, increaseBalance_validators run.whistleblowerPaidOk,
     increaseBalance_validators run.raisedOk, decreaseBalance_validators run.loweredOk]
 
 /-- A new validator joins at the end of the registry. -/
@@ -215,20 +215,6 @@ private theorem processConsolidationRequest {electra : .pectra ≤ fork}
     | (apply bound; intro _ _)
     | split
 
-/-- A sweep threshold request writes only the largest effective balance of one validator. -/
-private theorem processSetSweepThresholdRequest {izar : .izar ≤ fork}
-    {request : SetSweepThresholdRequest}
-    (computed : processSetSweepThresholdRequest state izar request = .ok after) :
-    Kept state after := by
-  rcases processSetSweepThresholdRequest_frame computed with rfl | ⟨position, -, rfl⟩
-  · exact refl _
-  · refine setValidatorAt (position := position.val) (old := state.validators.data[position])
-      (validator := { state.validators.data[position] with
-        maxEffectiveBalance := request.threshold })
-      (getValidatorAt_eq_ok_iff.mpr (by simp)) ?_ rfl
-    unfold BeaconState.setValidatorAt
-    rw [dite_eq_left position.isLt]
-
 /-- From Gloas, the payload of the parent keeps the key fields, request by request. -/
 private theorem processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     {body : BeaconBlockBody preset fork}
@@ -236,12 +222,7 @@ private theorem processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     Kept state after :=
   processParentExecutionPayload_step_of Kept refl trans
     (fun _ same => of_data (congrArg (·.data) same)) processWithdrawalRequest
-    processConsolidationRequest
-    (fun ok => by
-      rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩
-      · exact refl _
-      · exact initiateValidatorExit exited)
-    processSetSweepThresholdRequest computed
+    processConsolidationRequest computed
 
 /-- From Electra to Fulu, the requests of a block keep the key fields. -/
 private theorem processExecutionRequests {body : BeaconBlockBody preset fork}
@@ -445,6 +426,9 @@ private theorem epochStage {stage : EpochStage}
     · unfold processHistoricalRootsUpdate at edge
       simp only [bind_ok_iff, liftAccessor_ok] at edge
       obtain ⟨_, _, edge⟩ := edge
+      -- A span of no epoch is an error.
+      split at edge
+      · cases edge
       split at edge
       · simp only [bind_ok_iff, liftSsz_ok, pure, Except.pure, Except.ok.injEq] at edge
         obtain ⟨_, _, _, _, rfl⟩ := edge
@@ -499,7 +483,7 @@ private theorem advanceSlot (computed : advanceSlot config checks state = .ok af
     rw [same]
     exact of_data rfl
   have epoched : Kept run.cached run.epoched := by
-    obtain ⟨_, epochOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+    obtain ⟨_, epochOk⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
     · exact (processEpoch_trace epochOk).transport Kept refl trans
         fun _ _ _ _ ok => epochStage (EpochStage.action_cases.mp ok)
     · rw [same]

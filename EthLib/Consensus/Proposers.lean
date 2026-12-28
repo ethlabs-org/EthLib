@@ -24,7 +24,7 @@ A 64-bit overflow, or a slot with no candidate, is an error.
 [EIP-7917] adds the lookahead, and [EIP-8045] drops slashed proposers.
 
 [EIP-7917]: https://eips.ethereum.org/EIPS/eip-7917#specification
-[EIP-8045]: https://eips.ethereum.org/EIPS/eip-8045#specification
+[EIP-8045]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8045.md#specification
 -/
 
 @[expose] public section
@@ -64,10 +64,12 @@ def computeProposerIndices (state : BeaconState preset fork) (epoch : Epoch) (se
     let slot ← liftArith (addChecked start offset.toUInt64)
     computeSlotProposer state indices (proposerSlotSeed seed slot)
 
-/-- The candidates to propose among the active validators of an epoch, unslashed from Gloas. -/
+/-- The candidates to propose from a supplied list of indices, unslashed from Gloas. -/
 def proposerCandidates (state : BeaconState preset fork) (active : Array ValidatorIndex) :
     Array ValidatorIndex :=
-  -- From Gloas the slashed validators are not candidates, as EIP-8045 specifies.
+  -- From Gloas the spec excludes slashed validators, as EIP-8045 specifies.
+  --
+  -- An index with no record stays, so the draw fails on it, as the spec fails on it.
   if .glamsterdam ≤ fork then
     active.filter fun index =>
       match state.validators.data[index.toNat]? with

@@ -2,6 +2,7 @@ module
 
 public import EthLib.Cryptography.Secp256k1.Field
 public import EthLib.Cryptography.Word64
+import EthLib.Base.Uint64
 
 /-!
 # `Secp256k1.Montgomery`
@@ -24,38 +25,45 @@ FIPS is their Finely Integrated Product Scanning.
 namespace EthLib.Cryptography.Secp256k1
 
 open Word64
+open EthLib.Base.Uint64 (toNat_add_of_lt)
 
 namespace Montgomery
 
 -- The word primitives are shared with the other curves.
-export Word64 (wordRadix mulHigh yes Pair mac plus minus plus_spec minus_spec Words64 lowValue
-  value Raw rawOfNat rawToNat rawToNat_eq)
+export Word64 (wordRadix mulHigh yes Pair mac addWithCarry subWithBorrow addWithCarry_spec
+  subWithBorrow_spec Acc4 lowValue value Raw rawOfNat rawToNat rawToNat_eq)
 
 /-- The complement of the modulus, `2^256 - p = 2^32 + 977`.
+
+It is derived from `p` of SEC 2 v2 §2.4.1; no standard states it.
 
 The reduction uses this small complement, so it is specific to `p`. -/
 def complement : UInt64 := 4294968273
 /-- The inverse of the complement mod `2^64`.
 
-It is also `-p^(-1) mod 2^64`, since `-p = 2^32 + 977 mod 2^64`. -/
+It is also `-p^(-1) mod 2^64`, since `-p = 2^32 + 977 mod 2^64`.
+
+It is derived from `p`, not stated by any standard.
+
+A proof below checks that its product with the complement is 1. -/
 def inverseComplement : UInt64 := 0xd838091dd2253531
 
-private def addComplement (r : Words64) : Words64 :=
+private def addComplement (r : Acc4) : Acc4 :=
   let v0 := r.w0 + complement
   let v1 := r.w1 + yes (v0 < r.w0)
   let v2 := r.w2 + yes (v1 < r.w1)
   let v3 := r.w3 + yes (v2 < r.w2)
   ⟨v0, v1, v2, v3, 0⟩
 
-private def shouldReduce (r : Words64) : Bool :=
+private def shouldReduce (r : Acc4) : Bool :=
   r.top != 0 || (r.w3 == 0xffffffffffffffff && r.w2 == 0xffffffffffffffff &&
     r.w1 == 0xffffffffffffffff && r.w0 ≥ 0xfffffffefffffc2f)
 
 /-- The reduction that the faster ones are proved against. -/
-private def reduce (r : Words64) : Words64 :=
+private def reduce (r : Acc4) : Acc4 :=
   if shouldReduce r then addComplement r else r
 
-private theorem low_ge_iff (w : Words64) :
+private theorem low_ge_iff (w : Acc4) :
     (w.w3 == 0xffffffffffffffff && w.w2 == 0xffffffffffffffff &&
       w.w1 == 0xffffffffffffffff && w.w0 ≥ 0xfffffffefffffc2f) = true ↔
       Fp.modulus ≤ lowValue w := by
@@ -67,7 +75,7 @@ private theorem low_ge_iff (w : Words64) :
     UInt64.le_iff_toNat_le, UInt64.toNat_ofNat, lowValue, Fp.modulus, wordRadix]
   omega
 
-private theorem reduce_condition_iff (w : Words64) :
+private theorem reduce_condition_iff (w : Acc4) :
     shouldReduce w = true ↔ Fp.modulus ≤ value w := by
   unfold shouldReduce
   have htop : (w.top != 0) = true ↔ w.top.toNat ≠ 0 := by
@@ -93,7 +101,8 @@ structure CancellationConstants where
 
 The compiler can use a wide multiply when it reads the factors at runtime.
 -/
-@[noinline] def cancellationConstants : CancellationConstants := ⟨complement, inverseComplement⟩
+@[noinline] def cancellationConstants : CancellationConstants :=
+  { factor := complement, inverse := inverseComplement }
 
 /-- Return the high word of `q * (2^32 + 977)`. -/
 @[inline] def mulHighComplement (q : UInt64) : UInt64 := mulHigh q cancellationConstants.factor
@@ -104,7 +113,7 @@ private theorem mulHighComplement_spec (q : UInt64) :
 /-- One step of reduction: add `q p`, with `q = -s0 p^(-1) mod 2^64`, then drop the low word.
 
 The sum clears the low word, so dropping it divides by `2^64`. -/
-@[inline] def red (highProd : UInt64 → UInt64 → UInt64) (s0 s1 s2 s3 s4 s5 : UInt64) : Words64 :=
+@[inline] def red (highProd : UInt64 → UInt64 → UInt64) (s0 s1 s2 s3 s4 s5 : UInt64) : Acc4 :=
   let q := s0 * cancellationConstants.inverse
   let d := highProd q complement
   let v0 := s1 - d
@@ -198,7 +207,7 @@ private theorem red_spec (mulHi : UInt64 → UInt64 → UInt64)
 
 
 /-- The low and high words of an unsigned product. -/
-@[inline] def wordProduct (a b : UInt64) : Pair := ⟨a * b, mulHigh a b⟩
+@[inline] def wordProduct (a b : UInt64) : Pair := { lo := a * b, hi := mulHigh a b }
 
 private theorem reduction_from_add {lo top out carry p c : Nat}
     (hpc : p + c = 2^256) (hout : out < 2^256)
@@ -217,31 +226,31 @@ private theorem add_chain {w0 w1 w2 w3 v0 v1 v2 v3 x c0 c1 c2 c3 : Nat}
   simp only [wordRadix] at *
   omega
 
-private theorem top_mk (w0 w1 w2 w3 top : UInt64) : (Words64.mk w0 w1 w2 w3 top).top = top := rfl
+private theorem top_mk (w0 w1 w2 w3 top : UInt64) : (Acc4.mk w0 w1 w2 w3 top).top = top := rfl
 
 private theorem value_mk_zero (w0 w1 w2 w3 : UInt64) :
-    value (Words64.mk w0 w1 w2 w3 0) =
+    value (Acc4.mk w0 w1 w2 w3 0) =
       w0.toNat + wordRadix*w1.toNat + wordRadix^2*w2.toNat + wordRadix^3*w3.toNat := by
   simp only [value, lowValue, UInt64.toNat_zero, Nat.mul_zero, Nat.add_zero]
 
-private theorem addComplement_top (r : Words64) : (addComplement r).top = 0 :=
+private theorem addComplement_top (r : Acc4) : (addComplement r).top = 0 :=
   top_mk _ _ _ _ 0
 
-private theorem addComplement_value (r : Words64) :
+private theorem addComplement_value (r : Acc4) :
     value (addComplement r) + wordRadix ^ 4 * (yes ((addComplement r).w3 < r.w3)).toNat =
       lowValue r + complement.toNat := by
   let v0 := r.w0 + complement
   let v1 := r.w1 + yes (v0 < r.w0)
   let v2 := r.w2 + yes (v1 < r.w1)
   let v3 := r.w3 + yes (v2 < r.w2)
-  change value (Words64.mk v0 v1 v2 v3 0) + wordRadix ^ 4 * (yes (v3 < r.w3)).toNat = _
+  change value (Acc4.mk v0 v1 v2 v3 0) + wordRadix ^ 4 * (yes (v3 < r.w3)).toNat = _
   rw [value_mk_zero, lowValue]
   exact add_chain (add_with_carry r.w0 complement) (add_with_carry r.w1 (yes (v0 < r.w0)))
     (add_with_carry r.w2 (yes (v1 < r.w1))) (add_with_carry r.w3 (yes (v2 < r.w2)))
 
-private theorem value_as_nat (w : Words64) : value w = lowValue w + 2^256*w.top.toNat := rfl
+private theorem value_as_nat (w : Acc4) : value w = lowValue w + 2^256*w.top.toNat := rfl
 
-private theorem remainder_of_complement (r v : Words64) (carry : Nat)
+private theorem remainder_of_complement (r v : Acc4) (carry : Nat)
     (ht : v.top = 0) (he : value v + wordRadix^4*carry = lowValue r + complement.toNat)
     (hge : Fp.modulus ≤ value r) (hbound : value r < 2*Fp.modulus) :
     value v = value r % Fp.modulus := by
@@ -249,14 +258,14 @@ private theorem remainder_of_complement (r v : Words64) (carry : Nat)
   rw [value_as_nat r] at hge hbound ⊢
   exact reduction_from_add (by decide : Fp.modulus + complement.toNat = 2^256) hv he hge hbound
 
-private theorem reduce_yes (r : Words64) (hge : Fp.modulus ≤ value r)
+private theorem reduce_yes (r : Acc4) (hge : Fp.modulus ≤ value r)
     (hbound : value r < 2*Fp.modulus) :
     (addComplement r).top = 0 ∧ value (addComplement r) = value r % Fp.modulus :=
   ⟨addComplement_top r,
     remainder_of_complement r (addComplement r) (yes ((addComplement r).w3 < r.w3)).toNat
       (addComplement_top r) (addComplement_value r) hge hbound⟩
 
-private theorem reduce_no (r : Words64) (hlt : value r < Fp.modulus) :
+private theorem reduce_no (r : Acc4) (hlt : value r < Fp.modulus) :
     r.top = 0 ∧ value r = value r % Fp.modulus := by
   have hp : Fp.modulus < wordRadix^4 := by decide
   have htop : r.top.toNat = 0 := by
@@ -274,9 +283,9 @@ private theorem ite_predicate {α : Type} (P : α → Prop) (condition : Bool) (
   · exact hy rfl
 
 /-- Reduction reads as the remainder and leaves no word above the 256-bit result. -/
-private theorem reduce_spec (r : Words64) (hbound : value r < 2*Fp.modulus) :
+private theorem reduce_spec (r : Acc4) (hbound : value r < 2*Fp.modulus) :
     (reduce r).top = 0 ∧ value (reduce r) = value r % Fp.modulus :=
-  ite_predicate (fun w : Words64 => w.top = 0 ∧ value w = value r % Fp.modulus)
+  ite_predicate (fun w : Acc4 => w.top = 0 ∧ value w = value r % Fp.modulus)
     (shouldReduce r) (addComplement r) r
     (fun h => reduce_yes r ((reduce_condition_iff r).1 h) hbound)
     (fun h => reduce_no r (Nat.lt_of_not_ge (fun hc => h ((reduce_condition_iff r).2 hc))))
@@ -287,11 +296,9 @@ end Montgomery
 
 The words hold `a R mod p`, below `p`, so each element has one encoding. -/
 abbrev Montgomery :=
-  -- The small complement is why this form sits beside the Montgomery field on 32-bit limbs.
+  -- The small complement is why this form has its own reduction, beside the generic word code.
   --
-  -- Other curves share that field.
-  --
-  -- These operations are proved against it at the constants of `p`.
+  -- The generic Montgomery laws reach it through a modulus built from these operations.
   Word64.Montgomery Fp.modulus
 
 /-- An element of the base field held in Montgomery form. -/
@@ -299,7 +306,9 @@ abbrev Fp.Montgomery := Secp256k1.Montgomery
 
 namespace Montgomery
 
-/-- The Montgomery constants of `p`: `R mod p` and `R^2 mod p`. -/
+/-- The Montgomery constants of `p`: `R mod p` and `R^2 mod p`.
+
+They are derived from `p` of SEC 2 v2 §2.4.1, not stated by any standard; the class checks both. -/
 instance : Word64.Montgomery.Constants Fp.modulus where
   -- `R mod p = 2^32 + 977`.
   one := ⟨0x1000003d1, 0, 0, 0⟩
@@ -310,7 +319,7 @@ instance : Word64.Montgomery.Constants Fp.modulus where
   square_val := by decide
 
 /-- Add the masked complement when the words represent an integer at least `p`. -/
-@[inline] def reduceMasked (r : Words64) : Words64 :=
+@[inline] def reduceMasked (r : Acc4) : Acc4 :=
   let ge := yes ((r.w3 &&& r.w2 &&& r.w1) == 0xffffffffffffffff) &&&
     yes (r.w0 ≥ 0xfffffffefffffc2f)
   let flag := yes (r.top != 0) ||| ge
@@ -336,7 +345,7 @@ private theorem and_all_bits_iff (a b : UInt64) :
   · rintro ⟨rfl, rfl⟩
     decide
 
-private theorem lowFlag_eq (r : Words64) :
+private theorem lowFlag_eq (r : Acc4) :
     ((r.w3 &&& r.w2 &&& r.w1) == 0xffffffffffffffff) =
       (r.w3 == 0xffffffffffffffff && r.w2 == 0xffffffffffffffff &&
         r.w1 == 0xffffffffffffffff) := by
@@ -353,7 +362,7 @@ private theorem mask_complement (b : Bool) :
     complement &&& ((0 : UInt64) - yes b) = if b then complement else 0 := by
   cases b <;> decide
 
-private theorem shouldReduce_top_zero (r : Words64) (h : shouldReduce r = false) : r.top = 0 := by
+private theorem shouldReduce_top_zero (r : Acc4) (h : shouldReduce r = false) : r.top = 0 := by
   by_cases ht : r.top = 0
   · exact ht
   · have hb : (r.top != 0) = true := bne_iff_ne.mpr ht
@@ -361,7 +370,7 @@ private theorem shouldReduce_top_zero (r : Words64) (h : shouldReduce r = false)
     contradiction
 
 /-- Masked correction and conditional correction give identical words. -/
-private theorem reduceMasked_eq_reduce (r : Words64) : reduceMasked r = reduce r := by
+private theorem reduceMasked_eq_reduce (r : Acc4) : reduceMasked r = reduce r := by
   unfold reduceMasked
   simp only [lowFlag_eq, yes_and, yes_or, Bool.and_assoc]
   change _ =
@@ -382,19 +391,19 @@ private theorem reduceMasked_eq_reduce (r : Words64) : reduceMasked r = reduce r
       simp [yes, Bool.toUInt64]
   | true => simp only [ite_true, addComplement]
 
-theorem reduceMasked_spec (r : Words64) (h : value r < 2*Fp.modulus) :
+theorem reduceMasked_spec (r : Acc4) (h : value r < 2*Fp.modulus) :
     (reduceMasked r).top = 0 ∧ value (reduceMasked r) = value r % Fp.modulus := by
   rw [reduceMasked_eq_reduce]
   exact reduce_spec r h
 
 /-- Reduce with a single-word correction when the low word leaves room for it. -/
-@[inline] def reduceFast (r : Words64) : Words64 :=
+@[inline] def reduceFast (r : Acc4) : Acc4 :=
   if r.w0 < 0xfffffffefffffc2f then
     let addend : UInt64 := if r.top == 0 then 0 else complement
     ⟨r.w0 + addend, r.w1, r.w2, r.w3, 0⟩
   else reduceMasked r
 
-theorem reduceFast_eq_reduceMasked (r : Words64) : reduceFast r = reduceMasked r := by
+theorem reduceFast_eq_reduceMasked (r : Acc4) : reduceFast r = reduceMasked r := by
   unfold reduceFast
   split
   · next h =>
@@ -414,13 +423,13 @@ theorem reduceFast_eq_reduceMasked (r : Words64) : reduceFast r = reduceMasked r
       simp [reduce, shouldReduce, hh, hh', addComplement, hnc, yes, Bool.toUInt64]
   · rfl
 
-theorem reduceFast_spec (r : Words64) (h : value r < 2*Fp.modulus) :
+theorem reduceFast_spec (r : Acc4) (h : value r < 2*Fp.modulus) :
     (reduceFast r).top = 0 ∧ value (reduceFast r) = value r % Fp.modulus := by
   rw [reduceFast_eq_reduceMasked]
   exact reduceMasked_spec r h
 
 /-- Reduce the intermediate words and keep the canonical residue. -/
-@[inline] def finish (t : Words64) (ht : value t < 2*Fp.modulus) : Montgomery :=
+@[inline] def finish (t : Acc4) (ht : value t < 2*Fp.modulus) : Montgomery :=
   let u := reduceFast t
   have hu := reduceFast_spec t ht
   ⟨Raw.fromWords u, by
@@ -445,10 +454,11 @@ def ProductColumn.val (c : ProductColumn) : Nat :=
   let lo := c.lo + p.lo
   let mid := c.mid + p.hi
   let word := mid + yes (lo < c.lo)
-  ⟨lo, word, c.hi + yes (mid < c.mid) + yes (word < mid)⟩
+  { lo, mid := word, hi := c.hi + yes (mid < c.mid) + yes (word < mid) }
 
 /-- Move to the next column: the carries become its words. -/
-@[inline] def ProductColumn.next (c : ProductColumn) : ProductColumn := ⟨c.mid, c.hi, 0⟩
+@[inline] def ProductColumn.next (c : ProductColumn) : ProductColumn :=
+  { lo := c.mid, mid := c.hi, hi := 0 }
 
 private theorem wordProduct_value (a b : UInt64) :
     (wordProduct a b).lo.toNat + wordRadix * (wordProduct a b).hi.toNat = a.toNat * b.toNat := by
@@ -473,9 +483,9 @@ private theorem ProductColumn.add_spec (c : ProductColumn) (p : Pair) (hb : c.hi
   have hiFlag (b : Bool) : (yes b).toNat ≤ 1 := by cases b <;> decide
   have ej : j.toNat ≤ 1 := hiFlag _
   have eh : h.toNat ≤ 1 := hiFlag _
-  have ht1 : (c.hi + j).toNat = c.hi.toNat + j.toNat := add_exact (by omega)
+  have ht1 : (c.hi + j).toNat = c.hi.toNat + j.toNat := toNat_add_of_lt (by omega)
   have ht2 : (c.hi + j + h).toNat = c.hi.toNat + j.toNat + h.toNat := by
-    rw [add_exact (by rw [ht1]; omega), ht1]
+    rw [toNat_add_of_lt (by rw [ht1]; omega), ht1]
   change lo.toNat + 2^64 * word.toNat + 2^128 * (c.hi + j + h).toNat =
     c.lo.toNat + 2^64 * c.mid.toNat + 2^128 * c.hi.toNat + p.lo.toNat +
       2^64 * p.hi.toNat ∧ _
@@ -498,11 +508,11 @@ private theorem ProductColumn.next_spec (c : ProductColumn) :
   omega
 
 /-- Add the next high product word and cancel one low word. -/
-@[inline] def reduceColumn (r : Words64) (high : UInt64) : Words64 :=
+@[inline] def reduceColumn (r : Acc4) (high : UInt64) : Acc4 :=
   let s := r.top + high
   red (fun q _ => mulHighComplement q) r.w0 r.w1 r.w2 r.w3 s (yes (s < r.top))
 
-private theorem reduceColumn_spec (r : Words64) (high : UInt64) :
+private theorem reduceColumn_spec (r : Acc4) (high : UInt64) :
     wordRadix * value (reduceColumn r high) =
       value r + wordRadix^4*high.toNat + (r.w0 * inverseComplement).toNat * Fp.modulus := by
   let s := r.top + high
@@ -520,23 +530,37 @@ private theorem reduceColumn_spec (r : Words64) (high : UInt64) :
   omega
 
 /-- Cancel the four low words of a wide product. -/
-@[inline] def reduceWideProduct (low high : Words64) : Words64 :=
+@[inline] def reduceWideProduct (low high : Acc4) : Acc4 :=
   let r := reduceColumn {low with top := high.w0} 0
   let r := reduceColumn r high.w1
   let r := reduceColumn r high.w2
   reduceColumn r high.w3
 
 private theorem reduceWideProduct_math
+    -- The low half, the high words, the four partial results and the four quotient words.
     (low w0 w1 w2 w3 r0 r1 r2 r3 q0 q1 q2 q3 : Nat)
+    -- The first step: `2^64 r0` is the low half plus `2^256 w0` plus `q0 p`.
     (e0 : wordRadix*r0 = low + wordRadix^4*w0 + q0*Fp.modulus)
+    -- The second step: `2^64 r1` is `r0` plus `2^256 w1` plus `q1 p`.
     (e1 : wordRadix*r1 = r0 + wordRadix^4*w1 + q1*Fp.modulus)
+    -- The third step: `2^64 r2` is `r1` plus `2^256 w2` plus `q2 p`.
     (e2 : wordRadix*r2 = r1 + wordRadix^4*w2 + q2*Fp.modulus)
+    -- The fourth step: `2^64 r3` is `r2` plus `2^256 w3` plus `q3 p`.
     (e3 : wordRadix*r3 = r2 + wordRadix^4*w3 + q3*Fp.modulus)
-    (hq0 : q0 < wordRadix) (hq1 : q1 < wordRadix)
-    (hq2 : q2 < wordRadix) (hq3 : q3 < wordRadix)
+    -- The quotient word `q0` is less than `2^64`.
+    (hq0 : q0 < wordRadix)
+    -- The quotient word `q1` is less than `2^64`.
+    (hq1 : q1 < wordRadix)
+    -- The quotient word `q2` is less than `2^64`.
+    (hq2 : q2 < wordRadix)
+    -- The quotient word `q3` is less than `2^64`.
+    (hq3 : q3 < wordRadix)
+    -- The wide product, the low half plus `2^256` times the high words, is less than `p^2`.
     (ht : low + wordRadix^4*(w0 + wordRadix*w1 + wordRadix^2*w2 + wordRadix^3*w3) <
       Fp.modulus^2) :
+    -- The result is less than `2 p`.
     r3 < 2 * Fp.modulus ∧
+      -- The result times `2^256` is congruent to the wide product modulo `p`.
       (wordRadix^4 * r3) % Fp.modulus =
         (low + wordRadix^4*(w0 + wordRadix*w1 + wordRadix^2*w2 + wordRadix^3*w3)) % Fp.modulus := by
   let q := q0 + wordRadix*q1 + wordRadix^2*q2 + wordRadix^3*q3
@@ -552,7 +576,7 @@ private theorem reduceWideProduct_math
   simp only [wordRadix, Fp.modulus] at he hqp ht ⊢
   omega
 
-theorem reduceWideProduct_spec (low high : Words64)
+theorem reduceWideProduct_spec (low high : Acc4)
     (h : lowValue low + wordRadix^4 * lowValue high < Fp.modulus^2) :
     value (reduceWideProduct low high) < 2 * Fp.modulus ∧
       (wordRadix^4 * value (reduceWideProduct low high)) % Fp.modulus =
@@ -584,8 +608,8 @@ theorem reduceWideProduct_spec (low high : Words64)
 
 /-- Add two copies of a product after doubling it once. -/
 @[inline] def ProductColumn.addDouble (c : ProductColumn) (p : Pair) : ProductColumn :=
-  let d := (⟨p.lo, p.hi, 0⟩ : ProductColumn).add p
-  let sum := c.add ⟨d.lo, d.mid⟩
+  let d := ({ lo := p.lo, mid := p.hi, hi := 0 } : ProductColumn).add p
+  let sum := c.add { lo := d.lo, hi := d.mid }
   {sum with hi := sum.hi + d.hi}
 
 private theorem ProductColumn.double_spec (c : ProductColumn) (a b : UInt64)
@@ -607,7 +631,7 @@ private theorem ProductColumn.double_spec (c : ProductColumn) (a b : UInt64)
   obtain ⟨hs, hshi⟩ := ProductColumn.add_spec c ⟨d.lo, d.mid⟩ hb
   change sum.hi.toNat ≤ c.hi.toNat + 2 at hshi
   change sum.val = c.val + d.lo.toNat + wordRadix*d.mid.toNat at hs
-  have hadd : (sum.hi + d.hi).toNat = sum.hi.toNat + d.hi.toNat := add_exact (by omega)
+  have hadd : (sum.hi + d.hi).toNat = sum.hi.toNat + d.hi.toNat := toNat_add_of_lt (by omega)
   change ({sum with hi := sum.hi + d.hi} : ProductColumn).val = _ ∧ _
   change _ ∧ (sum.hi + d.hi).toNat ≤ _
   simp only [ProductColumn.val, wordRadix] at hpv hp hd hs ⊢
@@ -616,7 +640,7 @@ private theorem ProductColumn.double_spec (c : ProductColumn) (a b : UInt64)
 
 /-- Add a precomputed column to the carry from the preceding column. -/
 @[inline] def ProductColumn.addColumn (c t : ProductColumn) : ProductColumn :=
-  let r := c.add ⟨t.lo, t.mid⟩
+  let r := c.add { lo := t.lo, hi := t.mid }
   {r with hi := r.hi + t.hi}
 
 private theorem ProductColumn.addColumn_spec (c t : ProductColumn)
@@ -626,7 +650,7 @@ private theorem ProductColumn.addColumn_spec (c t : ProductColumn)
   obtain ⟨hv, hh⟩ := c.add_spec ⟨t.lo, t.mid⟩ hc
   change r.val = c.val + t.lo.toNat + wordRadix*t.mid.toNat at hv
   change r.hi.toNat ≤ c.hi.toNat + 2 at hh
-  have hsum : (r.hi + t.hi).toNat = r.hi.toNat + t.hi.toNat := add_exact (by omega)
+  have hsum : (r.hi + t.hi).toNat = r.hi.toNat + t.hi.toNat := toNat_add_of_lt (by omega)
   change ({r with hi := r.hi + t.hi} : ProductColumn).val = c.val + t.val
   simp only [ProductColumn.val, wordRadix] at hv ⊢
   rw [hsum]
@@ -636,8 +660,8 @@ private theorem ProductColumn.addColumn_spec (c t : ProductColumn)
 
 Sum each of the three middle columns before adding the carry from the preceding column.
 -/
-@[inline] def squareColumns (a : Words64) : Words64 × Words64 :=
-  let zero : ProductColumn := ⟨0, 0, 0⟩
+@[inline] def squareColumns (a : Acc4) : Acc4 × Acc4 :=
+  let zero : ProductColumn := { lo := 0, mid := 0, hi := 0 }
   let c0 := zero.add (wordProduct a.w0 a.w0)
   let c1 := c0.next.addDouble (wordProduct a.w0 a.w1)
   let p2 := (zero.addDouble (wordProduct a.w0 a.w2)).add (wordProduct a.w1 a.w1)
@@ -650,7 +674,7 @@ Sum each of the three middle columns before adding the carry from the preceding 
   let c6 := c5.next.add (wordProduct a.w3 a.w3)
   (⟨c0.lo, c1.lo, c2.lo, c3.lo, 0⟩, ⟨c4.lo, c5.lo, c6.lo, c6.mid, 0⟩)
 
-private theorem squareColumns_spec (a : Words64) :
+private theorem squareColumns_spec (a : Acc4) :
     lowValue (squareColumns a).1 +
       wordRadix^4 * lowValue (squareColumns a).2 =
       lowValue a * lowValue a := by
@@ -759,14 +783,19 @@ private theorem squareColumns_spec (a : Words64) :
   simp only [lowValue, Nat.mul_add, wordRadix] at *
   omega
 
-theorem squareColumns_bound (a : Words64) (ha : lowValue a < Fp.modulus) :
+theorem squareColumns_bound (a : Acc4) (ha : lowValue a < Fp.modulus) :
     lowValue (squareColumns a).1 + wordRadix^4 * lowValue (squareColumns a).2 <
       Fp.modulus^2 := by
   rw [squareColumns_spec]
   exact Nat.mul_lt_mul'' ha ha
 
-/-- The inverse of the complement modulo two words, stored as a pair. -/
-@[noinline] def inverseComplementPair : Pair := ⟨inverseComplement, 0xbcb223fedc24a059⟩
+/-- The inverse of the complement modulo two words, stored as a pair.
+
+It is derived from `p`, not stated by any standard.
+
+A proof below checks that its product with the complement is 1 mod `2^128`. -/
+@[noinline] def inverseComplementPair : Pair :=
+  { lo := inverseComplement, hi := 0xbcb223fedc24a059 }
 
 /-- The high word of a two-word quotient multiplied by the complement.
 
@@ -777,7 +806,7 @@ The canceled input word records whether the carry into that word overflowed.
   p.hi + yes (x < p.lo)
 
 /-- Add the quotient to the high product words and subtract the carry from cancellation. -/
-@[inline] def redQuotientFinish (low high : Words64) (q0 q1 q2 q3 d : UInt64) : Words64 :=
+@[inline] def redQuotientFinish (low high : Acc4) (q0 q1 q2 q3 d : UInt64) : Acc4 :=
   let s0 := mac 1 high.w0 q0 0
   let s1 := mac 1 high.w1 q1 s0.hi
   let s2 := mac 1 high.w2 q2 s1.hi
@@ -789,13 +818,13 @@ The canceled input word records whether the carry into that word overflowed.
 @[inline] def inverseQuotientPair (x y : UInt64) : Pair :=
   let i := inverseComplementPair
   let p := wordProduct x i.lo
-  ⟨p.lo, x * i.hi + y * i.lo + p.hi⟩
+  { lo := p.lo, hi := x * i.hi + y * i.lo + p.hi }
 
 /-- Cancel two low words at a time.
 
 Use the one-word reduction when subtracting a carry would borrow from the next word.
 -/
-@[inline] def reduceWideInverse (low high : Words64) : Words64 :=
+@[inline] def reduceWideInverse (low high : Acc4) : Acc4 :=
   let q01 := inverseQuotientPair low.w0 low.w1
   let d := redQuotientHigh q01.hi low.w1
   if low.w2 ≥ d then
@@ -840,8 +869,9 @@ private theorem pair_product_expansion (r x y a b : Nat) :
 
 private theorem inversePair_model (x y i0 i1 : UInt64) :
     let p := wordProduct x i0
-    let q : Pair := ⟨p.lo, x*i1 + y*i0 + p.hi⟩
-    pairValue q = (pairValue ⟨x, y⟩ * pairValue ⟨i0, i1⟩) % wordRadix^2 := by
+    let q : Pair := { lo := p.lo, hi := x*i1 + y*i0 + p.hi }
+    pairValue q =
+        (pairValue { lo := x, hi := y } * pairValue { lo := i0, hi := i1 }) % wordRadix^2 := by
   let p := wordProduct x i0
   let a := x.toNat*i1.toNat
   let b := y.toNat*i0.toNat
@@ -864,7 +894,7 @@ private theorem inverseComplementPair_mod :
 
 private theorem inverseQuotientPair_mod (x y : UInt64) :
     pairValue (inverseQuotientPair x y) * complement.toNat % wordRadix^2 =
-      pairValue ⟨x, y⟩ := by
+      pairValue { lo := x, hi := y } := by
   let m := wordRadix^2
   let u := pairValue ⟨x, y⟩
   let q := pairValue ⟨inverseComplementPair.lo, inverseComplementPair.hi⟩
@@ -879,8 +909,8 @@ private theorem inverseQuotientPair_mod (x y : UInt64) :
       rw [hi, Nat.mul_one, Nat.mod_eq_of_lt (pairValue_lt ⟨x,y⟩)]
 
 private theorem redQuotientHigh_spec (q : Pair) (x y : UInt64)
-    (hq : pairValue q * complement.toNat % wordRadix^2 = pairValue ⟨x,y⟩) :
-    pairValue q * complement.toNat = pairValue ⟨x,y⟩ +
+    (hq : pairValue q * complement.toNat % wordRadix^2 = pairValue { lo := x, hi := y }) :
+    pairValue q * complement.toNat = pairValue { lo := x, hi := y } +
       wordRadix^2 * (redQuotientHigh q.hi y).toNat := by
   let p := wordProduct q.hi complement
   let n := q.lo.toNat * complement.toNat
@@ -925,13 +955,13 @@ private theorem redQuotientHigh_spec (q : Pair) (x y : UInt64)
     cases decide (y < p.lo) <;> decide
   have he : (p.hi + b).toNat = p.hi.toNat + b.toNat := by
     have hc : complement.toNat = 4294968273 := by decide
-    exact add_exact (by omega)
+    exact toNat_add_of_lt (by omega)
   change _ = _ + wordRadix^2 * (p.hi + b).toNat
   rw [hmodel, he]
   simp only [pairValue, wordRadix] at hq hsmall hn ⊢
   omega
 
-private theorem redQuotientFinish_spec (low high : Words64) (q0 q1 q2 q3 d : UInt64)
+private theorem redQuotientFinish_spec (low high : Acc4) (q0 q1 q2 q3 d : UInt64)
     (hq : lowValue ⟨q0,q1,q2,q3,0⟩ * complement.toNat =
       lowValue low + wordRadix^4*d.toNat)
     (h : lowValue low + wordRadix^4 * lowValue high < Fp.modulus^2) :
@@ -942,8 +972,8 @@ private theorem redQuotientFinish_spec (low high : Words64) (q0 q1 q2 q3 d : UIn
   let s1 := mac 1 high.w1 q1 s0.hi
   let s2 := mac 1 high.w2 q2 s1.hi
   let s3 := mac 1 high.w3 q3 s2.hi
-  let t : Words64 := ⟨s0.lo - d, s1.lo, s2.lo, s3.lo, s3.hi⟩
-  let q : Words64 := ⟨q0,q1,q2,q3,0⟩
+  let t : Acc4 := ⟨s0.lo - d, s1.lo, s2.lo, s3.lo, s3.hi⟩
+  let q : Acc4 := ⟨q0,q1,q2,q3,0⟩
   have hv : lowValue q < wordRadix^4 := lowValue_lt q
   change value (if d ≤ s0.lo then t else reduceWideProduct low high) < 2 * Fp.modulus ∧
     (wordRadix^4 * value (if d ≤ s0.lo then t else reduceWideProduct low high)) % Fp.modulus = _
@@ -992,7 +1022,7 @@ private theorem assemblePairCancellation (q01 q23 lo hi d carry : Nat) (hb : d �
         ← Nat.add_assoc]
 
 /-- Paired cancellation gives a bounded residue with the original Montgomery congruence. -/
-theorem reduceWideInverse_spec (low high : Words64)
+theorem reduceWideInverse_spec (low high : Acc4)
     (h : lowValue low + wordRadix^4 * lowValue high < Fp.modulus^2) :
     value (reduceWideInverse low high) < 2 * Fp.modulus ∧
       (wordRadix^4 * value (reduceWideInverse low high)) % Fp.modulus =
@@ -1033,8 +1063,8 @@ theorem reduceWideInverse_spec (low high : Words64)
 /-- Scan the wide product one column at a time.
 
 Sum the three middle columns independently. -/
-@[inline] def multiplyColumns (a b : Words64) : Words64 × Words64 :=
-  let zero : ProductColumn := ⟨0, 0, 0⟩
+@[inline] def multiplyColumns (a b : Acc4) : Acc4 × Acc4 :=
+  let zero : ProductColumn := { lo := 0, mid := 0, hi := 0 }
   let p2 := (zero.add (wordProduct a.w0 b.w2)).add (wordProduct a.w1 b.w1)
     |>.add (wordProduct a.w2 b.w0)
   let p3 := (zero.add (wordProduct a.w0 b.w3)).add (wordProduct a.w1 b.w2)
@@ -1051,7 +1081,7 @@ Sum the three middle columns independently. -/
   let c6 := c5.next.add (wordProduct a.w3 b.w3)
   (⟨c0.lo, c1.lo, c2.lo, c3.lo, 0⟩, ⟨c4.lo, c5.lo, c6.lo, c6.mid, 0⟩)
 
-private theorem multiplyColumns_spec (a b : Words64) :
+private theorem multiplyColumns_spec (a b : Acc4) :
     lowValue (multiplyColumns a b).1 + wordRadix^4 * lowValue (multiplyColumns a b).2 =
       lowValue a * lowValue b := by
   let zero : ProductColumn := ⟨0, 0, 0⟩
@@ -1067,7 +1097,6 @@ private theorem multiplyColumns_spec (a b : Words64) :
     ProductColumn.product_spec b0 a.w0 b.w0 (by omega)
   change c0.val = b0.val + a.w0.toNat*b.w0.toNat at hv0_0
   change c0.hi.toNat ≤ b0.hi.toNat + 2 at hh0_0
-  have hc0 : c0.val = b0.val + (a.w0.toNat*b.w0.toNat) := by omega
   let b1 := c0.next
   have hb1 : b1.hi.toNat = 0 := rfl
   let p1_0 := b1.add (wordProduct a.w0 b.w1)
@@ -1080,9 +1109,7 @@ private theorem multiplyColumns_spec (a b : Words64) :
     ProductColumn.product_spec p1_0 a.w1 b.w0 (by omega)
   change c1.val = p1_0.val + a.w1.toNat*b.w0.toNat at hv1_1
   change c1.hi.toNat ≤ p1_0.hi.toNat + 2 at hh1_1
-  have hc1 : c1.val = b1.val + (a.w0.toNat*b.w1.toNat + a.w1.toNat*b.w0.toNat) := by omega
   let b2 := c1.next
-  have hb2 : b2.hi.toNat = 0 := rfl
   let p2_0 := zero.add (wordProduct a.w0 b.w2)
   obtain ⟨hv2_0, hh2_0⟩ :=
     ProductColumn.product_spec zero a.w0 b.w2 (by omega)
@@ -1101,10 +1128,7 @@ private theorem multiplyColumns_spec (a b : Words64) :
   let c2 := b2.addColumn p2
   have hm2 := ProductColumn.addColumn_spec b2 p2 (nextBound c1) (by omega)
   change c2.val = b2.val + p2.val at hm2
-  have hc2 : c2.val = b2.val + (a.w0.toNat*b.w2.toNat + a.w1.toNat*b.w1.toNat +
-      a.w2.toNat*b.w0.toNat) := by omega
   let b3 := c2.next
-  have hb3 : b3.hi.toNat = 0 := rfl
   let p3_0 := zero.add (wordProduct a.w0 b.w3)
   obtain ⟨hv3_0, hh3_0⟩ :=
     ProductColumn.product_spec zero a.w0 b.w3 (by omega)
@@ -1128,10 +1152,7 @@ private theorem multiplyColumns_spec (a b : Words64) :
   let c3 := b3.addColumn p3
   have hm3 := ProductColumn.addColumn_spec b3 p3 (nextBound c2) (by omega)
   change c3.val = b3.val + p3.val at hm3
-  have hc3 : c3.val = b3.val + (a.w0.toNat*b.w3.toNat + a.w1.toNat*b.w2.toNat +
-      a.w2.toNat*b.w1.toNat + a.w3.toNat*b.w0.toNat) := by omega
   let b4 := c3.next
-  have hb4 : b4.hi.toNat = 0 := rfl
   let p4_0 := zero.add (wordProduct a.w1 b.w3)
   obtain ⟨hv4_0, hh4_0⟩ :=
     ProductColumn.product_spec zero a.w1 b.w3 (by omega)
@@ -1150,8 +1171,6 @@ private theorem multiplyColumns_spec (a b : Words64) :
   let c4 := b4.addColumn p4
   have hm4 := ProductColumn.addColumn_spec b4 p4 (nextBound c3) (by omega)
   change c4.val = b4.val + p4.val at hm4
-  have hc4 : c4.val = b4.val + (a.w1.toNat*b.w3.toNat + a.w2.toNat*b.w2.toNat +
-      a.w3.toNat*b.w1.toNat) := by omega
   let b5 := c4.next
   have hb5 : b5.hi.toNat = 0 := rfl
   let p5_0 := b5.add (wordProduct a.w2 b.w3)
@@ -1164,7 +1183,6 @@ private theorem multiplyColumns_spec (a b : Words64) :
     ProductColumn.product_spec p5_0 a.w3 b.w2 (by omega)
   change c5.val = p5_0.val + a.w3.toNat*b.w2.toNat at hv5_1
   change c5.hi.toNat ≤ p5_0.hi.toNat + 2 at hh5_1
-  have hc5 : c5.val = b5.val + (a.w2.toNat*b.w3.toNat + a.w3.toNat*b.w2.toNat) := by omega
   let b6 := c5.next
   have hb6 : b6.hi.toNat = 0 := rfl
   let c6 := b6.add (wordProduct a.w3 b.w3)
@@ -1172,7 +1190,6 @@ private theorem multiplyColumns_spec (a b : Words64) :
     ProductColumn.product_spec b6 a.w3 b.w3 (nextBound c5)
   change c6.val = b6.val + a.w3.toNat*b.w3.toNat at hv6_0
   change c6.hi.toNat ≤ b6.hi.toNat + 2 at hh6_0
-  have hc6 : c6.val = b6.val + (a.w3.toNat*b.w3.toNat) := by omega
   have hn0 : c0.val = c0.lo.toNat + wordRadix*b1.val := c0.next_spec
   have hn1 : c1.val = c1.lo.toNat + wordRadix*b2.val := c1.next_spec
   have hn2 : c2.val = c2.lo.toNat + wordRadix*b3.val := c2.next_spec
@@ -1204,7 +1221,7 @@ private theorem multiplyColumns_spec (a b : Words64) :
   simp only [lowValue, Nat.mul_add, wordRadix] at *
   omega
 
-theorem multiplyColumns_bound (a b : Words64) (ha : lowValue a < Fp.modulus)
+theorem multiplyColumns_bound (a b : Acc4) (ha : lowValue a < Fp.modulus)
     (hb : lowValue b < Fp.modulus) :
     lowValue (multiplyColumns a b).1 + wordRadix^4 * lowValue (multiplyColumns a b).2 <
       Fp.modulus^2 := by
@@ -1238,14 +1255,14 @@ abbrev ofFin (a : Fp) : Montgomery := Word64.Montgomery.ofFin a
 abbrev toFin (a : Montgomery) : Fp := Word64.Montgomery.toFin a
 
 /-- The sum of two values of four words, then the given reduction of the five-word result. -/
-@[inline] def add64 (reduce : Words64 → Words64) (a b : Words64) : Words64 :=
+@[inline] def add64 (reduce : Acc4 → Acc4) (a b : Acc4) : Acc4 :=
   reduce (add4 a b)
 
 /-- Addition of reduced words gives the sum mod p. -/
-theorem add64_spec (reduce : Words64 → Words64)
-    (reduce_spec : ∀ r : Words64, value r < 2 * Fp.modulus →
+theorem add64_spec (reduce : Acc4 → Acc4)
+    (reduce_spec : ∀ r : Acc4, value r < 2 * Fp.modulus →
       (reduce r).top = 0 ∧ value (reduce r) = value r % Fp.modulus)
-    (a b : Words64) (ha : a.top = 0) (hb : b.top = 0)
+    (a b : Acc4) (ha : a.top = 0) (hb : b.top = 0)
     (hpa : value a < Fp.modulus) (hpb : value b < Fp.modulus) :
     (add64 reduce a b).top = 0 ∧ value (add64 reduce a b) = (value a + value b) % Fp.modulus := by
   have he : value (add4 a b) = value a + value b := by
@@ -1277,7 +1294,7 @@ private theorem yes_lt_yes_zero (a b : UInt64) :
   · simp [h, yes, Bool.toUInt64]
 
 /-- Subtract the difference between the radix and p from a wrapped difference. -/
-private def correctBorrow (w0 w1 w2 w3 : UInt64) : Words64 :=
+private def correctBorrow (w0 w1 w2 w3 : UInt64) : Acc4 :=
   let t0 := w0 - complement
   let borrow := yes (w0 < complement)
   if borrow = 0 then ⟨t0,w1,w2,w3,0⟩
@@ -1314,24 +1331,24 @@ private theorem correctBorrow_value (w0 w1 w2 w3 : UInt64)
     omega
 
 /-- The subtraction that the masked one is proved against. -/
-private def sub64 (a b : Words64) : Words64 :=
+private def sub64 (a b : Acc4) : Acc4 :=
   let d := sub4 a b
   if d.top = 0 then ⟨d.w0,d.w1,d.w2,d.w3,0⟩
   else correctBorrow d.w0 d.w1 d.w2 d.w3
 
 /-- Subtraction of reduced words gives the difference mod p. -/
-private theorem sub64_spec (a b : Words64) (ha : a.top = 0) (hb : b.top = 0)
+private theorem sub64_spec (a b : Acc4) (ha : a.top = 0) (hb : b.top = 0)
     (hpa : value a < Fp.modulus) (hpb : value b < Fp.modulus) :
     (sub64 a b).top = 0 ∧ value (sub64 a b) = (value a + Fp.modulus - value b) % Fp.modulus := by
-  let d0 := minus a.w0 b.w0 0
-  let d1 := minus a.w1 b.w1 d0.hi
-  let d2 := minus a.w2 b.w2 d1.hi
-  let d3 := minus a.w3 b.w3 d2.hi
-  have h0 := minus_spec a.w0 b.w0 0 (by decide)
-  have h1 := minus_spec a.w1 b.w1 d0.hi h0.2
-  have h2 := minus_spec a.w2 b.w2 d1.hi h1.2
-  have h3 := minus_spec a.w3 b.w3 d2.hi h2.2
-  let d := (⟨d0.lo,d1.lo,d2.lo,d3.lo,0⟩ : Words64)
+  let d0 := subWithBorrow a.w0 b.w0 0
+  let d1 := subWithBorrow a.w1 b.w1 d0.hi
+  let d2 := subWithBorrow a.w2 b.w2 d1.hi
+  let d3 := subWithBorrow a.w3 b.w3 d2.hi
+  have h0 := subWithBorrow_spec a.w0 b.w0 0 (by decide)
+  have h1 := subWithBorrow_spec a.w1 b.w1 d0.hi h0.2
+  have h2 := subWithBorrow_spec a.w2 b.w2 d1.hi h1.2
+  have h3 := subWithBorrow_spec a.w3 b.w3 d2.hi h2.2
+  let d := (⟨d0.lo,d1.lo,d2.lo,d3.lo,0⟩ : Acc4)
   have he : value d + value b = value a + 2^256 * d3.hi.toNat := by
     rw [show value d = _ from value_mk_zero d0.lo d1.lo d2.lo d3.lo]
     have h0e := h0.1
@@ -1360,7 +1377,6 @@ private theorem sub64_spec (a b : Words64) (ha : a.top = 0) (hb : b.top = 0)
     omega
   · rw [ite_eq_right h]
     have h1 : d3.hi.toNat = 1 := by
-      have hl := h3.2
       have hn : d3.hi.toNat ≠ 0 := fun hx => h (UInt64.toNat_inj.mp hx)
       omega
     rw [h1, Nat.mul_one] at he
@@ -1378,7 +1394,7 @@ private theorem sub64_spec (a b : Words64) (ha : a.top = 0) (hb : b.top = 0)
 
 
 /-- Apply the modular correction to the wrapped difference, according to its borrow. -/
-@[inline] def correctMasked (w0 w1 w2 w3 borrow : UInt64) : Words64 :=
+@[inline] def correctMasked (w0 w1 w2 w3 borrow : UInt64) : Acc4 :=
   let subtrahend := complement &&& ((0 : UInt64) - borrow)
   let t0 := w0 - subtrahend
   let b0 := yes (w0 < subtrahend)
@@ -1409,11 +1425,11 @@ private theorem correctMasked_eq (w0 w1 w2 w3 borrow : UInt64) (hb : borrow.toNa
     · simp [h, yes, Bool.toUInt64]
 
 /-- Apply the correction with borrow propagation across the four words. -/
-@[noinline] def correctCold (w0 w1 w2 w3 borrow : UInt64) : Words64 :=
+@[noinline] def correctCold (w0 w1 w2 w3 borrow : UInt64) : Acc4 :=
   correctMasked w0 w1 w2 w3 borrow
 
 /-- Correct only the low word when the subtraction cannot borrow. -/
-@[inline] def correctFast (w0 w1 w2 w3 borrow : UInt64) : Words64 :=
+@[inline] def correctFast (w0 w1 w2 w3 borrow : UInt64) : Acc4 :=
   let subtrahend := complement &&& ((0 : UInt64) - borrow)
   if w0 ≥ subtrahend then ⟨w0 - subtrahend, w1, w2, w3, 0⟩
   else correctCold w0 w1 w2 w3 borrow
@@ -1439,17 +1455,17 @@ Equal words pass on the low bit of the incoming borrow.
   yes (a < b) ||| (yes (a == b) &&& borrow)
 
 private theorem subtractBorrow_eq (a b borrow : UInt64) (h : borrow.toNat ≤ 1) :
-    subtractBorrow a b borrow = (minus a b borrow).hi := by
+    subtractBorrow a b borrow = (subWithBorrow a b borrow).hi := by
   have hbor : borrow = 0 ∨ borrow = 1 := by
     have hh : borrow.toNat = 0 ∨ borrow.toNat = 1 := by omega
     rcases hh with hh | hh
     · exact Or.inl (UInt64.toNat_inj.mp hh)
     · exact Or.inr (UInt64.toNat_inj.mp hh)
   rcases hbor with rfl | rfl
-  · simp [subtractBorrow, minus, yes, Bool.toUInt64]
+  · simp [subtractBorrow, subWithBorrow, yes, Bool.toUInt64]
   · by_cases hab : a = b
     · subst b
-      simp [subtractBorrow, minus, yes, Bool.toUInt64]
+      simp [subtractBorrow, subWithBorrow, yes, Bool.toUInt64]
     · have hne : a - b ≠ 0 := by
         intro hzero
         have he := congrArg UInt64.toNat hzero
@@ -1458,11 +1474,11 @@ private theorem subtractBorrow_eq (a b borrow : UInt64) (h : borrow.toNat ≤ 1)
         have ha := a.toNat_lt
         have hb := b.toNat_lt
         omega
-      simp only [minus, yes_lt_one]
+      simp only [subWithBorrow, yes_lt_one]
       simp [subtractBorrow, hab, hne, yes, Bool.toUInt64]
 
 /-- Subtract two reduced words and conditionally apply the correction. -/
-@[inline] def subMasked (a b : Words64) : Words64 :=
+@[inline] def subMasked (a b : Acc4) : Acc4 :=
   let s0 := a.w0 - b.w0
   let s1 := a.w1 - b.w1
   let s2 := a.w2 - b.w2
@@ -1474,20 +1490,20 @@ private theorem subtractBorrow_eq (a b borrow : UInt64) (h : borrow.toNat ≤ 1)
   correctFast s0 (s1 - c0) (s2 - c1) (s3 - c2) c3
 
 /-- Both subtraction implementations give the same words for all inputs. -/
-private theorem subMasked_eq_sub64 (a b : Words64) : subMasked a b = sub64 a b := by
-  let d0 := minus a.w0 b.w0 0
-  let d1 := minus a.w1 b.w1 d0.hi
-  let d2 := minus a.w2 b.w2 d1.hi
-  let d3 := minus a.w3 b.w3 d2.hi
+private theorem subMasked_eq_sub64 (a b : Acc4) : subMasked a b = sub64 a b := by
+  let d0 := subWithBorrow a.w0 b.w0 0
+  let d1 := subWithBorrow a.w1 b.w1 d0.hi
+  let d2 := subWithBorrow a.w2 b.w2 d1.hi
+  let d3 := subWithBorrow a.w3 b.w3 d2.hi
   let c0 := yes (a.w0 < b.w0)
   let c1 := subtractBorrow a.w1 b.w1 c0
   let c2 := subtractBorrow a.w2 b.w2 c1
   let c3 := subtractBorrow a.w3 b.w3 c2
-  have h0 : d0.hi.toNat ≤ 1 := (minus_spec a.w0 b.w0 0 (by decide)).2
-  have h1 : d1.hi.toNat ≤ 1 := (minus_spec a.w1 b.w1 d0.hi h0).2
-  have h2 : d2.hi.toNat ≤ 1 := (minus_spec a.w2 b.w2 d1.hi h1).2
-  have h3 : d3.hi.toNat ≤ 1 := (minus_spec a.w3 b.w3 d2.hi h2).2
-  have e0 : c0 = d0.hi := by simp [c0, d0, minus, yes, Bool.toUInt64]
+  have h0 : d0.hi.toNat ≤ 1 := (subWithBorrow_spec a.w0 b.w0 0 (by decide)).2
+  have h1 : d1.hi.toNat ≤ 1 := (subWithBorrow_spec a.w1 b.w1 d0.hi h0).2
+  have h2 : d2.hi.toNat ≤ 1 := (subWithBorrow_spec a.w2 b.w2 d1.hi h1).2
+  have h3 : d3.hi.toNat ≤ 1 := (subWithBorrow_spec a.w3 b.w3 d2.hi h2).2
+  have e0 : c0 = d0.hi := by simp [c0, d0, subWithBorrow, yes, Bool.toUInt64]
   have e1 : c1 = d1.hi := by
     change subtractBorrow a.w1 b.w1 c0 = d1.hi
     rw [e0]
@@ -1500,7 +1516,7 @@ private theorem subMasked_eq_sub64 (a b : Words64) : subMasked a b = sub64 a b :
     change subtractBorrow a.w3 b.w3 c2 = d3.hi
     rw [e2]
     exact subtractBorrow_eq a.w3 b.w3 d2.hi h2
-  have e4 : a.w0 - b.w0 = d0.lo := by simp [d0, minus]
+  have e4 : a.w0 - b.w0 = d0.lo := by simp [d0, subWithBorrow]
   change correctFast (a.w0 - b.w0) (a.w1 - b.w1 - c0) (a.w2 - b.w2 - c1)
     (a.w3 - b.w3 - c2) c3 =
       if d3.hi = 0 then ⟨d0.lo,d1.lo,d2.lo,d3.lo,0⟩ else correctBorrow d0.lo d1.lo d2.lo d3.lo
@@ -1509,7 +1525,7 @@ private theorem subMasked_eq_sub64 (a b : Words64) : subMasked a b = sub64 a b :
 
 
 
-theorem subMasked_spec (a b : Words64) (ha : a.top = 0) (hb : b.top = 0)
+theorem subMasked_spec (a b : Acc4) (ha : a.top = 0) (hb : b.top = 0)
     (hpa : value a < Fp.modulus) (hpb : value b < Fp.modulus) :
     (subMasked a b).top = 0 ∧
       value (subMasked a b) = (value a + Fp.modulus - value b) % Fp.modulus := by
@@ -1565,21 +1581,15 @@ An odd residue gets `p` added first, so that the sum is even. -/
 private theorem halfLane_val (a b : UInt64) :
     (halfLane a b).toNat = a.toNat / 2 + (b.toNat % 2) * 2^63 := by
   have ha := a.toNat_lt
-  have hb := b.toNat_lt
   rw [halfLane, UInt64.toNat_add, UInt64.toNat_shiftRight, UInt64.toNat_shiftLeft]
   change ((a.toNat >>> 1) + (b.toNat <<< 63) % 2^64) % 2^64 = _
   rw [Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq]
   omega
 
-private theorem shiftHalf_val (a : Words64) (ht : a.top.toNat ≤ 1) :
+private theorem shiftHalf_val (a : Acc4) (ht : a.top.toNat ≤ 1) :
     (shiftHalf a.w0 a.w1 a.w2 a.w3 a.top).val = a.val / 2 := by
   simp only [shiftHalf, Raw.val, Raw.words, value, lowValue, halfLane_val, wordRadix]
   omega
-
-private theorem oddBit_val (x : UInt64) : (x &&& 1).toNat = x.toNat % 2 := by
-  rw [UInt64.toNat_and]
-  change x.toNat &&& (2^1 - 1) = _
-  rw [Nat.and_two_pow_sub_one_eq_mod]
 
 private theorem borrow_bit (a : UInt64) (b : Bool) :
     yes (a < yes b) = yes ((a == 0) && b) := by
@@ -1599,7 +1609,7 @@ private theorem halveRaw_val (x : Raw) :
   let subtrahend := complement * bit
   let a := x.w0 - subtrahend
   have hbit : bit.toNat = x.val % 2 := by
-    rw [oddBit_val]
+    rw [toNat_and_one]
     simp only [Raw.val, Raw.words, lowValue, wordRadix]
     omega
   have hbitBound : bit.toNat ≤ 1 := by omega
@@ -1608,7 +1618,7 @@ private theorem halveRaw_val (x : Raw) :
     change 4294968273 * bit.toNat % 2^64 = _
     omega
   by_cases h : subtrahend ≤ x.w0
-  · let w : Words64 := ⟨a, x.w1, x.w2, x.w3, bit⟩
+  · let w : Acc4 := ⟨a, x.w1, x.w2, x.w3, bit⟩
     have ha : a.toNat = x.w0.toNat - subtrahend.toNat := UInt64.toNat_sub_of_le _ _ h
     have hge : subtrahend.toNat ≤ x.w0.toNat := h
     have he : w.val = x.val + (x.val % 2) * Fp.modulus := by
@@ -1621,7 +1631,7 @@ private theorem halveRaw_val (x : Raw) :
   · let b0 := yes (x.w1 == 0)
     let b1 := yes (x.w1 == 0 && x.w2 == 0)
     let b2 := yes (x.w1 == 0 && x.w2 == 0 && x.w3 == 0)
-    let w : Words64 := ⟨a, x.w1-1, x.w2-b0, x.w3-b1, bit-b2⟩
+    let w : Acc4 := ⟨a, x.w1-1, x.w2-b0, x.w3-b1, bit-b2⟩
     have hlt : x.w0 < subtrahend := UInt64.lt_iff_toNat_lt.mpr (by
       have hh : ¬ subtrahend.toNat ≤ x.w0.toNat := h
       omega)
@@ -1680,10 +1690,10 @@ private theorem halveRaw_val (x : Raw) :
 @[inline] def subtractWordProduct (p : Pair) (w cin : UInt64) : Pair :=
   let sum := p.lo + cin
   let hi := p.hi + yes (sum < p.lo)
-  ⟨w - sum, hi + yes (w < sum)⟩
+  { lo := w - sum, hi := hi + yes (w < sum) }
 
 /-- Add the radix to the signed accumulator so its bounds use natural numbers. -/
-def bias (w : Words64) : Words64 := { w with top := w.top + 1 }
+def bias (w : Acc4) : Acc4 := { w with top := w.top + 1 }
 
 private theorem biasTop_choices (t : UInt64) (ht : (t+1).toNat < 3) :
     t = 0xffffffffffffffff ∨ t = 0 ∨ t = 1 := by
@@ -1696,12 +1706,12 @@ private theorem biasTop_choices (t : UInt64) (ht : (t+1).toNat < 3) :
   · exact .inr (.inl (UInt64.toNat_inj.mp h))
   · exact .inr (.inr (UInt64.toNat_inj.mp h))
 
-private theorem biasTop_bound (t : Words64) (hhi : value (bias t) < 2*Fp.modulus+2^256) :
+private theorem biasTop_bound (t : Acc4) (hhi : value (bias t) < 2*Fp.modulus+2^256) :
     (t.top+1).toNat < 3 := by
   simp only [value, bias, wordRadix, Fp.modulus] at hhi
   omega
 
-theorem fusedFinish_negative (t : Words64) (h : t.top >>> 63 ≠ 0)
+theorem fusedFinish_negative (t : Acc4) (h : t.top >>> 63 ≠ 0)
     (hlo : 2^256-Fp.modulus ≤ value (bias t)) (hhi : value (bias t) < 2*Fp.modulus+2^256) :
     (Raw.fromWords (correctMasked t.w0 t.w1 t.w2 t.w3 1)).val < Fp.modulus ∧
       (Raw.fromWords (correctMasked t.w0 t.w1 t.w2 t.w3 1)).val + 2^256 =
@@ -1729,7 +1739,7 @@ theorem fusedFinish_negative (t : Words64) (h : t.top >>> 63 ≠ 0)
   · exact absurd (ht ▸ (by decide : (0 : UInt64) >>> 63 = 0)) h
   · exact absurd (ht ▸ (by decide : (1 : UInt64) >>> 63 = 0)) h
 
-theorem fusedFinish_positive (t : Words64) (h : ¬ t.top >>> 63 ≠ 0)
+theorem fusedFinish_positive (t : Acc4) (h : ¬ t.top >>> 63 ≠ 0)
     (hhi : value (bias t) < 2*Fp.modulus+2^256) :
     value t < 2*Fp.modulus ∧ value (bias t) = value t + 2^256 := by
   have ht : t.top.toNat ≤ 1 := by
@@ -1738,7 +1748,7 @@ theorem fusedFinish_positive (t : Words64) (h : ¬ t.top >>> 63 ≠ 0)
     · rw [ht, UInt64.toNat_zero]; decide
     · rw [ht, UInt64.toNat_one]; decide
   have hs : (t.top+1).toNat = t.top.toNat + 1 := by
-    rw [add_exact (by rw [UInt64.toNat_one]; omega), UInt64.toNat_one]
+    rw [toNat_add_of_lt (by rw [UInt64.toNat_one]; omega), UInt64.toNat_one]
   have he : value (bias t) = value t + 2^256 := by
     change lowValue t + wordRadix^4*(t.top+1).toNat =
       (lowValue t + wordRadix^4*t.top.toNat) + 2^256
@@ -1746,7 +1756,7 @@ theorem fusedFinish_positive (t : Words64) (h : ¬ t.top >>> 63 ≠ 0)
   exact ⟨by rw [he] at hhi; omega, he⟩
 
 /-- Convert the signed accumulator to a canonical field residue. -/
-@[inline] def fusedFinishFallback (t : Words64)
+@[inline] def fusedFinishFallback (t : Acc4)
     (hlo : 2^256-Fp.modulus ≤ value (bias t)) (hhi : value (bias t) < 2*Fp.modulus+2^256) :
     Montgomery :=
   if h : t.top >>> 63 ≠ 0 then
@@ -1755,10 +1765,10 @@ theorem fusedFinish_positive (t : Words64) (h : ¬ t.top >>> 63 ≠ 0)
   else finish t (fusedFinish_positive t h hhi).1
 
 /-- Add the modulus complement multiplied by the signed top word. -/
-@[inline] def signedFastRaw (t : Words64) : Raw :=
+@[inline] def signedFastRaw (t : Acc4) : Raw :=
   ⟨t.w0 + t.top * complement, t.w1, t.w2, t.w3⟩
 
-private theorem fusedFinish_raw_eq_signedFast (t : Words64)
+private theorem fusedFinish_raw_eq_signedFast (t : Acc4)
     (hlo : 2^256-Fp.modulus ≤ value (bias t)) (hhi : value (bias t) < 2*Fp.modulus+2^256)
     (h : t.w0 - complement < 0xfffffffdfffff85e) :
     (fusedFinishFallback t hlo hhi).raw = signedFastRaw t := by
@@ -1794,7 +1804,7 @@ private theorem fusedFinish_raw_eq_signedFast (t : Words64)
     simp [reduceFast, hlt, ht, signedFastRaw, Raw.fromWords]
 
 /-- Correct the low word of a signed product difference when the carry stays in that word. -/
-@[inline] def fusedFinish (t : Words64)
+@[inline] def fusedFinish (t : Acc4)
     (hlo : 2^256-Fp.modulus ≤ value (bias t)) (hhi : value (bias t) < 2*Fp.modulus+2^256) :
     Montgomery :=
   -- The low word can absorb a correction of either sign within this interval.
@@ -1804,53 +1814,24 @@ private theorem fusedFinish_raw_eq_signedFast (t : Words64)
       exact (fusedFinishFallback t hlo hhi).lt⟩
   else fusedFinishFallback t hlo hhi
 
-/-- Subtract the negative column and incoming borrow from one word. -/
-@[inline] def subtractColumnCarry (pos neg carry : UInt64) : Pair :=
-  let a := pos - neg
-  ⟨a - carry, yes (pos < neg) + yes (a < carry)⟩
-
 /-- Cancel one low difference word and compute the borrow for the next word. -/
 @[inline] def cancelDifferenceColumn (pos neg carry : UInt64) : Pair :=
-  let d := subtractColumnCarry pos neg carry
+  let d := subWithBorrow pos neg carry
   let q := d.lo * cancellationConstants.inverse
-  ⟨q, mulHighComplement q + d.hi⟩
+  { lo := q, hi := mulHighComplement q + d.hi }
 
 /-- Add one word of the Montgomery quotient to a high product column. -/
 @[inline] def addColumnQuotient (c : ProductColumn) (word : UInt64) : ProductColumn :=
-  c.add ⟨word, 0⟩
-
-private theorem subtractColumnCarry_spec (pos neg carry : UInt64) :
-    (subtractColumnCarry pos neg carry).lo.toNat + neg.toNat + carry.toNat =
-      pos.toNat + wordRadix * (subtractColumnCarry pos neg carry).hi.toNat := by
-  let a := pos - neg
-  let b0 := yes (pos < neg)
-  let b1 := yes (a < carry)
-  have h0 : a.toNat + neg.toNat = pos.toNat + wordRadix*b0.toNat := sub_split pos neg
-  have h1 : (a-carry).toNat + carry.toNat = a.toNat + wordRadix*b1.toNat := sub_split a carry
-  have hb0 : b0.toNat ≤ 1 := yes_le_one (pos < neg)
-  have hb1 : b1.toNat ≤ 1 := yes_le_one (a < carry)
-  have he : (b0+b1).toNat = b0.toNat+b1.toNat := add_exact (by omega)
-  change (a-carry).toNat + neg.toNat + carry.toNat = pos.toNat + wordRadix * (b0+b1).toNat
-  rw [he]
-  simp only [wordRadix] at *
-  omega
-
-private theorem subtractColumnCarry_hi (pos neg carry : UInt64) :
-    (subtractColumnCarry pos neg carry).hi.toNat ≤ 2 := by
-  change (yes (pos < neg) + yes (pos-neg < carry)).toNat ≤ _
-  have h0 := yes_le_one (pos < neg)
-  have h1 := yes_le_one (pos-neg < carry)
-  rw [add_exact (by omega)]
-  omega
+  c.add { lo := word, hi := 0 }
 
 private theorem cancelDifferenceColumn_spec (pos neg carry : UInt64) :
     (cancelDifferenceColumn pos neg carry).lo.toNat * complement.toNat + neg.toNat +
         carry.toNat = pos.toNat + wordRadix * (cancelDifferenceColumn pos neg carry).hi.toNat := by
-  let d := subtractColumnCarry pos neg carry
+  let d := subWithBorrow pos neg carry
   let q := d.lo * cancellationConstants.inverse
   let high := mulHighComplement q
-  have hd := subtractColumnCarry_spec pos neg carry
-  have hb : d.hi.toNat ≤ 2 := subtractColumnCarry_hi pos neg carry
+  have hd := subWithBorrow_lo_add pos neg carry
+  have hb : d.hi.toNat ≤ 2 := subWithBorrow_hi_le_two pos neg carry
   change d.lo.toNat + neg.toNat + carry.toNat = pos.toNat + wordRadix*d.hi.toNat at hd
   have hq : (q * complement).toNat = d.lo.toNat := congrArg UInt64.toNat (radix_q d.lo)
   have hh : high.toNat < complement.toNat := by
@@ -1858,7 +1839,7 @@ private theorem cancelDifferenceColumn_spec (pos neg carry : UInt64) :
     apply Nat.div_lt_of_lt_mul
     exact Nat.mul_lt_mul_of_pos_right q.toNat_lt (by decide)
   have hC : complement.toNat = 4294968273 := by decide
-  have he : (high + d.hi).toNat = high.toNat+d.hi.toNat := add_exact (by omega)
+  have he : (high + d.hi).toNat = high.toNat+d.hi.toNat := toNat_add_of_lt (by omega)
   have hs := Nat.mod_add_div (q.toNat * complement.toNat) wordRadix
   rw [UInt64.toNat_mul] at hq
   rw [hq, ← mulHighComplement_spec] at hs
@@ -1879,18 +1860,30 @@ private def columnLow (c0 c1 c2 c3 : ProductColumn) : Nat :=
   lowValue ⟨c0.lo, c1.lo, c2.lo, c3.lo, 0⟩
 
 private theorem columnScan_balance
+    -- The eight product columns.
     (c0 c1 c2 c3 c4 c5 c6 c7 : ProductColumn)
+    -- The sums `s0` to `s7` added into the columns.
     (s0 s1 s2 s3 s4 s5 s6 s7 : Nat)
+    -- Column 0 holds `s0`.
     (h0 : c0.val = s0)
+    -- Column 1 holds the carries of column 0 plus `s1`.
     (h1 : c1.val = c0.next.val + s1)
+    -- Column 2 holds the carries of column 1 plus `s2`.
     (h2 : c2.val = c1.next.val + s2)
+    -- Column 3 holds the carries of column 2 plus `s3`.
     (h3 : c3.val = c2.next.val + s3)
+    -- Column 4 holds the carries of column 3 plus `s4`.
     (h4 : c4.val = c3.next.val + s4)
+    -- Column 5 holds the carries of column 4 plus `s5`.
     (h5 : c5.val = c4.next.val + s5)
+    -- Column 6 holds the carries of column 5 plus `s6`.
     (h6 : c6.val = c5.next.val + s6)
+    -- Column 7 holds the carries of column 6 plus `s7`.
     (h7 : c7.val = c6.next.val + s7) :
+    -- The low words of the eight columns, then the two carries of column 7, give this value.
     columnLow c0 c1 c2 c3 + wordRadix^4 *
       (columnLow c4 c5 c6 c7 + wordRadix^4 * (c7.mid.toNat + wordRadix*c7.hi.toNat)) =
+        -- The value is the sum of each `s_i` times `2^(64 i)`.
         s0 + wordRadix*s1 + wordRadix^2*s2 + wordRadix^3*s3 +
           wordRadix^4*s4 + wordRadix^5*s5 + wordRadix^6*s6 + wordRadix^7*s7 := by
   have e0 := c0.next_spec
@@ -1905,12 +1898,16 @@ private theorem columnScan_balance
   omega
 
 private theorem combineCancel
+    -- The four low columns of the positive and of the negative product.
     (p0 p1 p2 p3 n0 n1 n2 n3 : ProductColumn) :
+    -- Cancel the four low difference words in turn, each with the borrow of the one before.
     let q0 := cancelDifferenceColumn p0.lo n0.lo 0
     let q1 := cancelDifferenceColumn p1.lo n1.lo q0.hi
     let q2 := cancelDifferenceColumn p2.lo n2.lo q1.hi
     let q3 := cancelDifferenceColumn p3.lo n3.lo q2.hi
+    -- The positive low words plus `2^256` times the last borrow equal this.
     columnLow p0 p1 p2 p3 + wordRadix^4*q3.hi.toNat =
+      -- They equal the negative low words plus the complement times the quotient words.
       columnLow n0 n1 n2 n3 +
         complement.toNat * lowValue ⟨q0.lo, q1.lo, q2.lo, q3.lo, 0⟩ := by
   dsimp only
@@ -1940,27 +1937,31 @@ private theorem combineCancel
   omega
 
 private theorem combineDifference
+    -- The four high columns of the positive and of the negative product, and the borrow in.
     (p4 p5 p6 p7 n4 n5 n6 n7 : ProductColumn) (carry : UInt64) :
-    let z0 := subtractColumnCarry p4.lo n4.lo carry
-    let z1 := subtractColumnCarry p5.lo n5.lo z0.hi
-    let z2 := subtractColumnCarry p6.lo n6.lo z1.hi
-    let z3 := subtractColumnCarry p7.lo n7.lo z2.hi
+    -- Subtract the four high words in turn, each with the borrow of the one before.
+    let z0 := subWithBorrow p4.lo n4.lo carry
+    let z1 := subWithBorrow p5.lo n5.lo z0.hi
+    let z2 := subWithBorrow p6.lo n6.lo z1.hi
+    let z3 := subWithBorrow p7.lo n7.lo z2.hi
+    -- The difference words plus the negative words plus the borrow in equal this.
     lowValue ⟨z0.lo, z1.lo, z2.lo, z3.lo, 0⟩ +
       columnLow n4 n5 n6 n7 + carry.toNat =
+      -- They equal the positive words plus `2^256` times the last borrow.
       columnLow p4 p5 p6 p7 + wordRadix^4*z3.hi.toNat := by
   dsimp only
-  let z0 := subtractColumnCarry p4.lo n4.lo carry
-  let z1 := subtractColumnCarry p5.lo n5.lo z0.hi
-  let z2 := subtractColumnCarry p6.lo n6.lo z1.hi
-  let z3 := subtractColumnCarry p7.lo n7.lo z2.hi
+  let z0 := subWithBorrow p4.lo n4.lo carry
+  let z1 := subWithBorrow p5.lo n5.lo z0.hi
+  let z2 := subWithBorrow p6.lo n6.lo z1.hi
+  let z3 := subWithBorrow p7.lo n7.lo z2.hi
   have e0 : z0.lo.toNat + n4.lo.toNat + carry.toNat =
-      p4.lo.toNat + wordRadix*z0.hi.toNat := subtractColumnCarry_spec p4.lo n4.lo carry
+      p4.lo.toNat + wordRadix*z0.hi.toNat := subWithBorrow_lo_add p4.lo n4.lo carry
   have e1 : z1.lo.toNat + n5.lo.toNat + z0.hi.toNat =
-      p5.lo.toNat + wordRadix*z1.hi.toNat := subtractColumnCarry_spec p5.lo n5.lo z0.hi
+      p5.lo.toNat + wordRadix*z1.hi.toNat := subWithBorrow_lo_add p5.lo n5.lo z0.hi
   have e2 : z2.lo.toNat + n6.lo.toNat + z1.hi.toNat =
-      p6.lo.toNat + wordRadix*z2.hi.toNat := subtractColumnCarry_spec p6.lo n6.lo z1.hi
+      p6.lo.toNat + wordRadix*z2.hi.toNat := subWithBorrow_lo_add p6.lo n6.lo z1.hi
   have e3 : z3.lo.toNat + n7.lo.toNat + z2.hi.toNat =
-      p7.lo.toNat + wordRadix*z3.hi.toNat := subtractColumnCarry_spec p7.lo n7.lo z2.hi
+      p7.lo.toNat + wordRadix*z3.hi.toNat := subWithBorrow_lo_add p7.lo n7.lo z2.hi
   change lowValue ⟨z0.lo, z1.lo, z2.lo, z3.lo, 0⟩ +
     columnLow n4 n5 n6 n7 + carry.toNat =
     columnLow p4 p5 p6 p7 + wordRadix^4*z3.hi.toNat
@@ -1970,23 +1971,35 @@ private theorem combineDifference
 private theorem balanceWordTop (pTop nTop borrow : UInt64)
     (hp : pTop.toNat < 2) (h : nTop.toNat + borrow.toNat ≤ pTop.toNat + 1) :
     (pTop - nTop - borrow + 1).toNat = pTop.toNat + 1 - (nTop.toNat + borrow.toNat) := by
-  have hp0 := pTop.toNat_lt
   have hn0 := nTop.toNat_lt
   have hb0 := borrow.toNat_lt
   simp only [UInt64.toNat_add, UInt64.toNat_sub, UInt64.toNat_one]
   omega
 
 private theorem finishColumns_balance
+    -- The halves of the two column sums, the quotient, the carry between halves, and two products.
     (pLo pHi nLo nHi q carry AB CD : Nat)
+    -- The top words of the two column sums, the final borrow, and the four difference words.
     (pTop pExtra nTop nExtra borrow z0 z1 z2 z3 : UInt64)
-    (hAB : AB < Fp.modulus^2) (hCD : CD < Fp.modulus^2)
+    -- The product `AB` is less than `p^2`.
+    (hAB : AB < Fp.modulus^2)
+    -- The product `CD` is less than `p^2`.
+    (hCD : CD < Fp.modulus^2)
+    -- The quotient `q` is less than `2^256`.
     (hq : q < 2^256)
+    -- The positive column sum is `AB` plus `2^256 q`.
     (hp : pLo + 2^256 * (pHi + 2^256*(pTop.toNat + wordRadix*pExtra.toNat)) = AB + 2^256*q)
+    -- The negative column sum is `CD`.
     (hn : nLo + 2^256 * (nHi + 2^256*(nTop.toNat + wordRadix*nExtra.toNat)) = CD)
+    -- `pLo` plus `2^256` times the carry is `nLo` plus the complement times `q`.
     (hl : pLo + 2^256*carry = nLo + complement.toNat*q)
+    -- The difference words plus `nHi` plus the carry are `pHi` plus `2^256` times the borrow.
     (hh : lowValue ⟨z0,z1,z2,z3,0⟩ + nHi + carry = pHi + 2^256*borrow.toNat) :
-    let t : Words64 := bias ⟨z0,z1,z2,z3,pTop-nTop-borrow⟩
+    -- The accumulator `t` is the four difference words and the top word, with one added to the top.
+    let t : Acc4 := bias ⟨z0,z1,z2,z3,pTop-nTop-borrow⟩
+    -- The value of `t` is at least `2^256 - p` and less than `2 p + 2^256`.
     (2^256-Fp.modulus ≤ value t ∧ value t < 2*Fp.modulus+2^256) ∧
+      -- For some `Q`, `2^256` times the value of `t`, plus `CD`, is `AB` plus `Q p` plus `2^512`.
       ∃ Q, 2^256*value t + CD = AB + Q*Fp.modulus + (2^256)*(2^256) := by
   have hlim := lowValue_lt ⟨z0,z1,z2,z3,0⟩
   have pq := Nat.mul_lt_mul_of_pos_right hq (by decide : 0 < Fp.modulus)
@@ -2095,8 +2108,9 @@ private theorem addColumnQuotient_zero (col : ProductColumn) : addColumnQuotient
     simp [addColumnQuotient, ProductColumn.add, yes, Bool.toUInt64]
 
 
-private theorem productWithQuotient_columns (a b : Raw) (q : Words64) :
-    let c0 := ((⟨0,0,0⟩ : ProductColumn)).add (wordProduct a.w0 b.w0)
+private theorem productWithQuotient_columns (a b : Raw) (q : Acc4) :
+    -- Columns 0 to 3 add the word products of `a` and `b` of each weight, on top of any carries.
+    let c0 := (({ lo := 0, mid := 0, hi := 0 } : ProductColumn)).add (wordProduct a.w0 b.w0)
     let c1 := (c0.next.add (wordProduct a.w0 b.w1)).add (wordProduct a.w1 b.w0)
     let c2 :=
       (((c1.next).add (wordProduct a.w0 b.w2)).add (wordProduct a.w1 b.w1)).add (wordProduct
@@ -2104,6 +2118,7 @@ private theorem productWithQuotient_columns (a b : Raw) (q : Words64) :
     let c3 :=
       ((((c2.next).add (wordProduct a.w0 b.w3)).add (wordProduct a.w1 b.w2)).add (wordProduct
         a.w2 b.w1)).add (wordProduct a.w3 b.w0)
+    -- Columns 4 to 7 add the remaining word products and one word of `q` each.
     let c4 :=
       addColumnQuotient ((((c3.next).add (wordProduct a.w1 b.w3)).add (wordProduct a.w2
         b.w2)).add (wordProduct a.w3 b.w1)) q.w0
@@ -2112,8 +2127,10 @@ private theorem productWithQuotient_columns (a b : Raw) (q : Words64) :
         q.w1
     let c6 := addColumnQuotient (c5.next.add (wordProduct a.w3 b.w3)) q.w2
     let c7 := addColumnQuotient (c6.next) q.w3
+    -- The low words of the eight columns, then the two carries of column 7, give this value.
     columnLow c0 c1 c2 c3 + wordRadix^4 *
       (columnLow c4 c5 c6 c7 + wordRadix^4 * (c7.mid.toNat + wordRadix*c7.hi.toNat)) =
+      -- The value is the product `a b` plus `2^256 q`.
       a.val * b.val + wordRadix^4 * lowValue q := by
   let c0 := ((⟨0,0,0⟩ : ProductColumn)).add (wordProduct a.w0 b.w0)
   let c1 := (c0.next.add (wordProduct a.w0 b.w1)).add (wordProduct a.w1 b.w0)
@@ -2178,9 +2195,9 @@ The high columns absorb the quotient words and the remaining borrow.
 
 The top word holds the signed carry in two's complement.
 -/
-@[inline] def scanProductDiff (a b c d : Raw) : Words64 :=
-  let p0 := ((⟨0,0,0⟩ : ProductColumn)).add (wordProduct a.w0 b.w0)
-  let n0 := ((⟨0,0,0⟩ : ProductColumn)).add (wordProduct c.w0 d.w0)
+@[inline] def scanProductDiff (a b c d : Raw) : Acc4 :=
+  let p0 := (({ lo := 0, mid := 0, hi := 0 } : ProductColumn)).add (wordProduct a.w0 b.w0)
+  let n0 := (({ lo := 0, mid := 0, hi := 0 } : ProductColumn)).add (wordProduct c.w0 d.w0)
   let q0 := cancelDifferenceColumn p0.lo n0.lo 0
   let p1 := ((p0.next).add (wordProduct a.w0 b.w1)).add (wordProduct a.w1 b.w0)
   let n1 := ((n0.next).add (wordProduct c.w0 d.w1)).add (wordProduct c.w1 d.w0)
@@ -2205,18 +2222,18 @@ The top word holds the signed carry in two's complement.
   let n4 :=
     (((n3.next).add (wordProduct c.w1 d.w3)).add (wordProduct c.w2 d.w2)).add (wordProduct c.w3
       d.w1)
-  let z0 := subtractColumnCarry p4.lo n4.lo q3.hi
+  let z0 := subWithBorrow p4.lo n4.lo q3.hi
   let p5 :=
     addColumnQuotient (((p4.next).add (wordProduct a.w2 b.w3)).add (wordProduct a.w3 b.w2))
       q1.lo
   let n5 := ((n4.next).add (wordProduct c.w2 d.w3)).add (wordProduct c.w3 d.w2)
-  let z1 := subtractColumnCarry p5.lo n5.lo z0.hi
+  let z1 := subWithBorrow p5.lo n5.lo z0.hi
   let p6 := addColumnQuotient ((p5.next).add (wordProduct a.w3 b.w3)) q2.lo
   let n6 := (n5.next).add (wordProduct c.w3 d.w3)
-  let z2 := subtractColumnCarry p6.lo n6.lo z1.hi
+  let z2 := subWithBorrow p6.lo n6.lo z1.hi
   let p7 := addColumnQuotient (p6.next) q3.lo
   let n7 := n6.next
-  let z3 := subtractColumnCarry p7.lo n7.lo z2.hi
+  let z3 := subWithBorrow p7.lo n7.lo z2.hi
   ⟨z0.lo, z1.lo, z2.lo, z3.lo, p7.mid - n7.mid - z3.hi⟩
 
 /-- The scan gives a bounded signed accumulator and a witness for its Montgomery congruence. -/
@@ -2255,19 +2272,19 @@ theorem scanProductDiff_spec (a b c d : Montgomery) :
   let n4 :=
     (((n3.next).add (wordProduct C.w1 D.w3)).add (wordProduct C.w2 D.w2)).add (wordProduct C.w3
       D.w1)
-  let z0 := subtractColumnCarry p4.lo n4.lo q3.hi
+  let z0 := subWithBorrow p4.lo n4.lo q3.hi
   let p5 :=
     addColumnQuotient (((p4.next).add (wordProduct A.w2 B.w3)).add (wordProduct A.w3 B.w2))
       q1.lo
   let n5 := ((n4.next).add (wordProduct C.w2 D.w3)).add (wordProduct C.w3 D.w2)
-  let z1 := subtractColumnCarry p5.lo n5.lo z0.hi
+  let z1 := subWithBorrow p5.lo n5.lo z0.hi
   let p6 := addColumnQuotient ((p5.next).add (wordProduct A.w3 B.w3)) q2.lo
   let n6 := (n5.next).add (wordProduct C.w3 D.w3)
-  let z2 := subtractColumnCarry p6.lo n6.lo z1.hi
+  let z2 := subWithBorrow p6.lo n6.lo z1.hi
   let p7 := addColumnQuotient (p6.next) q3.lo
   let n7 := n6.next
-  let z3 := subtractColumnCarry p7.lo n7.lo z2.hi
-  let Q : Words64 := ⟨q0.lo,q1.lo,q2.lo,q3.lo,0⟩
+  let z3 := subWithBorrow p7.lo n7.lo z2.hi
+  let Q : Acc4 := ⟨q0.lo,q1.lo,q2.lo,q3.lo,0⟩
   have hp := productWithQuotient_columns A B Q
   have hn : columnLow n0 n1 n2 n3 + wordRadix^4 *
       (columnLow n4 n5 n6 n7 + wordRadix^4 * (n7.mid.toNat + wordRadix*n7.hi.toNat)) =
@@ -2283,7 +2300,7 @@ theorem scanProductDiff_spec (a b c d : Montgomery) :
   have hCD := Nat.mul_lt_mul'' c.lt d.lt
   have hc := combineCancel p0 p1 p2 p3 n0 n1 n2 n3
   have hd := combineDifference p4 p5 p6 p7 n4 n5 n6 n7 q3.hi
-  let t : Words64 := ⟨z0.lo,z1.lo,z2.lo,z3.lo,p7.mid-n7.mid-z3.hi⟩
+  let t : Acc4 := ⟨z0.lo,z1.lo,z2.lo,z3.lo,p7.mid-n7.mid-z3.hi⟩
   change (2^256 - Fp.modulus ≤ value (bias t) ∧
       value (bias t) < 2 * Fp.modulus + 2^256) ∧
     ∃ q, 2^256 * value (bias t) + c.raw.val*d.raw.val =

@@ -15,19 +15,25 @@ namespace EthLib.Networking.Encoding.Varint
 
 /-- The most bytes a varint may occupy.
 
-The specification sets this cap.
+A varint encodes an unsigned 64-bit integer in one to ten bytes, by [§Base 128 Varints][varints].
 
 It is also exactly what a 64-bit value needs.
 
 Ten groups of seven bits hold 70 bits, while nine hold only 63.
+
+[varints]: https://github.com/protocolbuffers/protocolbuffers.github.io/blob/7712b0c36f911534ef07b755900aa142efc39b9f/content/programming-guides/encoding.md#base-128-varints-varints
 -/
 def maxLength : Nat := 10
 
-/-- The number of value bits in one varint byte. -/
+/-- The number of value bits in one varint byte.
+
+The lower 7 bits of each byte are the payload, in [§Base 128 Varints][varints].
+
+[varints]: https://github.com/protocolbuffers/protocolbuffers.github.io/blob/7712b0c36f911534ef07b755900aa142efc39b9f/content/programming-guides/encoding.md#base-128-varints-varints -/
 def payloadBits : Nat := 7
 
 /-- The radix of a varint: each byte is worth 2^7 = 128 times the byte before it. -/
-def groupSize : Nat := 2 ^ payloadBits
+def radix : Nat := 2 ^ payloadBits
 
 /-- The value of the continuation bit, `0x80`.
 
@@ -37,7 +43,7 @@ So a continued byte is its group plus 128.
 
 A byte carries the bit exactly when its value is at least 128.
 -/
-def continuation : Nat := groupSize
+def continuation : Nat := radix
 
 /-- Every way decoding a varint can reject its input. -/
 inductive VarintError where
@@ -90,13 +96,13 @@ def encodeAux : Nat → Nat → List UInt8
       -- The MSB is the continuation bit, so a clear MSB makes this the last byte.
       --
       -- It is set on every byte but the last.
-      if n < groupSize then
+      if n < radix then
         [UInt8.ofNat n]
       -- Otherwise the payload `n mod 2^7` comes first, with the MSB set, since a byte follows.
       --
       -- The payloads are in little-endian order, so the next bytes encode `floor(n / 2^7)`.
       else
-        UInt8.ofNat (n % groupSize + continuation) :: encodeAux (n / groupSize) fuel
+        UInt8.ofNat (n % radix + continuation) :: encodeAux (n / radix) fuel
 
 /-- A 64-bit value as an unsigned protobuf varint. -/
 def encode (v : UInt64) : List UInt8 :=
@@ -113,7 +119,7 @@ def valueOf : List UInt8 → Nat
   -- That sum is the guide's reverse-and-concatenate of the payloads, written as arithmetic.
   --
   -- It is `(b_0 mod 2^7) + 2^7 * v`, for the value `v` of `b_1 ... b_k`.
-  | b :: bs => b.toNat % groupSize + groupSize * valueOf bs
+  | b :: bs => b.toNat % radix + radix * valueOf bs
 
 /-- The bytes of one varint that fills the whole input, read at most `fuel` bytes deep.
 

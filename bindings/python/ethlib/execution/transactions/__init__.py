@@ -18,6 +18,11 @@ def tx_hash(fork: str, tx: bytes) -> bytes:
     return _native.tx_hash(fork, tx)
 
 
+def personal_digest(message: bytes) -> bytes:
+    """The digest that eth_sign signs: Keccak-256 of the ERC-191 signed data of version 0x45."""
+    return _native.personal_digest(message)
+
+
 def recover_sender(fork: str, tx: bytes) -> bytes:
     """The address of the sender that the signature of a transaction recovers."""
     return _native.tx_recover_sender(fork, tx)
@@ -128,6 +133,18 @@ def trace_eip3155(fork: str, chain_id: int, tx: bytes, state: bytes, env: bytes)
     return _native.tx_trace_eip3155(fork, chain_id, tx, state, env)
 
 
+def state_test(text: str, trace: bool) -> tuple[list[str], str, bool]:
+    """Run each entry of a state test file: its EIP-3155 lines, its results, whether all pass."""
+    return _native.state_test(text, trace)
+
+
+def t8n(
+    fork: str, chain_id: str, alloc: str, env: str, txs: str, reward: str
+) -> tuple[str, str, str]:
+    """Run a block body from the t8n files: result.json and alloc.json as texts, then the body."""
+    return _native.t8n(fork, chain_id, alloc, env, txs, reward)
+
+
 def settle(fork: str, tx: bytes, base_fee: int, gas_left: int, refund_counter: int) -> Settlement:
     """Settle the gas of a transaction, from its gas left and its refund counter."""
     return Settlement(*_native.tx_settle(fork, tx, base_fee, gas_left, refund_counter))
@@ -145,9 +162,12 @@ __all__ = [
     "elided_check",
     "intrinsic_gas",
     "network_check",
+    "personal_digest",
     "recover_sender",
     "run",
     "settle",
+    "state_test",
+    "t8n",
     "trace_eip3155",
     "tx_hash",
     "tx_type",

@@ -2,6 +2,7 @@ module
 
 public import EthLib.Execution.Proofs.Blocks.SystemCall.Contract
 public import EthLib.Execution.Proofs.Blocks.Unfold
+public import EthLib.Execution.Proofs.Evm.Logic.GasMonoCode
 
 /-!
 # Proofs: the history storage contract of EIP-2935 does what its EIP describes
@@ -33,24 +34,36 @@ open EthLib.Execution.Blocks.SystemContract
 
 /-! ## The contract -/
 
-/-- The number of hashes that the contract keeps, 8191, by EIP-2935. -/
+/-- The number of hashes that the contract keeps, 8191.
+
+It is `HISTORY_SERVE_WINDOW` of the specification of [EIP-2935][eip-2935].
+
+[eip-2935]: https://eips.ethereum.org/EIPS/eip-2935#specification -/
 def HISTORY_SERVE_WINDOW : Nat := 8191
 
 /-- The code of the contract as one number: its 83 bytes, the first byte highest.
 
-The input of the deployment transaction of EIP-2935 is 9 bytes of constructor, then these bytes.
+The [deployment][eip-2935] input is 9 bytes of constructor, then these bytes.
 
-Here they come in three runs of 40, 40 and 3 bytes. -/
+Here they come in three runs of 40, 40 and 3 bytes.
+
+[eip-2935]: https://eips.ethereum.org/EIPS/eip-2935#deployment -/
 def CODE_NUMBER : Nat :=
   0x3373fffffffffffffffffffffffffffffffffffffffe14604657602036036042575f356001430381 * 256 ^ 43 +
   0x11604257611fff81430311604257611fff9006545f5260205ff35b5f5ffd5b5f35611fff60014303 * 256 ^ 3 +
   0x065500
 
-/-- The code of the history storage contract, 83 bytes, by EIP-2935. -/
+/-- The code of the history storage contract, 83 bytes, the bytecode of [EIP-2935][eip-2935].
+
+[eip-2935]: https://eips.ethereum.org/EIPS/eip-2935#bytecode -/
 def CODE : ByteArray := NatCode.ofNat CODE_NUMBER 83
 
 /-- The opcode scan skips PUSH data and finds only instructions supported by both meters. -/
 theorem supportedCode_CODE : SupportedCode CODE = true := by
+  decide +kernel
+
+/-- The opcode scan skips PUSH data and finds only opcodes monotone in gas. -/
+theorem gasMonoCode_CODE : GasMonoCode CODE = true := by
   decide +kernel
 
 /-- The slot of the block number `n`: `n` modulo 8191. -/
@@ -104,47 +117,41 @@ theorem toNat_setKey_lt (number : Nat) : (setKey number).toNat < HISTORY_SERVE_W
   · simp only [BitVec.toNat_ofNat, show (8191#256).toNat = 8191 from rfl]
     omega
 
-/-- A call from the system address writes the word of its input at the slot of `setKey`.
-
-It holds from Shapella, over the steps that are monotone in gas.
-
-The block number may be 0, but it must fit a word, or NUMBER fails. -/
-theorem specG_set (hfork : .shapella ≤ fork)
-    (hcaller : message.caller = SYSTEM_ADDRESS) (hstatic : message.isStatic = false)
+/-- A call from the system address writes the word of its input at the slot of `setKey`. -/
+theorem specG_set
+    -- The fork is Shapella or later.
+    (hfork : .shapella ≤ fork)
+    -- The caller is the system address.
+    (hcaller : message.caller = SYSTEM_ADDRESS)
+    -- The frame may change the state.
+    (hstatic : message.isStatic = false)
     -- The account of the contract exists.
     (hacc : (state.getAccountOptional message.currentTarget).isSome = true)
+    -- The block number may be 0, but it is less than `2^256`, or NUMBER fails.
     (hbound : message.blockEnv.number < 2 ^ 256)
     -- The conservative one-counter budget is 30,000 gas before Glamsterdam and 150,000 from it.
     (hgas : 30000 * storageGasScale fork ≤ gas) :
+    -- Over the steps that are monotone in gas, the frame from the first byte stops as below.
     SpecG fork (At CODE message 0 [] .empty gas state substate returnData) fun evm =>
-      -- The frame stops with no error and no output.
-      evm.error = none ∧ evm.output = .empty ∧
-      -- The state then holds the word of the input at that slot of the contract.
-      --
-      -- It keeps the storage of every other account, the accounts and the codes.
+      -- The frame stops with no error.
+      evm.error = none ∧
+      -- The frame has no output.
+      evm.output = .empty ∧
+      -- The contract holds the input word at that slot; other storage, accounts and codes stay.
       WritesStorage message.currentTarget
-        (fun s => if s = setKey message.blockEnv.number then inputWord message.data
+        (fun s => if s = setKey message.blockEnv.number then inputWord message.calldata
           else storageOf state message.currentTarget s)
         state evm.state := by
   have hscale := one_le_storageGasScale fork
   evm_stepG [CODE, CODE_NUMBER]
-  rw [hcaller, toU256_SYSTEM_ADDRESS]
   evm_stepG [CODE, CODE_NUMBER]
   evm_stepG [CODE, CODE_NUMBER]
-  evm_stepG [CODE, CODE_NUMBER]
-  evm_stepG [CODE, CODE_NUMBER]
-  evm_stepG [CODE, CODE_NUMBER]
-  evm_stepG [CODE, CODE_NUMBER]
-  evm_stepG [CODE, CODE_NUMBER]
-  evm_stepG [CODE, CODE_NUMBER]
-  evm_stepG [CODE, CODE_NUMBER]
-  evm_stepG [CODE, CODE_NUMBER]
-  evm_stepG [CODE, CODE_NUMBER]
-  evm_stepG [CODE, CODE_NUMBER]
+  rw [hcaller, equal_SYSTEM_ADDRESS_self]
+  iterate 10 evm_stepG [CODE, CODE_NUMBER]
   have hberlin : Fork.berlin ≤ fork := Nat.le_trans (by decide) hfork
   obtain ⟨s1, hs1, ho1, -, ha1, hc1, -, h1⟩ := sstore_of_accountG (code := CODE) (pc := 81)
     (gas := gas - 43) (rest := []) (key := setKey message.blockEnv.number)
-    (new := loadWord message.data 0 32)
+    (new := loadWord message.calldata 0 32)
     hberlin (by evm_code [CODE, CODE_NUMBER]) (by evm_code [CODE, CODE_NUMBER]) hstatic rfl
     (by simp only [CALL_STIPEND]; omega)
     (Nat.le_trans (sstoreTotalCost_le hberlin _ _ _ _)
@@ -165,26 +172,31 @@ theorem specG_set (hfork : .shapella ≤ fork)
   · simp only [h, ite_false]
     exact ho1 _ _ (.inr fun e => h (U256.toBeBytes_inj e))
 
-/-- A call from the system address sets a hash, as EIP-2935 describes.
-
-It holds from Shapella, the fork that adds PUSH0, on a frame that may change the state. -/
-theorem spec_set (hfork : .shapella ≤ fork)
-    (hcaller : message.caller = SYSTEM_ADDRESS) (hstatic : message.isStatic = false)
+/-- A call from the system address sets a hash, as EIP-2935 describes. -/
+theorem spec_set
+    -- The fork is Shapella or later, the fork that adds PUSH0.
+    (hfork : .shapella ≤ fork)
+    -- The caller is the system address.
+    (hcaller : message.caller = SYSTEM_ADDRESS)
+    -- The frame may change the state.
+    (hstatic : message.isStatic = false)
     -- The account of the contract exists.
     (hacc : (state.getAccountOptional message.currentTarget).isSome = true)
-    -- The block number is at least 1 and less than `2^256`, as the code computes on words.
-    (hnumber : 1 ≤ message.blockEnv.number) (hbound : message.blockEnv.number < 2 ^ 256)
+    -- The block number is at least 1.
+    (hnumber : 1 ≤ message.blockEnv.number)
+    -- The block number is less than `2^256`, as the code computes on words.
+    (hbound : message.blockEnv.number < 2 ^ 256)
     -- The conservative one-counter budget is 30,000 gas before Glamsterdam and 150,000 from it.
     (hgas : 30000 * storageGasScale fork ≤ gas) :
     -- From Glamsterdam, this one-counter frame is a model for the proof, not the meter of EIP-8037.
     Spec fork (At CODE message 0 [] .empty gas state substate returnData) fun evm =>
-      -- The frame stops with no error and no output.
-      evm.error = none ∧ evm.output = .empty ∧
-      -- The state then holds the storage after the input is set in the block, at the contract.
-      --
-      -- It keeps the storage of every other account, the accounts and the codes.
+      -- The frame stops with no error.
+      evm.error = none ∧
+      -- The frame has no output.
+      evm.output = .empty ∧
+      -- The slot of the parent number holds the input word; the rest of the state stays.
       WritesStorage message.currentTarget
-        (setHash message.blockEnv.number message.data (storageOf state message.currentTarget))
+        (setHash message.blockEnv.number message.calldata (storageOf state message.currentTarget))
         state evm.state := by
   refine Spec.consequence (specG_set hfork hcaller hstatic hacc hbound hgas).toSpec
     (fun _ h => h) ?_
@@ -202,7 +214,6 @@ theorem spec_set (hfork : .shapella ≤ fork)
 /-- SUB of a word `n` from a number at least `n` gives their difference. -/
 private theorem toNat_sub_of_le {number : Nat} {n : U256} (hle : n.toNat ≤ number)
     (hbound : number < 2 ^ 256) : (sub (BitVec.ofNat 256 number) n).toNat = number - n.toNat := by
-  have hn := n.isLt
   simp only [sub, BitVec.toNat_sub, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hbound]
   rw [show 2 ^ 256 - n.toNat + number = (number - n.toNat) + 2 ^ 256 by omega, Nat.add_mod_right,
     Nat.mod_eq_of_lt (by omega)]
@@ -240,10 +251,16 @@ private theorem get_loadG {n : U256} (hfork : .shapella ≤ fork) (hgas : 2300 �
   exact fun evm h => h.of_readsAs ((TransactionState.ReadsAs.refl _).recordStorageRead _ _)
 
 /-- A call gets no hash for an input that is not 32 bytes, and otherwise checks its number. -/
-theorem getHash_eq (number : Nat) (read : U256 → U256) (input : ByteArray) :
+theorem getHash_eq
+    -- The block number of the call, the storage it reads and its input.
+    (number : Nat) (read : U256 → U256) (input : ByteArray) :
+    -- The hash of the input is none unless the input has 32 bytes.
     getHash number read input = if input.size = 32 then
+      -- It is none unless the input word is less than the block number.
       (if (inputWord input).toNat < number then
+        -- It is none unless the block number is at most the input word plus 8191.
         (if number ≤ (inputWord input).toNat + HISTORY_SERVE_WINDOW then
+          -- Then it is the word at the slot of the input word.
           some (read (slot (inputWord input).toNat))
         else none)
       else none)
@@ -252,71 +269,48 @@ theorem getHash_eq (number : Nat) (read : U256 → U256) (input : ByteArray) :
   by_cases h1 : input.size = 32 <;> by_cases h2 : (inputWord input).toNat < number <;>
     by_cases h3 : number ≤ (inputWord input).toNat + HISTORY_SERVE_WINDOW <;> simp [h1, h2, h3]
 
-/-- A call from an address other than the system address gets a hash.
-
-It holds from Shapella, over the steps that are monotone in gas. -/
-theorem specG_get (hfork : .shapella ≤ fork)
+/-- A call from an address other than the system address gets a hash. -/
+theorem specG_get
+    -- The fork is Shapella or later.
+    (hfork : .shapella ≤ fork)
+    -- The caller is not the system address.
     (hcaller : message.caller ≠ SYSTEM_ADDRESS)
-    -- The block number is at least 1 and less than `2^256`.
-    (hnumber : 1 ≤ message.blockEnv.number) (hbound : message.blockEnv.number < 2 ^ 256)
+    -- The block number is at least 1.
+    (hnumber : 1 ≤ message.blockEnv.number)
+    -- The block number is less than `2^256`.
+    (hbound : message.blockEnv.number < 2 ^ 256)
     -- The input has fewer than `2^256` bytes.
-    --
+    (hsize : message.calldata.size < 2 ^ 256)
     -- The frame has at least 5,000 gas.
-    (hsize : message.data.size < 2 ^ 256) (hgas : 5000 ≤ gas) :
+    (hgas : 5000 ≤ gas) :
+    -- Over the steps that are monotone in gas, the frame from the first byte stops as below.
     SpecG fork (At CODE message 0 [] .empty gas state substate returnData)
-      -- The frame returns the hash that the storage holds for the input, or reverts with no output.
-      --
-      -- Its state reads as the state it starts from.
+      -- It returns the stored hash or reverts with no output, and its state reads as at the start.
       (Answer state (getHash message.blockEnv.number
-        (storageOf state message.currentTarget) message.data)) := by
-  have hc : equal (BitVec.ofNat 256 0xfffffffffffffffffffffffffffffffffffffffe)
-      message.caller.toU256 = 0 := by
-    rw [equal, ite_eq_right_iff]
-    exact fun e => absurd e.symm (toU256_ne_of_ne_SYSTEM_ADDRESS hcaller)
-  evm_stepG [CODE, CODE_NUMBER]
-  evm_stepG [CODE, CODE_NUMBER]
-  evm_stepG [CODE, CODE_NUMBER]
-  evm_stepG [CODE, CODE_NUMBER]
-  evm_stepG [CODE, CODE_NUMBER]
-  evm_stepG [CODE, CODE_NUMBER]
-  evm_stepG [CODE, CODE_NUMBER]
-  evm_stepG [CODE, CODE_NUMBER]
-  evm_stepG [CODE, CODE_NUMBER]
+        (storageOf state message.currentTarget) message.calldata)) := by
+  have hc := equal_SYSTEM_ADDRESS_of_ne hcaller
+  iterate 9 evm_stepG [CODE, CODE_NUMBER]
   rw [getHash_eq]
   simp only [inputWord]
-  by_cases h : message.data.size = 32
-  · have hs : sub (BitVec.ofNat 256 message.data.size) 32#256 = 0 := by rw [h]; rfl
-    evm_stepG [CODE, CODE_NUMBER]
-    evm_stepG [CODE, CODE_NUMBER]
-    evm_stepG [CODE, CODE_NUMBER]
-    evm_stepG [CODE, CODE_NUMBER]
-    evm_stepG [CODE, CODE_NUMBER]
-    evm_stepG [CODE, CODE_NUMBER]
-    evm_stepG [CODE, CODE_NUMBER]
-    evm_stepG [CODE, CODE_NUMBER]
+  by_cases h : message.calldata.size = 32
+  · have hs : sub (BitVec.ofNat 256 message.calldata.size) 32#256 = 0 := by rw [h]; rfl
+    iterate 8 evm_stepG [CODE, CODE_NUMBER]
     have hpar : (sub (BitVec.ofNat 256 message.blockEnv.number) 1#256).toNat =
         message.blockEnv.number - 1 := toNat_sub_of_le (by simpa using hnumber) hbound
     simp only [h, ite_true]
-    by_cases hlt : (loadWord message.data 0 32).toNat < message.blockEnv.number
-    · have hc1 : greaterThan (loadWord message.data 0 32)
+    by_cases hlt : (loadWord message.calldata 0 32).toNat < message.blockEnv.number
+    · have hc1 : greaterThan (loadWord message.calldata 0 32)
           (sub (BitVec.ofNat 256 message.blockEnv.number) 1#256) = 0 := by
         rw [greaterThan, ite_eq_right_iff, hpar]
         intro e
         exact absurd e (by omega)
-      evm_stepG [CODE, CODE_NUMBER]
-      evm_stepG [CODE, CODE_NUMBER]
-      evm_stepG [CODE, CODE_NUMBER]
-      evm_stepG [CODE, CODE_NUMBER]
-      evm_stepG [CODE, CODE_NUMBER]
-      evm_stepG [CODE, CODE_NUMBER]
-      evm_stepG [CODE, CODE_NUMBER]
-      evm_stepG [CODE, CODE_NUMBER]
-      have hdiff := toNat_sub_of_le (n := loadWord message.data 0 32) (Nat.le_of_lt hlt) hbound
+      iterate 8 evm_stepG [CODE, CODE_NUMBER]
+      have hdiff := toNat_sub_of_le (n := loadWord message.calldata 0 32) (Nat.le_of_lt hlt) hbound
       simp only [hlt, ite_true]
       by_cases hle : message.blockEnv.number ≤
-          (loadWord message.data 0 32).toNat + HISTORY_SERVE_WINDOW
+          (loadWord message.calldata 0 32).toNat + HISTORY_SERVE_WINDOW
       · have hc2 : greaterThan (sub (BitVec.ofNat 256 message.blockEnv.number)
-            (loadWord message.data 0 32)) 8191#256 = 0 := by
+            (loadWord message.calldata 0 32)) 8191#256 = 0 := by
           rw [greaterThan, ite_eq_right_iff, hdiff]
           simp only [BitVec.toNat_ofNat, HISTORY_SERVE_WINDOW] at hle ⊢
           omega
@@ -325,25 +319,25 @@ theorem specG_get (hfork : .shapella ≤ fork)
         refine get_loadG hfork ?_
         omega
       · have hc2 : greaterThan (sub (BitVec.ofNat 256 message.blockEnv.number)
-            (loadWord message.data 0 32)) 8191#256 ≠ 0 := by
+            (loadWord message.calldata 0 32)) 8191#256 ≠ 0 := by
           rw [greaterThan, hdiff]
           simp only [BitVec.toNat_ofNat, HISTORY_SERVE_WINDOW] at hle ⊢
-          have hgt : message.blockEnv.number - (loadWord message.data 0 32).toNat >
+          have hgt : message.blockEnv.number - (loadWord message.calldata 0 32).toNat >
               8191 % 2 ^ 256 := by omega
           simp [hgt]
         evm_stepG [CODE, CODE_NUMBER]
         simp only [hle, ite_false]
         exact get_revertG hfork (by simp) (by omega)
-    · have hc1 : greaterThan (loadWord message.data 0 32)
+    · have hc1 : greaterThan (loadWord message.calldata 0 32)
           (sub (BitVec.ofNat 256 message.blockEnv.number) 1#256) ≠ 0 := by
         rw [greaterThan, hpar]
-        have hgt : (loadWord message.data 0 32).toNat > message.blockEnv.number - 1 := by omega
+        have hgt : (loadWord message.calldata 0 32).toNat > message.blockEnv.number - 1 := by omega
         simp [hgt]
       evm_stepG [CODE, CODE_NUMBER]
       evm_stepG [CODE, CODE_NUMBER]
       simp only [hlt, ite_false]
       exact get_revertG hfork (by simp) (by omega)
-  · have hs : sub (BitVec.ofNat 256 message.data.size) 32#256 ≠ 0 := by
+  · have hs : sub (BitVec.ofNat 256 message.calldata.size) 32#256 ≠ 0 := by
       intro e
       have := congrArg BitVec.toNat e
       simp [sub, BitVec.toNat_sub, Nat.mod_eq_of_lt hsize] at this
@@ -364,10 +358,7 @@ theorem specG_reads (hfork : .shapella ≤ fork)
     (hgas : 5000 ≤ gas) :
     SpecG fork (At CODE message 0 [] .empty gas state substate returnData)
       fun evm => TransactionState.ReadsAs evm.state state := by
-  have hc : equal (BitVec.ofNat 256 0xfffffffffffffffffffffffffffffffffffffffe)
-      message.caller.toU256 = 0 := by
-    rw [equal, ite_eq_right_iff]
-    exact fun e => absurd e.symm (toU256_ne_of_ne_SYSTEM_ADDRESS hcaller)
+  have hc := equal_SYSTEM_ADDRESS_of_ne hcaller
   -- Each way out of the code answers, and an answer reads as the state.
   have load : ∀ {n : U256} {g : Nat}, 2300 ≤ g →
       SpecG fork (At CODE message 54 [n] .empty g state substate returnData)
@@ -377,36 +368,14 @@ theorem specG_reads (hfork : .shapella ≤ fork)
       SpecG fork (At CODE message 66 stack .empty g state substate returnData)
         fun evm => TransactionState.ReadsAs evm.state state := fun hl hg =>
     SpecG.consequence (get_revertG hfork hl hg) (fun _ h => h) fun _ h => h.1
-  evm_stepG [CODE, CODE_NUMBER]
-  evm_stepG [CODE, CODE_NUMBER]
-  evm_stepG [CODE, CODE_NUMBER]
-  evm_stepG [CODE, CODE_NUMBER]
-  evm_stepG [CODE, CODE_NUMBER]
-  evm_stepG [CODE, CODE_NUMBER]
-  evm_stepG [CODE, CODE_NUMBER]
-  evm_stepG [CODE, CODE_NUMBER]
-  evm_stepG [CODE, CODE_NUMBER]
-  by_cases hs : sub (BitVec.ofNat 256 message.data.size) 32#256 = 0
-  · evm_stepG [CODE, CODE_NUMBER]
-    evm_stepG [CODE, CODE_NUMBER]
-    evm_stepG [CODE, CODE_NUMBER]
-    evm_stepG [CODE, CODE_NUMBER]
-    evm_stepG [CODE, CODE_NUMBER]
-    evm_stepG [CODE, CODE_NUMBER]
-    evm_stepG [CODE, CODE_NUMBER]
-    evm_stepG [CODE, CODE_NUMBER]
-    by_cases hc1 : greaterThan (loadWord message.data 0 32)
+  iterate 9 evm_stepG [CODE, CODE_NUMBER]
+  by_cases hs : sub (BitVec.ofNat 256 message.calldata.size) 32#256 = 0
+  · iterate 8 evm_stepG [CODE, CODE_NUMBER]
+    by_cases hc1 : greaterThan (loadWord message.calldata 0 32)
         (sub (BitVec.ofNat 256 message.blockEnv.number) 1#256) = 0
-    · evm_stepG [CODE, CODE_NUMBER]
-      evm_stepG [CODE, CODE_NUMBER]
-      evm_stepG [CODE, CODE_NUMBER]
-      evm_stepG [CODE, CODE_NUMBER]
-      evm_stepG [CODE, CODE_NUMBER]
-      evm_stepG [CODE, CODE_NUMBER]
-      evm_stepG [CODE, CODE_NUMBER]
-      evm_stepG [CODE, CODE_NUMBER]
+    · iterate 8 evm_stepG [CODE, CODE_NUMBER]
       by_cases hc2 : greaterThan (sub (BitVec.ofNat 256 message.blockEnv.number)
-          (loadWord message.data 0 32)) 8191#256 = 0
+          (loadWord message.calldata 0 32)) 8191#256 = 0
       · evm_stepG [CODE, CODE_NUMBER]
         exact load (by omega)
       · evm_stepG [CODE, CODE_NUMBER]
@@ -417,59 +386,104 @@ theorem specG_reads (hfork : .shapella ≤ fork)
   · evm_stepG [CODE, CODE_NUMBER]
     exact revert (by simp) (by omega)
 
-/-- A call from an address other than the system address gets a hash, as EIP-2935 describes.
-
-It holds from Shapella, with the one-counter meter.
-
-From Glamsterdam, a run with no error carries to the state gas meter of the protocol. -/
-theorem spec_get (hfork : .shapella ≤ fork)
+/-- A call from an address other than the system address gets a hash, as EIP-2935 describes. -/
+theorem spec_get
+    -- The fork is Shapella or later.
+    (hfork : .shapella ≤ fork)
+    -- The caller is not the system address.
     (hcaller : message.caller ≠ SYSTEM_ADDRESS)
-    -- The block number is at least 1 and less than `2^256`.
-    (hnumber : 1 ≤ message.blockEnv.number) (hbound : message.blockEnv.number < 2 ^ 256)
-    -- It assumes fewer than `2^256` bytes of input, which the size word of the EVM can hold.
-    --
+    -- The block number is at least 1.
+    (hnumber : 1 ≤ message.blockEnv.number)
+    -- The block number is less than `2^256`.
+    (hbound : message.blockEnv.number < 2 ^ 256)
+    -- The input has fewer than `2^256` bytes, which the size word of the EVM can hold.
+    (hsize : message.calldata.size < 2 ^ 256)
     -- The frame has at least 5,000 gas.
-    (hsize : message.data.size < 2 ^ 256) (hgas : 5000 ≤ gas) :
+    (hgas : 5000 ≤ gas) :
+    -- One counter meters the run; from Glamsterdam, a run with no error carries to the state meter.
     Spec fork (At CODE message 0 [] .empty gas state substate returnData)
-      -- The frame returns the hash that the storage holds for the input, or reverts with no output.
-      --
-      -- Its state reads as the state it starts from.
+      -- It returns the stored hash or reverts with no output, and its state reads as at the start.
       (Answer state (getHash message.blockEnv.number (storageOf state message.currentTarget)
-        message.data)) :=
+        message.calldata)) :=
   (specG_get hfork hcaller hnumber hbound hsize hgas).toSpec
 
-/-! ## The system call -/
+/-! ## Calls to the history storage contract -/
 
 /-- The history storage address is not a precompile. -/
 theorem addedAt_HISTORY_STORAGE_ADDRESS :
     Precompiles.addedAt HISTORY_STORAGE_ADDRESS.toU256.toNat = none := by
-  rw [HISTORY_STORAGE_ADDRESS, EthLib.Base.toNat_toU256_toAddressMasked]
+  rw [HISTORY_STORAGE_ADDRESS, EthLib.Base.Address.toNat_toU256_ofNat]
   rfl
 
 /-- The code is not a delegation indicator: it has 83 bytes, not 23. -/
 theorem delegatedAddress_CODE : delegatedAddress CODE = none := by
   simp [delegatedAddress, isValidDelegation, CODE, NatCode.size_ofNat, DELEGATION_SIZE]
 
-/-- From Pectra, a system call to the contract sets a hash, with the gas meter of its fork.
+/-- Before Glamsterdam, a direct call to the contract returns the read of EIP-2935. -/
+theorem processMessageCall_query_of_lt_glamsterdam
+    -- The chain identifier and any set of paid writes.
+    {chainId : Nat} (paid : Std.ExtTreeSet Address)
+    -- From Shapella, the code runs as written: it uses the PUSH0 instruction of that fork.
+    (hfork : .shapella ≤ fork)
+    -- Before Glamsterdam, a transaction runs with the one-counter meter of this statement.
+    (_hglam : fork < .glamsterdam)
+    -- The caller is not the system address, so the code takes its read path.
+    (hcaller : message.caller ≠ SYSTEM_ADDRESS)
+    -- The message reads storage at the history storage address.
+    (htarget : message.currentTarget = HISTORY_STORAGE_ADDRESS)
+    -- The call goes to the contract.
+    (hto : message.target = some HISTORY_STORAGE_ADDRESS)
+    -- Its code address is the contract address.
+    (haddress : message.codeAddress = some HISTORY_STORAGE_ADDRESS)
+    -- The transaction maps this address to itself in its table of precompiles.
+    (hprecompiles :
+      message.txEnv.precompiles HISTORY_STORAGE_ADDRESS = some HISTORY_STORAGE_ADDRESS)
+    -- The account holds the code of EIP-2935.
+    (hcode : state.getAccountCode HISTORY_STORAGE_ADDRESS = .ok CODE)
+    -- The call sends no value.
+    (hvalue : message.value = 0)
+    -- The block number is positive.
+    (hnumber : 1 ≤ message.blockEnv.number)
+    -- The NUMBER opcode reads the block number without truncation.
+    (hbound : message.blockEnv.number < 2 ^ 256)
+    -- The input length fits in a word.
+    (hsize : message.calldata.size < 2 ^ 256)
+    -- The call has at least 5,000 gas, a bound that covers every read path.
+    (hgas : 5000 ≤ message.gas) :
+    -- With no authorizations, the call returns the stored word or reverts with no output.
+    (Transactions.processMessageCall (Meter := Nat) chainId message state substate [] paid).map
+        (fun out => (out.error, out.output)) =
+      .ok (readResult (getHash message.blockEnv.number (storageOf state HISTORY_STORAGE_ADDRESS)
+        message.calldata)) := by
+  refine processMessageCall_answer (Nat.le_trans (by decide) hfork) hto hcode
+    (fun _ => delegatedAddress_CODE) ?_ hvalue ?_
+  · simp [precompileAddress, haddress, hprecompiles, Precompiles.isPrecompile,
+      addedAt_HISTORY_STORAGE_ADDRESS]
+  · rw [← htarget]
+    exact spec_get hfork hcaller hnumber hbound hsize hgas
 
-It writes the first 32 bytes of its data, padded with zeros, at the slot of the parent number.
-
-A block passes the hash of its parent as that data, by EIP-2935. -/
-theorem systemCall_set {env : BlockEnvironment fork} {block : State.BlockState} {data : ByteArray}
+/-- From Pectra, a system call to the contract sets a hash, with the gas meter of its fork. -/
+theorem systemCall_set
+    -- The block environment, the block state, and the data, which a block sets to its parent hash.
+    {env : BlockEnvironment fork} {block : State.BlockState} {data : ByteArray}
+    -- The fork is Pectra or later.
     (hfork : .pectra ≤ fork)
     -- The account at the history storage address must hold the code of EIP-2935.
-    (hcode : codeAt block HISTORY_STORAGE_ADDRESS = .ok CODE)
-    -- The block number is at least 1 and less than `2^256`.
-    (hnumber : 1 ≤ env.number) (hbound : env.number < 2 ^ 256) :
-    -- The call succeeds with no output, whatever its data.
-    ∃ out, systemCall env block HISTORY_STORAGE_ADDRESS data = .ok out ∧ out.error = none ∧
-      out.output = .empty ∧
-      -- The storage of the contract is the storage after the data is set in the block.
-      --
-      -- The call keeps the storage of every other account, the accounts and the codes.
+    (hcode : (TransactionState.ofBlock block).getAccountCode HISTORY_STORAGE_ADDRESS = .ok CODE)
+    -- The block number is at least 1.
+    (hnumber : 1 ≤ env.number)
+    -- The block number is less than `2^256`.
+    (hbound : env.number < 2 ^ 256) :
+    -- The call succeeds with a result `out`, whatever its data.
+    ∃ out, systemCall env block HISTORY_STORAGE_ADDRESS data = .ok out ∧
+      -- The call ends with no error.
+      out.error = none ∧
+      -- The call has no output.
+      out.returnData = .empty ∧
+      -- The slot of the parent number holds the data word, zero-padded; the rest stays.
       WritesStorage HISTORY_STORAGE_ADDRESS
         (setHash env.number data (storageOf (.ofBlock block) HISTORY_STORAGE_ADDRESS))
-        (.ofBlock block) out.state :=
+        (.ofBlock block) out.postState :=
   systemCall_of_writesStorage (P := fun _ => True) (fun _ => .empty) _
     (Nat.le_trans (by decide) hfork) (fun _ => supportedCode_CODE) hcode
     (by simp [CODE, NatCode.size_ofNat])
@@ -486,26 +500,32 @@ theorem systemCall_set {env : BlockEnvironment fork} {block : State.BlockState} 
 
 /-- Empty history storage code keeps the body after the beacon call and records the address.
 
-The empty-code condition is on that intermediate state, not on the state before the beacon call.
-
 This is the silent failure required by [EIP-2935][eip2935].
 
-It holds at every fork from Pectra, with either gas meter.
-
 [eip2935]: https://eips.ethereum.org/EIPS/eip-2935#block-processing -/
-theorem startSystemCalls_of_empty {env : BlockEnvironment fork} {body mid : BodyState}
-    {out : SystemCallOutput} {parentHash : EthLib.Base.Hash32} (hfork : .pectra ≤ fork)
-    (hbeacon : systemCall env body.block BEACON_ROOTS_ADDRESS
+theorem startSystemCalls_of_empty
+    -- The environment, the bodies before and after the beacon call, its output, the parent hash.
+    {env : BlockEnvironment fork} {body mid : BodyState}
+    {out : SystemCallOutput} {parentHash : EthLib.Base.Hash32}
+    -- The fork is Pectra or later, with either gas meter.
+    (hfork : .pectra ≤ fork)
+    -- The system call to the beacon roots contract with the parent beacon root returns `out`.
+    (hbeacon : systemCall env body.blockState BEACON_ROOTS_ADDRESS
       ⟨(env.parentBeaconBlockRoot (Nat.le_trans (by decide) hfork)).toArray⟩ = .ok out)
-    (hjoin : body.join out.state = .ok mid)
-    (hcode : codeAt mid.block HISTORY_STORAGE_ADDRESS = .ok .empty) :
+    -- Joining the state of that call to the body gives `mid`.
+    (hjoin : body.joinCall out.postState = .ok mid)
+    -- The history storage code is empty in `mid`, not necessarily before the beacon call.
+    (hcode : (TransactionState.ofBlock mid.blockState).getAccountCode HISTORY_STORAGE_ADDRESS =
+        .ok .empty) :
+    -- The calls that start the block give `mid` with the history storage address recorded.
     startSystemCalls env parentHash body =
-      .ok { mid with builder := mid.builder.record HISTORY_STORAGE_ADDRESS id } := by
+      .ok { mid with
+        accessListBuilder := mid.accessListBuilder.modifyRecord HISTORY_STORAGE_ADDRESS id } := by
   have hdencun : .dencun ≤ fork := Nat.le_trans (by decide) hfork
   simp only [startSystemCalls_unfold, BEACON_ROOTS_CONTRACT, HISTORY_STORAGE_CONTRACT, hdencun,
     ↓reduceDIte, hbeacon, bind, Except.bind, hjoin,
     Except.mapError, hfork, ↓reduceIte,
     systemCall_of_empty (Nat.le_trans (by decide) hfork) hcode addedAt_HISTORY_STORAGE_ADDRESS,
-    BodyState.join_recordAccountRead]
+    BodyState.joinCall_recordAccountRead]
 
 end EthLib.Execution.Blocks.HistoryStorage

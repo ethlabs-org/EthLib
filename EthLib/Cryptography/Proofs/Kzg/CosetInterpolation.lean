@@ -182,7 +182,7 @@ theorem interpolateCosetEvals_inputLengthMismatch {h : Fr} {evals : CosetEvals}
     (hsz : evals.size ≠ FIELD_ELEMENTS_PER_CELL) :
     interpolateCosetEvals h evals =
       .error (.inputLengthMismatch "ys" FIELD_ELEMENTS_PER_CELL evals.size) := by
-  simp [interpolateCosetEvals, hsz, Bind.bind, Except.bind, throw, throwThe, MonadExceptOf.throw]
+  simp [interpolateCosetEvals, hsz, throw, throwThe, MonadExceptOf.throw]
 
 private theorem cell_roots (i : Nat) (hi : i < 2 ^ 6) :
     (computeRootsOfUnity FIELD_ELEMENTS_PER_CELL)[i]! =
@@ -201,12 +201,13 @@ theorem interpolateCosetEvals_spec_of_ne_zero {h : Fr} {evals : CosetEvals}
       ∀ j < FIELD_ELEMENTS_PER_CELL,
         evalPolyAt p (h * domainRoot FIELD_ELEMENTS_PER_CELL ^ reverseBits j FIELD_ELEMENTS_PER_CELL) =
           evals[j]! := by
-  let coeffJ := fftField (bitReversalPermutation evals)
+  have hv : IsBitReversalSize evals.size := by rw [hevals]; decide
+  let coeffJ := fftField (bitReversalPermutation evals hv)
     (computeRootsOfUnity FIELD_ELEMENTS_PER_CELL) true
   let p := shiftVals coeffJ h.inverse
   have hp_ok : interpolateCosetEvals h evals = .ok p := by
     unfold interpolateCosetEvals
-    rw [ite_eq_right (not_not.mpr hevals)]
+    rw [dite_eq_right (not_not.mpr hevals)]
     rfl
   have hp_sz : p.size = FIELD_ELEMENTS_PER_CELL := by
     rw [size_shiftVals, size_fftField, size_bitReversalPermutation, hevals]
@@ -227,9 +228,9 @@ theorem interpolateCosetEvals_spec_of_ne_zero {h : Fr} {evals : CosetEvals}
   rw [← getElem!_fftField_eval hω coeffJ (computeRootsOfUnity FIELD_ELEMENTS_PER_CELL)
       hj_sz (size_computeRootsOfUnity _) cell_roots
       (reverseBits j FIELD_ELEMENTS_PER_CELL) hrev_lt]
-  have hbrp_sz : (bitReversalPermutation evals).size = 2 ^ 6 := by
+  have hbrp_sz : (bitReversalPermutation evals hv).size = 2 ^ 6 := by
     rw [size_bitReversalPermutation, hevals]; rfl
-  rw [fftField_inv_fftField hω (bitReversalPermutation evals)
+  rw [fftField_inv_fftField hω (bitReversalPermutation evals hv)
       (computeRootsOfUnity FIELD_ELEMENTS_PER_CELL) hbrp_sz
       (size_computeRootsOfUnity _) cell_roots]
   -- Undo the 6-bit reversal to recover evals[j]!.
@@ -281,24 +282,25 @@ theorem polynomialCoeff_eq_of_eval_eq_on {p q : PolynomialCoeff} {xs : Array Fr}
     rw [← getElem!_pos p i hi1, ← getElem!_pos q i hi2,
       ← coeff_coefficientPolynomial, ← coeff_coefficientPolynomial, hpoly_eq]
 
-/-- On a valid cell, `interpolateCosetEvals` and `interpolatePolynomialcoeff` return the same polynomial.
-
-Let `cosetForCell cellIndex = .ok coset` and `h = (rootsOfUnityBrp 8192)[64 * cellIndex]!`.
-
-For any 64-element vector `evals`, both methods succeed with one 64-coefficient polynomial `p`.
-
-Moreover `evaluatePolynomialcoeff p coset[j]! = evals[j]!` for every `j < 64`.
--/
+/-- On a valid cell, the coset interpolation and Lagrange interpolation return one polynomial. -/
 theorem interpolateCosetEvals_eq_interpolatePolynomialcoeff
+    -- A cell, its coset and 64 values.
     {cellIndex : CellIndex} {coset : Coset} {evals : CosetEvals}
+    -- The cell index is valid, with coset `coset`.
     (hcoset : cosetForCell cellIndex = .ok coset)
+    -- The vector `evals` holds 64 values.
     (hevals : evals.size = FIELD_ELEMENTS_PER_CELL) :
+    -- There is a polynomial `p` with the four facts below.
     ∃ p,
+      -- Coset interpolation with shift entry `64 * cellIndex` of the bit-reversed domain gives `p`.
       interpolateCosetEvals
         (rootsOfUnityBrp FIELD_ELEMENTS_PER_EXT_BLOB)[FIELD_ELEMENTS_PER_CELL * cellIndex]!
         evals = .ok p ∧
+      -- Lagrange interpolation of `evals` on the coset also returns `p`.
       interpolatePolynomialcoeff coset evals = .ok p ∧
+      -- The polynomial `p` has 64 coefficients.
       p.size = FIELD_ELEMENTS_PER_CELL ∧
+      -- It takes the value `evals[j]!` at the point `coset[j]!`, for every `j < 64`.
       ∀ j < FIELD_ELEMENTS_PER_CELL, evaluatePolynomialcoeff p coset[j]! = evals[j]! := by
   have hci : cellIndex < CELLS_PER_EXT_BLOB :=
     cosetForCell_ok_iff.mp ⟨coset, hcoset⟩

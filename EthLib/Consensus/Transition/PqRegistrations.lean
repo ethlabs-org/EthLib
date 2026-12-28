@@ -57,8 +57,9 @@ The request comes from the address of those credentials.
 
 A registration's key is held by no other validator, so a validator can rewrite its own entry.
 
-A consolidation (spec af30c331f) names another validator, active, not exiting (PR 6050) and
-registered for itself.
+A consolidation (spec af30c331f) names another validator.
+
+That validator is active, not exiting (PR 6050) and registered for itself.
 
 Its threshold is zero, and it stores zero data and the target (heze/beacon-chain.md:628-709). -/
 def processValidatorPqRegistrationRequest (state : BeaconState preset fork)
@@ -92,8 +93,7 @@ def processValidatorPqRegistrationRequest (state : BeaconState preset fork)
   if targetIndex == validatorIndex then return state
   -- The threshold is zero.
   unless request.sweepThreshold == 0 do return state
-  -- The target is active and has not started to exit (consensus-specs PR 6050,
-  -- heze/beacon-chain.md:582-587 at d3955a199).
+  -- The target is active and has not started to exit.
   --
   -- Since an exit keeps the target's registration, the registration alone no longer implies this.
   let target := state.validators.data[targetPosition]
@@ -138,25 +138,5 @@ def processBuilderPqRegistrationRequest (state : BeaconState preset fork)
     | some found => registrations.set found registration
     | none => registrations.push registration
   return { state with builderPqRegistrations := fun _ => ⟨registrations⟩ }
-
-/-- Izar `process_voluntary_exit_request` at 1880af939 (beacon-chain.md:4311–4330).
-
-It starts the exit of the first validator with the XMSS key of the request.
-
-From Izar a validator holds the request form of that key, which the lookup compares.
-
-An unknown key, or a validator that may not exit, changes nothing. -/
-def processVoluntaryExitRequest (config : Config) (state : BeaconState preset fork)
-    (izar : .izar ≤ fork) (request : VoluntaryExitRequest) :
-    Except TransitionError (BeaconState preset fork) := do
-  let some position := findValidatorByPubkey state (requestPubkey request.pubkey) | return state
-  let index ← liftAccessor (liftArith (ofNatChecked position.val))
-  let validator := state.validators.data[position]
-  -- It is active, its exit epoch is `FAR_FUTURE_EPOCH`, and it has been active long enough.
-  unless ← canRequest config state validator do return state
-  -- It owes no pending partial withdrawal.
-  let owed ← liftAccessor (getPendingBalanceToWithdraw state (Nat.le_trans (by decide) izar) index)
-  if owed != 0 then return state
-  liftAccessor (initiateValidatorExit config state index)
 
 end EthLib.Consensus

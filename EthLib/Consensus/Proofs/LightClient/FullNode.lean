@@ -10,7 +10,9 @@ public import EthLib.Serialization.Proofs.Ssz.Typed.Gindex
 
 A light client accepts each branch that a full node builds, also after an upgrade.
 
-The module also states the slots of a bootstrap and of an update, and the participants of an update.
+The module also states what a bootstrap and an update take from their states and blocks.
+
+It also bounds the participants of an update.
 -/
 
 @[expose] public section
@@ -27,6 +29,21 @@ theorem mapM_toChunk_map_toArray :
     have read : toChunk ⟨chunk.toArray⟩ = .ok chunk := toChunk_ok_iff.mpr rfl
     simp [List.mapM_cons, read, mapM_toChunk_map_toArray rest, bind, Except.bind, pure,
       Except.pure]
+
+/-- A branch that a full node builds for a node below the root has one node per level. -/
+theorem computeMerkleProof_length {α : Type} [SszType α] (value : α) {gindex : Nat}
+    (named : 2 ≤ gindex) {proof : List Bytes32}
+    (built : computeMerkleProof value gindex = .ok proof) : proof.length = Nat.log2 gindex := by
+  have positive : Nat.log2 gindex ≠ 0 := Nat.ne_of_gt (log2_pos named)
+  have measured : gindexLength gindex = .ok (Nat.log2 gindex) := by
+    have indexed : ¬gindex < 1 := by omega
+    simp [gindexLength, gindexDepth, indexed, positive, bind, Except.bind]
+  simp only [computeMerkleProof, buildProof, nodeRoots_eq_mapM, getBranchIndices, getPathIndices,
+    measured,
+    bind_ok_iff, pure, Except.pure, Except.ok.injEq, exists_eq_left'] at built
+  obtain ⟨nodes, read, chunked⟩ := built
+  rw [Base.mapM_ok_length chunked, Base.mapM_ok_length read]
+  simp
 
 /-- A branch that a full node builds for a node of a value proves that node.
 
@@ -97,27 +114,49 @@ theorem createLightClientBootstrap_stateAtBlock {config : Config} {state : Beaco
 theorem specifiedFork_pq : LightClientError.specifiedFork .pq = .error (.forkNotSpecified .pq) :=
   rfl
 
-/-- An update has the slot of its block as its signature slot.
+/-- A bootstrap exists only for a state from the Altair fork epoch on. -/
+theorem createLightClientBootstrap_fromAltair {config : Config} {state : BeaconState preset fork}
+    {block : SignedBeaconBlock preset fork} {bootstrap : LightClientBootstrap preset fork}
+    (created : createLightClientBootstrap config state block = .ok bootstrap) :
+    config.ALTAIR_FORK_EPOCH ≤ computeEpochAtSlot preset state.slot := by
+  unfold createLightClientBootstrap at created
+  simp only [bind_ok_iff] at created
+  obtain ⟨_, -, _, fromAltair, -⟩ := created
+  exact Base.ensure_ok_iff.mp fromAltair
 
-Its aggregate has at least the minimum number of participants of the sync committee. -/
-theorem createLightClientUpdate_signature {config : Config} {signatureFork finalizedFork : Fork}
+/-- A bootstrap holds the light client header of its block. -/
+theorem createLightClientBootstrap_header {config : Config} {state : BeaconState preset fork}
+    {block : SignedBeaconBlock preset fork} {bootstrap : LightClientBootstrap preset fork}
+    -- A full node creates the bootstrap `bootstrap` from this state and block.
+    (created : createLightClientBootstrap config state block = .ok bootstrap) :
+    -- Its header is the light client header of the block.
+    blockToLightClientHeader config block = .ok bootstrap.header := by
+  unfold createLightClientBootstrap at created
+  simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at created
+  obtain ⟨_, -, _, -, _, -, _, -, _, -, _, -, _, -, _, -, _, made, _, -, _, -, rfl⟩ := created
+  exact made
+
+/-- An update holds the header of its attested block, and the slot and aggregate of its block. -/
+theorem createLightClientUpdate_fromBlocks {config : Config} {signatureFork finalizedFork : Fork}
     {state : BeaconState preset signatureFork} {block : SignedBeaconBlock preset signatureFork}
     {attestedState : BeaconState preset fork} {attestedBlock : SignedBeaconBlock preset fork}
     {finalizedBlock : Option (SignedBeaconBlock preset finalizedFork)}
+    -- The finalized block is of a fork at most that of the attested block.
     {finalizedEarlier : finalizedFork ≤ fork} {update : LightClientUpdate preset fork}
+    -- A full node creates the update `update` from these states and blocks.
     (created : createLightClientUpdate config state block attestedState attestedBlock
       finalizedBlock finalizedEarlier = .ok update) :
-    update.signatureSlot = block.message.slot ∧
-      preset.MIN_SYNC_COMMITTEE_PARTICIPANTS.toNat ≤ update.syncAggregate.participants := by
+    -- Its attested header is the light client header of the attested block.
+    blockToLightClientHeader config attestedBlock = .ok update.attestedHeader ∧
+      -- Its signature slot is the slot of the block.
+      update.signatureSlot = block.message.slot ∧
+      -- Its aggregate is the sync aggregate of the block, a block from Altair until Izar.
+      ∃ during : .altair ≤ signatureFork ∧ signatureFork < .izar,
+        update.syncAggregate = block.message.body.syncAggregate during := by
   unfold createLightClientUpdate at created
   simp only [bind_ok_iff] at created
-  obtain ⟨_, -, ⟨signatureAltair⟩, -, _, -, _, few, _, -, _, -, _, -, _, -, _, -, _, -, _, -, _, -,
+  obtain ⟨_, -, ⟨signatureDuring⟩, -, _, -, _, -, _, -, _, -, _, -, _, -, _, -, _, -, _, -, _, -,
     _, -, _, -, _, -, tail⟩ := created
-  have enough := Base.ensure_ok_iff.mp few
-  -- Every path to a result ends in an update with the slot of the block and the aggregate of it.
-  suffices h : update.signatureSlot = block.message.slot ∧
-      update.syncAggregate = block.message.body.syncAggregate signatureAltair by
-    exact ⟨h.1, h.2 ▸ enough⟩
   split at tail
   all_goals simp only [bind, Except.bind, pure, Except.pure] at tail
   -- A failing step cannot return an update, and each succeeding step leaves the next one.
@@ -125,6 +164,27 @@ theorem createLightClientUpdate_signature {config : Config} {signatureFork final
     | contradiction
     | split at tail
     | simp only [bind, Except.bind, pure, Except.pure] at tail)
-  all_goals (simp only [Except.ok.injEq] at tail; subst tail; exact ⟨rfl, rfl⟩)
+  all_goals (simp only [Except.ok.injEq] at tail; subst tail)
+  all_goals exact ⟨by assumption, rfl, signatureDuring, rfl⟩
+
+/-- An update has the slot of its block as its signature slot, and enough participants. -/
+theorem createLightClientUpdate_signature {config : Config} {signatureFork finalizedFork : Fork}
+    {state : BeaconState preset signatureFork} {block : SignedBeaconBlock preset signatureFork}
+    {attestedState : BeaconState preset fork} {attestedBlock : SignedBeaconBlock preset fork}
+    {finalizedBlock : Option (SignedBeaconBlock preset finalizedFork)}
+    -- The finalized block is of a fork at most that of the attested block.
+    {finalizedEarlier : finalizedFork ≤ fork} {update : LightClientUpdate preset fork}
+    -- A full node creates the update `update` from these states and blocks.
+    (created : createLightClientUpdate config state block attestedState attestedBlock
+      finalizedBlock finalizedEarlier = .ok update) :
+    -- The signature slot of the update is the slot of the block.
+    update.signatureSlot = block.message.slot ∧
+      -- Its aggregate has at least the minimum number of participants of the sync committee.
+      preset.MIN_SYNC_COMMITTEE_PARTICIPANTS.toNat ≤ update.syncAggregate.participants := by
+  obtain ⟨-, slot, _, aggregate⟩ := createLightClientUpdate_fromBlocks created
+  unfold createLightClientUpdate at created
+  simp only [bind_ok_iff] at created
+  obtain ⟨_, -, _, -, _, -, _, few, -⟩ := created
+  exact ⟨slot, aggregate ▸ Base.ensure_ok_iff.mp few⟩
 
 end EthLib.Consensus

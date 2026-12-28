@@ -565,27 +565,30 @@ private theorem queuePreActivation_load {fork : Fork} {state after : BeaconState
       after.validators.data.size = state.validators.data.size ∧
       ∀ j, after.balances.data[j]? =
         if j = index.toNat then some 0 else state.balances.data[j]? := by
-  simp only [queuePreActivation, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
-    Except.ok.injEq] at computed
-  obtain ⟨_, -, _, -, _, appended, _, set₁, _, set₂, rfl⟩ := computed
-  obtain ⟨inside₁, rfl⟩ := setBalance_ok set₁
+  obtain ⟨_, _, _, inside₁, _, -, -, appended, set₂, rfl⟩ := queuePreActivation_steps computed
   obtain ⟨inside₂, rfl⟩ := setValidator_ok set₂
   refine ⟨by simp [appendWithinLimit_data appended],
     (sameSizes_putValidator _ inside₂ _).1, fun j => ?_⟩
   simp only [BeaconState.putValidator, BeaconState.putBalance, Array.getElem?_set]
   split <;> simp_all [eq_comm]
 
-/-- The queueing of the validators not yet active adds one deposit for each.
-
-It keeps the registry size, and leaves each queued balance at zero. -/
-private theorem foldlM_queuePreActivation_load {fork : Fork} {electra : .pectra ≤ fork} :
+/-- The queueing of the validators not yet active adds one deposit for each. -/
+private theorem foldlM_queuePreActivation_load
+    -- A fork from Electra.
+    {fork : Fork} {electra : .pectra ≤ fork} :
+    -- For a list of indices and two states.
     ∀ (indices : List ValidatorIndex) {state after : BeaconState preset fork},
+      -- Queueing the validator at each index, in order, takes `state` to `after`.
       indices.foldlM (fun state index => queuePreActivation state electra index) state =
           .ok after →
+        -- The pending deposits grow by one for each index.
         (after.pendingDeposits electra).data.size =
             (state.pendingDeposits electra).data.size + indices.length ∧
+          -- The registry size stays.
           after.validators.data.size = state.validators.data.size ∧
+          -- A zero balance stays zero.
           (∀ j : Nat, state.balances.data[j]? = some 0 → after.balances.data[j]? = some 0) ∧
+          -- Each queued balance is zero.
           ∀ index ∈ indices, after.balances.data[index.toNat]? = some 0 := by
   intro indices
   induction indices with
@@ -622,36 +625,35 @@ private theorem queueCompoundingExcess_load {fork : Fork} {state after : BeaconS
           excessCount preset count state.balances.data := by
   have sizes := (electraKept_queueCompoundingExcess computed).1.1
   refine ⟨sizes.trans sized, ?_⟩
-  unfold queueCompoundingExcess at computed
-  split at computed
-  · split at computed
-    · obtain ⟨run, rfl⟩ := queueExcessActiveBalance_steps (liftAccessor_ok.mp computed)
-      rw [run.balances_result, run.pendingDeposits_result]
-      by_cases above : preset.MIN_ACTIVATION_BALANCE < run.balance
-      -- With an excess one more deposit waits, and one fewer balance has an excess.
-      · obtain ⟨inside, lowered⟩ := setBalance_ok (run.loweredOk above)
-        have within := lt_of_getValidator (run.validatorOk above)
-        have read := getElem?_of_getBalance run.balanceOk
-        have fewer := excessCount_set (preset := preset) inside (sized ▸ within) read above
-        simp only [above, ↓reduceIte, lowered, BeaconState.putBalance,
-          appendWithinLimit_data (run.pendingOk above), Array.size_push]
-        omega
-      · simp only [above, ↓reduceIte]
-        exact Nat.le_refl _
-    · cases computed
+  rcases queueCompoundingExcess_cases computed with rfl | ⟨_, -, -, queueOk⟩
+  · exact Nat.le_refl _
+  · obtain ⟨run, rfl⟩ := queueExcessActiveBalance_steps queueOk
+    rw [run.balances_result, run.pendingDeposits_result]
+    by_cases above : preset.MIN_ACTIVATION_BALANCE < run.balance
+    -- With an excess one more deposit waits, and one fewer balance has an excess.
+    · obtain ⟨inside, lowered⟩ := setBalance_ok (run.loweredOk above)
+      have within := lt_of_getValidator (run.validatorOk above)
+      have read := getElem?_of_getBalance run.balanceOk
+      have fewer := excessCount_set (preset := preset) inside (sized ▸ within) read above
+      simp only [above, ↓reduceIte, lowered, BeaconState.putBalance,
+        appendWithinLimit_data (run.pendingOk above), Array.size_push]
+      omega
+    · simp only [above, ↓reduceIte]
       exact Nat.le_refl _
-  · cases computed
-    exact Nat.le_refl _
 
-/-- The queueing of the excess balances never raises the pending deposits.
-
-This holds once the balances above the activation balance are added to them. -/
-private theorem foldlM_queueCompoundingExcess_load {fork : Fork} {electra : .pectra ≤ fork}
+/-- The queueing of the excess balances never raises the pending deposits. -/
+private theorem foldlM_queueCompoundingExcess_load
+    -- A fork from Electra, and the size of the registry.
+    {fork : Fork} {electra : .pectra ≤ fork}
     {count : Nat} :
+    -- For a list of positions and two states.
     ∀ (indices : List Nat) {state after : BeaconState preset fork},
+      -- The registry of `state` has `count` validators.
       state.validators.data.size = count →
+      -- Queueing the excess at each position, in order, takes `state` to `after`.
       indices.foldlM (fun state index => queueCompoundingExcess state electra index) state =
           .ok after →
+        -- The count of pending deposits and of balances above the activation balance does not grow.
         (after.pendingDeposits electra).data.size +
             excessCount preset count after.balances.data ≤
           (state.pendingDeposits electra).data.size +
@@ -775,7 +777,7 @@ theorem upgradeToElectra_registryLoad_le {pre : BeaconState preset .dencun}
   simp only [upgradeToElectra, bind_ok_iff] at computed
   obtain ⟨_, -, _, -, _, -, _, -, middle, queued, compounded⟩ := computed
   have small : pre.validators.data.size < 2 ^ 64 :=
-    Nat.lt_of_le_of_lt (pre.validators.bound (by decide)) (UInt64.toNat_lt _)
+    Nat.lt_of_le_of_lt (pre.validators.size_le (by decide)) (UInt64.toNat_lt _)
   -- Each validator not yet active waits as a pending deposit of its whole balance.
   --
   -- Its balance becomes zero, so it has no balance above the activation balance to queue too.
@@ -805,8 +807,8 @@ theorem upgradeToElectra_registryLoad_le {pre : BeaconState preset .dencun}
 
 [EIP-7732] specifies the onboarding of builders at the fork, and [EIP-8282] keeps it.
 
-[EIP-7732]: https://eips.ethereum.org/EIPS/eip-7732#fork-transition
-[EIP-8282]: https://eips.ethereum.org/EIPS/eip-8282#fork-transition-onboarding -/
+[EIP-7732]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7732.md#fork-transition
+[EIP-8282]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8282.md#fork-transition-onboarding -/
 theorem upgradeToGloas_registryLoad_le {pre : BeaconState preset .fusaka}
     {after : BeaconState preset .glamsterdam}
     (computed : upgradeToGloas config checks pre = .ok after) :

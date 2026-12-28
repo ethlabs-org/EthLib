@@ -27,6 +27,8 @@ theorem processPendingDepositsPq_total (config : Config) (checks : SignatureChec
     (state : BeaconState preset fork) (pq : .pq ≤ fork)
     -- The churn quotient of deposits must not be 0.
     (quotient : config.CHURN_LIMIT_QUOTIENT_GLOAS ≠ 0)
+    -- The increment must not be 0.
+    (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
     -- The validators plus the pending deposits must be within the limit of the registry.
     (loaded : registryLoad state ≤ preset.VALIDATOR_REGISTRY_LIMIT.toNat)
     -- Each list of the registry has one entry for each validator.
@@ -68,8 +70,8 @@ theorem processPendingDepositsPq_total (config : Config) (checks : SignatureChec
   -- From PQ the stage is the pass over the queue with the one `applyPendingDeposit`.
   obtain ⟨after, computed, loaded', matched', -, -, consolidations, -, sized', scored', -,
     capped'⟩ := processPendingDeposits_total config checks state electra
-      (by simp only [gloas, ↓reduceIte]; exact quotient) loaded matched sized scored capped
-      (by omega) (by omega) churned fits finalized active held (fun _ => exitRoom)
+      (by simp only [gloas, ↓reduceIte]; exact quotient) increment loaded matched sized scored
+      capped (by omega) (by omega) churned fits finalized active held (fun _ => exitRoom)
   have frame := mutatorEpochFrameLaws.toEpochFrameBaseLaws.processPendingDepositsAtFork
     (electra := electra) computed
   exact ⟨after, computed, loaded', matched', sized', scored', capped', frame,

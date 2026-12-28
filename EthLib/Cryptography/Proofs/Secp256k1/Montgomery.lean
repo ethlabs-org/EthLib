@@ -4,15 +4,13 @@ public import EthLib.Cryptography.Secp256k1.Montgomery
 import all EthLib.Cryptography.Secp256k1.Montgomery
 public import EthLib.Cryptography.Montgomery.Fin
 import all EthLib.Cryptography.Montgomery.Fin
-import all EthLib.Cryptography.Montgomery
-public import EthLib.Cryptography.Proofs.Montgomery.Core
 public import EthLib.Cryptography.Proofs.Montgomery.Fin
 public import EthLib.Cryptography.Proofs.Word64
 
 /-!
 # Proofs: the Montgomery form of the secp256k1 base field
 
-The four words hold the same residue as the shared Montgomery field on eight 32-bit limbs.
+The generic Montgomery field on eight limbs runs these four words, so it holds the same residue.
 
 So reading back into `Fp` keeps zero, one, sums, differences and products, and it is injective.
 
@@ -20,26 +18,6 @@ Its specialized square, shifts and fused operations give the corresponding field
 -/
 
 @[expose] public section
-
-namespace EthLib.Cryptography.Secp256k1
-
-open EthLib.Cryptography.Word64
-
-/-- The Montgomery constants of `p` on eight 32-bit limbs, with radix `R = 2^256`.
-
-The four words are proved against the shared Montgomery field on these limbs. -/
-def Fp.params : Cryptography.Montgomery.Modulus 8 where
-  p := Fp.modulus
-  pLimbs := ⟨0xfffffffefffffc2f, 0xffffffffffffffff, 0xffffffffffffffff, 0xffffffffffffffff⟩
-  r1 := ⟨0x00000001000003d1, 0x0000000000000000, 0x0000000000000000, 0x0000000000000000⟩
-  r2 := ⟨0x000007a2000e90a1, 0x0000000000000001, 0x0000000000000000, 0x0000000000000000⟩
-  pinv := 0xd2253531
-  pLimbs_spec := by decide
-  pinv_spec := by decide
-  r1_spec := by decide
-  r2_spec := by decide
-
-end EthLib.Cryptography.Secp256k1
 
 namespace EthLib.Cryptography.Secp256k1.Montgomery
 
@@ -52,7 +30,7 @@ theorem rawToNat_lt (w : Raw) : rawToNat w < 2^256 := by
   rw [rawToNat_eq]
   exact lowValue_lt w.words
 
-private theorem finish_val (t : Words64) (ht : value t < 2*Fp.modulus) :
+private theorem finish_val (t : Acc4) (ht : value t < 2*Fp.modulus) :
     (finish t ht).raw.val = value t % Fp.modulus := by
   have hu := reduceFast_spec t ht
   exact (Raw.fromWords_val (reduceFast t) hu.1).trans hu.2
@@ -77,10 +55,8 @@ theorem mul_val_words (a b : Montgomery) :
   rw [multiplyColumns_spec] at hh
   exact hh
 
-/-- The laws of the sum, the difference and the product, and the constants of `p` on eight limbs. -/
+/-- The laws of the sum, the difference and the product. -/
 instance : Word64.Montgomery.Laws Fp.modulus where
-  params := Fp.params
-  params_p := rfl
   add_val a b := by
     let u := add64 reduceFast a.raw.words b.raw.words
     have hu := add64_spec reduceFast reduceFast_spec a.raw.words b.raw.words rfl rfl
@@ -95,8 +71,8 @@ instance : Word64.Montgomery.Laws Fp.modulus where
     rw [Raw.fromWords_val u hu.1, hu.2, ← a.raw.val_eq, ← b.raw.val_eq]
   mul_val := mul_val_words
 
-/-- The shared Montgomery field on eight 32-bit limbs, at the constants of `p`. -/
-abbrev Shared := Cryptography.Montgomery Fp.params
+/-- The generic Montgomery field on eight limbs, run by the operations on four words. -/
+abbrev Shared := Word64.Montgomery.Shared Fp.modulus
 
 /-- The same Montgomery residue on the eight limbs of the shared field. -/
 abbrev toMont (a : Montgomery) : Shared := Word64.Montgomery.toMont a
@@ -171,7 +147,7 @@ theorem halve_add_self (a : Montgomery) : halve a + halve a = a := by
     omega
   rw [he, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt a.lt]
 
-private theorem fusedFinish_eq_fallback (t : Words64)
+private theorem fusedFinish_eq_fallback (t : Acc4)
     (hlo : 2^256-Fp.modulus ≤ value (bias t)) (hhi : value (bias t) < 2*Fp.modulus+2^256) :
     fusedFinish t hlo hhi = fusedFinishFallback t hlo hhi := by
   unfold fusedFinish
@@ -181,7 +157,7 @@ private theorem fusedFinish_eq_fallback (t : Words64)
       (congrArg Raw.val (fusedFinish_raw_eq_signedFast t hlo hhi h).symm)
   · rfl
 
-private theorem fusedFinish_val (t : Words64)
+private theorem fusedFinish_val (t : Acc4)
     (hlo : 2^256-Fp.modulus ≤ value (bias t)) (hhi : value (bias t) < 2*Fp.modulus+2^256) :
     ((fusedFinish t hlo hhi).raw.val + 2^256) % Fp.modulus = (value (bias t)) % Fp.modulus := by
   rw [fusedFinish_eq_fallback]
@@ -208,7 +184,7 @@ private theorem fused_scaled_residue {r t R A B q p : Nat}
     _ = (R*t+B)%p := by rw [← Nat.mod_add_mod (R*(r+R)) p, hi, Nat.mod_add_mod]
     _ = (A+R*R)%p := by rw [he, Nat.add_right_comm A (q*p), Nat.add_mul_mod_self_right]
 
-private theorem fusedFinish_productVal (t : Words64) (a b : Nat)
+private theorem fusedFinish_productVal (t : Acc4) (a b : Nat)
     (cert : (2^256-Fp.modulus ≤ value (bias t) ∧ value (bias t) < 2*Fp.modulus+2^256) ∧
       ∃ q, 2^256*value (bias t) + b = a + q*Fp.modulus + (2^256)*(2^256)) :
     (2^256 * (fusedFinish t cert.1.1 cert.1.2).raw.val + b) % Fp.modulus =

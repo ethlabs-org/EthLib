@@ -64,6 +64,17 @@ theorem isValidVrfProof_computeVrfProof (vrfSeed : Bytes32) {slot : Slot}
   rw [secret, branch, Base.vectorBEq_eq_beq]
   exact beq_iff_eq.mpr climbed
 
+/-- The proof of a seed for a slot is valid under a VRF root exactly when the root is the seed's. -/
+theorem isValidVrfProof_computeVrfProof_iff (vrfSeed : Bytes32) {vrfRoot : VRFRoot} {slot : Slot}
+    (inTree : slot.toNat < 2 ^ VRF_TREE_DEPTH.toNat) :
+    isValidVrfProof vrfRoot slot (computeVrfProof vrfSeed slot) = true ↔
+      vrfRoot = computeVrfRoot vrfSeed := by
+  refine ⟨fun valid => ?_, fun same => same ▸ isValidVrfProof_computeVrfProof vrfSeed inTree⟩
+  -- The check compares the root with one rebuilt value, which is the seed's root.
+  have own := isValidVrfProof_computeVrfProof vrfSeed inTree
+  simp only [isValidVrfProof, vectorBEq_eq_beq, beq_iff_eq] at valid own
+  exact valid.symm.trans own
+
 /-- A node at height 0 is the leaf of the secret at its index. -/
 theorem computeVrfNode_zero (vrfSeed : Bytes32) (index : UInt64) :
     computeVrfNode vrfSeed 0 index =

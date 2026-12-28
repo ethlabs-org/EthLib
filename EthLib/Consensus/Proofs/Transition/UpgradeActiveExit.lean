@@ -96,11 +96,11 @@ theorem processUpgrades_epoch_of_crossing {forked after : ForkedBeaconState pres
         have start := fork_lt_pq_of_upgradeNext stepOk
         obtain ⟨fork, state⟩ := pre
         dsimp only at slot reached start preEarly
-        cases fork <;> simp only [Config.nextFork, Option.map_some, Option.map_none,
+        cases fork <;> simp only [Config.nextConsensusFork, Option.map_some, Option.map_none,
           Option.some.injEq, reduceCtorEq] at reached <;>
           first
             | exact absurd (reached ▸ (by decide : _ < Fork.izar)) below
-            | (simp only [upgradeDue, Config.nextFork, Option.any_some, Bool.and_eq_true,
+            | (simp only [upgradeDue, Config.nextConsensusFork, Option.any_some, Bool.and_eq_true,
                 beq_iff_eq] at due
                rw [← slot]
                exact due.2))

@@ -11,7 +11,7 @@ The counted slots are the fresh slots of the accounts with a nonce or code.
 
 Source: [EIP-8037][eip8037], the state gas of a new slot and its refill.
 
-[eip8037]: https://eips.ethereum.org/EIPS/eip-8037#specification
+[eip8037]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8037.md#specification
 -/
 
 @[expose] public section
@@ -65,14 +65,7 @@ private theorem paysSlots_sstoreStep (hfork : .glamsterdam ≤ fork)
     {evm after : Evm fork StateGasMeter} (running : evm.running = true)
     (hcode : HasNonceOrCode evm.state evm.message.currentTarget)
     (h : sstoreStep evm = .ok after) : PaysSlots evm after := by
-  unfold sstoreStep at h
-  split at h
-  · cases h
-  obtain ⟨⟨k, e1⟩, h1, h⟩ := Base.bind_ok_iff.mp h
-  obtain ⟨⟨n, e2⟩, h2, h⟩ := Base.bind_ok_iff.mp h
-  dsimp only at h
-  split at h
-  · cases h
+  obtain ⟨-, k, _, n, e2, h1, h2, -, h⟩ := sstoreStep_eq_ok h
   -- The pops, the access and the read keep the surplus, the message and every account.
   have c2 := (popWord_sameContext h1).trans (popWord_sameContext h2)
   have pre := (((surplusKept_popWord h1).trans (surplusKept_popWord h2)).trans
@@ -80,15 +73,10 @@ private theorem paysSlots_sstoreStep (hfork : .glamsterdam ≤ fork)
     (surplusKept_recordStorageRead _ e2.message.currentTarget (U256.toBeBytes k))
   -- The access to the slot changes only the substate.
   obtain ⟨keys, hk⟩ := accessStorageKey_snd e2 e2.message.currentTarget (U256.toBeBytes k)
+  dsimp only at h
   rw [hk] at h pre
-  rcases keepReads_eq_ok h with h | ⟨e, rfl⟩
-  · obtain ⟨e4, h4, h⟩ := Base.bind_ok_iff.mp h
-    obtain ⟨e5, h5, h⟩ := Base.bind_ok_iff.mp h
-    split at h
-    · cases h
-    obtain ⟨st, hst, h⟩ := Base.bind_ok_iff.mp h
-    cases h
-    -- The refill lowers the net state gas, the charge keeps it, and the state gas raises it.
+  rcases h with ⟨e4, e5, st, h4, h5, -, hst, rfl⟩ | ⟨e, -, rfl⟩
+  · -- The refill lowers the net state gas, the charge keeps it, and the state gas raises it.
     have g4 := stateGasUsed_chargeGas h4
     have g5 := stateGasUsed_chargeStateGas h5
     have s5 := (chargeStateGas_sameContext h5).state.trans (chargeGas_sameContext h4).state
@@ -133,9 +121,9 @@ private theorem paysSlots_selfdestructStep {evm after : Evm fork StateGasMeter}
     obtain ⟨e3, h3, h⟩ := Base.bind_ok_iff.mp h
     -- The frame may pay state gas for a new account.
     have paid := (pre.trans (surplusKept_chargeGas h2)).trans (surplusKept_chargeStateGas h3)
-    obtain ⟨-, st, hst, rfl⟩ := finishSelfdestruct_eq_ok h
+    obtain ⟨run, rfl⟩ := finishSelfdestruct_steps h
     -- The move of the balance keeps the counted slots, and the frame stops.
-    have hslots := nonceOrCodeFreshSlots_selfdestructTransfer hst
+    have hslots := nonceOrCodeFreshSlots_selfdestructTransfer run.stateOk
     refine PaysSlots.of_le running paid.1 (paid.2.trans (le_of_eq ?_))
     simp only [slotSurplus, hslots]
   · exact paysSlots_exceptionalHalt _ _ _
@@ -148,30 +136,21 @@ theorem paysSlots_instruction (hfork : .glamsterdam ≤ fork) {op : Op}
     {evm after : Evm fork StateGasMeter} (running : evm.running = true)
     (hcode : HasNonceOrCode evm.state evm.message.currentTarget)
     (hrun : instruction fork op = some run) (h : run evm = .ok after) : PaysSlots evm after := by
-  unfold instruction at hrun
+  apply instruction_cases hrun <;> intro hf
   -- Every instruction other than SSTORE and SELFDESTRUCT charges only execution gas, or halts.
   --
   -- It keeps the state up to its reads, its transient storage and its logs.
-  rcases orElse_eq_some hrun with hf | hrun
   · exact paysSlots_of_surplusKept running (surplusKept_stackOnlyStep hf h)
-  rcases orElse_eq_some hrun with hf | hrun
   · exact paysSlots_of_surplusKept running (surplusKept_controlFlowStep hf h)
-  rcases orElse_eq_some hrun with hf | hrun
   · exact paysSlots_of_surplusKept running (surplusKept_memoryDataStep hf h)
-  rcases orElse_eq_some hrun with hf | hrun
   -- RETURN keeps the surplus, and REVERT stops the frame with an error, so the frame fails.
   · exact (surplusKept_returnOpStep hf h).elim (paysSlots_of_surplusKept running) .inl
-  rcases orElse_eq_some hrun with hf | hrun
   · exact paysSlots_of_surplusKept running (surplusKept_environmentStep hf h)
-  rcases orElse_eq_some hrun with hf | hrun
   · exact paysSlots_of_surplusKept running (surplusKept_accountStep hf h)
-  rcases orElse_eq_some hrun with hf | hrun
   · cases op <;> simp only [storageStep, Option.some.injEq, reduceCtorEq] at hf <;> subst hf
     case sload => exact paysSlots_of_surplusKept running (surplusKept_sloadStep h)
     case sstore => exact paysSlots_sstoreStep hfork running hcode h
-  rcases orElse_eq_some hrun with hf | hrun
   · exact paysSlots_of_surplusKept running (surplusKept_transientStorageStep hf h)
-  rcases orElse_eq_some hrun with hf | hf
   · exact paysSlots_of_surplusKept running (surplusKept_logOpStep hf h)
   · cases op <;> simp only [selfdestructOpStep, Option.some.injEq, reduceCtorEq] at hf
     subst hf

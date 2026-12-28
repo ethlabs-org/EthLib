@@ -148,7 +148,7 @@ private theorem coreKept_initiateValidatorExit {state after : BeaconState preset
     initiateValidatorExit_ok computed
   · rfl
   · obtain ⟨_, rfl⟩ := setValidator_ok set
-    unfold exitQueue at queue
+    unfold exitEpochAndUpdateChurnAtFork at queue
     split at queue
     · obtain ⟨_, ⟨⟩⟩ := computeExitEpochAndUpdateChurn_steps queue
       rfl
@@ -183,14 +183,8 @@ theorem coreKeptFrameCoreLaws : EpochFrameCoreLaws (@CoreKept preset fork) where
   syncCommittees _ _ _ := rfl
   ptcWindow _ _ := rfl
   addValidatorToRegistry added _ := by
-    unfold addValidatorToRegistry at added
-    split at added
-    · simp only [addValidatorToRegistryAltair, bind_ok_iff, liftAccessor_ok,
-        pure, Except.pure, Except.ok.injEq] at added
-      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := added
-      rfl
-    · split at added <;> cases added
-      rfl
+    obtain ⟨_, rfl⟩ := addValidatorToRegistry_ok added
+    rfl
   pendingDeposits _ _ _ := rfl
 
 /-- Every epoch stage other than the attesting set update keeps the budget. -/
@@ -331,7 +325,7 @@ theorem CoreEntryWithin.of_advanceSlot (caps : CapOrder preset)
     rw [cachedEq]
     exact stored
   have epoched : CoreEntryWithin run.epoched := by
-    obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+    obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
     · exact CoreEntryWithin.of_processEpoch caps epochedOk storedCached cappedCached cached
     · exact same ▸ cached
   exact epoched

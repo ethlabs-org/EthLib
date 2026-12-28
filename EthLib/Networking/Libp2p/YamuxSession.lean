@@ -1,6 +1,5 @@
 module
 
-public import EthLib.Base.List
 public import Std.Data.TreeMap
 public import EthLib.Networking.Libp2p.Yamux
 
@@ -19,10 +18,10 @@ The bound on the streams that the peer opens follows the section ACK backlog of 
 
 The cases that the source leaves open, and the choices made for them, are listed in SOUNDNESS.md.
 
-[ids]: https://github.com/libp2p/specs/blob/dbb98ec63ed3e371e56151dfea694319ab65ed87/yamux/README.md#streamid-field
-[flow]: https://github.com/libp2p/specs/blob/dbb98ec63ed3e371e56151dfea694319ab65ed87/yamux/README.md#message-flow
-[window]: https://github.com/libp2p/specs/blob/dbb98ec63ed3e371e56151dfea694319ab65ed87/yamux/README.md#flow-control
-[backlog]: https://github.com/libp2p/specs/blob/dbb98ec63ed3e371e56151dfea694319ab65ed87/yamux/README.md#ack-backlog--backpressure
+[ids]: https://github.com/libp2p/specs/blob/5f432e114507f910297e3c1093c0b9e0eed9a1f6/yamux/README.md#streamid-field
+[flow]: https://github.com/libp2p/specs/blob/5f432e114507f910297e3c1093c0b9e0eed9a1f6/yamux/README.md#message-flow
+[window]: https://github.com/libp2p/specs/blob/5f432e114507f910297e3c1093c0b9e0eed9a1f6/yamux/README.md#flow-control
+[backlog]: https://github.com/libp2p/specs/blob/5f432e114507f910297e3c1093c0b9e0eed9a1f6/yamux/README.md#ack-backlog--backpressure
 -/
 
 @[expose] public section
@@ -103,8 +102,12 @@ structure Session where
 def Session.find? (session : Session) (id : UInt32) : Option Stream :=
   session.streams[id]?
 
-/-- The most streams that the peer may have opened and this side not yet answered. -/
-def ackBacklog : Nat := 256
+/-- The most streams that the peer may have opened and this side not yet answered.
+
+It is the ACK backlog of 256 streams of [§ACK backlog & backpressure][backlog].
+
+[backlog]: https://github.com/libp2p/specs/blob/5f432e114507f910297e3c1093c0b9e0eed9a1f6/yamux/README.md#ack-backlog--backpressure -/
+def maxAckBacklog : Nat := 256
 
 /-- Whether the peer opened the stream, and this side has answered it with neither ACK nor RST.
 
@@ -120,7 +123,7 @@ def Stream.finished (s : Stream) : Bool :=
 
 A frame that also resets the stream opens nothing that waits for an answer. -/
 def Session.refuses (session : Session) (frame : Frame) : Bool :=
-  frame.hasFlag syn && !frame.hasFlag rst && ackBacklog ≤ session.backlog
+  frame.hasFlag syn && !frame.hasFlag rst && maxAckBacklog ≤ session.backlog
 
 /-- The session with a stream of an ID after a frame, `old` being the stream before it.
 
@@ -145,7 +148,7 @@ def Session.mark (session : Session) (id : UInt32) : UInt32 :=
   if session.ownsId id then session.localMax else session.remoteMax
 
 /-- Whether an ID is out of the table and at most the mark of its opener, so it can never open. -/
-def Session.closed (session : Session) (id : UInt32) : Bool :=
+def Session.isClosedId (session : Session) (id : UInt32) : Bool :=
   id != 0 && !session.streams.contains id && id ≤ session.mark id
 
 /-- Why a side refuses a frame. -/

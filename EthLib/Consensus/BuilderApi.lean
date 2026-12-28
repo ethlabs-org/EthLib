@@ -42,9 +42,9 @@ Its [Gloas signing] rules add the second domain.
 
 A proposer counts a bid's execution payment up to its own cap, as the [Gloas valuation] rules say.
 
-[signing]: https://github.com/ethereum/builder-specs/blob/4dc458ecd9febd1ec5b8e2f45a325aac1d493a8e/specs/bellatrix/builder.md#signing
-[Gloas signing]: https://github.com/ethereum/builder-specs/blob/4dc458ecd9febd1ec5b8e2f45a325aac1d493a8e/specs/gloas/builder.md#signing
-[Gloas valuation]: https://github.com/ethereum/builder-specs/blob/4dc458ecd9febd1ec5b8e2f45a325aac1d493a8e/specs/gloas/builder.md#max_execution_payment
+[signing]: https://github.com/ethereum/builder-specs/blob/fdd16ac22577b012460588fef7c9e3e5f816c320/specs/bellatrix/builder.md#signing
+[Gloas signing]: https://github.com/ethereum/builder-specs/blob/fdd16ac22577b012460588fef7c9e3e5f816c320/specs/gloas/builder.md#signing
+[Gloas valuation]: https://github.com/ethereum/builder-specs/blob/fdd16ac22577b012460588fef7c9e3e5f816c320/specs/gloas/builder.md#max_execution_payment
 -/
 
 @[expose] public section
@@ -65,13 +65,23 @@ def BeaconBlockBody.blind (body : BeaconBlockBody preset fork) (range : HasBuild
   -- The header of the payload, its lists replaced by their roots.
   let header ← (body.executionPayload range).header
   -- The fields of the body in their order, with that header in place of the payload.
-  return ⟨body.randaoReveal (HasBuilderApi.lt_izar range), body.eth1Data, body.graffiti,
-    body.proposerSlashings,
-    body.attesterSlashings, body.attestations, body.deposits,
-    body.voluntaryExits (HasBuilderApi.lt_izar range),
-    body.syncAggregate, fun _ => header,
-    fun capella => body.blsToExecutionChanges ⟨capella, HasBuilderApi.lt_izar range⟩,
-    body.blobKzgCommitments, body.executionRequests⟩
+  return { randaoReveal := body.randaoReveal (HasBuilderApi.lt_izar range)
+           eth1Data := body.eth1Data
+           graffiti := body.graffiti
+           proposerSlashings :=
+    body.proposerSlashings
+           attesterSlashings := body.attesterSlashings
+           attestations := body.attestations
+           deposits := body.deposits
+           voluntaryExits :=
+    body.voluntaryExits (HasBuilderApi.lt_izar range)
+           syncAggregate := body.syncAggregate
+           executionPayloadHeader := fun _ => header
+           blsToExecutionChanges :=
+    fun capella => body.blsToExecutionChanges ⟨capella, HasBuilderApi.lt_izar range⟩
+           blobKzgCommitments :=
+    body.blobKzgCommitments
+           executionRequests := body.executionRequests }
 
 /-- From Bellatrix to Fulu: the block with the header of its payload in place of the payload.
 
@@ -79,8 +89,11 @@ It fails as the blinding of its body does, which never happens. -/
 def BeaconBlock.blind (block : BeaconBlock preset fork) (range : HasBuilderApi fork) :
     Except Err (BlindedBeaconBlock preset fork) := do
   -- The slot, the proposer and the two roots stay, and the body is blinded.
-  return ⟨block.slot, block.proposerIndex, block.parentRoot, block.stateRoot,
-    ← block.body.blind range⟩
+  return { slot := block.slot
+           proposerIndex := block.proposerIndex
+           parentRoot := block.parentRoot
+           stateRoot := block.stateRoot
+           body := ← block.body.blind range }
 
 /-- Why a blinded body does not unblind with a payload. -/
 inductive UnblindError where
@@ -105,19 +118,27 @@ def BlindedBeaconBlockBody.unblind (body : BlindedBeaconBlockBody preset fork)
     -- The header of the payload must be the header that the blinded body holds.
     if header = body.executionPayloadHeader range then
       -- The payload takes the place of that header, and every other field is copied as it is.
-      .ok ⟨fun _ => body.randaoReveal,
-        fun pq => absurd (HasBuilderApi.lt_izar range) (Nat.not_lt_of_le pq), body.eth1Data,
-        body.graffiti, body.proposerSlashings,
-        body.attesterSlashings, body.attestations, body.deposits, fun _ => body.voluntaryExits,
-        body.syncAggregate, fun _ => payload,
-        fun during => body.blsToExecutionChanges during.1,
-        body.blobKzgCommitments, body.executionRequests,
-        -- The three fields from Gloas do not exist.
-        --
-        -- The range ends at Fulu.
-        fun gloas => absurd gloas (Nat.not_le_of_lt range.2),
-        fun gloas => absurd gloas.1 (Nat.not_le_of_lt range.2),
-        fun gloas => absurd gloas (Nat.not_le_of_lt range.2)⟩
+      .ok
+        { randaoReveal := fun _ => body.randaoReveal
+          vrfReveal := fun pq => absurd (HasBuilderApi.lt_izar range) (Nat.not_lt_of_le pq)
+          eth1Data := body.eth1Data
+          graffiti := body.graffiti
+          proposerSlashings := body.proposerSlashings
+          attesterSlashings := body.attesterSlashings
+          attestations := body.attestations
+          deposits := body.deposits
+          voluntaryExits := fun _ => body.voluntaryExits
+          syncAggregate := body.syncAggregate
+          executionPayload := fun _ => payload
+          blsToExecutionChanges := fun during => body.blsToExecutionChanges during.1
+          blobKzgCommitments := body.blobKzgCommitments
+          executionRequests := body.executionRequests
+          -- The three fields from Gloas do not exist.
+          --
+          -- The range ends at Fulu.
+          signedExecutionPayloadBid := fun gloas => absurd gloas (Nat.not_le_of_lt range.2)
+          payloadAttestations := fun gloas => absurd gloas.1 (Nat.not_le_of_lt range.2)
+          parentExecutionRequests := fun gloas => absurd gloas (Nat.not_le_of_lt range.2) }
     else .error (.headerMismatch (body.executionPayloadHeader range).blockHash payload.blockHash)
 
 /-- From Bellatrix to Fulu: the block that a blinded block and a revealed payload give. -/
@@ -125,14 +146,17 @@ def BlindedBeaconBlock.unblind (block : BlindedBeaconBlock preset fork)
     (range : HasBuilderApi fork) (payload : ExecutionPayload preset fork) :
     Except UnblindError (BeaconBlock preset fork) := do
   -- The slot, the proposer and the two roots stay, and the body is unblinded.
-  return ⟨block.slot, block.proposerIndex, block.parentRoot, block.stateRoot,
-    ← block.body.unblind range payload⟩
+  return { slot := block.slot
+           proposerIndex := block.proposerIndex
+           parentRoot := block.parentRoot
+           stateRoot := block.stateRoot
+           body := ← block.body.unblind range payload }
 
 /-- From Bellatrix to Fulu: the signed block that a signed blinded block and a payload give.
 
 The [builder specification] has the proposer assemble the full block this way.
 
-[builder specification]: https://github.com/ethereum/builder-specs/blob/4dc458ecd9febd1ec5b8e2f45a325aac1d493a8e/specs/bellatrix/validator.md#block-proposal
+[builder specification]: https://github.com/ethereum/builder-specs/blob/fdd16ac22577b012460588fef7c9e3e5f816c320/specs/bellatrix/validator.md#block-proposal
 -/
 def SignedBlindedBeaconBlock.unblind (signed : SignedBlindedBeaconBlock preset fork)
     (range : HasBuilderApi fork) (payload : ExecutionPayload preset fork) :
@@ -147,12 +171,20 @@ def SignedBlindedBeaconBlock.unblind (signed : SignedBlindedBeaconBlock preset f
 
 /-- The domain type of the messages of the Builder API, an application domain.
 
-It is the single bit of the application mask, so no domain type of a fork equals it. -/
+It is the single bit of the application mask, so no domain type of a fork equals it.
+
+The [Bellatrix builder specification][domain] sets it, §Constants, Domain types.
+
+[domain]: https://github.com/ethereum/builder-specs/blob/fdd16ac22577b012460588fef7c9e3e5f816c320/specs/bellatrix/builder.md#domain-types -/
 def DOMAIN_APPLICATION_BUILDER : DomainType := #v[0x00, 0x00, 0x00, 0x01]
 
 /-- From Gloas: the application domain type of the authentication of a request to a builder.
 
-It sets the bit of the application mask, so no domain type of a fork equals it. -/
+It sets the bit of the application mask, so no domain type of a fork equals it.
+
+The [Gloas builder specification][constants] sets it, §Constants.
+
+[constants]: https://github.com/ethereum/builder-specs/blob/fdd16ac22577b012460588fef7c9e3e5f816c320/specs/gloas/builder.md#constants -/
 def DOMAIN_BUILDER_REQUEST_AUTH : DomainType := #v[0x0B, 0x00, 0x00, 0x01]
 
 /-- The domain of a type of messages of the Builder API on a chain.
@@ -176,7 +208,7 @@ def verifyBuilderApiSignature {α : Type} [SszType α] (config : Config) (checks
   -- Signing: the signing root of the object, under the domain of its type.
   let signingRoot ← computeSigningRoot object (← builderDomain config domainType)
   -- The check of the signature on that root, under the key.
-  return checks.verify pubkey (packBytes signingRoot) signature
+  return checks.verify pubkey (bytesOfVector signingRoot) signature
 
 /-- From Gloas: whether a proposer key signed the authentication of a request.
 
@@ -226,7 +258,7 @@ The [builder specification] gives the check, from the state of the builder.
 
 It fails when the proposer, its validator, the domain or the signing root fails.
 
-[builder specification]: https://github.com/ethereum/builder-specs/blob/4dc458ecd9febd1ec5b8e2f45a325aac1d493a8e/specs/bellatrix/builder.md#blinded-block-processing
+[builder specification]: https://github.com/ethereum/builder-specs/blob/fdd16ac22577b012460588fef7c9e3e5f816c320/specs/bellatrix/builder.md#blinded-block-processing
 -/
 def verifyBlindedBlockSignature (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (signed : SignedBlindedBeaconBlock preset fork) :
@@ -239,7 +271,7 @@ def verifyBlindedBlockSignature (config : Config) (checks : SignatureChecks)
   -- The signing root of the blinded block, under that domain.
   let signingRoot ← liftSsz (computeSigningRoot signed.message domain)
   -- The check of the signature on that root, under the key of the proposer.
-  return checks.verify proposer.pubkey (packBytes signingRoot)
+  return checks.verify proposer.pubkey (bytesOfVector signingRoot)
     signed.signature
 
 end EthLib.Consensus

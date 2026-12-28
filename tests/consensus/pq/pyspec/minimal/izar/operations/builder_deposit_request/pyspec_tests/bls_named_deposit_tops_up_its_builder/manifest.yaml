@@ -1,0 +1,6 @@
+preset: minimal
+fork: izar
+runner: operations
+handler: builder_deposit_request
+suite: pyspec_tests
+case: bls_named_deposit_tops_up_its_builder

@@ -3,7 +3,9 @@ module
 public import EthLib.Consensus.Proofs.HonestAggregation
 public import EthLib.Consensus.Proofs.Gossip.SyncCommittee
 public import EthLib.Consensus.Proofs.HonestValidator
+public import EthLib.Consensus.Proofs.Transition.Trace
 public import EthLib.Cryptography.Proofs.Bls.AggregatePerm
+import EthLib.Consensus.Proofs.HonestSyncCommittee
 
 /-!
 # Proofs: honest sync contributions pass their signature check
@@ -26,24 +28,6 @@ namespace EthLib.Consensus
 open Base Cryptography.Bls Serialization.Ssz
 
 variable {preset : Preset} {fork : Fork}
-
-/-- A subcommittee slice has one key for each of its seats. -/
-private theorem syncSubcommitteePubkeys_length {committee : SyncCommittee preset}
-    {subcommitteeIndex : UInt64} (inRange : subcommitteeIndex < SYNC_COMMITTEE_SUBNET_COUNT) :
-    (syncSubcommitteePubkeys committee subcommitteeIndex.toNat).length =
-      syncSubcommitteeSize preset := by
-  have below : subcommitteeIndex.toNat < Networking.Enr.SYNC_COMMITTEE_SUBNET_COUNT := by
-    simpa [SYNC_COMMITTEE_SUBNET_COUNT, Networking.Enr.SYNC_COMMITTEE_SUBNET_COUNT,
-      UInt64.lt_iff_toNat_lt] using inRange
-  have room : (subcommitteeIndex.toNat + 1) * syncSubcommitteeSize preset ≤
-      preset.SYNC_COMMITTEE_SIZE.toNat :=
-    calc (subcommitteeIndex.toNat + 1) * syncSubcommitteeSize preset
-        ≤ Networking.Enr.SYNC_COMMITTEE_SUBNET_COUNT * syncSubcommitteeSize preset :=
-          Nat.mul_le_mul_right _ below
-      _ ≤ preset.SYNC_COMMITTEE_SIZE.toNat := Nat.mul_div_le _ _
-  rw [Nat.succ_mul] at room
-  simp only [syncSubcommitteePubkeys, List.length_take, List.length_drop, Vector.length_toList]
-  omega
 
 /-- Reading the seats in order gives the subcommittee slice. -/
 private theorem syncSubcommitteePubkeys_eq_map {committee : SyncCommittee preset}
@@ -100,17 +84,24 @@ private theorem map_selected {α β : Type} (entries : List (α × Bool)) (f : �
 
 /-- Selected registry messages verify under their keys in seat order. -/
 private theorem contributionEntries_verify
+    -- Messages with their registry keys, the keys of the seats, the secret keys and the message.
     (keyed : List (BLSPubkey × SyncCommitteeMessage)) (pubkeys : List BLSPubkey)
     (secret : BLSPubkey → Signatures.SecretKey) (message : ByteArray)
+    -- Take each entry of the keyed messages.
     (honest : ∀ entry ∈ keyed,
+      -- Its key is the public key of its secret key.
       entry.1 = Signatures.skToPk (secret entry.1) ∧
+        -- That secret key signs the message to the signature of the entry.
         Signatures.sign (secret entry.1) message = .ok entry.2.signature)
     {signature : BLSSignature}
+    -- The signatures of the first message for each set seat aggregate to `signature`.
     (aggregated : Signatures.aggregate
       ((contributionEntries keyed pubkeys).map fun entry => entry.2.signature).toArray =
         .ok signature)
+    -- The secret keys of those entries do not sum to zero.
     (nonzero : (((contributionEntries keyed pubkeys).map fun entry => secret entry.1).map
       (·.val)).sum ≠ 0) :
+    -- The aggregate verifies on the message under the keys of those entries, in seat order.
     Signatures.fastAggregateVerify
       ((contributionEntries keyed pubkeys).map Prod.fst).toArray message signature = true := by
   have signed : List.Forall₂ (fun key sig => Signatures.sign key message = .ok sig)
@@ -134,34 +125,35 @@ private theorem contributionEntries_verify
     exact (honest entry (mem_keyed_of_mem_contributionEntries member)).1.symm
   simpa only [keys] using verifies
 
-/-- A contribution of honest messages passes the signature check of its topic.
-
-Each message on the block root at the state's slot signs the signing root.
-
-It signs with the secret key behind the registered public key of its validator.
-
-The selected secret keys, counted once per set seat, must not sum to zero.
-
-The check reads the same subcommittee keys as the construction. -/
+/-- A contribution of honest messages passes the signature check of its topic. -/
 theorem isValidContributionSignature_constructSyncCommitteeContribution
     {config : Config} {state : BeaconState preset fork} {committee : SyncCommittee preset}
     {blockRoot : Root} {subcommitteeIndex : UInt64} {messages : List SyncCommitteeMessage}
     {contribution : SyncCommitteeContribution preset} {domain : Domain} {signingRoot : Root}
+    -- The secret key behind each public key.
     (secret : BLSPubkey → Signatures.SecretKey)
+    -- The contribution is built from the messages, on the block root and the subcommittee.
     (built : constructSyncCommitteeContribution state committee blockRoot subcommitteeIndex
       messages = .ok contribution)
+    -- The domain of sync committees at the epoch of the slot of the state is `domain`.
     (domained : getDomain config state DOMAIN_SYNC_COMMITTEE
       (some (computeEpochAtSlot preset state.slot)) = .ok domain)
+    -- The signing root of the block root under that domain is `signingRoot`.
     (rooted : computeSigningRoot blockRoot domain = .ok signingRoot)
+    -- Take each message on the block root at the slot of the state, and its validator.
     (honest : ∀ message ∈ messages, message.slot = state.slot →
       message.beaconBlockRoot = blockRoot → ∀ validator,
       getValidator state message.validatorIndex = .ok validator →
+        -- The registered public key of the validator is that of its secret key.
         validator.pubkey = Signatures.skToPk (secret validator.pubkey) ∧
-          Signatures.sign (secret validator.pubkey) (Base.packBytes signingRoot) =
+          -- That secret key signs the signing root to the signature of the message.
+          Signatures.sign (secret validator.pubkey) (Base.bytesOfVector signingRoot) =
             .ok message.signature)
+    -- The secret keys of the set seats, counted once per seat, do not sum to zero.
     (nonzero : ((((syncSubcommitteePubkeys committee subcommitteeIndex.toNat).zip
         contribution.aggregationBits.bits.toList).filterMap
         (fun (pubkey, bit) => if bit then some (secret pubkey) else none)).map (·.val)).sum ≠ 0) :
+    -- The check, on the same subcommittee keys as the construction, passes.
     isValidContributionSignature config .bls state
       (syncSubcommitteePubkeys committee subcommitteeIndex.toNat) contribution = .ok true := by
   unfold constructSyncCommitteeContribution at built
@@ -190,7 +182,7 @@ theorem isValidContributionSignature_constructSyncCommitteeContribution
       simp [Vector.toList_ofFn, List.finRange, List.map_ofFn, Function.comp_def]
     have entriesHonest : ∀ entry ∈ keyed,
         entry.1 = Signatures.skToPk (secret entry.1) ∧
-          Signatures.sign (secret entry.1) (Base.packBytes signingRoot) =
+          Signatures.sign (secret entry.1) (Base.bytesOfVector signingRoot) =
             .ok entry.2.signature := by
       rintro ⟨pubkey, message⟩ member
       obtain ⟨original, originalMember, read⟩ := mapM_ok_mem keyedOk _ member
@@ -218,7 +210,8 @@ theorem isValidContributionSignature_constructSyncCommitteeContribution
         (·.val)).sum ≠ 0 := by
       rw [selected]
       simpa only [bitsEq] using nonzero
-    have verifies := contributionEntries_verify keyed pubkeys secret (Base.packBytes signingRoot)
+    have verifies := contributionEntries_verify keyed pubkeys secret
+        (Base.bytesOfVector signingRoot)
       entriesHonest aggregated' nonzero'
     have participants :
         (pubkeys.zip (pubkeys.map fun pubkey => keyed.any (·.1 = pubkey))).filterMap
@@ -248,56 +241,74 @@ private theorem any_of_nonzero_selected (pubkeys : List BLSPubkey) (bits : List 
   have set : bit = true := by cases bit <;> simp_all
   exact List.any_eq_true.mpr ⟨bit, (List.of_mem_zip seated).2, set⟩
 
-/-- An honest contribution passes its aggregate-signature gate on the contribution topic.
-
-The topic accepts it exactly when the remaining checks pass.
-
-The clock, head state, committee and aggregator signature computations must succeed.
-
-The subnet range and the nonempty participation checks pass with no further hypothesis. -/
+/-- An honest contribution passes the check of its aggregate signature on its topic. -/
 theorem validateContributionAndProof_eq_accept_of_construct
     {config : Config} {state : BeaconState preset fork} {committee : SyncCommittee preset}
     {blockRoot : Root} {subcommitteeIndex : UInt64} {messages : List SyncCommitteeMessage}
     {signed : SignedContributionAndProof preset} {domain : Domain} {signingRoot : Root}
-    {seen : Seen} {store : Store preset fork} {altair : .altair ≤ fork}
+    {seen : Seen} {store : Store preset fork}
+    -- The fork is Altair or later.
+    {altair : .altair ≤ fork}
     {currentTimeMs : UInt64} {current selected signedByAggregator : Bool} {aggregator : Validator}
+    -- The secret key behind each public key.
     (secret : BLSPubkey → Signatures.SecretKey)
+    -- The contribution is built from the messages, on the block root and the subcommittee.
     (built : constructSyncCommitteeContribution state committee blockRoot subcommitteeIndex
       messages = .ok signed.message.contribution)
+    -- The domain of sync committees at the epoch of the slot of the state is `domain`.
     (domained : getDomain config state DOMAIN_SYNC_COMMITTEE
       (some (computeEpochAtSlot preset state.slot)) = .ok domain)
+    -- The signing root of the block root under that domain is `signingRoot`.
     (rooted : computeSigningRoot blockRoot domain = .ok signingRoot)
+    -- Take each message on the block root at the slot of the state, and its validator.
     (honest : ∀ message ∈ messages, message.slot = state.slot →
       message.beaconBlockRoot = blockRoot → ∀ validator,
       getValidator state message.validatorIndex = .ok validator →
+        -- The registered public key of the validator is that of its secret key.
         validator.pubkey = Signatures.skToPk (secret validator.pubkey) ∧
-          Signatures.sign (secret validator.pubkey) (Base.packBytes signingRoot) =
+          -- That secret key signs the signing root to the signature of the message.
+          Signatures.sign (secret validator.pubkey) (Base.bytesOfVector signingRoot) =
             .ok message.signature)
+    -- The secret keys of the set seats, counted once per seat, do not sum to zero.
     (nonzero : ((((syncSubcommitteePubkeys committee subcommitteeIndex.toNat).zip
         signed.message.contribution.aggregationBits.bits.toList).filterMap
         (fun (pubkey, bit) => if bit then some (secret pubkey) else none)).map (·.val)).sum ≠ 0)
+    -- The check of the clock gives `current`.
     (clock : store.isCurrentSlot config signed.message.contribution.slot currentTimeMs =
       .ok current)
+    -- The head state of the store is `state`.
     (head : store.headState config = .ok state)
+    -- The aggregator is a validator of the registry.
     (found : state.validators.data[signed.message.aggregatorIndex.toNat]? = some aggregator)
+    -- The sync committee at the slot of the contribution is `committee`.
     (seats : syncCommitteeAtSlot state altair signed.message.contribution.slot = some committee)
+    -- The check of the selection proof gives `selected`.
     (selection : isValidSignatureAtSlot config .bls state DOMAIN_SYNC_COMMITTEE_SELECTION_PROOF
       signed.message.contribution.slot
       (SyncAggregatorSelectionData.mk signed.message.contribution.slot
         signed.message.contribution.subcommitteeIndex)
       aggregator.pubkey signed.message.selectionProof = .ok selected)
+    -- The check of the signature of the aggregator gives `signedByAggregator`.
     (bySigner : isValidSignatureAtSlot config .bls state DOMAIN_CONTRIBUTION_AND_PROOF
       signed.message.contribution.slot signed.message aggregator.pubkey signed.signature =
         .ok signedByAggregator) :
+    -- The subnet and nonempty checks hold, and the topic accepts exactly when those below pass.
     validateContributionAndProof config .bls seen store altair signed currentTimeMs = .ok .accept ↔
+      -- No earlier contribution of the slot, block root and subcommittee covers its bits.
       isNonStrictSuperset (seen.contributionBits
           (signed.message.contribution.slot, signed.message.contribution.beaconBlockRoot,
             signed.message.contribution.subcommitteeIndex))
           signed.message.contribution.aggregationBits.bits.toList = false ∧
+        -- The aggregator has not yet been seen for the slot and the subcommittee.
         (signed.message.contribution.slot, signed.message.aggregatorIndex,
           signed.message.contribution.subcommitteeIndex) ∉ seen.syncContributionAggregatorKeys ∧
-        current = true ∧ isSyncCommitteeAggregator preset signed.message.selectionProof = true ∧
+        -- The slot is current.
+        current = true ∧
+        -- The selection proof makes the validator an aggregator.
+        isSyncCommitteeAggregator preset signed.message.selectionProof = true ∧
+        -- The aggregator holds a seat of the subcommittee.
         aggregator.pubkey ∈ syncSubcommitteePubkeys committee subcommitteeIndex.toNat ∧
+        -- The selection proof and the signature of the aggregator pass.
         selected = true ∧ signedByAggregator = true := by
   have participants := isValidContributionSignature_constructSyncCommitteeContribution
     secret built domained rooted honest nonzero
@@ -315,56 +326,70 @@ theorem validateContributionAndProof_eq_accept_of_construct
     participants]
   simp only [inside, bitsSet, and_true, true_and]
 
-/-- An honest contribution and proof is accepted on its topic exactly when the other checks pass.
-
-The aggregator makes it from the contribution and signs it.
-
-It uses the secret key behind its registered public key.
-
-It signs with the head state of the receiver.
-
-Its selection proof and its signature then pass their checks with no further hypothesis.
-
-The clock, head state, domain, signing root and committee computations must succeed. -/
+/-- An honest contribution and proof is accepted on its topic exactly when the other checks pass. -/
 theorem validateContributionAndProof_eq_accept_of_getContributionAndProof
     {config : Config} {state : BeaconState preset fork} {committee : SyncCommittee preset}
     {blockRoot : Root} {subcommitteeIndex : UInt64} {messages : List SyncCommitteeMessage}
     {signed : SignedContributionAndProof preset} {domain : Domain} {signingRoot : Root}
-    {seen : Seen} {store : Store preset fork} {altair : .altair ≤ fork}
+    {seen : Seen} {store : Store preset fork}
+    -- The fork is Altair or later.
+    {altair : .altair ≤ fork}
     {currentTimeMs : UInt64} {current : Bool} {aggregator : Validator}
+    -- The secret key of the aggregator, and the secret key behind each public key.
     {key : Signatures.SecretKey} (secret : BLSPubkey → Signatures.SecretKey)
+    -- The contribution is built from the messages, on the block root and the subcommittee.
     (built : constructSyncCommitteeContribution state committee blockRoot subcommitteeIndex
       messages = .ok signed.message.contribution)
+    -- The domain of sync committees at the epoch of the slot of the state is `domain`.
     (domained : getDomain config state DOMAIN_SYNC_COMMITTEE
       (some (computeEpochAtSlot preset state.slot)) = .ok domain)
+    -- The signing root of the block root under that domain is `signingRoot`.
     (rooted : computeSigningRoot blockRoot domain = .ok signingRoot)
+    -- Take each message on the block root at the slot of the state, and its validator.
     (honest : ∀ message ∈ messages, message.slot = state.slot →
       message.beaconBlockRoot = blockRoot → ∀ validator,
       getValidator state message.validatorIndex = .ok validator →
+        -- The registered public key of the validator is that of its secret key.
         validator.pubkey = Signatures.skToPk (secret validator.pubkey) ∧
-          Signatures.sign (secret validator.pubkey) (Base.packBytes signingRoot) =
+          -- That secret key signs the signing root to the signature of the message.
+          Signatures.sign (secret validator.pubkey) (Base.bytesOfVector signingRoot) =
             .ok message.signature)
+    -- The secret keys of the set seats, counted once per seat, do not sum to zero.
     (nonzero : ((((syncSubcommitteePubkeys committee subcommitteeIndex.toNat).zip
         signed.message.contribution.aggregationBits.bits.toList).filterMap
         (fun (pubkey, bit) => if bit then some (secret pubkey) else none)).map (·.val)).sum ≠ 0)
+    -- The check of the clock gives `current`.
     (clock : store.isCurrentSlot config signed.message.contribution.slot currentTimeMs =
       .ok current)
+    -- The head state of the store, from which the aggregator signs, is `state`.
     (head : store.headState config = .ok state)
+    -- The aggregator is a validator of the registry.
     (found : state.validators.data[signed.message.aggregatorIndex.toNat]? = some aggregator)
+    -- The aggregator holds the public key of its secret key.
     (owned : aggregator.pubkey = Signatures.skToPk key)
+    -- The sync committee at the slot of the contribution is `committee`.
     (seats : syncCommitteeAtSlot state altair signed.message.contribution.slot = some committee)
+    -- The aggregator makes the contribution and proof from the contribution.
     (made : getContributionAndProof config state signed.message.aggregatorIndex
       signed.message.contribution key = .ok signed.message)
+    -- The aggregator signs the contribution and proof.
     (signedBy : getContributionAndProofSignature config state signed.message key =
       .ok signed.signature) :
+    -- The proof and signature checks hold, and the topic accepts exactly when those below pass.
     validateContributionAndProof config .bls seen store altair signed currentTimeMs = .ok .accept ↔
+      -- No earlier contribution of the slot, block root and subcommittee covers its bits.
       isNonStrictSuperset (seen.contributionBits
           (signed.message.contribution.slot, signed.message.contribution.beaconBlockRoot,
             signed.message.contribution.subcommitteeIndex))
           signed.message.contribution.aggregationBits.bits.toList = false ∧
+        -- The aggregator has not yet been seen for the slot and the subcommittee.
         (signed.message.contribution.slot, signed.message.aggregatorIndex,
           signed.message.contribution.subcommitteeIndex) ∉ seen.syncContributionAggregatorKeys ∧
-        current = true ∧ isSyncCommitteeAggregator preset signed.message.selectionProof = true ∧
+        -- The slot is current.
+        current = true ∧
+        -- The selection proof makes the validator an aggregator.
+        isSyncCommitteeAggregator preset signed.message.selectionProof = true ∧
+        -- The aggregator holds a seat of the subcommittee.
         aggregator.pubkey ∈ syncSubcommitteePubkeys committee subcommitteeIndex.toNat := by
   have selection := (getContributionAndProof_spec made).2.2
   have bySigner := isValidSignatureAtSlot_getContributionAndProofSignature signedBy
@@ -372,5 +397,142 @@ theorem validateContributionAndProof_eq_accept_of_getContributionAndProof
   rw [validateContributionAndProof_eq_accept_of_construct secret built domained rooted honest
     nonzero clock head found seats selection bySigner]
   simp only [and_true]
+
+/-- Gossip accepts an honest contribution under another head state iff new, timely and selected. -/
+theorem validateContributionAndProof_eq_accept_of_getContributionAndProof_of_runs
+    {config : Config} {checks : SignatureChecks} {seen : Seen} {store : Store preset fork}
+    -- The fork is Altair or later.
+    {altair : .altair ≤ fork}
+    {common duty head : BeaconState preset fork} {committee : SyncCommittee preset}
+    {blockRoot : Root} {subcommitteeIndex : UInt64} {messages : List SyncCommitteeMessage}
+    {signed : SignedContributionAndProof preset} {aggregator : Validator}
+    {subnets : List UInt64} {currentTimeMs : UInt64} {current : Bool}
+    -- The secret key of the aggregator, and the secret key behind each public key.
+    {key : Signatures.SecretKey} (secret : BLSPubkey → Signatures.SecretKey)
+    -- A run within one fork leads from `common` to the state of the duty.
+    (toDuty : Run config checks ⟨fork, common⟩ ⟨fork, duty⟩)
+    -- Another leads from `common` to the head state.
+    (toHead : Run config checks ⟨fork, common⟩ ⟨fork, head⟩)
+    -- The state `common` holds the committee that signs in the slot of the duty.
+    (known : (syncCommitteeAtSlot common altair duty.slot).isSome)
+    -- In the state of the duty, that committee is `committee`.
+    (seats : syncCommitteeAtSlot duty altair duty.slot = some committee)
+    -- The contribution is built from the messages, on the block root and the subcommittee.
+    (built : constructSyncCommitteeContribution duty committee blockRoot subcommitteeIndex
+      messages = .ok signed.message.contribution)
+    -- Take each message on the block root at the slot of the duty, and its validator.
+    (honest : ∀ message ∈ messages, message.slot = duty.slot →
+      message.beaconBlockRoot = blockRoot → ∀ validator,
+      getValidator duty message.validatorIndex = .ok validator →
+        -- The registered public key of the validator is that of its secret key.
+        validator.pubkey = Signatures.skToPk (secret validator.pubkey) ∧
+          -- Under the state of the duty, that key signs the block root to the message's signature.
+          signAtEpoch config duty DOMAIN_SYNC_COMMITTEE (computeEpochAtSlot preset duty.slot)
+            blockRoot (secret validator.pubkey) = .ok message.signature)
+    -- The secret keys of the set seats, counted once per seat, do not sum to zero.
+    (nonzero : ((((syncSubcommitteePubkeys committee subcommitteeIndex.toNat).zip
+        signed.message.contribution.aggregationBits.bits.toList).filterMap
+        (fun (pubkey, bit) => if bit then some (secret pubkey) else none)).map (·.val)).sum ≠ 0)
+    -- The aggregator is in the registry of `common`.
+    (found : getValidator common signed.message.aggregatorIndex = .ok aggregator)
+    -- Its public key is that of its secret key.
+    (keyed : aggregator.pubkey = Signatures.skToPk key)
+    -- Under the state of the duty, the aggregator has the subnets `subnets` for the slot.
+    (subnetsRead : computeSubnetsForSyncCommittee duty altair duty.slot
+      signed.message.aggregatorIndex = .ok subnets)
+    -- The subcommittee is one of them.
+    (onSubnet : subcommitteeIndex ∈ subnets)
+    -- The aggregator makes the contribution and proof under the state of its duty.
+    (made : getContributionAndProof config duty signed.message.aggregatorIndex
+      signed.message.contribution key = .ok signed.message)
+    -- It signs them under that state.
+    (signedBy : getContributionAndProofSignature config duty signed.message key =
+      .ok signed.signature)
+    -- The state after the head of the receiver is `head`.
+    (headRead : store.headState config = .ok head)
+    -- That state is at most one slot after the duty.
+    (atMostOneSlotAfter : head.slot.toNat ≤ duty.slot.toNat + 1)
+    -- The clock gives `current`: whether it is in the slot, up to the disparity.
+    (clock : store.isCurrentSlot config duty.slot currentTimeMs = .ok current) :
+    -- The topic accepts the contribution exactly when the checks below pass.
+    validateContributionAndProof config .bls seen store altair signed currentTimeMs =
+        .ok .accept ↔
+      -- No earlier contribution of the slot, block root and subcommittee covers its bits.
+      isNonStrictSuperset (seen.contributionBits (duty.slot, blockRoot, subcommitteeIndex))
+          signed.message.contribution.aggregationBits.bits.toList = false ∧
+        -- The aggregator has not yet been seen for the slot and the subcommittee.
+        (duty.slot, signed.message.aggregatorIndex, subcommitteeIndex) ∉
+          seen.syncContributionAggregatorKeys ∧
+        -- The clock is in the slot.
+        current = true ∧
+        -- The selection proof makes the validator an aggregator.
+        isSyncCommitteeAggregator preset signed.message.selectionProof = true := by
+  obtain ⟨inRange, sameSlot, sameRoot, sameIndex, -⟩ :=
+    constructSyncCommitteeContribution_spec built
+  -- The domain and the signing root that the members sign always have a value.
+  obtain ⟨domain, domained⟩ := getDomain_total config duty DOMAIN_SYNC_COMMITTEE
+    (some (computeEpochAtSlot preset duty.slot))
+  obtain ⟨signingRoot, rooted⟩ :=
+    computeSigningRoot_total blockRoot (SszType.AlwaysSized.sized _) domain
+  have participants := isValidContributionSignature_constructSyncCommitteeContribution
+    secret built domained rooted (fun message member sameSlot sameRoot validator read => by
+      obtain ⟨owned, signs⟩ := honest message member sameSlot sameRoot validator read
+      obtain ⟨domain', domained', signs⟩ := bind_ok_iff.mp signs
+      obtain ⟨root', rooted', signs⟩ := bind_ok_iff.mp signs
+      rw [mapError_ok_iff] at domained' rooted' signs
+      cases domained.symm.trans domained'
+      cases rooted.symm.trans rooted'
+      exact ⟨owned, signs⟩) nonzero
+  have bitsSet := any_of_nonzero_selected _ _ secret nonzero
+  -- Both states hold the committee of the slot with one list of keys.
+  obtain ⟨base, held⟩ := Option.isSome_iff_exists.mp known
+  -- A state that holds a sync committee is before Izar.
+  have early : fork < .izar := Nat.lt_of_not_le fun late => by
+    have notEarly : ¬ fork < .izar := Nat.not_lt_of_le late
+    simp [syncCommitteeAtSlot, syncCommitteeOfPeriod, notEarly] at held
+  obtain ⟨dutyKept, dutyHeld, dutyKeys⟩ := Option.map_eq_some_iff.mp
+    (toDuty.syncCommitteeAtSlot_map_pubkeys early (commonAltair := altair) (altair := altair) held
+      (Nat.le_succ _))
+  obtain ⟨kept, keptHeld, keptKeys⟩ := Option.map_eq_some_iff.mp
+    (toHead.syncCommitteeAtSlot_map_pubkeys early (commonAltair := altair) (altair := altair) held
+      atMostOneSlotAfter)
+  rw [seats, Option.some.injEq] at dutyHeld
+  subst dutyHeld
+  have slice : syncSubcommitteePubkeys kept subcommitteeIndex.toNat =
+      syncSubcommitteePubkeys committee subcommitteeIndex.toNat := by
+    simp only [syncSubcommitteePubkeys, keptKeys, dutyKeys]
+  have members : getSyncSubcommitteePubkeys kept signed.message.contribution.subcommitteeIndex =
+      .ok (syncSubcommitteePubkeys committee subcommitteeIndex.toNat) := by
+    rw [sameIndex, getSyncSubcommitteePubkeys_eq inRange, slice]
+  -- The subcommittee is a subnet of a seat of the key of the aggregator in the committee.
+  obtain ⟨dutyMember, dutyFound, dutyKey⟩ :=
+    map_ok_iff.mp (getValidator_pubkey_of_chainSteps toDuty.chainSteps (.inl early) found)
+  rw [computeSubnetsForSyncCommittee_of_seat seats dutyFound, Except.ok.injEq, dutyKey]
+    at subnetsRead
+  rw [← subnetsRead, List.mem_mergeSort] at onSubnet
+  -- The head state holds the key of the aggregator, which has a seat of the slice.
+  obtain ⟨member, memberFound, memberKey⟩ :=
+    map_ok_iff.mp (getValidator_pubkey_of_chainSteps toHead.chainSteps (.inl early) found)
+  have seated : member.pubkey ∈ syncSubcommitteePubkeys committee subcommitteeIndex.toNat := by
+    rw [memberKey]
+    exact mem_syncSubcommitteePubkeys_of_subnet inRange (fun empty => nonzero (by simp [empty]))
+      onSubnet
+  -- Both states read one domain at each epoch, so every signature check also passes under `head`.
+  have dutyContext := SigningContextKept.of_chainSteps toDuty.chainSteps
+  have headContext := SigningContextKept.of_chainSteps toHead.chainSteps
+  simp only [isValidContributionSignature, ← dutyContext.getDomain_eq headContext] at participants
+  have madeUnderHead : getContributionAndProof config head signed.message.aggregatorIndex
+      signed.message.contribution key = .ok signed.message := by
+    rw [← made]
+    simp only [getContributionAndProof, getSyncCommitteeSelectionProof,
+      dutyContext.signAtEpoch_eq headContext]
+  have selection := (getContributionAndProof_spec madeUnderHead).2.2
+  have bySigner := isValidSignatureAtSlot_getContributionAndProofSignature
+    ((dutyContext.signAtEpoch_eq headContext _ _ _ _).trans signedBy)
+  rw [← keyed, ← memberKey] at selection bySigner
+  rw [← sameSlot] at clock keptHeld
+  rw [validateContributionAndProof_eq_accept clock headRead
+    (getValidator_eq_ok_iff.mp memberFound) keptHeld members selection bySigner participants]
+  simp only [sameSlot, sameRoot, sameIndex, inRange, bitsSet, seated, and_true, true_and]
 
 end EthLib.Consensus

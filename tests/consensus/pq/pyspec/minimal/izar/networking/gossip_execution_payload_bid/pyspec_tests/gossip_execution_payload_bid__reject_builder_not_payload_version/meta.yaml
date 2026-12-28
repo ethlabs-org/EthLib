@@ -1,0 +1,50 @@
+topic: execution_payload_bid
+blocks:
+- {block: 
+    block_0x07f13ca8e5866695062e43e895ccd9455725a3e995764a3e4b9251a9bd826401}
+- {block: 
+    block_0xaf81834b0ecd41d35f02719542aebb1e7989383cff767c95fd8d09bdf327debd}
+- {block: 
+    block_0x20720684f21c3fc64296ac9e85e9c747ce76430ce06e032dbd106c8fec7152cb}
+- {block: 
+    block_0x1449b767200704e0867f935c174345a8a4dba3d1fe2cfb017892f33d8a4211b0}
+- {block: 
+    block_0xd84de0de50947c4357602b67119451a4f3d8807480fc103e9d1df1c63a659ea2}
+- {block: 
+    block_0xa0f58466d9646e195ac0165105486d6fa91c55423132720457c3dce98dbe0add}
+- {block: 
+    block_0xcd1a973112ca24e6f1da1aeb88798f241ae4cbfceb05e46a5982afd681d0e941}
+- {block: 
+    block_0xfe44dd479107c076ebea6ff2cf4cedbcccb3cf5825286da1716c32a20bc46140}
+- {block: 
+    block_0xd9f9a617967482f2e9955ee532913316d1c3ce25e554e6b16839aac6a6ca111c}
+- {block: 
+    block_0x483ab54ea95bec7587ef57b6692417827013a949eed375f5e2dd9946d5a6acfa}
+- {block: 
+    block_0xd459f5dfd63aaee2ffa29f5ddadf40c39f19fd33b63fce3252a60f8cff33be60}
+- {block: 
+    block_0x4d69fc37c0643ebba62ab5ca6c4d9485dfd2a593bc510dec258f7713f2e06aa3}
+- {block: 
+    block_0x32064b64f8a61a29bf3fbcb0ab28ee55ac4d0c7ac78ae44c1fda153dcabaa9ed}
+- {block: 
+    block_0x789add88245eefa0cb0ed1c83f6225ac1021373c7c0c042d286434581d7372bb}
+- {block: 
+    block_0xc19cc688eed3211f9cfcbe08a82954332746bf2f12bf8b3b8db9bf356894e616}
+- {block: 
+    block_0x74121fc4c5b5475bc8d863a2ea56c97c910ee6450127d73a55d8df7afadb9020}
+- {block: 
+    block_0x60795e637005981704a43331bb96cc4021e0d7d67d253752c42b6a4dbea69669, 
+    payload: 
+    execution_payload_envelope_0xb406e339e922236e25f4c859d1848a01630cd44e8ef5593353e8227693bc540e}
+finalized_checkpoint: {epoch: 1, block: 
+    block_0xd9f9a617967482f2e9955ee532913316d1c3ce25e554e6b16839aac6a6ca111c}
+messages:
+- {current_time_ms: 96050, message: 
+    proposer_preferences_0x500fa60818c4d81615d385c236320a2b4fda5b48fae052b24acbc49eb385940d,
+  expected: valid}
+- {message: 
+    execution_payload_envelope_0xb406e339e922236e25f4c859d1848a01630cd44e8ef5593353e8227693bc540e,
+  expected: valid}
+- {current_time_ms: 100540, message: 
+    execution_payload_bid_0x4eae0bd7b64af397e6e94f0285bc8ab20fa132915c8d6f48611864e514486a01,
+  expected: reject, reason: builder is not a payload builder}

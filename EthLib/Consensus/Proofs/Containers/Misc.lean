@@ -119,9 +119,6 @@ instance {fork : Base.Fork} : LawfulSszType (SignedBeaconBlockHeader fork) :=
 instance : SszType.AlwaysSized Checkpoint := .of_countsBounded (by decide)
 
 @[inherit_doc instAlwaysSizedCheckpoint]
-instance : SszType.AlwaysSized Validator := .of_countsBounded (by decide)
-
-@[inherit_doc instAlwaysSizedCheckpoint]
 instance {fork : Base.Fork} : @SszType.AlwaysSized Validator (Validator.sszAt fork) := by
   by_cases pq : Base.Fork.izar ≤ fork
   · rw [show Validator.sszAt fork = Validator.sszPq from ite_eq_left pq]

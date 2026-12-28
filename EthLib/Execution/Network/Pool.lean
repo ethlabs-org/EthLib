@@ -8,9 +8,9 @@ public import EthLib.Execution.Transactions.Inclusion
 
 The rules by which a node keeps a transaction that a peer sends, in its pool of transactions.
 
-The source is the section Transaction Encoding and Validity of [`caps/eth.md`][eth] in devp2p.
+The source is the section Transaction Encoding and Validity of [`execution/eth.md`][eth] in devp2p.
 
-[eth]: https://github.com/ethereum/devp2p/blob/277ceb399c15df86efb17d51eb58200c26879784/caps/eth.md#transaction-encoding-and-validity
+[eth]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/eth.md#transaction-encoding-and-validity
 
 A transaction must pass these rules when it is received:
 
@@ -68,7 +68,7 @@ def admitToPool (fork : Fork) (chainId : UInt64) (state : TransactionState)
   -- The source leaves nonce gaps to the node; EthLib accepts any gap.
   --
   -- The source checks the balance first; the order only chooses the error.
-  failIf (tx.nonce.toNat < account.nonce) (.nonceTooLow account.nonce tx.nonce.toNat)
+  failIf (tx.nonce.toNat < account.nonce.toNat) (.nonceTooLow account.nonce.toNat tx.nonce.toNat)
   -- The balance covers `gas-limit * gas-price + value`.
   --
   -- For later types the price is the most fee per gas, and the most fee of the blobs adds to it.
@@ -95,7 +95,11 @@ def peerAction : InclusionError → PeerAction
   -- A type that no fork defines: the peer should be disconnected.
   --
   -- A type that a later fork defines keeps the peer, as any other invalid transaction does.
-  | .transaction (.unsupportedType type) => if typeFork type = none then .disconnect else .discard
+  | .transaction (.unsupportedType type) =>
+    match TxType.ofByte? type with
+    -- A legacy transaction has no type byte, so no fork defines the type 0.
+    | some .legacy | none => .disconnect
+    | some _ => .discard
   -- Any other invalid transaction: the node keeps the peer.
   | _ => .discard
 

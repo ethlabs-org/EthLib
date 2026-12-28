@@ -8,7 +8,8 @@ name: ci
 
 on:
   push:
-    branches: [master]
+    # pq is the post-quantum branch: a push builds its site, which `site.yml` publishes.
+    branches: [master, pq]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -41,7 +42,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.6"
           enable-cache: false
@@ -93,6 +94,12 @@ jobs:
 
       - name: exports
         run: bash scripts/build_timing_report.sh run exports_build "$BUILD_TIMING_RESULTS" -- lake build --wfail Exports
+
+      # Check every generated binding file, the C constructor tags among them, before the extension builds.
+      - name: binding contract
+        run: |
+          lake exe gen-bindings --check
+          lake build --wfail GenBindingsTest
 
       - name: build the gas coverage runner
         run: |
@@ -186,7 +193,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.6"
           enable-cache: false
@@ -327,7 +334,7 @@ jobs:
           fetch-depth: 2
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.6"
           enable-cache: false
@@ -425,11 +432,6 @@ jobs:
         id: exports
         run: bash scripts/build_timing_report.sh run exports_build "$BUILD_TIMING_RESULTS" -- lake build --wfail Exports
 
-      # The C docstrings, the contract and the type stub must match the Lean docstrings and codes.
-      - name: binding contract
-        if: ${{ !cancelled() }}
-        run: lake exe gen-bindings --check
-
       # The Unicode table in Lean must match the pinned UnicodeData.txt.
       - name: unicode table
         if: ${{ !cancelled() }}
@@ -462,6 +464,48 @@ jobs:
           uv run --no-project --python 3.12 python scripts/mathlib_cache.py check-log
           "$BUILD_TIMING_LOG_DIR/exports_build.log" "$BUILD_TIMING_LOG_DIR/proofs_build.log"
 
+      # The site of the specification needs Node for Astro and Pagefind.
+      # The lockfile pins every package, and the cache keeps the downloads between runs.
+      - name: Set up Node
+        if: ${{ !cancelled() && steps.proofs.outcome == 'success' }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: site/.node-version
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+
+      # The site reads the `.olean` and `.ilean` files that the build wrote, so it elaborates nothing.
+      # `publish.py target` names its directory: master at the root, pq in `branch/pq/`,
+      # and a pull request in `pr/<number>/`.
+      # A pull request and pq compare their statements with the published site of their base.
+      # A pull request builds its merge commit; its links name the head commit, which GitHub serves.
+      # `site.yml` publishes the build once this workflow passes.
+      - name: site
+        id: site
+        if: ${{ !cancelled() && steps.proofs.outcome == 'success' }}
+        env:
+          SITE_NO_CAP: "1"
+          SITE_SKIP_LAKE: "1"
+          SITE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          SITE_BRANCH: ${{ github.event.pull_request.number && format('#{0}', github.event.pull_request.number) || github.ref_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          set -a
+          # shellcheck disable=SC1090
+          source <(python3 site/publish.py target)
+          set +a
+          bash site/build.sh
+          echo "The site takes $(du -sh site/dist | cut -f1)." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: upload site
+        if: ${{ !cancelled() && steps.site.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: site
+          path: site/dist
+          retention-days: 7
+
       # Elaborate each Lean file that the pull request adds or changes once more.
       # The job summary shows its time and its peak memory.
       # On the 16 GB runner, a file above 4 GiB warns, and a file above 6 GiB fails.
@@ -480,8 +524,8 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           lake build --wfail KernelVectors Exports:shared known-answers check-decls \
-            check-accessors rule-history check-theorems proof-coverage \
-            CheckAccessorsTest RuleHistoryTest CheckTheoremsTest \
+            check-accessors rule-history doc-names named-fields check-theorems proof-coverage \
+            CheckAccessorsTest RuleHistoryTest DocNamesTest CheckTheoremsTest \
             CheckTheoremsAttributesTest ProofCoverageTest
           # `CheckDeclsTest` plants intentional `sorry` findings, so build it without `--wfail`.
           lake build CheckDeclsTest
@@ -528,6 +572,13 @@ jobs:
             fi
           fi
           uv run --no-project --python 3.12 python scripts/check_theorems_baseline.py --base "$baseline_base"
+
+      # Each definition and theorem statement that a pull request adds builds a structure with
+      # its named fields, as CONTRIBUTING.md asks, and not with the anonymous constructor.
+      # The tool elaborates each changed file that adds a `⟨`, so it knows what each one builds.
+      - name: named fields
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        run: uv run --no-project --python 3.12 python scripts/check_named_fields.py --base HEAD^1 --github
 
       # Run the other checkers, fixture scripts and regressions concurrently.
       # No Lean check here builds in the root package; a fixture package builds in a temporary one.
@@ -639,7 +690,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.6"
           enable-cache: false
@@ -667,6 +718,15 @@ jobs:
         env:
           ETHLIB_SKIP_LAKE: "1"
         run: bash scripts/build_timing_report.sh run bindings_build "$BUILD_TIMING_RESULTS" -- uv sync --frozen --extra test
+
+      # A checkout can hide files missing from the temporary directory used for wheel tests.
+      - name: check the wheel test inputs
+        if: matrix.python == '3.12'
+        env:
+          PYTEST_ADDOPTS: >-
+            bindings/python/tests/consensus/test_rejections.py
+            bindings/python/tests/kzg/test_trusted_setup.py::test_length
+        run: uv run --no-sync bash scripts/test_wheel.sh "$PWD"
 
       # One test process per core, and the 25 slowest tests in the log.
       # An idle process takes queued tests from a busy one, so a few long consensus cases do not run alone at the end.
@@ -727,14 +787,24 @@ jobs:
           name: ethlib-gas-coverage
           path: .lake/build/bin
 
-      - name: gas coverage fixtures
+      # Collect the gas, block and transaction tests together, so that the first test of the
+      # execution archive unpacks the paths of all of them in one pass.
+      # The step has no `-m archive`, because some gas tests have no marker.
+      - name: gas coverage and execution fixtures
         if: matrix.python == '3.12'
         env:
           ETHLIB_ARCHIVES: ${{ runner.temp }}/archives
           ETHLIB_REQUIRE_GAS_COVERAGE: '1'
         run: |
           chmod +x .lake/build/bin/gas-coverage
-          uv run --no-sync pytest bindings/python/tests/parity/test_gas_coverage.py
+          uv run --no-sync pytest \
+            bindings/python/tests/parity/test_gas_coverage.py \
+            bindings/python/tests/blocks/test_blob_schedules.py::test_headers_of_every_fixture \
+            bindings/python/tests/blocks/test_block_size_archive.py \
+            bindings/python/tests/blocks/test_header_archive.py \
+            bindings/python/tests/blocks/test_receipts_archive.py \
+            bindings/python/tests/transactions/test_inclusion_archive.py \
+            bindings/python/tests/transactions/test_settlement_archive.py
 
       - name: verify the legacy archive before saving
         id: verify-legacy-archive
@@ -761,11 +831,18 @@ jobs:
           key: ethlib-legacy-archive-${{ steps.legacy-pin.outputs.sha256 }}
 
       # The pinned history files check the layout that the format documents leave open.
-      - name: pinned history files
+      # The body checks use the same era1 file.
+      # The ENR fork identifiers and the fork digests use the mainnet beacon genesis state.
+      - name: pinned mainnet files
         if: matrix.python == '3.12'
         env:
           ETHLIB_ARCHIVES: ${{ runner.temp }}/archives
-        run: uv run --no-sync pytest -m archive bindings/python/tests/history
+        run: >-
+          uv run --no-sync pytest -m archive
+          bindings/python/tests/history
+          bindings/python/tests/eth
+          bindings/python/tests/consensus/test_enr_fork_id.py
+          bindings/python/tests/consensus/test_fork_digest.py
 
       # The embedded KZG trusted setup, against its pinned setup file of under 1 MB.
       - name: pinned KZG trusted setup
@@ -773,6 +850,13 @@ jobs:
         env:
           ETHLIB_ARCHIVES: ${{ runner.temp }}/archives
         run: uv run --no-sync pytest -m archive bindings/python/tests/kzg/test_trusted_setup.py
+
+      # The 38 EIP-3076 interchange tests of eth-clients, against their flags for the minimal strategy.
+      - name: slashing protection interchange
+        if: matrix.python == '3.12'
+        env:
+          ETHLIB_ARCHIVES: ${{ runner.temp }}/archives
+        run: uv run --no-sync pytest -m archive bindings/python/tests/consensus/test_slashing_protection.py
 
       # The generators rewrite every case, so a changed vector shows up as a diff.
       - name: unchanged vectors
@@ -813,7 +897,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.6"
           enable-cache: false
@@ -852,7 +936,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.6"
           enable-cache: false
@@ -912,7 +996,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.6"
           enable-cache: false
@@ -937,7 +1021,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.6"
           enable-cache: false
@@ -983,6 +1067,10 @@ jobs:
       - name: scripts, unit tests
         run: uv run --no-sync python -m unittest discover -s scripts
 
+      # The tests of the site's model of the library and of its publication on GitHub Pages.
+      - name: site, unit tests
+        run: uv run --no-sync python -m unittest discover -s site
+
   soundness:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -995,7 +1083,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.6"
           enable-cache: false
@@ -1027,6 +1115,11 @@ jobs:
       - run: uv run --no-project --python 3.12 python scripts/release_manifest.py --check
 
       - run: uv run --no-project --python 3.12 python scripts/check_fixture_pins.py
+
+      # For EIPs that are not Final, GitHub links in Lean files under EthLib/ must use the
+      # commit that tests/sources.toml pins. Only website links count towards the baseline.
+      # scripts/check_eip_links_statuses.tsv gives the status of each linked EIP at the pin.
+      - run: uv run --no-project --python 3.12 python scripts/check_eip_links.py
 
       # Each Lean line that a pull request changes has at most 100 characters.
       # In a comment, no two sentence lines touch, and no sentence runs onto a second line.

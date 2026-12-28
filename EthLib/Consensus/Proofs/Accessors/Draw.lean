@@ -137,20 +137,25 @@ theorem drawAccepts_eq_of_before_pectra (preset : Preset) (fork : Base.Fork)
 
 /-- From Electra, the draw compares the two selected bytes as a little-endian natural number.
 
-The bytes start at `2 * (i mod 16)`.
+The largest balance is `MAX_EFFECTIVE_BALANCE_IZAR` from Izar, else that of Electra.
 
-The largest balance `c` is `MAX_EFFECTIVE_BALANCE_IZAR` from Izar, else that of Electra.
-
-`c` times `2^16 - 1` must fit in 64 bits, and the balance must be at most `c`. -/
+The Electra beacon chain specification reads them so, §Predicates, `compute_proposer_index`. -/
 theorem drawAccepts_eq_of_pectra (preset : Preset) (fork : Base.Fork)
-    (electra : .pectra ≤ fork) (random : Bytes32) (i : Nat) (e : Gwei)
+    -- The fork is Electra or later.
+    (electra : .pectra ≤ fork)
+    -- The digest `random` of the draw, the number `i` of the draw and the balance `e`.
+    (random : Bytes32) (i : Nat) (e : Gwei)
+    -- The largest effective balance times `2^16 - 1` fits in 64 bits.
     (fits : (if .izar ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
       else preset.MAX_EFFECTIVE_BALANCE_ELECTRA).toNat * (2 ^ 16 - 1) < 2 ^ 64)
+    -- The balance is at most the largest effective balance.
     (balance : e.toNat ≤ (if .izar ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
       else preset.MAX_EFFECTIVE_BALANCE_ELECTRA).toNat) :
+    -- The draw succeeds, and accepts when `M * value ≤ e * (2^16 - 1)` for the largest balance `M`.
     drawAccepts preset fork random i e = .ok (decide
       ((if .izar ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
           else preset.MAX_EFFECTIVE_BALANCE_ELECTRA).toNat *
+        -- The value is the byte at `2 * (i mod 16)` plus 256 times the next byte.
         ((random[i % 16 * 2]'(by have := Nat.mod_lt i (by decide : 0 < 16); omega)).toNat +
           256 * (random[i % 16 * 2 + 1]'(by
             have := Nat.mod_lt i (by decide : 0 < 16); omega)).toNat) ≤
@@ -222,21 +227,29 @@ theorem drawCaps_fit_mainnet :
 /-! ## Hash inputs and byte positions
 
 The seed of each slot also hashes 40 bytes in the same layout, so its inputs are not separated here.
+
+The Phase 0 beacon chain specification adds the slot as 8 bytes, §Beacon state accessors.
 -/
 
-/-- A draw input has 32 seed bytes and eight bytes for its block number. -/
+/-- A draw input has 32 seed bytes and eight bytes for its block number.
+
+The Electra beacon chain specification hashes them so, §Predicates, `compute_proposer_index`. -/
 @[simp] theorem size_drawInput (seed : Bytes32) (block : Nat) :
     (drawInput seed block).size = 40 := by
   change (seed.toArray ++ (ByteOrder.toLE 8 block).toArray).size = 40
   simp
 
-/-- A shuffle pivot input has 32 seed bytes and one byte for its round. -/
+/-- A shuffle pivot input has 32 seed bytes and one byte for its round.
+
+The Phase 0 beacon chain specification hashes them so, §Helpers, Misc. -/
 @[simp] theorem Shuffle.size_roundInput (seed : Bytes32) (round : Nat) :
     (Shuffle.roundInput seed round).size = 33 := by
   change (seed.toArray.push (UInt8.ofNat round)).size = 33
   simp
 
-/-- A shuffle bucket input has the 33 bytes of its round and four bytes for its bucket. -/
+/-- A shuffle bucket input has the 33 bytes of its round and four bytes for its bucket.
+
+The Phase 0 beacon chain specification hashes them so, §Helpers, Misc. -/
 @[simp] theorem Shuffle.size_bucketInput (seed : Bytes32) (round bucket : Nat) :
     (Shuffle.bucketInput seed round bucket).size = 37 := by
   change (seed.toArray.push (UInt8.ofNat round) ++ (ByteOrder.toLE 4 bucket).toArray).size = 37
@@ -273,8 +286,6 @@ theorem draw_byte_ne_of_before_pectra {fork : Base.Fork} {i j : Nat}
     (before : ¬ .pectra ≤ fork) (same : i / drawsPerHash fork = j / drawsPerHash fork)
     (different : i ≠ j) : i % 32 ≠ j % 32 := by
   simp only [drawsPerHash, before, ↓reduceIte] at same
-  have left := Nat.mod_add_div i 32
-  have right := Nat.mod_add_div j 32
   omega
 
 /-- From Electra, the two-byte ranges of distinct draws of one hash block do not overlap. -/
@@ -283,8 +294,6 @@ theorem draw_bytes_ne_of_pectra {fork : Base.Fork} {i j a b : Nat}
     (different : i ≠ j) (leftByte : a < 2) (rightByte : b < 2) :
     i % 16 * 2 + a ≠ j % 16 * 2 + b := by
   simp only [drawsPerHash, electra, ↓reduceIte] at same
-  have left := Nat.mod_add_div i 16
-  have right := Nat.mod_add_div j 16
   omega
 
 end EthLib.Consensus

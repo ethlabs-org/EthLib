@@ -11,7 +11,7 @@ namespace EthLib.Serialization.Ssz
 
 /-- A positive depth excludes the root and the invalid index zero. -/
 theorem two_le_of_level_positive {index depth : Nat}
-    (level : levelOf index = depth) (positive : 0 < depth) : 2 ≤ index := by
+    (level : gindexDepthOf index = depth) (positive : 0 < depth) : 2 ≤ index := by
   -- Both zero and one have depth zero.
   match index with
   | 0 | 1 => change 0 = depth at level; omega
@@ -145,10 +145,10 @@ theorem path_shift_positive {index step : Nat} (named : 1 ≤ index)
   have reaches := shiftRight_depth named
   have distance : step + 1 + (Nat.log2 index - (step + 1)) = Nat.log2 index := by omega
   have upper : 1 ≤ index >>> (step + 1) := by
-    have small := shiftRight_le (index >>> (step + 1)) (Nat.log2 index - (step + 1))
+    have small := Nat.shiftRight_le (index >>> (step + 1)) (Nat.log2 index - (step + 1))
     rw [← Nat.shiftRight_add, distance, reaches] at small
     exact small
-  rw [shiftRight_succ] at upper
+  rw [Nat.shiftRight_succ] at upper
   omega
 
 /-- Every recorded path node lies below the root and is bounded by its original claim. -/
@@ -160,7 +160,7 @@ theorem claimPaths_bounds {indices : List Nat} (valid : ∀ index ∈ indices, 2
   obtain ⟨step, inRange, same⟩ := List.mem_map.mp stepMember
   subst index
   exact ⟨path_shift_positive (by have := valid claim claimed; omega)
-    (List.mem_range.mp inRange), claim, claimed, shiftRight_le _ _⟩
+    (List.mem_range.mp inRange), claim, claimed, Nat.shiftRight_le _ _⟩
 
 /-- An unclaimed ancestor has a child on one of the requested paths. -/
 theorem claimPaths_child {indices : List Nat} (nonempty : indices ≠ [])
@@ -180,7 +180,7 @@ theorem claimPaths_child {indices : List Nat} (nonempty : indices ≠ [])
       · apply List.mem_flatMap.mpr
         refine ⟨claim, by simp, List.mem_map.mpr ?_⟩
         exact ⟨Nat.log2 claim - 1, List.mem_range.mpr (by omega), rfl⟩
-      · rw [← shiftRight_succ, Nat.sub_add_cancel deep, shiftRight_depth named]
+      · rw [← Nat.shiftRight_succ, Nat.sub_add_cancel deep, shiftRight_depth named]
   · obtain ⟨claim, claimed, stepMember⟩ := List.mem_flatMap.mp member
     obtain ⟨step, inRange, same⟩ := List.mem_map.mp stepMember
     -- An unclaimed ancestor cannot be the branch's initial requested position.
@@ -191,7 +191,7 @@ theorem claimPaths_child {indices : List Nat} (nonempty : indices ≠ [])
     · apply List.mem_flatMap.mpr
       refine ⟨claim, claimed, List.mem_map.mpr ?_⟩
       exact ⟨step - 1, List.mem_range.mpr (by have := List.mem_range.mp inRange; omega), rfl⟩
-    · rw [← shiftRight_succ, Nat.sub_add_cancel positive, same]
+    · rw [← Nat.shiftRight_succ, Nat.sub_add_cancel positive, same]
 
 /-- Both children of an unclaimed ancestor are either reconstructible or supplied as helpers. -/
 theorem helperFrontier_children {indices helpers : List Nat}
@@ -215,22 +215,22 @@ theorem helperFrontier_children {indices helpers : List Nat}
     exact ⟨left ▸ sibling, Or.inl (right ▸ member)⟩
 
 /-- A child below the root is exactly one level deeper than its parent. -/
-theorem levelOf_parent {index : Nat} (below : 2 ≤ index) :
-    levelOf index = levelOf (index / 2) + 1 := by
+theorem gindexDepthOf_parent {index : Nat} (below : 2 ≤ index) :
+    gindexDepthOf index = gindexDepthOf (index / 2) + 1 := by
   -- The recursive logarithm removes the lowest branch bit.
   exact (Nat.log2_def index).trans (ite_eq_left below)
 
 /-- Siblings below the root have equal depths. -/
-theorem levelOf_sibling {index : Nat} (below : 2 ≤ index) :
-    levelOf (gindexSibling index) = levelOf index := by
+theorem gindexDepthOf_sibling {index : Nat} (below : 2 ≤ index) :
+    gindexDepthOf (gindexSibling index) = gindexDepthOf index := by
   -- Both indices have the same positive parent.
   have half := gindexSibling_half index
   have other : 2 ≤ gindexSibling index := by omega
-  rw [levelOf_parent other, half, ← levelOf_parent below]
+  rw [gindexDepthOf_parent other, half, ← gindexDepthOf_parent below]
 
 /-- A smaller positive index cannot be deeper than a larger one. -/
-theorem levelOf_mono {left right : Nat} (positive : 1 ≤ left) (ordered : left ≤ right) :
-    levelOf left ≤ levelOf right := by
+theorem gindexDepthOf_mono {left right : Nat} (positive : 1 ≤ left) (ordered : left ≤ right) :
+    gindexDepthOf left ≤ gindexDepthOf right := by
   -- The smaller index's leading bit also fits within the larger index.
   apply (Nat.le_log2 (by omega : right ≠ 0)).mpr
   exact Nat.le_trans (Nat.log2_self_le (by omega)) ordered
@@ -251,7 +251,7 @@ theorem claimPaths_parent {indices : List Nat} (valid : ∀ index ∈ indices, 2
   -- The next position in the branch is one additional right shift.
   obtain ⟨claim, claimed, stepMember⟩ := List.mem_flatMap.mp member
   obtain ⟨step, inRange, same⟩ := List.mem_map.mp stepMember
-  rw [← same, ← shiftRight_succ]
+  rw [← same, ← Nat.shiftRight_succ]
   have below := List.mem_range.mp inRange
   by_cases last : step + 1 = Nat.log2 claim
   · left

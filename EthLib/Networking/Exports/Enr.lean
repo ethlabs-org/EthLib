@@ -7,6 +7,7 @@ public import EthLib.Networking.Enr.Address
 public import EthLib.Networking.Enr.Consensus
 public import EthLib.Networking.Enr.Eth
 public import EthLib.Networking.Enr.V4
+public import EthLib.Networking.Enr.Multiaddr
 
 /-!
 # `Exports.Enr`
@@ -56,6 +57,7 @@ def message : EnrError → String
   | .invalidPort key _ =>
     s!"the {hexString key.data.toList} entry is not a big-endian integer below 2^16 " ++
       "without leading zeros"
+  | .seqExhausted => "sequence number is 2^64 - 1 and cannot increase"
 
 /-- A rejected record reaches Python with its code, and its message names the fault. -/
 instance : ExportError EnrError where
@@ -190,7 +192,7 @@ def consensusEntriesOf (args : String × UInt64 × ByteArray) : Result EntriesVa
   -- So Glamsterdam and the forks after it fail with code 0.
   let fork ← forkUpTo .bpo5 fork.toUTF8
   let r ← toResult none (decode record)
-  let e ← toResult none (readEntries count fork r)
+  let e ← toResult none (readConsensusEntries count fork r)
   return ((e.eth2.forkDigest, e.eth2.nextForkVersion, e.eth2.nextForkEpoch),
     ← optionBytes e.attnets, ← optionBytes e.syncnets, e.cgc, e.nfd)
 
@@ -249,5 +251,18 @@ It does not check the signature. -/
 @[export eth_enr_endpoints]
 def endpointsExport (args : PyValue) : Result PyValue :=
   pyExport endpointsOf args
+
+/-- The binary libp2p multiaddrs and discovery multiaddrs of a record. -/
+def multiaddrsOf (record : ByteArray) : Result (List ByteArray × List ByteArray) := do
+  let r ← toResult none (decode record)
+  let ms ← toResult none r.multiaddrs
+  -- Each multiaddr in its binary form.
+  let binary := fun (m : Libp2p.Multiaddr) => (⟨(Libp2p.Multiaddr.encode m).toArray⟩ : ByteArray)
+  return (ms.libp2p.map binary, ms.discovery.map binary)
+
+/-- The libp2p and discovery multiaddrs of a record in binary; the signature is not checked. -/
+@[export eth_enr_multiaddrs]
+def multiaddrsExport (args : PyValue) : Result PyValue :=
+  pyExport multiaddrsOf args
 
 end EthLib.Networking.Enr.Exports

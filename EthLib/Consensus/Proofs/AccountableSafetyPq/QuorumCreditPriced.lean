@@ -97,7 +97,7 @@ def penaltyRateNum (preset : Preset) (config : Config) (W L T bound : Nat) : Nat
 /-- The orbit term of the flag price for one epoch: the scaling of an orbit at its caps. -/
 def orbitPenaltyPrice (preset : Preset) (config : Config) (T U : Nat) : Nat :=
   (U - 1) * flagPenaltyPrice preset
-    (config.ORBIT_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) T
+    (config.ORBIT_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) T
 
 /-- The leak steps are the sum they name. -/
 theorem leakSteps_eq (W L : Nat) : leakSteps W L = ∑ e ∈ Finset.range W, min (e + 1) L := by
@@ -208,7 +208,7 @@ Each key is read at its first position at `x`.
 
 It is an observed term of a tail.
 
-It is 0 when every key is at `MAX_EFFECTIVE_BALANCE_ELECTRA` at `x`, the compounding maximum. -/
+It is 0 when every key is at `MAX_EFFECTIVE_BALANCE_IZAR` at `x`, the largest maximum. -/
 noncomputable def eligibleRise {x y : ForkedBeaconState preset} (tail : Run config checks x y)
     (high : Nat) (S : Finset BLSPubkey) : Nat :=
   ∑ k ∈ S, (Run.peakEligible high (keyPosition x.state k) tail - effectiveWeight x.state k)
@@ -277,11 +277,14 @@ theorem quorumAllowance_le_membershipDrift {x y : ForkedBeaconState preset}
 
 /-- The fall charges of the keys `S` of `x` other than their penalties.
 
-Each key pays its partials in the tail's replay, the window term and its opening deficit at `x`. -/
+Each key pays its partials in the tail's replay and the window term.
+
+It also pays its opening deficit and sweep excess at `x`. -/
 noncomputable def fixedFallChargesOn (x : ForkedBeaconState preset) (S : Finset BLSPubkey)
     (events : List (BalanceEvent preset)) : Nat :=
   ∑ k ∈ S, (StakeFall.partials (keyPosition x.state k) events + StakeFall.windowTerm preset +
-    openingDeficitAt x (keyPosition x.state k))
+    openingDeficitAt x (keyPosition x.state k) +
+      StakeFall.openingSweepExcessAt x (keyPosition x.state k))
 
 /-- **From PQ, the fall charges of `x`'s keys `S` at the rate `a / d`.**
 
@@ -295,6 +298,8 @@ It has at most `L` leak epochs and `W` epochs; the floor and uplift hold where i
 theorem fallChargesOn_le_priced {g x u : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x u) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (recovers : config.INACTIVITY_SCORE_BIAS.toNat ≤ config.INACTIVITY_SCORE_RECOVERY_RATE.toNat)
@@ -316,7 +321,7 @@ theorem fallChargesOn_le_priced {g x u : ForkedBeaconState preset}
           (Models.stake (effectiveWeight x.state) S + eligibleRise tail high S) +
         penaltyRateDen preset config T *
           (W * orbitPenaltyPrice preset config T U +
-            (newlySlashed x u).card * (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+            (newlySlashed x u).card * (preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat /
               preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat) +
             fixedFallChargesOn x S (tailEvents tail high)) := by
   classical
@@ -355,7 +360,7 @@ theorem fallChargesOn_le_priced {g x u : ForkedBeaconState preset}
     obtain ⟨k, inS, same⟩ := Finset.mem_image.mp this
     exact ⟨k, inS, same.symm⟩
   set E := Models.stake (effectiveWeight x.state) S + eligibleRise tail high S
-  have main := Run.penalties_sum_le_slashed_leak genesis history tail pq caps lookahead delay
+  have main := Run.penalties_sum_le_slashed_leak genesis history tail pq caps raised lookahead delay
     recovers short replayed V
     (fun v member => by
       obtain ⟨k, inS, same⟩ := inP v member
@@ -370,7 +375,7 @@ theorem fallChargesOn_le_priced {g x u : ForkedBeaconState preset}
       simp only [refKeys, Finset.mem_filter] at inRef
       exact inRef.2 ⟨w, Array.mem_toList_iff.mpr (Array.mem_of_getElem? read), key, flagged⟩)
     scored (E := E)
-    (O := config.ORBIT_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) positive
+    (O := config.ORBIT_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) positive
     (fun pre rest same => by
       rw [sum_toNat_image V (eligibleWeight _), back,
         ← sum_keyPosition_eq S presentX (eligibleWeight _)]
@@ -379,7 +384,8 @@ theorem fallChargesOn_le_priced {g x u : ForkedBeaconState preset}
       refine Finset.sum_le_sum fun k _ => ?_
       have := Run.eligible_le_peakEligible high (keyPosition x.state k) tail pre rest same within
       omega)
-    (fun pre _ _ late _ read => orbitWeight_le_orbitSize genesis (history.append pre) caps late
+    (fun pre _ _ late _ read => orbitWeight_le_orbitSize genesis (history.append pre) caps
+      (fun _ => raised (Nat.le_trans (by decide) pq)) late
       read _) floor uplift
   rw [sum_toNat_image V (fun j => StakeFall.penalties j events), back,
     ← sum_keyPosition_eq S presentX (fun j => StakeFall.penalties j events)] at main
@@ -391,7 +397,7 @@ theorem fallChargesOn_le_priced {g x u : ForkedBeaconState preset}
   have orbitLe := Nat.mul_le_mul_right (orbitPenaltyPrice preset config T U) epochs
   have fewer : (P ∩ newlySlashed x u).card ≤ (newlySlashed x u).card :=
     Finset.card_le_card Finset.inter_subset_right
-  have slashLe := Nat.mul_le_mul_right (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+  have slashLe := Nat.mul_le_mul_right (preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat /
     preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat) fewer
   have scaledLeak := Nat.mul_le_mul_left (penaltyRateDen preset config T) leak
   have scaledMain := Nat.mul_le_mul_left (penaltyRateDen preset config T) main
@@ -422,6 +428,7 @@ theorem coreBalance_creditedCap {g x u : ForkedBeaconState preset}
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     {horizon : Epoch}
     (room : AnchorRegistryRoom preset x.state horizon) (inHorizon : high + 1 ≤ horizon.toNat)
+    (possessed : shared.RegistrationsPossessed)
     (keys : ¬ LegacyKeyCollision shared.legacyKeys) (upgraded : PqInSharedPrefix x)
     (within : (getCurrentEpoch u.state).toNat ≤ high + 1)
     (excluded Q : Finset BLSPubkey) (recentQ : Q ⊆ recentRefKeys u.state) :
@@ -429,7 +436,7 @@ theorem coreBalance_creditedCap {g x u : ForkedBeaconState preset}
       voterCredit excluded Q x u + creditedChargesCapAt excluded Q tail high := by
   classical
   have pq : .pq ≤ x.fork := upgraded
-  have unique := shared.pubkeysDistinct_of_keys genesis keys
+  have unique := shared.pubkeysDistinct_of_keys genesis possessed keys
   obtain ⟨events, replayed, -⟩ := shared.balanceEvents_bounded tail genesis high
   have tailEv : tailEvents tail high = events := by
     simp [tailEvents, replayed, Except.toOption]
@@ -509,12 +516,12 @@ open Classical in
 /-- **What form B's drift step leaves at weight 1, on a tail to `u`.**
 
 - each newly slashed position's slashing charge, three times, for the three priced fall sets;
-- twice the partials, the window terms and the opening deficits of `x`'s keys;
+- twice the partials, the window terms, the opening deficits and sweep excesses of `x`'s keys;
 - the rise charges by headroom: the recent keys once, the boundary keys twice more;
 - the rises of `x`'s recent keys twice more. -/
 noncomputable def formBDriftChargesAt {x u : ForkedBeaconState preset}
     (tail : Run config checks x u) (high : Nat) : Nat :=
-  3 * ((newlySlashed x u).card * (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+  3 * ((newlySlashed x u).card * (preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat /
       preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat)) +
     2 * fixedFallChargesOn x (refKeys x.state) (tailEvents tail high) +
     riseChargesCap x u (recentRefKeys u.state) (tailEvents tail high) +
@@ -545,7 +552,7 @@ open Classical in
 -/
 noncomputable def formBQuorumChargesAt {x u : ForkedBeaconState preset}
     (tail : Run config checks x u) (high : Nat) : Nat :=
-  2 * ((newlySlashed x u).card * (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+  2 * ((newlySlashed x u).card * (preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat /
       preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat)) +
     2 * fixedFallChargesOn x (refKeys x.state) (tailEvents tail high) +
     riseChargesCap x u (recentRefKeys u.state) (tailEvents tail high) +
@@ -602,7 +609,11 @@ def AccountableDriftBoundPqCreditedWith (budget : ForkedBeaconState preset → N
   ∀ {g x a b : ForkedBeaconState preset}
   (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b),
   Parameters preset → Genesis (config := config) (checks := checks) g →
-  CapOrder preset → RingWindow preset →
+  shared.RegistrationsPossessed →
+  CapOrder preset →
+  (.izar ≤ x.fork →
+    preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) →
+  RingWindow preset →
   ExitChurnOrder config → RingStakeFits config preset →
   preset.IncrementWithinUpwardBand → config.UpgradeDelayFits →
   1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat → 2 ≤ preset.SLOTS_PER_EPOCH.toNat →
@@ -751,6 +762,8 @@ theorem formBGood_at {budget : ForkedBeaconState preset → Nat → Nat}
     {g x u : ForkedBeaconState preset} (shared : Run config checks g x)
     (pre : Run config checks x u) (high : Nat) (excluded : Finset BLSPubkey)
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (ring : RingWindow preset) (order : ExitChurnOrder config) (fits : RingStakeFits config preset)
     (bands : preset.IncrementWithinUpwardBand) (delays : config.UpgradeDelayFits)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -758,7 +771,9 @@ theorem formBGood_at {budget : ForkedBeaconState preset → Nat → Nat}
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (recovers : config.INACTIVITY_SCORE_BIAS.toNat ≤ config.INACTIVITY_SCORE_RECOVERY_RATE.toNat)
     {horizon : Epoch} (room : AnchorRegistryRoom preset x.state horizon)
-    (inHorizon : high + 1 ≤ horizon.toNat) (keys : ¬ LegacyKeyCollision shared.legacyKeys)
+    (inHorizon : high + 1 ≤ horizon.toNat)
+    (possessed : shared.RegistrationsPossessed)
+    (keys : ¬ LegacyKeyCollision shared.legacyKeys)
     (upgraded : PqInSharedPrefix x) (within : (getCurrentEpoch u.state).toNat ≤ high + 1)
     (short : (getCurrentEpoch u.state).toNat + (preset.EPOCHS_PER_SLASHINGS_VECTOR / 2).toNat <
       (getCurrentEpoch x.state).toNat + preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat)
@@ -783,7 +798,7 @@ theorem formBGood_at {budget : ForkedBeaconState preset → Nat → Nat}
         2 * (W * orbitPenaltyPrice preset config T U) + formBQuorumChargesAt pre high)
       (stateDrift x u - voterCredit excluded Q x u) := by
   have pq : .pq ≤ x.fork := upgraded
-  have unique := shared.pubkeysDistinct_of_keys genesis keys
+  have unique := shared.pubkeysDistinct_of_keys genesis possessed keys
   obtain ⟨events, replayed, -⟩ := shared.balanceEvents_bounded pre genesis high
   have tailEv : tailEvents pre high = events := by
     simp [tailEvents, replayed, Except.toOption]
@@ -797,7 +812,7 @@ theorem formBGood_at {budget : ForkedBeaconState preset → Nat → Nat}
   -- The priced falls of any set of `x`'s keys.
   have priced (S : Finset BLSPubkey) (sub : S ⊆ (refKeys x.state)) := fallChargesOn_le_priced
       genesis shared pre pq
-    caps lookahead delay recovers short within epochs few scored positive floor uplift S sub
+    caps raised lookahead delay recovers short within epochs few scored positive floor uplift S sub
   rw [tailEv] at priced
   -- The sets of the two steps, and `N`.
   obtain ⟨N, hN⟩ : ∃ N, N = Models.stake (effectiveWeight x.state) ((refKeys x.state ∩ refKeys
@@ -866,9 +881,11 @@ theorem formBGood_at {budget : ForkedBeaconState preset → Nat → Nat}
     exact Finset.sum_le_sum_of_subset (Finset.union_subset subQ subV)
   -- The drift step.
   have split := stateDrift_le_coreMembershipDrift_add pre
-  have member := law shared pre high genesis caps ring order fits twoSlots keys upgraded within
+  have member := law shared pre high genesis caps raised ring order fits twoSlots
+    possessed keys upgraded within
   have balanced := coreBalance_creditedCap shared pre high genesis caps ring bands delays
-    withdrawDelay twoSlots lookahead room inHorizon keys upgraded within excluded Q recentQ
+    withdrawDelay twoSlots lookahead room inHorizon
+      possessed keys upgraded within excluded Q recentQ
   have pQ := priced ((refKeys x.state) \ Q) subQ
   have pV := priced ((refKeys x.state ∩ Q).filter (· ∈ excluded)) subV
   have riseQ := riseLe ((refKeys x.state) \ Q) subQ
@@ -960,7 +977,7 @@ theorem formBGood_at {budget : ForkedBeaconState preset → Nat → Nat}
       exact ⟨inDep.1.1.1, inDep.2⟩
     omega
   have balanceCap := coreBalanceLawCap shared pre high genesis caps ring bands delays withdrawDelay
-    twoSlots horizon room inHorizon keys upgraded within
+    twoSlots horizon room inHorizon possessed keys upgraded within
   have allowance := quorumAllowance_le_membershipDrift pre Q recentQ
   -- Collect the two steps.
   refine ⟨N, ?_, ?_⟩
@@ -1034,14 +1051,14 @@ theorem accountableDriftBoundPqCredited_of_law {budget : ForkedBeaconState prese
       budget) (W L T U bound : Nat) :
     AccountableDriftBoundPqCreditedWith (preset := preset) (config := config) (checks := checks)
       budget W L T U bound := by
-  intro g x a b shared left right parameters genesis caps window order fits bands delays
-    withdrawDelay twoSlots room upgraded start enoughA enoughB ordered conflict lookahead recovers
-    windowW short scored positive pricedLeft pricedRight high C acc ra rd membership orbit Ra Rd Ga
-        Gd
+  intro g x a b shared left right parameters genesis possessed caps raised window order fits bands
+    delays withdrawDelay twoSlots room upgraded start enoughA enoughB ordered conflict lookahead
+    recovers windowW short scored positive pricedLeft pricedRight high C acc ra rd membership
+    orbit Ra Rd Ga Gd
   by_cases keys : LegacyKeyCollision shared.legacyKeys
   · exact .inr (.inr keys)
   rcases accountable_safety_credited shared left right parameters genesis (fun _ => upgraded)
-    enoughA enoughB ordered conflict with evidence | collision
+    possessed enoughA enoughB ordered conflict with evidence | collision
   · rcases evidence with bound | hashes
     · refine .inl fun rate => ?_
       -- The horizon `fin(b) + 1` does not overflow: `fin(b)` is at most `b`'s current epoch.
@@ -1082,8 +1099,8 @@ theorem accountableDriftBoundPqCredited_of_law {budget : ForkedBeaconState prese
           have := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps rest.chainSteps)
           omega
         have good := formBGood_at law shared pre high (accountableKeys shared left right) genesis
-          caps window order fits bands delays withdrawDelay twoSlots lookahead recovers room
-          inHorizon keys upgraded within (by omega) (W := W)
+          caps raised window order fits bands delays withdrawDelay twoSlots lookahead recovers room
+          inHorizon possessed keys upgraded within (by omega) (W := W)
           (by unfold windowEpochs at windowW; simp only [epochAt]; omega) fewHere scored positive
           (fun pre' rest split => by
             obtain ⟨whole, early⟩ := along pre' rest split
@@ -1146,7 +1163,7 @@ Terms priced elsewhere, not shown to be 0 here:
 
 Terms set to 0, each for a stated reason:
 
-- the eligible rise: every key is at `MAX_EFFECTIVE_BALANCE_ELECTRA` at `x`;
+- the eligible rise: every key is at `MAX_EFFECTIVE_BALANCE_IZAR` at `x`;
 - the slashed opening stake: no key is newly slashed on either tail;
 - the partials, the deficits and the rises, as in task 494. -/
 

@@ -184,9 +184,9 @@ theorem sign_leafIndex {seed : Seed} {leaves : KeyLeaves} {e : UInt32} {message 
 
 /-- The wire bytes of a signature, as a vector, are its encoding. -/
 theorem packBytes_signatureBytes (sig : Signature) :
-    packBytes (signatureBytes sig) = encodeSignature sig := by
+    bytesOfVector (signatureBytes sig) = encodeSignature sig := by
   apply ByteArray.ext
-  simp only [signatureBytes, encodeSignature, packBytes, ByteArray.data_append]
+  simp only [signatureBytes, encodeSignature, bytesOfVector, ByteArray.data_append]
   change (((toBE 4 sig.leafIndex.toNat).toArray ++ sig.randomizer.toArray) ++
     sig.chainValues.flatten.toArray) ++ sig.path.flatten.toArray = _
   simp only [Array.append_assoc]
@@ -204,7 +204,7 @@ theorem decodePublicKey_encodePublicKey (key : PublicKey) :
     intro i hi
     simp only [readBytes, Vector.getElem_ofFn, encodePublicKey]
     rw [ByteArray.getElem_append_right (by simp)]
-    simp [packBytes, Nat.add_comm 20 i]
+    simp [bytesOfVector, Nat.add_comm 20 i]
   · apply Vector.ext
     intro i hi
     simp only [readBytes, Vector.getElem_ofFn, Nat.zero_add, encodePublicKey]
@@ -236,7 +236,7 @@ theorem decodeSignature_encodeSignature (sig : Signature) :
     rw [ByteArray.getElem_append_left (by simp; omega),
       ByteArray.getElem_append_left (by simp; omega),
       ByteArray.getElem_append_right (by simp)]
-    simp [packBytes, Nat.add_comm 4 i]
+    simp [bytesOfVector, Nat.add_comm 4 i]
   · apply Vector.ext
     intro i hi
     apply Vector.ext
@@ -244,7 +244,7 @@ theorem decodeSignature_encodeSignature (sig : Signature) :
     simp only [readBytes, Vector.getElem_ofFn, encodeSignature]
     rw [ByteArray.getElem_append_left (by simp; omega),
       ByteArray.getElem_append_right (by simp; omega)]
-    simp only [ByteArray.size_append, size_packBytes]
+    simp only [ByteArray.size_append, size_bytesOfVector]
     change sig.chainValues.flatten[24 + 20 * i + j - (4 + 20)]'(by omega) =
       sig.chainValues[i][j]
     rw [Vector.getElem_flatten]
@@ -257,7 +257,7 @@ theorem decodeSignature_encodeSignature (sig : Signature) :
     intro j hj
     simp only [readBytes, Vector.getElem_ofFn, encodeSignature]
     rw [ByteArray.getElem_append_right (by simp; omega)]
-    simp only [ByteArray.size_append, size_packBytes]
+    simp only [ByteArray.size_append, size_bytesOfVector]
     change sig.path.flatten[1624 + 20 * i + j - (4 + 20 + 80 * 20)]'(by omega) =
       sig.path[i][j]
     rw [Vector.getElem_flatten]

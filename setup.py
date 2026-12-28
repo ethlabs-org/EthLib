@@ -55,13 +55,13 @@ def _collect_lean_objects() -> list[str]:
             raise RuntimeError(f"runtime Lean source is missing: {source}")
         ilean = LAKE_IR.parent / "lib" / "lean" / module_path.with_suffix(".ilean")
         metadata = json.loads(ilean.read_text())
-        if metadata.get("version") != 5 or metadata.get("module") != module:
+        if metadata.get("version") != 6 or metadata.get("module") != module:
             raise RuntimeError(f"unsupported or mismatched Lean import metadata: {ilean}")
         obj = LAKE_IR / module_path.with_suffix(".c.o.export")
         if not obj.is_file():
             raise RuntimeError(f"runtime Lean object is missing: {obj}")
         objects.append(str(obj))
-        # Lean v4.36.0, Lean/Data/Lsp/Internal.lean, `ImportInfo.toJson`.
+        # Lean v4.37.0, Lean/Data/Lsp/Internal.lean, `ImportInfo.toJson`.
         for imported, _private, _all, meta in metadata["directImports"]:
             if not meta and (imported == "EthLib" or imported.startswith("EthLib.")):
                 pending.append(imported)
@@ -181,6 +181,8 @@ class LakeThenBuild(build_ext):
             if str(sysroot / "include") not in ext.include_dirs:
                 ext.include_dirs.append(str(sysroot / "include"))
             ext.extra_objects = _collect_lean_objects() + runtime_objs
+            # setuptools 84.2.1, _distutils build_ext: only sources and depends decide a rebuild.
+            ext.depends.extend(ext.extra_objects)
             ext.extra_link_args = list(ext.extra_link_args or []) + native_link_args
             for d in library_dirs:
                 if d not in ext.library_dirs:
@@ -257,6 +259,7 @@ def _make_extension() -> Extension:
             "bindings/python/era1.c",
             "bindings/python/e2hs.c",
             "bindings/python/ere.c",
+            "bindings/python/header_proof.c",
             "bindings/python/era.c",
             "bindings/python/snappy.c",
             "bindings/python/libp2p.c",
@@ -268,6 +271,11 @@ def _make_extension() -> Extension:
             "bindings/python/pyvalue.c",
         ],
         include_dirs=["bindings/python"],
+        depends=[
+            "bindings/python/wrappers.h",
+            "bindings/python/docstrings.h",
+            "bindings/python/constructor_tags.h",
+        ],
         extra_objects=[],
         libraries=libraries,
         extra_link_args=extra_link_args,

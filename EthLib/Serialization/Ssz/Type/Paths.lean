@@ -15,9 +15,9 @@ A chunk has 32 bytes, and a node `i` has the children `2i` and `2i + 1`.
 
 [EIP-7495][eip7495] and [EIP-8016][eip8016] mix the layout and the selector into the root.
 
-[eip7916]: https://github.com/ethereum/EIPs/blob/875fcf6d084c096195fec170310514444f537133/EIPS/eip-7916.md#progressive-merkle-tree
-[eip7495]: https://github.com/ethereum/EIPs/blob/875fcf6d084c096195fec170310514444f537133/EIPS/eip-7495.md#merkleization
-[eip8016]: https://github.com/ethereum/EIPs/blob/f2a1996987ca6753f026f7265dfac9c036bcfa58/EIPS/eip-8016.md#merkleization
+[eip7916]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7916.md#progressive-merkle-tree
+[eip7495]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7495.md#merkleization
+[eip8016]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8016.md#merkleization
 -/
 
 @[expose] public section
@@ -75,16 +75,16 @@ def Desc.chunkCount : Desc → Except Err Nat
   -- A union adds no leaf of its own, since the option it holds is the whole tree below.
   | .compatibleUnion _ _ => .ok 1
   -- Bitvector[N] and Bitlist[N]: `ceil(N / 256)` chunks, 256 bits to a chunk.
-  | .bitVector length => .ok ((length + 8 * bytesPerChunk - 1) / (8 * bytesPerChunk))
-  | .bitList limit => .ok ((limit + 8 * bytesPerChunk - 1) / (8 * bytesPerChunk))
+  | .bitVector length => .ok (length.ceilDiv (8 * bytesPerChunk))
+  | .bitList limit => .ok (limit.ceilDiv (8 * bytesPerChunk))
   -- ByteVector[N] and ByteList[N]: `ceil(N / 32)` chunks.
-  | .byteVector length => .ok ((length + bytesPerChunk - 1) / bytesPerChunk)
-  | .byteList limit => .ok ((limit + bytesPerChunk - 1) / bytesPerChunk)
+  | .byteVector length => .ok (length.ceilDiv bytesPerChunk)
+  | .byteList limit => .ok (limit.ceilDiv bytesPerChunk)
   -- Vector[type, N] and List[type, N]: `ceil(N * L / 32)` chunks, for the item length `L`.
   | .vector element length =>
-    .ok ((length * element.itemLength + bytesPerChunk - 1) / bytesPerChunk)
+    .ok ((length * element.itemLength).ceilDiv bytesPerChunk)
   | .list element limit =>
-    .ok ((limit * element.itemLength + bytesPerChunk - 1) / bytesPerChunk)
+    .ok ((limit * element.itemLength).ceilDiv bytesPerChunk)
   -- Container: one chunk per field.
   | .container _ fields => .ok fields.length
   -- A progressive shape grows without bound, so it has no leaf count to report.
@@ -165,9 +165,9 @@ structure ChunkPosition where
   /-- Leaf the element lands in, which is what a generalized index names. -/
   chunk : Nat
   /-- First byte of the element inside that leaf. -/
-  start : Nat
+  byteStart : Nat
   /-- One past its last byte, equal to the first where the element is a single bit. -/
-  stop : Nat
+  byteEnd : Nat
   deriving Repr, BEq
 
 /-- Where one element sits: the node holding it, and its byte range inside that node. -/
@@ -176,9 +176,13 @@ def Desc.chunkPosition (shape : Desc) (step : PathStep) : Except Err ChunkPositi
   match shape, step with
   -- A progressive container merkleizes a field at its layout position, not at its ordinal.
   | .progressiveContainer active names _, step =>
-    return ⟨← layoutPosition active (← fieldOrdinal names step), 0, width⟩
+    return { chunk := ← layoutPosition active (← fieldOrdinal names step)
+             byteStart := 0
+             byteEnd := width }
   -- A container: field `i` takes chunk `i`, from its first byte.
-  | .container names _, step => return ⟨← fieldOrdinal names step, 0, width⟩
+  | .container names _, step => return { chunk := ← fieldOrdinal names step
+                                         byteStart := 0
+                                         byteEnd := width }
   -- A sequence counts its elements, so a name is no position there.
   | _, .field _ => throw .notAPosition
   | _, .position position =>
@@ -191,13 +195,15 @@ def Desc.chunkPosition (shape : Desc) (step : PathStep) : Except Err ChunkPositi
     --
     -- One bit occupies no whole byte, so a bit reports an empty range inside its node.
     | .bitVector _ | .bitList _ | .progressiveBitList _ =>
-      return ⟨position / (8 * bytesPerChunk), 0, 0⟩
+      return { chunk := position / (8 * bytesPerChunk), byteStart := 0, byteEnd := 0 }
     | _ =>
       -- Element `i` of item length `L` starts at byte `s = i * L` of the packed contents.
       --
       -- It sits in chunk `floor(s / 32)`, at bytes `s mod 32` to `s mod 32 + L` of that chunk.
-      let start := position * width
-      return ⟨start / bytesPerChunk, start % bytesPerChunk, start % bytesPerChunk + width⟩
+      let offset := position * width
+      return { chunk := offset / bytesPerChunk
+               byteStart := offset % bytesPerChunk
+               byteEnd := offset % bytesPerChunk + width }
   | _, _ => throw .notSteppable
 
 /-- Whether a type mixes in the word a reserved step names. -/
@@ -243,7 +249,7 @@ A union declares one type per selector, so a selector without an option is a mal
 
 Source: union declarations in [EIP-8016, `CompatibleUnion({selector: type})`][union].
 
-[union]: https://github.com/ethereum/EIPs/blob/f2a1996987ca6753f026f7265dfac9c036bcfa58/EIPS/eip-8016.md#compatibleunionselector-type
+[union]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8016.md#compatibleunionselector-type
 -/
 def Desc.resolveStep (shape : Desc) (step : PathStep) : Except Err (Nat × Option Desc) := do
   match shape with

@@ -13,9 +13,9 @@ The block parameter is optional, and `latest` by default.
 
 Of the three methods, only `eth_call` states that default, and the other two follow it.
 
-Source: [`execute.yaml`][execute], at commit `1ca0818` of execution-apis: the two methods.
+Source: [`execute.yaml`][execute], at commit `074c220` of execution-apis: the two methods.
 
-[execute]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/eth/execute.yaml
+[execute]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/eth/execute.yaml
 -/
 
 @[expose] public section
@@ -26,6 +26,7 @@ open Lean (Json)
 open EthLib.Base
 open EthLib.Serialization.JsonRpc
 open EthLib.Execution.Evm
+open EthLib.Execution.Evm.GasCosts (TX_MAX_GAS_LIMIT)
 open EthLib.Execution.Transactions
 
 namespace ChainView
@@ -63,6 +64,25 @@ def searchGas (v : ChainView) (tx : GenericTransaction) (p : BlockParam) (c : Ca
   else hi
 termination_by hi - lo
 
+/-- The gas limit that an estimate requests, with the cap of EIP-7825 when it applies.
+
+The cap applies at a block where EIP-7825 is active and EIP-8037 is not.
+
+There, the gas of the request, or else the block gas limit, is capped at `2^24`.
+
+Source: [`execute.yaml`][gas-cap], `eth_estimateGas`.
+
+[gas-cap]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/eth/execute.yaml#L81-L86
+-/
+def estimateRequestGas (v : ChainView) (gas : Option Nat) (p : BlockParam) :
+    Except RpcError (Option Nat) :=
+  v.ofBlock p fun r =>
+    -- The fork and the gas limit are those of the block that the parameter names.
+    if .fusaka ≤ r.fork ∧ r.fork < .glamsterdam then
+      -- The source names only the request and the block as limits below the cap.
+      .ok (some (min TX_MAX_GAS_LIMIT (gas.getD r.block.header.gasLimit)))
+    else .ok gas
+
 /-- The answer of `eth_estimateGas`: a gas limit with which the call completes.
 
 The source asks for an estimate of the gas that lets the transaction complete, and no more.
@@ -72,9 +92,12 @@ If the limits that complete form an interval, the answer is the least positive o
 Code that reads the gas left can break that property, and the answer may then not be the least. -/
 def estimateGas (v : ChainView) (tx : GenericTransaction) (p : BlockParam) (c : CallChoices) :
     Except RpcError Nat := do
+  -- The gas of the request, capped where EIP-7825 applies.
+  --
+  -- The cap comes first, since the preparation buys the gas of that limit.
+  let gas ← v.estimateRequestGas tx.gas p
   -- The call prepared as for a call: a rejection fails the method, and the gas limit is set.
-  let s ← v.prepareCall tx p c
-  -- The estimate has no cap from EIP-7825, as the call has none.
+  let s ← v.prepareCall { tx with gas } p c
   let hi := s.transaction.gas.toNat
   -- The call at that limit; a failure is the error of a call, the revert of code 3 included.
   --
@@ -104,6 +127,31 @@ def accessListResultJson (r : AccessListResult) : Json :=
   Json.mkObj <| [("accessList", accessListJson r.accessList), ("gasUsed", quantityJson r.gasUsed)]
     ++ (r.error.map fun e => ("error", Json.str e)).toList
 
+/-- The storage keys that the call read or wrote, by address; a revert keeps the reads. -/
+def accessedKeys (o : CallOutput) : Std.ExtTreeMap Address (Std.ExtTreeSet Bytes32) :=
+  o.state.storageWrites.foldl
+    (fun keys address slots => keys.insert address ((keys.getD address ∅).insertMany slots.keys))
+    o.state.storageReads
+
+/-- The addresses that the call read or wrote, or whose storage it read or wrote. -/
+def accessedAddresses (o : CallOutput) : Std.ExtTreeSet Address :=
+  (o.state.accountReads.insertMany o.state.accountWrites.keys).insertMany (accessedKeys o).keys
+
+/-- Whether the result leaves out an address without a storage key.
+
+The [text][text] of the method names the sender, the recipient or created contract, precompiles.
+
+[text]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/eth/execute.yaml#L129-L132
+-/
+def leftOutUnlessKeyed (s : CallSetup) (address : Address) : Bool :=
+  -- It keeps every other address, even one that the transaction uses less gas without.
+  --
+  -- So the beneficiary stays, though EIP-3651 makes it warm from Shapella:
+  --
+  -- https://eips.ethereum.org/EIPS/eip-3651
+  address == s.sender || address == s.message.currentTarget ||
+    (precompileAddresses s.fork).contains address
+
 /-- The addresses and storage keys that the call `s` read or wrote, with the output `o`.
 
 The reads are those of the state tracker, which a revert keeps.
@@ -112,40 +160,21 @@ The fixture [`create-al-abi-revert.io`][abi-revert] asks for them when the call 
 
 Its text asks the server to return the accessed slots regardless of failure.
 
-An address without a storage key is left out when the transaction accesses it from the start.
+Without a storage key, the sender, the recipient or created contract and precompiles are left out.
 
-[abi-revert]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/tests/eth_createAccessList/create-al-abi-revert.io
+[abi-revert]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/tests/eth_createAccessList/create-al-abi-revert.io
 -/
 def accessedList (s : CallSetup) (o : CallOutput) : List Access :=
-  let state := o.state
-  -- The keys read or written at each address; a revert keeps the reads.
-  let keys := state.storageWrites.foldl
-    (fun keys address slots => keys.insert address ((keys.getD address ∅).insertMany slots.keys))
-    state.storageReads
-  let addresses := (state.accountReads.insertMany state.accountWrites.keys).insertMany keys.keys
-  -- Warm from the start by EIP-2929: the sender, the recipient or created contract, precompiles.
-  --
-  -- From Shapella, EIP-3651 makes the beneficiary warm too:
-  --
-  -- https://eips.ethereum.org/EIPS/eip-3651
-  --
-  -- The text of the method names only the first three, and asks to keep every other address:
-  --
-  -- https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/eth/execute.yaml#L122-L142
-  --
-  -- Whether it means to keep the beneficiary is an open question of the source.
-  let anyway := fun address =>
-    address == s.sender || address == s.message.currentTarget ||
-      (precompileAddresses s.fork).contains address ||
-      (s.fork ≥ .shapella && address == s.env.coinbase)
+  let keys := accessedKeys o
   -- Such an address is left out unless it has a storage key.
   --
   -- The authorities and the delegate of EIP-7702 stay in.
   --
   -- So do the contracts that the code of the call creates.
-  addresses.toList.filterMap fun address =>
+  (accessedAddresses o).toList.filterMap fun address =>
     let slots := (keys.getD address ∅).toList
-    if slots.isEmpty && anyway address then none else some ⟨address, slots⟩
+    if slots.isEmpty && leftOutUnlessKeyed s address then none
+    else some { account := address, slots }
 
 /-- The gas that the call `s` uses, after its refund, when its message gave `o`. -/
 def callGasUsed (s : CallSetup) (o : CallOutput) : Nat :=
@@ -166,7 +195,7 @@ It runs the call, then runs it again with the addresses and keys it accessed.
 
 Before Berlin no transaction has an access list, so the [text of the method][rules] rejects it.
 
-[rules]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/eth/execute.yaml#L122-L142
+[rules]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/eth/execute.yaml#L129-L149
 -/
 def createAccessList (v : ChainView) (tx : GenericTransaction) (p : BlockParam)
     (c : CallChoices) : Except RpcError AccessListResult := do

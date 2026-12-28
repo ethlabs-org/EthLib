@@ -1,5 +1,6 @@
 module
 
+public import EthLib.Base.Json.Document
 public import EthLib.Consensus.BeaconApi.ObjectEvents
 public import EthLib.Consensus.BeaconApi.Publish
 public import EthLib.Consensus.Exports.GossipValidation
@@ -79,9 +80,18 @@ structure PostInput where
 -/
 instance : FromPy PostInput := ⟨fun v => do
   match (← v.sequence).toList with
-  | [time, endpoint, items] => return ⟨← fromPy time, ← fromPy endpoint, ← fromPy items, none⟩
+  | [time, endpoint, items] =>
+    return {
+      currentTimeMs := ← fromPy time
+      endpoint := ← fromPy endpoint
+      items := ← fromPy items
+      level := none }
   | [time, endpoint, items, level] =>
-    return ⟨← fromPy time, ← fromPy endpoint, ← fromPy items, ← fromPy level⟩
+    return {
+      currentTimeMs := ← fromPy time
+      endpoint := ← fromPy endpoint
+      items := ← fromPy items
+      level := ← fromPy level }
   | _ => throw "a request is (time, endpoint, items, level)"⟩
 
 /-- Decode each item of a request as a value of one SSZ type. -/
@@ -176,7 +186,7 @@ def eventRecords {preset : Preset} {fork : Fork} (events : List (ObjectEvent pre
     Result (List (String × String)) :=
   events.mapM fun event => do
     let event ← toResult "fork choice" ((event.toApiEvent fork).mapError ForkChoiceError.ssz)
-    return (event.topic.name, event.data.compress)
+    return (event.topic.name, Base.Json.toText event.data)
 
 /-- The status code and the failed items of the answer to a pool request. -/
 def submitAnswer : SubmitOutcome → Nat × List (Nat × String)
@@ -197,6 +207,7 @@ def emptySources {preset : Preset} {fork : Fork} (setup : Cryptography.Kzg.Trust
   powBlock _ := none
   blobsAndProofs _ := some (#[], #[])
   columns _ := some #[]
+  sampled _ := []
   setup
 
 /-- Answer the requests to pool and publish endpoints in turn.
@@ -222,8 +233,9 @@ def apiPostOf (blockHashOf : {preset : Preset} → {fork : Fork} → BlockHashOf
     anchorState anchorBlock blocks finalized
   let setup ← toResult "fork choice" ((embeddedSetup ()).mapError ForkChoiceError.kzg)
   let sources := emptySources setup
-  -- The execution layer accepts every payload, so no block is optimistic.
-  let optimistic : Root → Bool := fun _ => false
+  -- The execution layer accepts every payload, so the store holds no optimistic root.
+  let optimistic : OptimisticStore preset fork :=
+    { optimisticRoots := [], head := default, blocks := ∅ }
   let mut store := store
   let mut statuses := statuses
   let mut seen : Seen := {}
@@ -284,7 +296,8 @@ def apiGossipEventOf (args : String × String × String × ByteArray) :
   let (name, fork, topic, data) := args
   let preset ← presetOf name
   let fork ← forkOf fork.toUTF8
-  let message ← decodeGossipInput (preset := preset) (fork := fork) topic ⟨0, 0, topic, data⟩
+  let message ← decodeGossipInput (preset := preset) (fork := fork) topic
+      { currentTimeMs := 0, subnetId := 0, topic, data }
   let events ← toResult "fork choice"
     ((eventsOfGossip .accept message).mapError ForkChoiceError.ssz)
   return (← eventRecords events).head?

@@ -1,0 +1,10 @@
+topic: beacon_block
+blocks:
+- {block: 
+    block_0x8f1ce20566d7878edda70edfc926aee9597d43b35cc355edd3cdf6b765d24cb5, 
+    payload: 
+    execution_payload_envelope_0x95c67ed6a9405ef42b5de17ff03c02989f1394e4eaa675924b4a9c7e123a9682}
+messages:
+- {current_time_ms: 6500, message: 
+    block_0x0e515a93b53a73c214f8b3e741043a9ea8d80a7f0a9361c6e12adb35634e53e3, 
+    expected: valid}

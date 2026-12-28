@@ -82,19 +82,21 @@ def bytesToKzgProof (b : Bytes48) : Except KzgError KZGProof :=
   -- The bytes are a proof when they are a valid `G1` point, at infinity or not.
   if validateKzgG1 b then .ok ⟨b⟩ else .error (.invalidProof none)
 
-/-- Fiat-Shamir challenge for a (blob, commitment) pair. -/
-def computeChallenge (blob : Blob) (commitment : KZGCommitment) : Fr :=
+/-- The bytes that the Fiat-Shamir challenge of a (blob, commitment) pair hashes. -/
+def blobChallengeInput (blob : Blob) (commitment : KZGCommitment) : ByteArray :=
   -- The degree bound 4096, as 16 big-endian bytes.
   let degreePoly : ByteArray := ⟨(Base.ByteOrder.toBE 16 FIELD_ELEMENTS_PER_BLOB).toArray⟩
   -- The hash input is the 16 ASCII bytes `FSBLOBVERIFY_V1_`, then the degree bound.
   --
   -- Then come the blob and the commitment.
-  let data :=
-    FIAT_SHAMIR_PROTOCOL_DOMAIN ++ degreePoly ++ ⟨blob.toArray⟩ ++ ⟨commitment.bytes.toArray⟩
-  -- The challenge is the SHA-256 of that input, read as a big-endian integer.
+  FIAT_SHAMIR_PROTOCOL_DOMAIN ++ degreePoly ++ ⟨blob.toArray⟩ ++ ⟨commitment.bytes.toArray⟩
+
+/-- Fiat-Shamir challenge for a (blob, commitment) pair. -/
+def computeChallenge (blob : Blob) (commitment : KZGCommitment) : Fr :=
+  -- The challenge is the SHA-256 of the hash input, read as a big-endian integer.
   --
   -- It is reduced modulo the modulus of `Fr`.
-  Fr.hashToBlsField data
+  Fr.hashToBlsField (blobChallengeInput blob commitment)
 
 /-- The linear combination `sum_i scalars_i * points_i` of decoded points.
 
@@ -200,12 +202,16 @@ def computeKzgProof (setup : TrustedSetup) (blob : Blob) (zBytes : Bytes32) :
   -- The proof and `y` as 32 big-endian bytes.
   return (proof, blsFieldToBytes y)
 
-/-- The Miller lines of `-[1]_2`, computed once. -/
-def negGeneratorLines : Option (List (List (Bls.MillerLine Bls.Fp))) :=
+/-- The Miller lines of `-[1]_2`, from the fixed generator of `G2`, computed once.
+
+The check of cells takes `-[1]_2` from entry 0 of the setup's G2 points.
+
+In the ceremony setup, that entry is this generator. -/
+def negGeneratorLines : Option (Bls.MillerLines Bls.Fp) :=
   Bls.pairingLines (Bls.G2.neg Bls.G2.generator)
 
 /-- The Miller lines of `[1]_2`, computed once. -/
-def generatorLines : Option (List (List (Bls.MillerLine Bls.Fp))) :=
+def generatorLines : Option (Bls.MillerLines Bls.Fp) :=
   Bls.pairingLines Bls.G2.generator
 
 /-- Verify a KZG proof that `p(z) = y`, given the Miller lines of the setup point `[s]_2`.
@@ -217,7 +223,7 @@ It checks `e(P - [y] + [z] proof, -[1]) * e(proof, [s]) = 1`, where `P` commits 
 By bilinearity this is the check `e(P - [y], -[1]) * e(proof, [s] - [z]) = 1`.
 
 Both points of `G2` are fixed, so their lines are computed once, not on each call. -/
-def verifyKzgProofLines (sLines : Option (List (List (Bls.MillerLine Bls.Fp))))
+def verifyKzgProofLines (sLines : Option (Bls.MillerLines Bls.Fp))
     (commitmentG1 : G1) (z y : Fr) (proofG1 : G1) : Bool :=
   -- `e(proof, [s - z]_2) = e(proof, [s]_2) * e([z] proof, -[1]_2)`.
   --
@@ -271,11 +277,11 @@ def verifyKzgProof (setup : TrustedSetup)
   -- The pairing check of the proof.
   return verifyKzgProofImpl setup commitmentG1 z y proofG1
 
-/-- The Fiat-Shamir challenge of a batch of openings.
+/-- The bytes that the Fiat-Shamir challenge of a batch of openings hashes.
 
-It hashes the domain, the degree bound, the number of openings, and each opening in order. -/
-def computeVerifyKzgProofBatchChallenge (commitments : Array KZGCommitment) (zs ys : Array Fr)
-    (proofs : Array KZGProof) : Fr :=
+They are the domain, the degree bound, the number of openings, and each opening in order. -/
+def openingBatchChallengeInput (commitments : Array KZGCommitment) (zs ys : Array Fr)
+    (proofs : Array KZGProof) : ByteArray :=
   -- The degree bound 4096, as 8 big-endian bytes.
   let degreePoly : ByteArray := ⟨(Base.ByteOrder.toBE 8 FIELD_ELEMENTS_PER_BLOB).toArray⟩
   -- The number of openings, as 8 big-endian bytes.
@@ -283,17 +289,21 @@ def computeVerifyKzgProofBatchChallenge (commitments : Array KZGCommitment) (zs 
   -- The hash input is the 16 ASCII bytes `RCKZGBATCH___V1_`, the bound and the number.
   --
   -- Then, per opening: the commitment, `z` and `y` as 32 big-endian bytes each, and the proof.
-  let data := ((commitments.zip zs).zip (ys.zip proofs)).foldl
+  ((commitments.zip zs).zip (ys.zip proofs)).foldl
     (init := RANDOM_CHALLENGE_KZG_BATCH_DOMAIN ++ degreePoly ++ numCommitments)
     fun data ((commitment, z), (y, proof)) => data
         ++ ⟨commitment.bytes.toArray⟩
         ++ ⟨(blsFieldToBytes z).toArray⟩
         ++ ⟨(blsFieldToBytes y).toArray⟩
         ++ ⟨proof.bytes.toArray⟩
-  -- The challenge is the SHA-256 of that input, read as a big-endian integer.
+
+/-- The Fiat-Shamir challenge of a batch of openings. -/
+def computeVerifyKzgProofBatchChallenge (commitments : Array KZGCommitment) (zs ys : Array Fr)
+    (proofs : Array KZGProof) : Fr :=
+  -- The challenge is the SHA-256 of the hash input, read as a big-endian integer.
   --
   -- It is reduced modulo the modulus of `Fr`.
-  Fr.hashToBlsField data
+  Fr.hashToBlsField (openingBatchChallengeInput commitments zs ys proofs)
 
 /-- Verify multiple KZG proofs efficiently using a random linear combination. -/
 def verifyKzgProofBatch (setup : TrustedSetup)

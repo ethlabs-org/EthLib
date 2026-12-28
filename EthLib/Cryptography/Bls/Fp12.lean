@@ -28,12 +28,12 @@ namespace Fp12
 
 variable {F : Type} [BaseField F]
 
-@[inline] def zero : Fp12 F := ⟨Fp6.zero, Fp6.zero⟩
-@[inline] def one  : Fp12 F := ⟨Fp6.one,  Fp6.zero⟩
+@[inline] def zero : Fp12 F := { c0 := Fp6.zero, c1 := Fp6.zero }
+@[inline] def one  : Fp12 F := { c0 := Fp6.one, c1 := Fp6.zero }
 
-@[inline] def add (a b : Fp12 F) : Fp12 F := ⟨a.c0 + b.c0, a.c1 + b.c1⟩
-@[inline] def sub (a b : Fp12 F) : Fp12 F := ⟨a.c0 - b.c0, a.c1 - b.c1⟩
-@[inline] def neg (a : Fp12 F)   : Fp12 F := ⟨-a.c0, -a.c1⟩
+@[inline] def add (a b : Fp12 F) : Fp12 F := { c0 := a.c0 + b.c0, c1 := a.c1 + b.c1 }
+@[inline] def sub (a b : Fp12 F) : Fp12 F := { c0 := a.c0 - b.c0, c1 := a.c1 - b.c1 }
+@[inline] def neg (a : Fp12 F)   : Fp12 F := { c0 := -a.c0, c1 := -a.c1 }
 
 /-- The product, by the Karatsuba method of [Devegili et al.][dev], §3, with `β = v`.
 
@@ -47,7 +47,7 @@ def mul (a b : Fp12 F) : Fp12 F :=
   let c0 := t0 + t1.mulByV
   -- §3: `c1 = (a0 + a1)(b0 + b1) - v0 - v1`.
   let c1 := (a.c0 + a.c1) * (b.c0 + b.c1) - t0 - t1
-  ⟨c0, c1⟩
+  { c0, c1 }
 
 instance : Add (Fp12 F) := ⟨add⟩
 instance : Sub (Fp12 F) := ⟨sub⟩
@@ -71,7 +71,7 @@ def square (a : Fp12 F) : Fp12 F :=
   -- §3: `c0 = (a0 + a1)(a0 + β a1) - v0 - β v0`.
   let c0 := (a.c0 + a.c1) * (a.c0 + a.c1.mulByV) - t - t.mulByV
   -- §3: `c1 = 2 v0`.
-  ⟨c0, t + t⟩
+  { c0, c1 := t + t }
 
 /-- Squaring in the cyclotomic subgroup, by [Granger and Scott][source], §3.2, equation (5).
 
@@ -115,10 +115,12 @@ def cyclotomicSquare (a : Fp12 F) : Fp12 F :=
   -- `conj` negates the `y` part, and `y (u0 + u1 y) = (1 + i) u1 + u0 y`.
   --
   -- The coefficients of `w^0` to `w^5` are then `A_0`, `B_0`, `C_0`, `A_1`, `B_1`, `C_1`.
-  ⟨⟨tripleSubDouble sa.1 a.c0.c0, tripleSubDouble sb.1 a.c0.c1,
-      tripleSubDouble sc.1 a.c0.c2⟩,
-    ⟨tripleAddDouble sc.2.mulByOnePlusI a.c1.c0, tripleAddDouble sa.2 a.c1.c1,
-      tripleAddDouble sb.2 a.c1.c2⟩⟩
+  { c0 := { c0 := tripleSubDouble sa.1 a.c0.c0
+            c1 := tripleSubDouble sb.1 a.c0.c1
+            c2 := tripleSubDouble sc.1 a.c0.c2 }
+    c1 := { c0 := tripleAddDouble sc.2.mulByOnePlusI a.c1.c0
+            c1 := tripleAddDouble sa.2 a.c1.c1
+            c2 := tripleAddDouble sb.2 a.c1.c2 } }
 
 /-- Inversion via the conjugate. -/
 def inverse (a : Fp12 F) : Fp12 F :=
@@ -127,17 +129,18 @@ def inverse (a : Fp12 F) : Fp12 F :=
   -- So `(a0 + a1 w)^(-1) = (a0 - a1 w) / (a0^2 - v a1^2)`.
   let norm := a.c0 * a.c0 - (a.c1 * a.c1).mulByV
   let invN := norm.inverse
-  ⟨a.c0 * invN, -(a.c1 * invN)⟩
+  { c0 := a.c0 * invN, c1 := -(a.c1 * invN) }
 
 /-- Conjugation: `c0 + c1·w ↦ c0 − c1·w`. -/
-@[inline] def conjugate (a : Fp12 F) : Fp12 F := ⟨a.c0, -a.c1⟩
+@[inline] def conjugate (a : Fp12 F) : Fp12 F := { c0 := a.c0, c1 := -a.c1 }
 
 /-- The constant `γ = ξ^((p - 1) / 6)` of the Frobenius map, with `ξ = 1 + i`.
 
 Since `w^6 = ξ`, the `p`-th power of `w` is `γ w`.
 
 The exponent uses `p`, so this holds only when the base field models the integers mod `p`. -/
-def frobeniusCoeff : Fp2 F := Fp2.powNat ⟨BaseField.one, BaseField.one⟩ ((Fp.modulus - 1) / 6)
+def frobeniusCoeff : Fp2 F :=
+  Fp2.powNat { c0 := BaseField.one, c1 := BaseField.one } ((Fp.modulus - 1) / 6)
 
 /-- The Frobenius map `a ↦ a^p`. -/
 def frobenius (a : Fp12 F) : Fp12 F :=
@@ -166,11 +169,14 @@ def cyclotomicPow (base : Fp12 F) (e : Nat) : Fp12 F :=
 termination_by e
 decreasing_by omega
 
-/-- The coefficients of `w`, `w^2`, `w^4` and `w^5` of an element.
+/-- The coefficients of `w`, `w^2`, `w^4` and `w^5`: the compressed form of [Karabina][kar], §3.
 
-The cyclotomic square computes them from them alone.
+On the cyclotomic subgroup, the square of these four depends on them alone.
 
-On the cyclotomic subgroup, that is the square. -/
+Source: Karabina, "Squaring in cyclotomic subgroups", Math. Comp. 82 (2013).
+
+[kar]: https://eprint.iacr.org/2010/542
+-/
 structure Compressed (F : Type := Fp) where
   /-- The coefficient of `w`. -/
   a1 : Fp2 F
@@ -182,13 +188,17 @@ structure Compressed (F : Type := Fp) where
   a5 : Fp2 F
 
 /-- Keep the coefficients of `w`, `w^2`, `w^4` and `w^5`. -/
-@[inline] def compress (a : Fp12 F) : Compressed F := ⟨a.c1.c0, a.c0.c1, a.c0.c2, a.c1.c2⟩
+@[inline] def compress (a : Fp12 F) : Compressed F :=
+  { a1 := a.c1.c0, a2 := a.c0.c1, a4 := a.c0.c2, a5 := a.c1.c2 }
 
 namespace Compressed
 
-/-- The kept coefficients of the cyclotomic square, from the kept coefficients.
+/-- The kept coefficients of the cyclotomic square, by [Karabina][kar], Theorem 3.2.
 
-They are the formulas of the cyclotomic square for these four coefficients, which read no other. -/
+They are the formulas of the cyclotomic square for these four coefficients, which read no other.
+
+[kar]: https://eprint.iacr.org/2010/542
+-/
 def square (g : Compressed F) : Compressed F :=
   -- The values `a1^2`, `a4^2`, `2 a1 a4`, `a2^2`, `a5^2` and `2 a2 a5`, by six squares in `Fp2`.
   let s1 := g.a1.square
@@ -200,31 +210,64 @@ def square (g : Compressed F) : Compressed F :=
   -- The constant parts of the squares of `a1 + a4 y` and `a2 + a5 y` in `Fp4`, with `y^2 = ξ`.
   let b := s1 + Fp2.mulByOnePlusI s4
   let c := s2 + Fp2.mulByOnePlusI s5
+  -- Theorem 3.2 writes `g2, g3, g4, g5` for the coefficients of `w, w^4, w^2, w^5` here.
+  --
+  -- Its `σ` is `w` here, its `w` is `w^3`, and its `c` is `ξ`.
+  --
   -- `w^1`: `3 ξ (2 a2 a5) + 2 a1`, and `w^2`: `3 (a1^2 + ξ a4^2) - 2 a2`.
   --
   -- `w^4`: `3 (a2^2 + ξ a5^2) - 2 a4`, and `w^5`: `3 (2 a1 a4) + 2 a5`.
   let tripleAddDouble (x y : Fp2 F) := let d := x + y; d + d + x
   let tripleSubDouble (x y : Fp2 F) := let d := x - y; d + d + x
-  ⟨tripleAddDouble (Fp2.mulByOnePlusI t25) g.a1, tripleSubDouble b g.a2,
-    tripleSubDouble c g.a4, tripleAddDouble t14 g.a5⟩
+  { a1 := tripleAddDouble (Fp2.mulByOnePlusI t25) g.a1
+    a2 := tripleSubDouble b g.a2
+    a4 := tripleSubDouble c g.a4
+    a5 := tripleAddDouble t14 g.a5 }
 
 /-- The coefficients of `w^0` and `w^3` times `D`, and `D = a2^2 - ξ a5^2`.
 
-On the cyclotomic subgroup, two linear relations in the coefficients of `w^0` and `w^3` hold.
+On the cyclotomic subgroup, two linear relations in these two coefficients hold.
 
 Their determinant is `D`, so Cramer's rule gives these two numerators. -/
 @[inline] def numerators (g : Compressed F) : Fp2 F × Fp2 F × Fp2 F :=
-  -- The relations are `a2 a0 + ξ a5 a3 = a1^2 + ξ a4^2 - a2` and `a5 a0 + a2 a3 = 2 a1 a4 + a5`.
+  -- Over `Fp4 = Fp2[y]`, `y = w^3`, the element is `z0 + z1 w + z2 w^2`, with `z2 = a2 + a5 y`.
+  --
+  -- The `w^2` coefficient of its square is `z1^2 + 2 z0 z2`.
+  --
+  -- On the subgroup, the cyclotomic square of Granger and Scott gives it as `3 z1^2 - 2 conj(z2)`.
+  --
+  -- So `z0 z2 = z1^2 - conj(z2)`, and its parts in `1` and `y` are the two relations.
+  --
+  -- The part in `1`: `a2 a0 + ξ a5 a3 = a1^2 + ξ a4^2 - a2`, relation P5 of Karabina, §3.
+  --
+  -- The part in `y`: `a5 a0 + a2 a3 = 2 a1 a4 + a5`, relation P4 of Karabina, §3.
+  --
+  -- `D` is the norm of `z2` to `Fp2`, so it is zero only when `a2 = a5 = 0`.
   let r2 := g.a1.square + Fp2.mulByOnePlusI g.a4.square - g.a2
   let m := g.a1 * g.a4
   let r5 := m + m + g.a5
   (g.a2 * r2 - Fp2.mulByOnePlusI (g.a5 * r5), g.a2 * r5 - g.a5 * r2,
     g.a2.square - Fp2.mulByOnePlusI g.a5.square)
 
-/-- The element of kept coefficients `g`, from its numerators `n` and the inverse `dInv` of `D`. -/
+/-- The element of kept coefficients `g`, from its numerators `n` and the inverse `dInv` of `D`.
+
+It solves two relations by Cramer's rule, not by the decompression of [Karabina][kar], Theorem 3.1.
+
+[kar]: https://eprint.iacr.org/2010/542
+-/
 @[inline] def decompress (g : Compressed F) (n : Fp2 F × Fp2 F × Fp2 F) (dInv : Fp2 F) :
     Fp12 F :=
-  ⟨⟨n.1 * dInv, g.a2, g.a4⟩, ⟨g.a1, n.2.1 * dInv, g.a5⟩⟩
+  -- Theorem 3.1 finds the coefficient of `w^3` first, then that of `w^0` from it.
+  --
+  -- It divides by `4 a1`, or by `a4` when `a1 = 0`, and it serves every element but 1.
+  --
+  -- Here Cramer's rule gives both at once, with the one denominator `D`.
+  --
+  -- On the subgroup, `a2 = a5 = 0` only at 1, since `-ξ` is not a square.
+  --
+  -- So both serve the same elements.
+  { c0 := { c0 := n.1 * dInv, c1 := g.a2, c2 := g.a4 }
+    c1 := { c0 := g.a1, c1 := n.2.1 * dInv, c2 := g.a5 } }
 
 /-- On the cyclotomic subgroup, the kept coefficients of `b^(2^i)` for the set bits `i` of `e`.
 
@@ -256,13 +299,18 @@ def batchInverse : List (Fp2 F × Fp2 F) → Fp2 F → List (Fp2 F)
   | (x, after) :: rest, inv => inv * after :: batchInverse rest (inv * x)
   | [], _ => []
 
-/-- `base^e` in the cyclotomic subgroup, with the squares on four of the six coefficients.
+/-- `base^e` in the cyclotomic subgroup, by the exponentiation of [Karabina][kar], §4.1.
+
+The decompression is the one above, by Cramer's rule.
 
 Each square of the chain is the square on the kept coefficients.
 
 The powers that the set bits of `e` select are then decompressed, with one inversion for all.
 
-When a denominator `D` vanishes, the power takes the square-and-multiply method instead. -/
+When a denominator `D` vanishes, the power takes the square-and-multiply method instead.
+
+[kar]: https://eprint.iacr.org/2010/542
+-/
 def compressedPow (base : Fp12 F) (e : Nat) : Fp12 F :=
   -- The squares `base^(2^i)` for the set bits `i ≥ 1` of `e`.
   let sel := Compressed.squares (compress base).square (e / 2)

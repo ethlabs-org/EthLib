@@ -46,7 +46,7 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 def Step.blockGain {x y : ForkedBeaconState preset} (i : Nat) :
     Step config checks x y → Nat
   | .slot _ => 0
-  | .block .. => actualBalanceAt y i - actualBalanceAt x i
+  | .block (fork := _fork) .. => actualBalanceAt y i - actualBalanceAt x i
 
 /-- The rise of the balance at a position over the block steps of a run.
 
@@ -66,7 +66,7 @@ private theorem slot_keeps {x y : ForkedBeaconState preset} (pq : .pq ≤ x.fork
   -- No upgrade follows PQ.
   obtain rfl := processUpgrades_eq_of_pq (forked := ⟨x.fork, advanced⟩) pq upgraded
   obtain ⟨run, rfl⟩ := advanceSlot_steps advancedOk
-  rcases epochIfLast_cases run.epochedOk with ⟨boundary, _⟩ | ⟨_, epoched⟩
+  rcases processEpochIfLastSlot_cases run.epochedOk with ⟨boundary, _⟩ | ⟨_, epoched⟩
   · -- A step to the first slot of an epoch moves the epoch on by one.
     have next := nextSlot_epoch_of_boundary run.next_toNat boundary
     have epochs := congrArg UInt64.toNat same
@@ -123,12 +123,19 @@ The band holds at the first state, below the cap that the update applied there.
 
 That cap is the largest effective balance of the validator. -/
 theorem Run.balance_le_band_of_epochStart {e s : ForkedBeaconState preset} (pq : .pq ≤ e.fork)
+    -- A run leads from `e` to `s`, within one epoch.
     (run : Run config checks e s) (within : getCurrentEpoch s.state = getCurrentEpoch e.state)
+    -- Both bands of hysteresis hold at position `i` of `e`.
     {i : Nat} {v w : Validator} {b : Gwei} (band : UpdateHysteresisAt e.state i)
+    -- The validator at the position in `e` is `v`.
     (atStart : e.state.validators.data[i]? = some v)
-    (below : v.effectiveBalance < withdrawalMaxEffectiveBalance preset e.fork v)
+    -- Its effective balance is below its largest effective balance.
+    (below : v.effectiveBalance < maxEffectiveBalanceAtFork preset e.fork v)
+    -- At `s` the position holds the validator `w` and the balance `b`.
     (found : s.state.validators.data[i]? = some w) (read : s.state.balances.data[i]? = some b) :
+    -- The effective balance stays the same.
     w.effectiveBalance = v.effectiveBalance ∧
+      -- The balance is at most that, plus the upward band and what the blocks of the run add.
       b.toNat ≤ w.effectiveBalance.toNat + preset.upwardBand + run.blockGain i := by
   have inside := (Array.getElem?_eq_some_iff.mp atStart).1
   obtain ⟨-, effective, balance⟩ := kept_of_run pq inside run within

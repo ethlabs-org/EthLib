@@ -1,5 +1,6 @@
 module
 
+public import EthLib.Base.PercentEncoding
 public import EthLib.Consensus.KeymanagerApi.Client
 public import EthLib.Consensus.Transition.Operations
 public import EthLib.Consensus.Transition.SyncAggregate
@@ -63,7 +64,7 @@ def signVoluntaryExit (config : Config) (state : BeaconState preset fork) (keys 
   -- The signing root: the root of the signing data, made of the root of the exit and the domain.
   let .ok root := computeSigningRoot message domain | throw .signing
   -- The BLS signature of the signing root under the secret key.
-  let .ok signature := Signatures.sign key.secretKey (packBytes root) | throw .signing
+  let .ok signature := Signatures.sign key.secretKey (bytesOfVector root) | throw .signing
   -- The source: the signed voluntary exit, the exit with its signature.
   return { message, signature }
 
@@ -84,9 +85,27 @@ structure ChainView where
 def queryEpoch (query : String) : Except KeymanagerError (Option Epoch) :=
   -- The source: an optional query parameter epoch, a 64-bit integer in decimal digits.
   --
+  -- OpenAPI 3.1, form style, the default for a query: pairs joined by `&`, each `name=value`.
+  --
+  -- EthLib's choice, like the URL Standard's form parser: a pair with no `=` has an empty value.
+  --
+  -- An empty value has no decimal digit, so `epoch` alone does not read.
+  let pairs := (query.splitOn "&").map fun pair =>
+    let (name, rest) := pair.toList.span (· ≠ '=')
+    (String.ofList name, String.ofList (rest.drop 1))
+  -- RFC 3986 §2.4: split the query at its delimiters first, then decode each name and value.
+  --
+  -- So `%65poch=%37` names the same parameter and value as `epoch=7` (RFC 3986 §2.3).
+  --
   -- EthLib's choice: the first pair named epoch counts.
-  match (query.splitOn "&").find? (·.startsWith "epoch=") with
-  | some pair => some <$> readUint64 "epoch" (.str (pair.drop 6).toString)
+  --
+  -- EthLib's choice: a name that fails to decode is not epoch, so its pair is skipped.
+  match pairs.find? (percentDecode? ·.1 == some "epoch") with
+  | some (_, value) =>
+    match percentDecode? value with
+    | some text => some <$> readUint64 "epoch" (.str text)
+    -- EthLib's choice: a value that fails to decode does not read.
+    | none => .error (.field "epoch")
   | none => .ok none
 
 /-- The call `POST /eth/v1/validator/{pubkey}/voluntary_exit`, with its query, and its response.
@@ -98,24 +117,26 @@ def postVoluntaryExit (chain : Option ChainView) (keys : KeyState) (pubkey : BLS
     (query : String) : Response :=
   -- The source: HTTP 404 means that the key was not found on the server.
   if (keys.localKey? pubkey).isNone then
-    ⟨404, errorResponseJson ⟨"The key was not found on the server"⟩⟩ else
+    { status := 404, body := errorResponseJson ⟨"The key was not found on the server"⟩ } else
   match chain with
   -- EthLib's choice: a client with no view of the chain cannot sign, an internal error.
-  | none => ⟨500, errorResponseJson ⟨"the client has no view of the chain"⟩⟩
+  | none => { status := 500, body := errorResponseJson ⟨"the client has no view of the chain"⟩ }
   | some view =>
     match queryEpoch query with
     -- The source: a malformed request gets HTTP 400.
     | .error _ => badRequest "the epoch of the query does not read"
     | .ok epoch =>
       match signVoluntaryExit view.config view.state keys pubkey epoch with
-      | .error .unknownKey => ⟨404, errorResponseJson ⟨"The key was not found on the server"⟩⟩
+      | .error .unknownKey =>
+        { status := 404, body := errorResponseJson ⟨"The key was not found on the server"⟩ }
       -- EthLib's choice: a key with no validator in the state gets HTTP 400.
       | .error .notValidator => badRequest "no validator of the chain has the key"
-      | .error .signing => ⟨500, errorResponseJson ⟨"the exit could not be signed"⟩⟩
+      | .error .signing =>
+        { status := 500, body := errorResponseJson ⟨"the exit could not be signed"⟩ }
       | .ok signed =>
         match signedVoluntaryExitJson signed with
         -- The source: HTTP 200, with the signed voluntary exit under data.
-        | .ok document => ⟨200, Json.mkObj [("data", document)]⟩
-        | .error _ => ⟨500, errorResponseJson ⟨"the exit could not be written"⟩⟩
+        | .ok document => { status := 200, body := Json.mkObj [("data", document)] }
+        | .error _ => { status := 500, body := errorResponseJson ⟨"the exit could not be written"⟩ }
 
 end EthLib.Consensus.KeymanagerApi

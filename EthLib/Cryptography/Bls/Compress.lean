@@ -24,7 +24,7 @@ The step comments of the encodings follow Appendix C of the pairing-friendly cur
 
 namespace EthLib.Cryptography.Bls
 
-open EthLib.Base (packBytes)
+open EthLib.Base (bytesOfVector)
 
 /-! ## Sign convention -/
 
@@ -58,7 +58,13 @@ theorem Fp.size_toBytesBE (x : Fp) : (Fp.toBytesBE x).size = 48 :=
 
 namespace G1
 
-/-- Canonical compressed-infinity encoding: `0xc0` then 47 zero bytes. -/
+/-- Canonical compressed-infinity encoding: `0xc0` then 47 zero bytes.
+
+It is the output of Appendix C.1 of the pairing-friendly curves draft at infinity on `E`.
+
+Step 2 gives `m_byte = 0xc0`, with `C_bit = I_bit = 1`; step 3 gives `x_string = I2OSP(0, 48)`.
+
+Step 6 sets the first byte to `x_string[0] OR m_byte`. -/
 def infinityBytes : Vector UInt8 48 :=
   (Vector.replicate 48 (0 : UInt8)).set 0 0xc0
 
@@ -95,7 +101,7 @@ def uncompress (bytes : Vector UInt8 48) : Except BlsError G1 :=
   if !isCompressed then .error .invalidG1Point
   else if isInfinity then
     -- Steps 1, 3 and 4: `m_byte = 0xE0` is INVALID, and the other bits must all be zero.
-    if ySign || head ≠ 0xc0 || !tailAllZero (packBytes bytes) 1 then .error .invalidG1Point
+    if ySign || head ≠ 0xc0 || !tailAllZero (bytesOfVector bytes) 1 then .error .invalidG1Point
     else .ok G1.zero
   else
     -- Step 3: `s_string[0] = s_string[0] AND 0x1F`.
@@ -105,7 +111,7 @@ def uncompress (bytes : Vector UInt8 48) : Except BlsError G1 :=
     -- Not in Appendix C: `x >= p` is INVALID, since step 3 of C.1 never writes it.
     --
     -- The BLS draft, §2.2, rejects any string that serialization does not output.
-    match Fp.fromBytesBE (packBytes xBytes) with
+    match Fp.fromBytesBE (bytesOfVector xBytes) with
     | .error _ => .error .invalidG1Point
     | .ok x =>
       -- Step 7: `y2 = x^3 + 4`; INVALID if `y2` is not a square, else `y = sqrt(y2)`.
@@ -115,7 +121,7 @@ def uncompress (bytes : Vector UInt8 48) : Except BlsError G1 :=
       | .ok yPos =>
         -- Step 8: `P = (x, y)` if `S_bit` equals `Y_bit = sign_GF_p(y)`, else `P = (x, -y)`.
         let y := if Fp.signBit yPos = ySign then yPos else -yPos
-        .ok ⟨x, y, Fp.one⟩
+        .ok { x, y, z := Fp.one }
 
 /-- Subgroup-membership check by the endomorphism `σ(x, y) = (β x, y)`.
 
@@ -158,7 +164,13 @@ end G1
 
 namespace G2
 
-/-- Canonical compressed-infinity encoding: `0xc0` then 95 zero bytes. -/
+/-- Canonical compressed-infinity encoding: `0xc0` then 95 zero bytes.
+
+It is the output of Appendix C.1 of the pairing-friendly curves draft at infinity on `E'`.
+
+Step 2 gives `m_byte = 0xc0`, with `C_bit = I_bit = 1`; step 3 gives `x_string = I2OSP(0, 96)`.
+
+Step 6 sets the first byte to `x_string[0] OR m_byte`. -/
 def infinityBytes : Vector UInt8 96 :=
   (Vector.replicate 96 (0 : UInt8)).set 0 0xc0
 
@@ -204,11 +216,11 @@ def uncompress (bytes : Vector UInt8 96) : Except BlsError G2 :=
   if !isCompressed then .error .invalidG2Point
   else if isInfinity then
     -- Steps 1, 3 and 4: `m_byte = 0xE0` is INVALID, and the other bits must all be zero.
-    if ySign || head ≠ 0xc0 || !tailAllZero (packBytes bytes) 1 then .error .invalidG2Point
+    if ySign || head ≠ 0xc0 || !tailAllZero (bytesOfVector bytes) 1 then .error .invalidG2Point
     else .ok G2.zero
   else
     -- Step 3: `s_string[0] = s_string[0] AND 0x1F`.
-    let cleared := packBytes (bytes.set 0 (head &&& 0x1f))
+    let cleared := bytesOfVector (bytes.set 0 (head &&& 0x1f))
     -- Step 6: `x = x_0 + x_1 u`, from the halves that step 3 of C.1 writes, `x_1` first.
     --
     -- Not in Appendix C: `x_0 ≥ p` or `x_1 ≥ p` is INVALID, since step 3 of C.1 never writes it.
@@ -218,7 +230,7 @@ def uncompress (bytes : Vector UInt8 96) : Except BlsError G2 :=
     let c0Bytes := cleared.extract 48 96
     match Fp.fromBytesBE c1Bytes, Fp.fromBytesBE c0Bytes with
     | .ok c1, .ok c0 =>
-      let x : Fp2 := ⟨c0, c1⟩
+      let x : Fp2 := { c0, c1 }
       -- Step 7: `y2 = x^3 + 4 * (u + 1)`; INVALID if `y2` is not a square, else `y = sqrt(y2)`.
       let rhs := x * x * x + bTwist
       match Fp2.sqrt rhs with
@@ -227,7 +239,7 @@ def uncompress (bytes : Vector UInt8 96) : Except BlsError G2 :=
         -- Step 8: `P = (x, y)` if `S_bit` equals `Y_bit = sign_GF_p^2(y)`, else `P = (x, -y)`.
         let yNeg := -yPos
         let y := if Fp2.signBit yPos = ySign then yPos else yNeg
-        .ok ⟨x, y, Fp2.one⟩
+        .ok { x, y, z := Fp2.one }
     | _, _ => .error .invalidG2Point
 
 /-- Subgroup-membership check by the endomorphism `psi` of the twist.

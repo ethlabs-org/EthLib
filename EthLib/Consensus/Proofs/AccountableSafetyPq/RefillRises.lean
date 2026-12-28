@@ -29,11 +29,14 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 A slashing event credits at most one whistleblower share per position it newly slashes. -/
 theorem Run.slashingCredits_eq_zero {g x y : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
-    (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset) {high : Nat}
+    (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    {high : Nat}
     {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events)
     (noSlashing : (newlySlashed x y).card = 0) :
     sourceCredits .slashings events = 0 := by
-  obtain ⟨support, once⟩ := history.whistleblower_sites genesis tail pq caps replayed
+  obtain ⟨support, once⟩ := history.whistleblower_sites genesis tail pq caps raised replayed
   obtain ⟨found, foundOk, bounded⟩ := history.balanceEvents_bounded tail genesis high
   rw [replayed, Except.ok.injEq] at foundOk
   subst foundOk
@@ -80,8 +83,8 @@ theorem Run.slashingCredits_eq_zero {g x y : ForkedBeaconState preset}
 noncomputable def balanceChargesMinNoPartials {x u : ForkedBeaconState preset}
     (tail : Run config checks x u) (high : Nat) : Nat :=
   2 * fallPenaltiesAt x (tailEvents tail high) +
-    riseChargesMin tail (recentRefKeys u.state) (tailEvents tail high) +
-    2 * riseChargesMin tail (recentRefKeys u.state \ refKeys u.state) (tailEvents tail high)
+    riseChargesMin x u (recentRefKeys u.state) (tailEvents tail high) +
+    2 * riseChargesMin x u (recentRefKeys u.state \ refKeys u.state) (tailEvents tail high)
 
 /-- **The charges per key weigh each partial of a reference key of `x` twice.** -/
 theorem balanceChargesMin_eq_noPartials {x u : ForkedBeaconState preset}
@@ -98,10 +101,12 @@ open DirectSafety.Apriori.Internal in
 
 The rises' partials and the headroom of keys absent at `x` take no term: the credit form has none.
 
-The tail's consolidation credit pool, conversion excess and block rewards stay observed. -/
+The tail's consolidation credit pool and block rewards stay observed. -/
 theorem Run.balanceChargesMinNoPartials_le_refill {g x u : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x u) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (unique : PubkeysDistinct x.state)
     (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -128,14 +133,14 @@ theorem Run.balanceChargesMinNoPartials_le_refill {g x u : ForkedBeaconState pre
         sourceCredits .consolidations events +
         (recentRefKeys u.state).card * StakeFall.windowTerm preset +
         ∑ k ∈ recentRefKeys u.state, openingSurplusAt x (keyPosition u.state k) +
-        ∑ k ∈ recentRefKeys u.state, conversionExcess (keyPosition u.state k) tail +
-        2 * riseChargesMin tail (recentRefKeys u.state \ refKeys u.state) events := by
+        2 * riseChargesMin x u (recentRefKeys u.state \ refKeys u.state) events := by
   classical
   have tailEv : tailEvents tail high = events := by
     simp [tailEvents, replayed, Except.toOption]
   have presentX : ∀ k ∈ refKeys x.state, ∃ v ∈ x.state.validators.data.toList, v.pubkey = k :=
     fun k member => present_of_recentRefKeys (refKeys_subset_recentRefKeys _ member)
-  have fallPen := Run.penalties_keys_le_inactivity genesis history tail pq caps lookahead delay
+  have fallPen := Run.penalties_keys_le_inactivity genesis history tail pq caps raised lookahead
+    delay
     short replayed (refKeys x.state) (Nat.le_refl _) presentX
     (fun k member => keyPosition_lt (presentX k member))
     (fun k member flagged => by
@@ -146,12 +151,13 @@ theorem Run.balanceChargesMinNoPartials_le_refill {g x u : ForkedBeaconState pre
     positive floor uplift
   rw [noSlashing, Nat.zero_mul, Nat.add_zero] at fallPen
   -- Every recent key takes its credit form, which bounds its per-key minimum.
-  have credited : riseChargesMin tail (recentRefKeys u.state) events ≤
-      ∑ k ∈ recentRefKeys u.state, creditRiseAt tail (keyPosition u.state k) events :=
+  have credited : riseChargesMin x u (recentRefKeys u.state) events ≤
+      ∑ k ∈ recentRefKeys u.state, creditRiseAt x (keyPosition u.state k) events :=
     Finset.sum_le_sum fun _ _ => Nat.min_le_right _ _
   have credits := Run.recentCreditRises_le_depositChurn genesis history tail pq caps lookahead
     unique delay within replayed (recentRefKeys u.state) (Finset.Subset.refl _)
-  have slashings := Run.slashingCredits_eq_zero genesis history tail pq caps replayed noSlashing
+  have slashings := Run.slashingCredits_eq_zero genesis history tail pq caps raised replayed
+    noSlashing
   unfold balanceChargesMinNoPartials fallPenaltiesAt
   rw [tailEv]
   omega
@@ -169,34 +175,52 @@ The starting scores and newly slashed count are zero, with at most 7,168 / 14,33
 /-- The capped row: the falls' penalties, one reward and deposit price for the recent keys. -/
 def refillRowMainnet (n L B D : Nat) : Nat :=
   2 * leakPenaltySum Preset.mainnet Config.mainnet (flagRowMainnet 10 7168)
-      (7168 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) 0 n L +
+      (7168 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat) 0 n L +
     14336 * StakeFall.windowTerm Preset.mainnet + n * rewardRowMainnet 10 14336 +
     n * depositChurnCap Config.mainnet .pq + 2 * B + D
 
-/-- At W = 860 without leaks, twice the row is 534,189.860861360 ETH plus `4 · B + 2 · D`. -/
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
+
+No such ring is expected on mainnet, and this says nothing about a real core.
+
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
+
+At W = 860 without leaks, twice the row is 686,775.443491880 ETH plus `4 · B + 2 · D`. -/
 theorem refillRowMainnet_noLeak (B D : Nat) :
-    2 * refillRowMainnet 860 0 B D = 534189860861360 + 4 * B + 2 * D := by
+    2 * refillRowMainnet 860 0 B D = 686775443491880 + 4 * B + 2 * D := by
   obtain ⟨one, -, -, -⟩ := flagRowMainnet_values
   have reward := rewardRowMainnet_values.1
-  have fixed : 2 * refillRowMainnet 860 0 0 0 = 534189860861360 := by
+  have fixed : 2 * refillRowMainnet 860 0 0 0 = 686775443491880 := by
     simp only [refillRowMainnet, one, reward, depositChurnCap_pq_mainnet, leakPenaltySum_eq_rec]
     decide +kernel
   simp only [refillRowMainnet] at fixed ⊢
   omega
 
-/-- **The W = 860 row fits the room exactly when `4 · B + 2 · D` fits 275,588.139138640 ETH.** -/
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
+
+No such ring is expected on mainnet, and this says nothing about a real core.
+
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
+
+**The W = 860 row fits the room exactly when `4 · B + 2 · D` fits 2,681,363.556508120 ETH.** -/
 theorem refillRowMainnet_fits_iff (B D : Nat) :
-    2 * refillRowMainnet 860 0 B D ≤ 809778 * 10 ^ 9 ↔ 4 * B + 2 * D ≤ 275588139138640 := by
+    2 * refillRowMainnet 860 0 B D ≤ 3368139 * 10 ^ 9 ↔ 4 * B + 2 * D ≤ 2681363556508120 := by
   rw [refillRowMainnet_noLeak]
   omega
 
-/-- **With `D = 0`, the boundary allowance is 68,897.034784660 ETH, sharp to one Gwei.**
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
+
+No such ring is expected on mainnet, and this says nothing about a real core.
+
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
+
+**With `D = 0`, the boundary allowance is 670,340.889127030 ETH, sharp to one Gwei.**
 
 This is a sensitivity in observed charges, not a protocol bound on the boundary. -/
 theorem refillRowMainnet_boundary_limit :
-    2 * refillRowMainnet 860 0 68897034784660 0 ≤ 809778 * 10 ^ 9 ∧
-      809778 * 10 ^ 9 < 2 * refillRowMainnet 860 0 68897034784661 0 ∧
-      ∀ B, 2 * refillRowMainnet 860 0 B 0 ≤ 809778 * 10 ^ 9 ↔ B ≤ 68897034784660 := by
+    2 * refillRowMainnet 860 0 670340889127030 0 ≤ 3368139 * 10 ^ 9 ∧
+      3368139 * 10 ^ 9 < 2 * refillRowMainnet 860 0 670340889127031 0 ∧
+      ∀ B, 2 * refillRowMainnet 860 0 B 0 ≤ 3368139 * 10 ^ 9 ↔ B ≤ 670340889127030 := by
   simp only [refillRowMainnet_noLeak]
   refine ⟨by omega, by omega, ?_⟩
   intro B
@@ -217,7 +241,7 @@ def CoreBalanceLawMin (checks : SignatureChecks) (balance : ForkedBeaconState pr
   preset.IncrementWithinUpwardBand → config.UpgradeDelayFits →
   1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat → 2 ≤ preset.SLOTS_PER_EPOCH.toNat →
   ∀ horizon : Epoch, AnchorRegistryRoom preset x.state horizon → high + 1 ≤ horizon.toNat →
-  ¬ LegacyKeyCollision shared.legacyKeys →
+  shared.RegistrationsPossessed → ¬ LegacyKeyCollision shared.legacyKeys →
   PqInSharedPrefix x → (getCurrentEpoch u.state).toNat ≤ high + 1 →
     coreBalanceDrift tail ≤ balance x high + balanceChargesMin tail high
 
@@ -227,10 +251,10 @@ It is the law by headroom with each rise charged by `riseMinAt`, through `heldKe
 theorem coreBalanceLawMin {checks : SignatureChecks} :
     CoreBalanceLawMin (preset := preset) (config := config) checks coreBalanceBudget := by
   intro g x u shared tail high genesis caps ring bands delays withdrawDelay twoSlots horizon room
-    inHorizon keys upgraded within
+    inHorizon possessed keys upgraded within
   classical
   have pq : .pq ≤ x.fork := upgraded
-  have unique := shared.pubkeysDistinct_of_keys genesis keys
+  have unique := shared.pubkeysDistinct_of_keys genesis possessed keys
   obtain ⟨events, replayed, -⟩ := shared.balanceEvents_bounded tail genesis high
   have tailEv : tailEvents tail high = events := by
     simp [tailEvents, replayed, Except.toOption]
@@ -249,11 +273,12 @@ theorem coreBalanceLawMin {checks : SignatureChecks} :
     Finset.sum_le_sum_of_subset (Finset.filter_subset _ _)
   have fallSplit : ∑ k ∈ refKeys x.state, (StakeFall.penalties (keyPosition x.state k) events +
         StakeFall.partials (keyPosition x.state k) events + StakeFall.windowTerm preset +
-          openingDeficitAt x (keyPosition x.state k)) =
+          openingDeficitAt x (keyPosition x.state k) +
+          StakeFall.openingSweepExcessAt x (keyPosition x.state k)) =
       fallChargesAt x events + StakeFall.windowTerm preset * (refKeys x.state).card +
-        openingDeficit x := by
+        openingDeficit x + openingSweepExcess x := by
     simp only [Finset.sum_add_distrib, Finset.sum_const, smul_eq_mul, fallChargesAt,
-      openingDeficit]
+      openingDeficit, openingSweepExcess]
     ring
   unfold coreBalanceDrift coreBalanceBudget balanceChargesMin riseChargesMin
   rw [tailEv]
@@ -327,11 +352,14 @@ theorem derivedDrift_le_coreDriftJointMin {balance : ForkedBeaconState preset �
     {g x y : ForkedBeaconState preset} (shared : Run config checks g x)
     (tail : Run config checks x y) (high : Nat)
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (ring : RingWindow preset) (order : ExitChurnOrder config) (fits : RingStakeFits config preset)
     (bands : preset.IncrementWithinUpwardBand) (delays : config.UpgradeDelayFits)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {horizon : Epoch}
     (room : AnchorRegistryRoom preset x.state horizon) (inHorizon : high + 1 ≤ horizon.toNat)
+    (possessed : shared.RegistrationsPossessed)
     (keys : ¬ LegacyKeyCollision shared.legacyKeys)
     (upgraded : PqInSharedPrefix x) (start : (getCurrentEpoch x.state).toNat ≤ high + 1) :
     derivedDrift high tail ≤
@@ -347,10 +375,10 @@ theorem derivedDrift_le_coreDriftJointMin {balance : ForkedBeaconState preset �
     (fun pre _ within => ?_) tail
   -- The fall partials leave the balance charges and ride in the membership law's departure term.
   have split := stateDrift_le_coreMembershipDrift_add pre
-  have member := coreMembershipLawPqJoint (config := config) shared pre high genesis caps ring
-    order fits twoSlots keys upgraded within
+  have member := coreMembershipLawPqJoint (config := config) shared pre high genesis caps raised
+    ring order fits twoSlots possessed keys upgraded within
   have balanced := balances shared pre high genesis caps ring bands delays withdrawDelay twoSlots
-    horizon room inHorizon keys upgraded within
+    horizon room inHorizon possessed keys upgraded within
   have weights := balanceChargesMin_eq_noPartials pre high
   have charged := balanceChargesMinNoPartials_le_derived high pre within
   omega
@@ -363,7 +391,11 @@ Those partials ride in the departure term, with twice the entries at `x` due by 
 theorem accountableDriftBoundPqJointMin {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
-    (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
+    (possessed : shared.RegistrationsPossessed)
+    (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
     (delays : config.UpgradeDelayFits)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -390,8 +422,8 @@ theorem accountableDriftBoundPqJointMin {g x a b : ForkedBeaconState preset}
   -- A collision of the prefix's legacy keys is the bound's last alternative.
   by_cases keys : LegacyKeyCollision shared.legacyKeys
   · exact .inr keys
-  rcases accountable_safety shared left right parameters genesis (fun _ => upgraded) enoughA
-    enoughB ordered conflict with evidence | collision
+  rcases accountable_safety shared left right parameters genesis (fun _ => upgraded) possessed
+    enoughA enoughB ordered conflict with evidence | collision
   · rcases evidence with bound | hashes
     · -- The horizon `fin(b) + 1` does not overflow: `fin(b)` is at most `b`'s current epoch.
       have finLe := UInt64.le_iff_toNat_le.mp
@@ -402,10 +434,12 @@ theorem accountableDriftBoundPqJointMin {g x a b : ForkedBeaconState preset}
           (b.state.finalizedCheckpoint.epoch + 1).toNat := by
         rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]
       have onLeft := derivedDrift_le_coreDriftJointMin coreBalanceLawMin shared left _ genesis
-        caps window order fits bands delays withdrawDelay twoSlots room inHorizon keys upgraded
+        caps raised window order fits bands delays withdrawDelay twoSlots room inHorizon
+          possessed keys upgraded
         start
       have onRight := derivedDrift_le_coreDriftJointMin coreBalanceLawMin shared right _ genesis
-        caps window order fits bands delays withdrawDelay twoSlots room inHorizon keys upgraded
+        caps raised window order fits bands delays withdrawDelay twoSlots room inHorizon
+          possessed keys upgraded
         start
       have chargesLe := le_max_left
         (derivedBalanceChargesMinNoPartials b.state.finalizedCheckpoint.epoch.toNat left)
@@ -427,6 +461,7 @@ noncomputable def directObservedPqJointMin (x : ForkedBeaconState preset) (high 
     (right : Run config checks x b) : Nat :=
   4 * windowQueuedCoreExitStake x high + 2 * openingRotation x +
     4 * pinCarryExcess (config := config) x.state + 4 * openingDeficit x +
+    4 * openingSweepExcess x +
     4 * dueQueuedPartials x high +
     2 * max (derivedBalanceChargesMinNoPartials high left)
       (derivedBalanceChargesMinNoPartials high right) +
@@ -440,7 +475,11 @@ Its tail charge meets the W = 860 row only as arithmetic; its six observations a
 theorem accountable_share_direct_jointMin {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
-    (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
+    (possessed : shared.RegistrationsPossessed)
+    (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
     (delays : config.UpgradeDelayFits)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -464,19 +503,22 @@ theorem accountable_share_direct_jointMin {g x a b : ForkedBeaconState preset}
   by_cases keys : LegacyKeyCollision shared.legacyKeys
   · exact .inr keys
   rcases accountableDriftBoundPqJointMin (config := config) (checks := checks) shared left right
-    parameters genesis caps window order fits bands delays withdrawDelay twoSlots room upgraded
+    parameters genesis possessed
+      caps raised window order fits bands delays withdrawDelay twoSlots room upgraded
     start enoughA enoughB ordered conflict with bound | collision
   · rcases bound with drift | hashes
     · refine .inl (.inl ?_)
-      have unique := Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis keys
+      have unique := Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis possessed keys
       have totalLe := totalCore_le_refKeys upgraded unique core
       have early : g.fork < .pq := by rw [genesis.phase0]; decide
+      -- The shared run is past Izar, so Electra's maximum is at most Izar's.
+      have maxima := UInt64.le_iff_toNat_le.mp (raised (Nat.le_trans (by decide) upgraded))
       -- The entry bank is at most three maximal balances from genesis.
-      have bank : coreEntryBankAt x ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+      have bank : coreEntryBankAt x ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
         have pq : .pq ≤ x.fork := upgraded
         unfold coreEntryBankAt
         simp only [pq, ↓reduceDIte]
-        exact (shared.coreEntryWithin caps genesis).le upgraded
+        exact (shared.coreEntryWithin caps genesis raised).le upgraded
       -- The core holds at most `CORE_SIZE` reference keys.
       have card := card_refKeys_le (config := config) upgraded
         (shared.attestingSetsSized_of_lt early)

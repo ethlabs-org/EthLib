@@ -30,7 +30,7 @@ One export runs a block operation on a state, and another one step of the epoch 
 
 Two more advance a state by some slots, and run the whole transition of a signed block.
 
-They take and return states as SSZ bytes, and accept forks up to Izar.
+They take and return states as SSZ bytes, and accept forks up to Heze.
 
 From Gloas, only the steps whose Gloas rule EthLib holds run.
 
@@ -168,11 +168,6 @@ def runOperation {preset : Preset} {fork : Fork} (config : Config) (checks : Sig
       toResult none (processBuilderPqRegistrationRequest state heze
         (← decodeInput BuilderPQRegistrationRequest operation))
     else rejectArgument none s!"no operation builder_pq_registration_request at {fork.name}"
-  | "set_sweep_threshold_request" =>
-    if izar : .izar ≤ fork then do
-      toResult none (processSetSweepThresholdRequest state izar
-        (← decodeInput SetSweepThresholdRequest operation))
-    else rejectArgument none s!"no operation set_sweep_threshold_request at {fork.name}"
   | "parent_execution_payload" =>
     if gloas : .glamsterdam ≤ fork then do
       let block ← decodeInput (BeaconBlock preset fork) operation
@@ -193,7 +188,7 @@ def gloasOperations : List String :=
     "bls_to_execution_change", "validator_pq_registration_request",
     "builder_pq_registration_request"]
 
-/-- The preset and the fork that UTF-8 names name, at a fork up to Izar. -/
+/-- The preset and the fork that UTF-8 names name, at a fork up to Heze. -/
 def transitionPresetAndFork (name fork : ByteArray) : Result (Preset × Fork) := do
   return (← presetOf (← nameOf name), ← forkOf fork)
 
@@ -262,7 +257,8 @@ def processOperationOf
     Result ByteArray := do
   let (name, fork, handler, pre, operation, replacements, verify, executionValid) := args
   let preset ← presetOf name
-  let fork ← if (handler = "withdrawals" ∨ handler = "attestation") ∧ fork = Fork.pq.name then
+  let fork ← if handler ∈ ["withdrawals", "attestation", "deposit_request"] ∧
+      fork = Fork.pq.name then
     pure .pq else forkOf fork.toUTF8
   let config ← configWithValue name replacements
   let checks := if verify then SignatureChecks.bls else SignatureChecks.acceptAll
@@ -288,8 +284,8 @@ def processEpochOf
     (args : String × String × String × ByteArray × Option PyValue) :
     Result ByteArray := do
   let (name, fork, handler, pre, replacements) := args
-  -- PQ exposes the rewards, the attesting set update and the whole transition.
-  let (preset, fork) ← if handler ∈ ["attesting_set_update", "rewards_and_penalties", "epoch"] ∧
+  let (preset, fork) ← if handler ∈
+      ["attesting_set_update", "rewards_and_penalties", "epoch", "pending_deposits"] ∧
       fork = Fork.pq.name then
     pure (← presetOf (← nameOf name.toUTF8), .pq)
   else transitionPresetAndFork name.toUTF8 fork.toUTF8
@@ -365,8 +361,8 @@ def forkBefore : Fork → Result Fork
   | .fusaka => pure .pectra
   | .glamsterdam => pure .fusaka
   | .hegota => pure .glamsterdam
-  | .izar => pure .hegota
-  | .pq => pure .izar
+  -- `pq` is Izar, which upgrades from Heze.
+  | .pq => pure .hegota
   | fork => rejectArgument none s!"no upgrade to {fork.name}"
 
 /-- The state that the upgrade to a fork makes of a state of the fork before, as SSZ bytes. -/
@@ -375,6 +371,10 @@ def upgradeStateOf
     Result ByteArray := do
   let (name, fork, pre, replacements, verify) := args
   let preset ← presetOf name
+  -- `izar` is refused as in every export, and here the error names the fork that upgrades.
+  if fork = Fork.izar.name then
+    rejectArgument none
+      "fork izar not yet specified: Izar is a draft, and its upgrade runs as fork pq"
   -- The name is read as it is: a fork that is not a consensus fork, such as BPO2, has no upgrade.
   let previous ← forkBefore (← forkUpTo .pq fork.toUTF8)
   let config ← configWithValue name replacements
@@ -389,6 +389,8 @@ def upgradeStateOf
 The preset, the configuration and the target fork are named by `str`.
 
 The upgrades are those from Altair through PQ, each from the consensus fork before it.
+
+The name `pq` is Izar, whose upgrade reads a Heze state.
 
 The signature checks of the deposits at the upgrade to Gloas run unless the last argument is false.
 -/
@@ -419,7 +421,7 @@ The fork epochs are those of the configuration, with its replacements.
 
 The block must be of the fork that the state then has.
 
-The preset, the configuration and both forks are named by `str`, each fork up to Izar.
+The preset, the configuration and both forks are named by `str`, each fork up to Heze.
 
 The signature checks run unless the last argument is false.
 
@@ -482,7 +484,7 @@ Before each block, the state advances to the slot of the block and upgrades at e
 
 Each block names its fork, which must be the fork that the state then has.
 
-The preset, the configuration and every fork are named by `str`, each fork up to Izar.
+The preset, the configuration and every fork are named by `str`, each fork up to Heze.
 
 The first block that fails stops the call with its error, as does a count of forks that differs.
 

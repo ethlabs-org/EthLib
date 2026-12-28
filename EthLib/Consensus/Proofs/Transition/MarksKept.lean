@@ -109,7 +109,7 @@ theorem marksKept_initiateValidatorExit {index : ValidatorIndex}
     initiateValidatorExit_ok computed
   · rw [unchanged.2]
     exact MarksKept.refl _
-  · have same := (exitQueue_validators queue).1
+  · have same := (exitEpochAndUpdateChurnAtFork_validators queue).1
     have found : getValidator queued index = .ok old :=
       (getValidator_of_validators_eq same index).trans read
     exact (MarksKept.of_data (congrArg (·.data) same) : MarksKept state queued).trans
@@ -128,7 +128,7 @@ private theorem marksKept_slashValidator {slashedIndex : ValidatorIndex}
       MarksKept run.marked { run.marked with slashings := run.slashings }).trans <|
     (marksKept_decreaseBalance run.loweredOk).trans <|
     (marksKept_increaseBalance run.raisedOk).trans <|
-    (marksKept_increaseBalance run.lastOk).trans ?_
+    (marksKept_increaseBalance run.whistleblowerPaidOk).trans ?_
   rw [done, run.result_writes]
   exact MarksKept.refl _
 
@@ -224,33 +224,6 @@ private theorem marksKept_processBuilderExitRequest {gloas : .glamsterdam ≤ fo
     obtain ⟨_, rfl⟩ := setBuilder_ok set
     exact MarksKept.of_data
 
-/-- From Izar, a voluntary exit request keeps the marks. -/
-theorem marksKept_processVoluntaryExitRequest {pq : .izar ≤ fork}
-    {request : VoluntaryExitRequest}
-    (computed : processVoluntaryExitRequest config state pq request = .ok after) :
-    MarksKept state after := by
-  unfold processVoluntaryExitRequest at computed
-  simp only [bind, Except.bind, pure, Except.pure] at computed
-  repeat' split at computed
-  all_goals first
-    | (cases computed; done)
-    | (cases computed; exact MarksKept.refl _)
-    | exact marksKept_liftInitiateValidatorExit computed
-
-/-- From Izar, a sweep threshold request keeps the marks.
-
-It writes at most the stored maximum effective balance of one validator. -/
-theorem marksKept_processSetSweepThresholdRequest {pq : .izar ≤ fork}
-    {request : SetSweepThresholdRequest}
-    (computed : processSetSweepThresholdRequest state pq request = .ok after) :
-    MarksKept state after := by
-  rcases processSetSweepThresholdRequest_frame computed with rfl | ⟨position, -, rfl⟩
-  · exact MarksKept.refl _
-  · exact MarksKept.setValidatorAt (index := position.val) (old := state.validators.data[position])
-      (validator := { state.validators.data[position] with
-        maxEffectiveBalance := request.threshold })
-      (by simp [getValidatorAt]) (by simp [BeaconState.setValidatorAt]) rfl rfl
-
 private theorem marksKept_processValidatorPqRegistrationRequest
     {heze : .hegota ≤ fork ∧ fork < .izar}
     {request : ValidatorPQRegistrationRequest}
@@ -290,30 +263,23 @@ private theorem marksKept_processParentRequests {gloas : .glamsterdam ≤ fork}
     (MarksKept.foldlM (fun _ _ _ ok => marksKept_processBuilderDepositRequest ok)
       buildersOk).trans <|
     (MarksKept.foldlM (fun _ _ _ ok => marksKept_processBuilderExitRequest ok) exitsOk).trans ?_
+  unfold processParentPqRegistrations at computed
   split at computed
-  · simp only [bind_ok_iff] at computed
-    obtain ⟨_, exitedOk, thresholdsOk⟩ := computed
-    exact (MarksKept.foldlM (fun _ _ _ ok => marksKept_processVoluntaryExitRequest ok)
-      exitedOk).trans
-      (MarksKept.foldlM (fun _ _ _ ok => marksKept_processSetSweepThresholdRequest ok)
-        thresholdsOk)
-  · unfold processParentPqRegistrations at computed
-    split at computed
-    · simp only [bind_ok_iff, ← Array.foldlM_toList] at computed
-      obtain ⟨_, validatorsOk, buildersOk⟩ := computed
-      exact (MarksKept.foldlM (fun _ _ _ ok => marksKept_processValidatorPqRegistrationRequest ok)
-        validatorsOk).trans
-        (MarksKept.foldlM (fun _ _ _ ok => marksKept_processBuilderPqRegistrationRequest ok)
-          buildersOk)
-    · cases computed
-      exact MarksKept.refl _
+  · simp only [bind_ok_iff, ← Array.foldlM_toList] at computed
+    obtain ⟨_, validatorsOk, buildersOk⟩ := computed
+    exact (MarksKept.foldlM (fun _ _ _ ok => marksKept_processValidatorPqRegistrationRequest ok)
+      validatorsOk).trans
+      (MarksKept.foldlM (fun _ _ _ ok => marksKept_processBuilderPqRegistrationRequest ok)
+        buildersOk)
+  · cases computed
+    exact MarksKept.refl _
 
 /-- The parent execution payload keeps the marks. -/
 theorem marksKept_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
     MarksKept state after := by
-  rcases processParentExecutionPayload_cases computed with rfl | applied
+  rcases processParentExecutionPayload_eq_or_applied computed with rfl | applied
   · exact MarksKept.refl _
   obtain ⟨settled, _, _, paid, ran, -, rfl⟩ := applyParentExecutionPayload_writes applied
   have settledStep : MarksKept state settled := by

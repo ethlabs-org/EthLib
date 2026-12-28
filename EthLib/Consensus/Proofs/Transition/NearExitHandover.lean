@@ -241,8 +241,8 @@ theorem nearExitKept_initiateValidatorExit {electra : .pectra ≤ fork}
   obtain ⟨v, found, ⟨_, rfl⟩ | ⟨far, queued, exitEpoch, withdrawable, queue, _, set⟩⟩ :=
     initiateValidatorExit_ok step
   · exact .refl _
-  have later := exitQueue_lt queue
-  obtain ⟨_, _, queuedEq⟩ := exitQueue_eq queue
+  have later := exitEpochAndUpdateChurnAtFork_lt queue
+  obtain ⟨_, _, queuedEq⟩ := exitEpochAndUpdateChurnAtFork_eq queue
   have first : NearExitKept electra s queued := by
     rw [queuedEq]
     exact .of_validators rfl rfl rfl
@@ -434,7 +434,7 @@ theorem nearExitKept_stateTransition (pq : .pq ≤ fork)
     NearExitKept (Nat.le_trans (by decide) pq) s t := by
   obtain ⟨run, rfl⟩ := stateTransition_steps computed
   exact (nearExitKept_processSlots pq live checkpoints run.advancedOk).trans
-    (nearExitKept_processBlock (blockEarliest run.processedOk) run.processedOk)
+    (nearExitKept_processBlock (blockEarliest run.block.processedOk) run.block.processedOk)
 
 /-- From PQ, a block is in the relation, with no premise. -/
 theorem nearExitKept_processBlock_pq (pq : .pq ≤ fork) {engine : ExecutionEngine preset fork}

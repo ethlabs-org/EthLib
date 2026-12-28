@@ -183,7 +183,11 @@ def slashingsSum (state : BeaconState preset fork) : Except TransitionError Gwei
   -- The sum of the entries of the circular buffer of slashed balances.
   liftAccessor (liftArith (state.slashings.elements.toList.foldlM addChecked 0))
 
-/-- The state after the slashing penalty of one validator, if it is due. -/
+/-- The state after the slashing penalty of one validator, if it is due.
+
+A due penalty divides the effective balance by the increment, and fails if the increment is zero.
+
+It then fails on a zero active balance, once its numerator fits in 64 bits. -/
 def applySlashingPenalty (state : BeaconState preset fork)
     (totalBalance adjustedSlashingBalance : Gwei) (index : Nat) :
     Except TransitionError (BeaconState preset fork) := do
@@ -203,17 +207,24 @@ def applySlashingPenalty (state : BeaconState preset fork)
       --
       -- The penalty is `floor(floor(b / I) * A / T) * I`.
       --
-      -- Counting `b` in increments keeps the product within 64 bits.
+      -- Counting `b` in increments shrinks the numerator.
+      --
+      -- The numerator must still be below `2^64`.
       let increment := preset.EFFECTIVE_BALANCE_INCREMENT
-      let numerator ← liftAccessor (liftArith
-        (mulChecked (validator.effectiveBalance / increment) adjustedSlashingBalance))
-      let penalty ← liftAccessor (liftArith (mulChecked (numerator / totalBalance) increment))
+      -- The numerator `floor(b / I) * A` checks `I` first.
+      let numerator ← liftAccessor (liftArith do
+        mulChecked (← divChecked validator.effectiveBalance increment) adjustedSlashingBalance)
+      -- The penalty is `floor(numerator / T) * I`, so `T` is checked once the numerator fits.
+      let penalty ← liftAccessor (liftArith do
+        mulChecked (← divChecked numerator totalBalance) increment)
       let validatorIndex ← liftAccessor (liftArith (ofNatChecked index))
       liftAccessor (decreaseBalance state validatorIndex penalty)
     else pure state
   else pure state
 
-/-- From Electra: the state after the slashing penalty of one validator, if it is due. -/
+/-- From Electra: the state after the slashing penalty of one validator, if it is due.
+
+A due penalty fails if the increment is zero. -/
 def applySlashingPenaltyElectra (state : BeaconState preset fork) (perIncrement : Gwei)
     (index : Nat) : Except TransitionError (BeaconState preset fork) := do
   let validator ← liftAccessor (getValidatorAt state index)
@@ -227,8 +238,9 @@ def applySlashingPenaltyElectra (state : BeaconState preset fork) (perIncrement 
       -- The penalty per increment, times `floor(b / I)`.
       --
       -- Here `b` is the effective balance and `I` the increment of balance.
-      let penalty ← liftAccessor (liftArith (mulChecked perIncrement
-        (validator.effectiveBalance / preset.EFFECTIVE_BALANCE_INCREMENT)))
+      let penalty ← liftAccessor (liftArith do
+        mulChecked perIncrement
+          (← divChecked validator.effectiveBalance preset.EFFECTIVE_BALANCE_INCREMENT))
       let validatorIndex ← liftAccessor (liftArith (ofNatChecked index))
       liftAccessor (decreaseBalance state validatorIndex penalty)
     else pure state
@@ -254,10 +266,14 @@ def processSlashings (state : BeaconState preset fork) :
     -- `T` is the active balance and `I` is `EFFECTIVE_BALANCE_INCREMENT`.
     --
     -- The penalty per increment is `floor(min(S, T) / floor(T / I))`.
+    --
+    -- A zero `I` fails here, before any penalty, even when none is due.
     let perIncrement ← liftAccessor (liftArith do
       divChecked (min slashed total) (← divChecked total preset.EFFECTIVE_BALANCE_INCREMENT))
     indices.foldlM (applySlashingPenaltyElectra · perIncrement ·) state
   -- Before Electra each validator's penalty reads `A = min(S, T)`: the scaled sum capped at `T`.
+  --
+  -- Only a due penalty divides by the increment.
   else
     indices.foldlM (applySlashingPenalty · total (min slashed total) ·) state
 
@@ -265,12 +281,17 @@ def processSlashings (state : BeaconState preset fork) :
 
 /-- The state after the reset of the votes on the deposit contract.
 
-The step exists only before Heze, which removes the votes. -/
+The step exists only before Heze, which removes the votes.
+
+It fails when the next epoch overflows, or else when a period has no epoch. -/
 def processEth1DataReset (_before : fork < .hegota) (state : BeaconState preset fork) :
     Except TransitionError (BeaconState preset fork) := do
-  -- The votes restart when `(e + 1) mod EPOCHS_PER_ETH1_VOTING_PERIOD = 0`, for the epoch `e`.
+  -- The next epoch `e + 1`, for the current epoch `e`.
   let nextEpoch ← liftAccessor (liftArith (addChecked (getCurrentEpoch state) 1))
-  if nextEpoch % preset.EPOCHS_PER_ETH1_VOTING_PERIOD = 0 then
+  -- A period of no epoch is a division by zero.
+  if preset.EPOCHS_PER_ETH1_VOTING_PERIOD = 0 then throw (.accessor (.arith .divisionByZero))
+  -- The votes restart when `(e + 1) mod EPOCHS_PER_ETH1_VOTING_PERIOD = 0`.
+  else if nextEpoch % preset.EPOCHS_PER_ETH1_VOTING_PERIOD = 0 then
     return { state with eth1DataVotes := fun _ => ⟨#[], by simp⟩ }
   else return state
 
@@ -284,11 +305,16 @@ def leavesBand (balance effectiveBalance downward upward : Gwei) : Except Transi
   if (← liftAccessor (liftArith (addChecked balance downward))) < effectiveBalance then pure true
   else pure (decide ((← liftAccessor (liftArith (addChecked effectiveBalance upward))) < balance))
 
-/-- The effective balance that a balance gives, with some hysteresis. -/
+/-- The effective balance that a balance gives, with some hysteresis.
+
+It fails if the hysteresis quotient is zero.
+
+When the balance leaves the band, it also fails if the increment is zero. -/
 def updatedEffectiveBalance (preset : Preset) (largest balance effectiveBalance : Gwei) :
     Except TransitionError Gwei := do
   -- The hysteresis step `h = floor(EFFECTIVE_BALANCE_INCREMENT / HYSTERESIS_QUOTIENT)`.
-  let hysteresis := preset.EFFECTIVE_BALANCE_INCREMENT / preset.HYSTERESIS_QUOTIENT
+  let hysteresis ← liftAccessor (liftArith
+    (divChecked preset.EFFECTIVE_BALANCE_INCREMENT preset.HYSTERESIS_QUOTIENT))
   -- The band reaches `h * HYSTERESIS_DOWNWARD_MULTIPLIER` below the effective balance.
   --
   -- It reaches `h * HYSTERESIS_UPWARD_MULTIPLIER` above it.
@@ -300,9 +326,8 @@ def updatedEffectiveBalance (preset : Preset) (largest balance effectiveBalance 
   --
   -- It then becomes the balance rounded down to an increment, at most the largest value.
   let leaves ← leavesBand balance effectiveBalance downward upward
-  return if leaves then
-      min (balance - balance % preset.EFFECTIVE_BALANCE_INCREMENT) largest
-    else effectiveBalance
+  if leaves then return min (← liftAccessor (liftArith (roundToIncrement preset balance))) largest
+  else return effectiveBalance
 
 /-- The state with the effective balance of one validator updated from its balance.
 
@@ -316,7 +341,7 @@ def updateEffectiveBalance (state : BeaconState preset fork) (index : Nat) :
   -- From PQ it is that cap again, since spec 0272625d3 drops the cap outside the attesting set.
   --
   -- That spec is a WIP mirror of pq-fast/gloas-min-ring 0272625d3.
-  let cap := withdrawalMaxEffectiveBalance preset fork validator
+  let cap := maxEffectiveBalanceAtFork preset fork validator
   let effectiveBalance ← updatedEffectiveBalance preset cap balance validator.effectiveBalance
   liftAccessor (state.setValidatorAt index { validator with effectiveBalance })
 
@@ -363,31 +388,48 @@ def appendHistoricalRoot (roots : SszList Root preset.HISTORICAL_ROOTS_LIMIT.toN
 
 /-- Before Capella: the state after the historical roots update.
 
-From Capella the summaries of the spans take its place. -/
+From Capella the summaries of the spans take its place.
+
+It fails when the next epoch overflows, or else when a span has no epoch.
+
+Otherwise it fails when the next epoch starts a span and the list is full. -/
 def processHistoricalRootsUpdate (state : BeaconState preset fork) (_before : fork < .shapella) :
     Except TransitionError (BeaconState preset fork) := do
-  -- For the current epoch `e`, a span joins the history when `e + 1` is a multiple of its epochs.
-  --
-  -- A span has `floor(SLOTS_PER_HISTORICAL_ROOT / SLOTS_PER_EPOCH)` epochs.
+  -- The next epoch `e + 1`, for the current epoch `e`.
   let nextEpoch ← liftAccessor (liftArith (addChecked (getCurrentEpoch state) 1))
-  if nextEpoch % (preset.SLOTS_PER_HISTORICAL_ROOT / preset.SLOTS_PER_EPOCH) = 0 then
+  -- A span has `floor(SLOTS_PER_HISTORICAL_ROOT / SLOTS_PER_EPOCH)` epochs.
+  --
+  -- A span of no epoch is a division by zero.
+  if preset.SLOTS_PER_HISTORICAL_ROOT / preset.SLOTS_PER_EPOCH = 0 then
+    throw (.accessor (.arith .divisionByZero))
+  -- A span joins the history when `e + 1` is a multiple of its epochs.
+  else if nextEpoch % (preset.SLOTS_PER_HISTORICAL_ROOT / preset.SLOTS_PER_EPOCH) = 0 then
     -- The root of the batch of its block roots and state roots joins the historical roots.
     let batch : HistoricalBatch preset := ⟨state.blockRoots, state.stateRoots⟩
     let root ← liftSsz (hashTreeRoot batch)
     return { state with historicalRoots := ← appendHistoricalRoot state.historicalRoots root }
   else return state
 
-/-- From Capella: the state after the historical summaries update. -/
+/-- From Capella: the state after the historical summaries update.
+
+It fails when the next epoch overflows, or else when a span has no epoch.
+
+Otherwise it fails when the next epoch starts a span and the list is full. -/
 def processHistoricalSummariesUpdate (state : BeaconState preset fork)
     (capella : .shapella ≤ fork) : Except TransitionError (BeaconState preset fork) := do
-  -- For the current epoch `e`, a span joins the history when `e + 1` is a multiple of its epochs.
-  --
-  -- A span has `floor(SLOTS_PER_HISTORICAL_ROOT / SLOTS_PER_EPOCH)` epochs.
+  -- The next epoch `e + 1`, for the current epoch `e`.
   let nextEpoch ← liftAccessor (liftArith (addChecked (getCurrentEpoch state) 1))
-  if nextEpoch % (preset.SLOTS_PER_HISTORICAL_ROOT / preset.SLOTS_PER_EPOCH) = 0 then
+  -- A span has `floor(SLOTS_PER_HISTORICAL_ROOT / SLOTS_PER_EPOCH)` epochs.
+  --
+  -- A span of no epoch is a division by zero.
+  if preset.SLOTS_PER_HISTORICAL_ROOT / preset.SLOTS_PER_EPOCH = 0 then
+    throw (.accessor (.arith .divisionByZero))
+  -- A span joins the history when `e + 1` is a multiple of its epochs.
+  else if nextEpoch % (preset.SLOTS_PER_HISTORICAL_ROOT / preset.SLOTS_PER_EPOCH) = 0 then
     -- The root of its block roots and the root of its state roots join the summaries, as one entry.
     let summary : HistoricalSummary :=
-      ⟨← liftSsz (hashTreeRoot state.blockRoots), ← liftSsz (hashTreeRoot state.stateRoots)⟩
+      { blockSummaryRoot := ← liftSsz (hashTreeRoot state.blockRoots)
+        stateSummaryRoot := ← liftSsz (hashTreeRoot state.stateRoots) }
     let summaries := state.historicalSummaries capella
     if fits : summaries.data.size < preset.HISTORICAL_ROOTS_LIMIT.toNat then
       let summaries : SszList HistoricalSummary preset.HISTORICAL_ROOTS_LIMIT.toNat :=

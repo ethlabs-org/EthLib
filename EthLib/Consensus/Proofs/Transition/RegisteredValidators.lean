@@ -50,10 +50,10 @@ theorem Run.heze_compounding_balance_le {g : ForkedBeaconState preset}
       fun _ late => absurd late (by show ¬Fork.izar ≤ Fork.hegota; decide)).1.capped
     (fun izar => absurd (genesis.phase0 ▸ izar) (by decide))
     (fun u member => UInt64.le_trans (genesis.effectiveBalance_capped u member)
-      (withdrawalMaxEffectiveBalance_le_capBoundAt fun izar =>
+      (maxEffectiveBalanceAtFork_le_capBoundAt fun izar =>
         absurd (genesis.phase0 ▸ izar) (by decide))) v mem
   rw [capBoundAt_of_lt_izar (show Fork.hegota < .izar by decide)] at bound
-  simpa [withdrawalMaxEffectiveBalance, show Fork.pectra ≤ .hegota by decide,
+  simpa [maxEffectiveBalanceAtFork, show Fork.pectra ≤ .hegota by decide,
     show ¬Fork.izar ≤ .hegota by decide, getMaxEffectiveBalance, compound] using bound
 
 end EthLib.Consensus

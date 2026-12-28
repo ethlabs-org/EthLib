@@ -5,7 +5,7 @@ public import EthLib.Consensus.Transition.IzarValidators
 /-!
 # Proofs: the validators at the upgrade to Izar
 
-`upgradeValidatorsToIzar` is Izar `upgrade_validators_to_izar` (consensus-specs d3955a199, #6050).
+`upgradeValidatorsToIzar` is `upgrade_validators_to_izar` in izar/fork.md.
 
 Each validator holds the last finalized self-registration of its index, whatever its exit status.
 

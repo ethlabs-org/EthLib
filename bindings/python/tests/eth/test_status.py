@@ -14,7 +14,7 @@ from ethlib.networking.forkid import BLOCK
 from ethlib.serialization import rlp
 from raising import raises
 
-# The forms come from caps/eth.md of ethereum/devp2p at the pin.
+# The forms come from execution/eth.md of ethereum/devp2p at the pin.
 # The sections are "Status (0x00)" and "BlockRangeUpdate (0x11)".
 # EIP-7642 "Status message changes" gives the rest.
 # No official vectors exist, so each message is RLP built here.
@@ -23,7 +23,7 @@ GENESIS = bytes.fromhex("d4e56740f876aef8c010b86a40d5f56745a118d0906a34e69aec8c0
 LATEST_HASH = bytes(range(32))
 
 # The chain of EIP-2124 "Test Cases": mainnet up to Petersburg.
-SCHEDULE = forkid.schedule(
+FORK_SCHEDULE = forkid.fork_schedule(
     GENESIS,
     0,
     [
@@ -132,7 +132,7 @@ def test_unknown_version() -> None:
     "version, data", [(68, _status68()), (69, _status69()), (72, _status69(72))]
 )
 def test_status_accepted(version: int, data: bytes) -> None:
-    check_status(version, SCHEDULE, HEAD, 0, data)
+    check_status(version, FORK_SCHEDULE, HEAD, 0, data)
 
 
 @pytest.mark.parametrize(
@@ -161,5 +161,11 @@ def test_status_accepted(version: int, data: bytes) -> None:
 )
 def test_status_refused(version: int, data: bytes, code: int, message: str) -> None:
     with raises(EthWireError, message) as info:
-        check_status(version, SCHEDULE, HEAD, 0, data)
+        check_status(version, FORK_SCHEDULE, HEAD, 0, data)
     assert info.value.code == code
+
+
+def test_decode_rejects_non_bytes() -> None:
+    with raises(TypeError, "data must be bytes"):
+        # A wrong type on purpose: the test asserts the runtime rejection.
+        decode_message(69, STATUS, "data")  # ty: ignore[invalid-argument-type]

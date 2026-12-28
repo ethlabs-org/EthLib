@@ -67,14 +67,18 @@ theorem filterTopic_eq_ok_iff {j : Lean.Json} {o : Option (List Hash32)} :
 
 /-- The addresses of a filter read exactly from `null`, one address or an array of addresses. -/
 theorem filterAddress_eq_ok_iff {j : Lean.Json} {o : Option (List Address)} :
+    -- The reader gives `o` exactly when the value has one of the forms below.
     filterAddress j = .ok o ↔
+      -- The value is `null`, and the filter takes any address.
       (j = .null ∧ o = none) ∨
-      -- An address is `0x` and two hex digits for each of its 20 bytes, in either case.
+      -- Or it takes addresses, each written `0x` and 40 hex digits, two per byte, in either case.
       ∃ addresses, o = some addresses ∧
+        -- The value is an array with one such string for each address, in order.
         ((∃ items : Array Lean.Json, j = .arr items ∧
           ∃ h : addresses.length = items.size, ∀ (i : Nat) (hi : i < items.size),
             ∃ ds : List Char, items[i] = .str ("0x" ++ String.ofList ds) ∧
               ds.map Char.toLower = addresses[i].toList.flatMap byteHexDigits) ∨
+          -- Or the value is one such string, and the list holds just that address.
           ∃ a ds, addresses = [a] ∧ j = .str ("0x" ++ String.ofList ds) ∧
             ds.map Char.toLower = a.toList.flatMap byteHexDigits) := by
   cases j with
@@ -100,18 +104,26 @@ theorem filterAddress_eq_ok_iff {j : Lean.Json} {o : Option (List Address)} :
 
 /-- A JSON value reads as a filter exactly when its members read as below, other members ignored. -/
 theorem filterOfJson_eq_ok_iff {j : Lean.Json} {f : Filter} :
+    -- The reader gives the filter `f` exactly when the facts below hold.
     filterOfJson j = .ok f ↔
+      -- The value is an object with the members `fs`.
       ∃ fs, fields "filter" j = .ok fs ∧
+        -- A member `address` reads as the addresses; without it, the filter takes any address.
         (match fs.lookup "address" with
           | some a => filterAddress a = .ok f.address
           | none => f.address = none) ∧
+        -- A member `topics` reads as an array of topic positions; without it, there is none.
         (match fs.lookup "topics" with
           | some t => array "topics" filterTopic t = .ok f.topics
           | none => f.topics = []) ∧
+        -- The filter has at most four topic positions.
         f.topics.length ≤ 4 ∧
+        -- The blocks come from a member `blockHash` if there is one, else from the bounds.
         match fs.lookup "blockHash" with
+        -- A block hash comes with no bound, is the lowercase hex of a hash, and names that block.
         | some h => fs.lookup "fromBlock" = none ∧ fs.lookup "toBlock" = none ∧
             ∃ hash, h = .str (hexString hash.toList) ∧ f.blocks = .hash hash
+        -- Without it, each bound present reads as a number or tag, and the range uses them.
         | none => ∃ fromBlock toBlock,
             (fs.lookup "fromBlock").mapM (blockNumberOrTagForRange "fromBlock") = .ok fromBlock ∧
             (fs.lookup "toBlock").mapM (blockNumberOrTagForRange "toBlock") = .ok toBlock ∧
@@ -134,13 +146,8 @@ private theorem applyTransaction_logs {fork : Fork} {env : Evm.BlockEnvironment 
     ∃ outcome logs, after.receipts =
       before.receipts ++ [(tx.type, makeReceipt outcome after.cumulativeGasUsed logs)] ∧
       after.logs = before.logs ++ logs := by
-  rw [applyTransaction_unfold] at h
-  obtain ⟨included, -, h⟩ := bind_ok_iff.mp h
-  obtain ⟨out, -, h⟩ := bind_ok_iff.mp h
-  obtain ⟨body, -, h⟩ := bind_ok_iff.mp h
-  dsimp only at h
-  split at h <;>
-    (obtain ⟨_, -, h⟩ := bind_ok_iff.mp h; cases h; exact ⟨_, _, rfl, rfl⟩)
+  obtain ⟨txRun, rfl⟩ := applyTransaction_steps h
+  exact ⟨txRun.outcome, txRun.out.logs.toList, rfl, rfl⟩
 
 /-- The logs of the receipts of the transactions of a body are the logs of the body. -/
 private theorem applyTransactions_logs {fork : Fork} {env : Evm.BlockEnvironment fork}
@@ -228,6 +235,25 @@ private theorem mapM_filter_selectsIn {f : Filter} {config : ChainConfig} :
 
 namespace ChainView
 
+/-- The matching logs of some blocks are those among the receipt objects of the blocks.
+
+Only the blocks with a log that the filter selects build their objects.
+
+The logs come in the order of the blocks, then of the logs in each block. -/
+theorem matchingLogs_eq_ok {v : ChainView} {f : Filter} {blocks : List BlockRecord}
+    {logs : List LogInfo} (h : v.matchingLogs f blocks = .ok logs) :
+    ∃ infos, (blocks.filter f.selectsIn).mapM (·.receiptInfos v.config) = .ok infos ∧
+      logs = (infos.flatten.flatMap (·.logs)).filter (f.selects ·.log) := by
+  unfold matchingLogs at h
+  obtain ⟨infos, hi, h⟩ := bind_ok_iff.mp h
+  exact ⟨infos, hi, by simpa [pure, Except.pure] using h.symm⟩
+
+/-- The logs that the method returns are the matching logs of the blocks that the filter reads. -/
+private theorem getLogs_eq_ok_matchingLogs {v : ChainView} {f : Filter} {logs : List LogInfo}
+    (h : v.getLogs f = .ok logs) :
+    ∃ blocks, v.filterBlocks f.blocks = .ok blocks ∧ v.matchingLogs f blocks = .ok logs :=
+  bind_ok_iff.mp h
+
 /-- The logs that the method returns are the matching ones among the receipt objects of blocks.
 
 Those blocks are the blocks that it reads with a log that the filter selects.
@@ -238,11 +264,9 @@ theorem getLogs_eq_ok {v : ChainView} {f : Filter} {logs : List LogInfo}
     ∃ blocks infos, v.filterBlocks f.blocks = .ok blocks ∧
       (blocks.filter f.selectsIn).mapM (·.receiptInfos v.config) = .ok infos ∧
       logs = (infos.flatten.flatMap (·.logs)).filter (f.selects ·.log) := by
-  unfold getLogs at h
-  obtain ⟨blocks, hb, h⟩ := bind_ok_iff.mp h
-  unfold matchingLogs at h
-  obtain ⟨infos, hi, h⟩ := bind_ok_iff.mp h
-  exact ⟨blocks, infos, hb, hi, by simpa [pure, Except.pure] using h.symm⟩
+  obtain ⟨blocks, hb, h⟩ := getLogs_eq_ok_matchingLogs h
+  obtain ⟨infos, hi, rfl⟩ := matchingLogs_eq_ok h
+  exact ⟨blocks, infos, hb, hi, rfl⟩
 
 /-- When every block that a filter reads builds its receipt objects, the answer is unchanged.
 
@@ -270,21 +294,6 @@ theorem getLogs_eq_error {v : ChainView} {f : Filter} {blocks : List BlockRecord
     obtain ⟨r, hr, hre⟩ := exists_mem_of_mapM_error hm
     obtain ⟨hr, hs⟩ := List.mem_filter.mp hr
     exact ⟨r, hr, hs, hre⟩
-
-/-- Each log object of a receipt object of a block has the hash of that block. -/
-private theorem receiptInfo_blockHash {r : BlockRecord} {config : ChainConfig}
-    {index before firstLog : Nat} {tx : Transaction} {receipt : Receipt r.fork}
-    {info : ReceiptInfo} (h : r.receiptInfo config index before firstLog tx receipt = .ok info) :
-    ∀ l ∈ info.logs, l.blockHash = r.hash := by
-  unfold BlockRecord.receiptInfo BlockRecord.logInfos at h
-  obtain ⟨ti, hti, h⟩ := bind_ok_iff.mp h
-  obtain ⟨sender, hash, -, -, rfl⟩ := BlockRecord.transactionInfo_eq_ok.mp hti
-  cases hto : tx.to <;> simp only [hto] at h <;>
-    obtain ⟨address, -, h⟩ := bind_ok_iff.mp h <;> cases Except.ok.inj h
-  all_goals
-    simp only [List.mem_map, Prod.exists]
-    rintro l ⟨x, i, -, rfl⟩
-    rfl
 
 /-- A number bound above the head makes the range invalid, whatever the other bound. -/
 theorem filterBlocks_aboveHead {v : ChainView} {fromBlock toBlock : Option BlockParam} {n : Nat}
@@ -315,20 +324,23 @@ theorem filterBlocks_invalid {v : ChainView} {fromBlock toBlock : Option BlockPa
       refine ⟨"the first bound is above the last", ?_⟩
       simp [hA, h1, h2, hh, hl, throw, throwThe, MonadExceptOf.throw, bind, Except.bind]
 
-/-- A range is valid exactly when its bounds resolve to numbers in order.
-
-The first is at least the lowest block, and the last is at most the head.
-
-It then reads the canonical blocks between its two bounds. -/
+/-- A range is valid exactly when its bounds resolve to numbers in order. -/
 theorem filterBlocks_range_eq_ok_iff {v : ChainView} {fromBlock toBlock : Option BlockParam}
+    -- Take the blocks that the range reads.
     {blocks : List BlockRecord} :
+    -- The range reads `blocks` exactly when the facts below hold.
     v.filterBlocks (.range fromBlock toBlock) = .ok blocks ↔
-      ∃ first last, v.boundNumber fromBlock = .ok first ∧ v.boundNumber toBlock = .ok last ∧
-        -- The bounds lie in order from the lowest block to the head.
-        --
-        -- So two equal bounds, or a last bound at the head, make a valid range.
-        v.lowest.block.header.number ≤ first ∧ first ≤ last ∧
+      -- The first bound resolves to the number `first`.
+      ∃ first last, v.boundNumber fromBlock = .ok first ∧
+        -- The last bound resolves to the number `last`.
+        v.boundNumber toBlock = .ok last ∧
+        -- The first is at least the number of the lowest block.
+        v.lowest.block.header.number ≤ first ∧
+        -- The first is at most the last, so two equal bounds make a valid range.
+        first ≤ last ∧
+        -- The last is at most the number of the head, which it may equal.
         last ≤ v.head.block.header.number ∧
+        -- The range reads the canonical blocks numbered from the first to the last.
         blocks = v.canonical.filter fun r =>
           first ≤ r.block.header.number && r.block.header.number ≤ last := by
   constructor
@@ -382,16 +394,16 @@ theorem filterBlocks_hash {v : ChainView} {hash : Hash32} {blocks : List BlockRe
     have := List.find?_some (p := fun r : BlockRecord => r.hash == hash) hf
     exact ⟨r, rfl, List.mem_of_find?_eq_some hf, by simpa using this⟩
 
-/-- Soundness: every log that a filter returns matches it, and is a log of a block that it reads.
+/-- Soundness of the match: every matching log of some blocks matches the filter.
 
-The log is in the receipt object of a transaction of that block. -/
-theorem getLogs_sound {v : ChainView} {f : Filter} {logs : List LogInfo}
-    (h : v.getLogs f = .ok logs) :
-    ∃ blocks, v.filterBlocks f.blocks = .ok blocks ∧ ∀ l ∈ logs, f.selects l.log = true ∧
+It is a log of the receipt object of a transaction of one of the blocks. -/
+theorem matchingLogs_sound {v : ChainView} {f : Filter} {blocks : List BlockRecord}
+    {logs : List LogInfo} (h : v.matchingLogs f blocks = .ok logs) :
+    ∀ l ∈ logs, f.selects l.log = true ∧
       ∃ r ∈ blocks, ∃ infos, r.receiptInfos v.config = .ok infos ∧
         ∃ info ∈ infos, l ∈ info.logs := by
-  obtain ⟨blocks, infos, hb, hi, rfl⟩ := getLogs_eq_ok h
-  refine ⟨blocks, hb, fun l hl => ?_⟩
+  obtain ⟨infos, hi, rfl⟩ := matchingLogs_eq_ok h
+  intro l hl
   obtain ⟨hl, hs⟩ := List.mem_filter.mp hl
   refine ⟨by simpa using hs, ?_⟩
   obtain ⟨info, hinfo, hlinfo⟩ := List.mem_flatMap.mp hl
@@ -399,35 +411,32 @@ theorem getLogs_sound {v : ChainView} {f : Filter} {logs : List LogInfo}
   obtain ⟨r, hr, hri⟩ := mapM_ok_mem hi is his
   exact ⟨r, (List.mem_filter.mp hr).1, is, hri, info, hinfo, hlinfo⟩
 
-/-- Completeness: every log of a block that a filter reads, which matches the filter, is returned.
+/-- Completeness of the match: every log object of one of the blocks that matches is kept.
 
-That holds whenever the method returns logs. -/
-theorem getLogs_complete {v : ChainView} {f : Filter} {logs : List LogInfo}
-    (h : v.getLogs f = .ok logs) {blocks : List BlockRecord}
-    (hb : v.filterBlocks f.blocks = .ok blocks) {r : BlockRecord} (hr : r ∈ blocks)
-    {infos : List ReceiptInfo} (hi : r.receiptInfos v.config = .ok infos) {info : ReceiptInfo}
-    (hinfo : info ∈ infos) {l : LogInfo} (hl : l ∈ info.logs) (hs : f.selects l.log = true) :
-    l ∈ logs := by
-  obtain ⟨blocks', infos', hb', hi', rfl⟩ := getLogs_eq_ok h
-  obtain rfl : blocks = blocks' := Except.ok.inj (hb.symm.trans hb')
+That holds whenever the match succeeds. -/
+theorem matchingLogs_complete {v : ChainView} {f : Filter} {blocks : List BlockRecord}
+    {logs : List LogInfo} (h : v.matchingLogs f blocks = .ok logs) {r : BlockRecord}
+    (hr : r ∈ blocks) {infos : List ReceiptInfo} (hi : r.receiptInfos v.config = .ok infos)
+    {info : ReceiptInfo} (hinfo : info ∈ infos) {l : LogInfo} (hl : l ∈ info.logs)
+    (hs : f.selects l.log = true) : l ∈ logs := by
+  obtain ⟨infos', hi', rfl⟩ := matchingLogs_eq_ok h
   have hsel := Filter.selectsIn_eq_true (log_mem_receipts hi hinfo hl) hs
   obtain ⟨is, his, hris⟩ := exists_mem_of_mapM_ok hi' (List.mem_filter.mpr ⟨hr, hsel⟩)
   obtain rfl : infos = is := Except.ok.inj (hi.symm.trans hris)
   refine List.mem_filter.mpr ⟨List.mem_flatMap.mpr
     ⟨info, List.mem_flatten.mpr ⟨infos, his, hinfo⟩, hl⟩, by simpa using hs⟩
 
-/-- Completeness for the logs of a block: each log of its receipts that matches is returned.
+/-- Completeness of the match for the logs of a block: each matching log of its receipts is kept.
 
 It comes as an object of the block that it is a log of.
 
-That holds whenever the method returns logs. -/
-theorem getLogs_complete_log {v : ChainView} {f : Filter} {logs : List LogInfo}
-    (h : v.getLogs f = .ok logs) {blocks : List BlockRecord}
-    (hb : v.filterBlocks f.blocks = .ok blocks) {r : BlockRecord} (hr : r ∈ blocks) {log : Log}
-    (hl : log ∈ r.receipts.flatMap (·.2.logs)) (hs : f.selects log = true) :
+That holds whenever the match succeeds. -/
+theorem matchingLogs_complete_log {v : ChainView} {f : Filter} {blocks : List BlockRecord}
+    {logs : List LogInfo} (h : v.matchingLogs f blocks = .ok logs) {r : BlockRecord}
+    (hr : r ∈ blocks) {log : Log} (hl : log ∈ r.receipts.flatMap (·.2.logs))
+    (hs : f.selects log = true) :
     ∃ l ∈ logs, l.log = log ∧ l.blockHash = r.hash := by
-  obtain ⟨blocks', infos', hb', hi', -⟩ := getLogs_eq_ok h
-  obtain rfl : blocks = blocks' := Except.ok.inj (hb.symm.trans hb')
+  obtain ⟨infos', hi', -⟩ := matchingLogs_eq_ok h
   have hsel := Filter.selectsIn_eq_true hl hs
   obtain ⟨is, -, hris⟩ := exists_mem_of_mapM_ok hi' (List.mem_filter.mpr ⟨hr, hsel⟩)
   obtain ⟨hlen, -, hall⟩ := BlockRecord.receiptInfos_eq_ok hris
@@ -441,8 +450,46 @@ theorem getLogs_complete_log {v : ChainView} {f : Filter} {logs : List LogInfo}
     exact hrec.symm
   rw [hrp] at hlogs
   obtain ⟨l, hlmem, hll⟩ := List.mem_map.mp (hlogs ▸ hlp : log ∈ is[k].logs.map (·.log))
-  refine ⟨l, getLogs_complete h hb hr hris (List.getElem_mem hk') hlmem
-    (by rw [hll]; exact hs), hll, receiptInfo_blockHash hri l hlmem⟩
+  refine ⟨l, matchingLogs_complete h hr hris (List.getElem_mem hk') hlmem
+    (by rw [hll]; exact hs), hll, BlockRecord.receiptInfo_blockHash hri l hlmem⟩
+
+/-- Soundness: every log that a filter returns matches it, and is a log of a block that it reads.
+
+The log is in the receipt object of a transaction of that block. -/
+theorem getLogs_sound {v : ChainView} {f : Filter} {logs : List LogInfo}
+    (h : v.getLogs f = .ok logs) :
+    ∃ blocks, v.filterBlocks f.blocks = .ok blocks ∧ ∀ l ∈ logs, f.selects l.log = true ∧
+      ∃ r ∈ blocks, ∃ infos, r.receiptInfos v.config = .ok infos ∧
+        ∃ info ∈ infos, l ∈ info.logs := by
+  obtain ⟨blocks, hb, h⟩ := getLogs_eq_ok_matchingLogs h
+  exact ⟨blocks, hb, matchingLogs_sound h⟩
+
+/-- Completeness: every log of a block that a filter reads, which matches the filter, is returned.
+
+That holds whenever the method returns logs. -/
+theorem getLogs_complete {v : ChainView} {f : Filter} {logs : List LogInfo}
+    (h : v.getLogs f = .ok logs) {blocks : List BlockRecord}
+    (hb : v.filterBlocks f.blocks = .ok blocks) {r : BlockRecord} (hr : r ∈ blocks)
+    {infos : List ReceiptInfo} (hi : r.receiptInfos v.config = .ok infos) {info : ReceiptInfo}
+    (hinfo : info ∈ infos) {l : LogInfo} (hl : l ∈ info.logs) (hs : f.selects l.log = true) :
+    l ∈ logs := by
+  obtain ⟨blocks', hb', h⟩ := getLogs_eq_ok_matchingLogs h
+  obtain rfl : blocks = blocks' := Except.ok.inj (hb.symm.trans hb')
+  exact matchingLogs_complete h hr hi hinfo hl hs
+
+/-- Completeness for the logs of a block: each log of its receipts that matches is returned.
+
+It comes as an object of the block that it is a log of.
+
+That holds whenever the method returns logs. -/
+theorem getLogs_complete_log {v : ChainView} {f : Filter} {logs : List LogInfo}
+    (h : v.getLogs f = .ok logs) {blocks : List BlockRecord}
+    (hb : v.filterBlocks f.blocks = .ok blocks) {r : BlockRecord} (hr : r ∈ blocks) {log : Log}
+    (hl : log ∈ r.receipts.flatMap (·.2.logs)) (hs : f.selects log = true) :
+    ∃ l ∈ logs, l.log = log ∧ l.blockHash = r.hash := by
+  obtain ⟨blocks', hb', h⟩ := getLogs_eq_ok_matchingLogs h
+  obtain rfl : blocks = blocks' := Except.ok.inj (hb.symm.trans hb')
+  exact matchingLogs_complete_log h hr hl hs
 
 /-- In a valid view, the logs of the receipts of a canonical block after the lowest are its logs. -/
 theorem Valid.logs_receipts {v : ChainView} {checkSeal : Bool} (hv : v.Valid checkSeal) {i : Nat}
@@ -461,38 +508,34 @@ theorem Valid.logsBloom_eq {v : ChainView} {checkSeal : Bool} (hv : v.Valid chec
     (hi : i + 1 < v.canonical.length) :
     logsBloom v.canonical[i + 1].logs = v.canonical[i + 1].block.header.bloom := by
   obtain ⟨hst, result, hbody, -, hlog, -⟩ := hv.follows i hi
-  obtain ⟨-, -, -, hashes, output, roots, hh, hout, hroots, hchecks, -⟩ :=
-    stateTransition_eq_ok hst
-  obtain ⟨hashes', hh', hout', -⟩ := runBody_eq_ok.mp hbody
-  obtain rfl : hashes = hashes' := Except.ok.inj (hh.symm.trans hh')
-  obtain rfl : output = result.output := Except.ok.inj (hout.symm.trans hout')
+  obtain ⟨run, -⟩ := stateTransition_steps hst
+  -- The transition and the record ran the same body.
+  obtain rfl : run.body = result := Except.ok.inj (run.bodyOk.symm.trans hbody)
   rw [← hlog]
-  exact (of_outputChecks hchecks).2.2
+  exact (of_outputChecks run.outputChecksOk).2.2
 
-/-- In a valid view, take a canonical block after the lowest, and a filter.
-
-Suppose that the Bloom filter of its header has none of the addresses that the filter takes.
-
-Or suppose that at some position, the filter takes some topics and the Bloom filter has none.
-
-Then no log of the block matches the filter. -/
-theorem Valid.not_selects_of_bloom {v : ChainView} {checkSeal : Bool} (hv : v.Valid checkSeal)
+/-- In a valid view, a filter selects no log of a block whose Bloom filter excludes its terms. -/
+theorem Valid.not_selects_of_bloom {v : ChainView} {checkSeal : Bool}
+    -- The view follows the state transition, with the seal checked or not.
+    (hv : v.Valid checkSeal)
+    -- The position `i + 1` is a canonical block after the lowest; `f` is a filter.
     {i : Nat} (hi : i + 1 < v.canonical.length) {f : Filter} {bloom : BitVec 2048}
+    -- The Bloom filter `bloom` is that of the header of the block.
     (hb : Bloom.toBytes bloom = v.canonical[i + 1].block.header.bloom)
+    -- The Bloom filter excludes every entry of a nonempty address list or topic position of `f`.
     (hex : (∃ addresses, f.address = some addresses ∧ addresses ≠ [] ∧
         ∀ a : Address, a ∈ addresses → Bloom.mayContain bloom ⟨a.toArray⟩ = false) ∨
       ∃ (k : Nat) (ts : List Hash32), f.topics[k]? = some (some ts) ∧ ts ≠ [] ∧
         ∀ t : Hash32, t ∈ ts → Bloom.mayContain bloom ⟨t.toArray⟩ = false) :
+    -- No log of the block matches the filter.
     ∀ log ∈ v.canonical[i + 1].logs, f.selects log = false := by
   intro log hlog
   have hbloom : bloom = Bloom.ofLogs v.canonical[i + 1].logs :=
     Bloom.toBytes_injective (hb.trans (hv.logsBloom_eq hi).symm)
   subst hbloom
   rcases hex with ⟨addresses, hf, hne, hno⟩ | ⟨k, ts, hk, hne, hno⟩
-  · have hnot : log.address ∉ addresses := fun hmem => by
-      have := hno _ hmem
-      rw [Bloom.mayContain_address hlog] at this
-      exact absurd this (by simp)
+  · have hnot : log.address ∉ addresses := fun hmem =>
+      Bloom.not_mem_entries_of_mayContain_eq_false (hno _ hmem) log hlog (List.mem_cons_self ..)
     have hemp : addresses.isEmpty = false := by simpa using hne
     simp [Filter.selects, hf, hnot, hemp]
   · rcases Nat.lt_or_ge log.topics.length f.topics.length with hlen | hlen
@@ -502,10 +545,9 @@ theorem Valid.not_selects_of_bloom {v : ChainView} {checkSeal : Bool} (hv : v.Va
     have hk' : (some ts, log.topics[k]) ∈ f.topics.zip log.topics := by
       rw [List.mem_iff_getElem]
       exact ⟨k, by simp; omega, by simp [hget]⟩
-    have hnot : log.topics[k] ∉ ts := fun hmem => by
-      have := hno _ hmem
-      rw [Bloom.mayContain_topic hlog (List.getElem_mem hk2)] at this
-      exact absurd this (by simp)
+    have hnot : log.topics[k] ∉ ts := fun hmem =>
+      Bloom.not_mem_entries_of_mayContain_eq_false (hno _ hmem) log hlog
+        (List.mem_cons_of_mem _ (List.mem_map_of_mem (List.getElem_mem hk2)))
     have hfalse : Filter.takesTopic (some ts) log.topics[k] = false := by
       cases ts with
       | nil => exact absurd rfl hne
@@ -519,6 +561,107 @@ theorem Valid.not_selects_of_bloom {v : ChainView} {checkSeal : Bool} (hv : v.Va
       rw [hfalse] at this
       exact absurd this (by simp)
     simp [Filter.selects, hall]
+
+/-- Two views with the same chain config that read the same blocks give the same answer.
+
+This holds for both log lists and errors. -/
+theorem getLogs_eq_of_filterBlocks_eq {old new : ChainView} {f : Filter}
+    -- Both views share the same chain configuration.
+    (sameConfig : old.config = new.config)
+    -- Both views read the same blocks, or fail with the same error.
+    (sameBlocks : old.filterBlocks f.blocks = new.filterBlocks f.blocks) :
+    -- Both views return the exact same log result.
+    old.getLogs f = new.getLogs f := by
+  simp [getLogs, matchingLogs, sameConfig, sameBlocks]
+
+/-- Two views sharing a canonical prefix give the same answer on a range bounded by that prefix.
+
+The bounds resolve to the same numbers in both views.
+
+A bound at the head, omitted or `latest`, then holds only when both chains are the shared prefix.
+
+This holds for both log lists and receipt errors. -/
+theorem getLogs_range_eq_of_common_prefix
+    -- Two views, a range filter, its resolved bounds, the shared prefix and the two tails.
+    {old new : ChainView} {f : Filter} {fromBlock toBlock : Option BlockParam} {first last : Nat}
+    {common before after : List BlockRecord}
+    -- Both views share the same chain configuration.
+    (sameConfig : old.config = new.config)
+    -- The filter selects a range of blocks.
+    (mode : f.blocks = .range fromBlock toBlock)
+    -- The first view's canonical chain is `common ++ before`.
+    (oldChain : old.canonical = common ++ before)
+    -- The second view's canonical chain is `common ++ after`.
+    (newChain : new.canonical = common ++ after)
+    -- The first bound resolves to `first` in the first view.
+    (oldFirst : old.boundNumber fromBlock = .ok first)
+    -- The last bound resolves to `last` in the first view.
+    (oldLast : old.boundNumber toBlock = .ok last)
+    -- The first bound resolves to `first` in the second view.
+    (newFirst : new.boundNumber fromBlock = .ok first)
+    -- The last bound resolves to `last` in the second view.
+    (newLast : new.boundNumber toBlock = .ok last)
+    -- The first bound is at or above the lowest block of the first view.
+    (held : old.lowest.block.header.number ≤ first)
+    -- The bounds are in order.
+    (ordered : first ≤ last)
+    -- The last bound is at most the head of the first view.
+    (oldHead : last ≤ old.head.block.header.number)
+    -- The last bound is at most the head of the second view.
+    (newHead : last ≤ new.head.block.header.number)
+    -- Every block after the shared prefix lies strictly past `last`.
+    (beyond : ∀ r ∈ before ++ after, last < r.block.header.number) :
+    -- Both views return the exact same log result.
+    old.getLogs f = new.getLogs f := by
+  -- A tail past `last` holds no block of the range.
+  have empty (tail : List BlockRecord) (h : ∀ r ∈ tail, last < r.block.header.number) :
+      tail.filter (fun r => first ≤ r.block.header.number && r.block.header.number ≤ last) =
+        [] := by
+    apply List.filter_eq_nil_iff.mpr
+    intro r hr
+    simp [Nat.not_le.mpr (h r hr)]
+  -- The prefix is not empty, since the lowest block of the first view is at or below `first`.
+  obtain ⟨c, rest, rfl⟩ : ∃ c rest, common = c :: rest := by
+    cases common with
+    | cons c rest => exact ⟨c, rest, rfl⟩
+    | nil =>
+      have hmem : old.lowest ∈ before := by
+        simp [lowest, oldChain]
+      have := beyond _ (List.mem_append_left _ hmem)
+      omega
+  -- So both views have the same lowest block.
+  have lowestOf (v : ChainView) (tail : List BlockRecord) (h : v.canonical = c :: tail) :
+      v.lowest = c := by
+    unfold lowest
+    generalize v.nonempty = nonempty
+    revert nonempty
+    rw [h]
+    intro _
+    rfl
+  have newHeld : new.lowest.block.header.number ≤ first := by
+    rwa [lowestOf new _ newChain, ← lowestOf old _ oldChain]
+  apply getLogs_eq_of_filterBlocks_eq sameConfig
+  rw [mode, filterBlocks_range_eq_ok_iff.mpr ⟨first, last, oldFirst, oldLast, held, ordered,
+      oldHead, rfl⟩, filterBlocks_range_eq_ok_iff.mpr ⟨first, last, newFirst, newLast, newHeld,
+      ordered, newHead, rfl⟩, oldChain, newChain, List.filter_append, List.filter_append,
+    empty before (fun r hr => beyond r (List.mem_append_left _ hr)),
+    empty after (fun r hr => beyond r (List.mem_append_right _ hr))]
+
+/-- Two views that find the same block for a hash, or none, give the same answer for it.
+
+This holds even if the block moves between the canonical chain and the side chain. -/
+theorem getLogs_hash_eq_of_byHash_eq
+    -- Two views, a filter and a block hash.
+    {old new : ChainView} {f : Filter} {hash : Hash32}
+    -- Both views share the same chain configuration.
+    (sameConfig : old.config = new.config)
+    -- The filter reads the block of `hash`.
+    (mode : f.blocks = .hash hash)
+    -- Both views find the same block for `hash`, or both find none.
+    (sameBlock : old.byHash hash = new.byHash hash) :
+    -- Both views return the exact same log result for that hash.
+    old.getLogs f = new.getLogs f :=
+  getLogs_eq_of_filterBlocks_eq sameConfig (by simp [mode, filterBlocks, sameBlock])
 
 end ChainView
 

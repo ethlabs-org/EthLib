@@ -156,7 +156,7 @@ theorem AttestingSetsCounted.of_advanceSlot (pq : .pq ≤ fork)
   have cached : AttestingSetsCounted run.cached :=
     counted.of_kept (by rw [cachedEq]; exact .of_eq) (by rw [cachedEq]; exact Nat.le_refl _)
   have epoched : AttestingSetsCounted run.epoched := by
-    obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+    obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
     · exact cached.of_processEpoch pq epochedOk
     · exact same ▸ cached
   exact epoched.of_kept (state := run.epoched) (after := run.result) .of_eq (Nat.le_refl _)

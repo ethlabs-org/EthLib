@@ -20,14 +20,17 @@ def drawCap (preset : Preset) (fork : Base.Fork) : Nat :=
   else if .pectra ≤ fork then preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
   else preset.MAX_EFFECTIVE_BALANCE.toNat
 
-/-- The products of the draw fit in 64 bits.
+/-- The products of the draw fit in 64 bits, and the shuffle has at most 256 rounds.
 
-The draw compares the cap times a random value with a balance times the largest such value.
+Each round number is one byte: Phase 0 beacon chain specification, §Helpers, Misc. -/
+structure DrawFits (preset : Preset) (fork : Base.Fork) : Prop where
+  /-- The draw compares the cap times a random value with a balance times the largest such value.
 
-The value takes two bytes from Electra, and one before. -/
-def DrawFits (preset : Preset) (fork : Base.Fork) : Prop :=
-  if .pectra ≤ fork then drawCap preset fork * (2 ^ 16 - 1) < 2 ^ 64
-  else drawCap preset fork * (2 ^ 8 - 1) < 2 ^ 64
+  The value takes two bytes from Electra, and one before. -/
+  products : if .pectra ≤ fork then drawCap preset fork * (2 ^ 16 - 1) < 2 ^ 64
+    else drawCap preset fork * (2 ^ 8 - 1) < 2 ^ 64
+  /-- The shuffle that orders the candidates has at most 256 rounds, numbered from 0. -/
+  rounds : preset.SHUFFLE_ROUND_COUNT.toNat ≤ 256
 
 /-- From Electra, the draw's cap is the one `drawAccepts_eq_of_pectra` reads at the fork. -/
 theorem drawCap_of_pectra (electra : .pectra ≤ fork) :
@@ -52,7 +55,7 @@ theorem drawAccepts_ok_of_le (fits : DrawFits preset fork) (random : Bytes32) (i
     {e : Gwei} (capped : e.toNat ≤ drawCap preset fork) :
     ∃ accepted, drawAccepts preset fork random i e = .ok accepted ∧
       (e.toNat = drawCap preset fork → accepted = true) := by
-  unfold DrawFits at fits
+  have fits := fits.products
   by_cases electra : .pectra ≤ fork
   · rw [ite_eq_left electra] at fits
     -- From Electra the cap is the one the draw reads at the fork.
@@ -85,10 +88,10 @@ theorem drawCap_mainnet_hegota_izar :
     rw [drawCap_of_izar (by decide)]
     decide
   refine ⟨heze, izar, ?_, ?_⟩
-  · unfold DrawFits
+  · refine ⟨?_, by decide⟩
     rw [ite_eq_left (by decide), heze]
     decide
-  · unfold DrawFits
+  · refine ⟨?_, by decide⟩
     rw [ite_eq_left (by decide), izar]
     decide
 

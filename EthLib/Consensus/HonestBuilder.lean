@@ -13,7 +13,7 @@ So both are inputs here, and the gossip of the bid and of the envelope is in oth
 
 [EIP-7732] describes the honest builder.
 
-[EIP-7732]: https://eips.ethereum.org/EIPS/eip-7732#honest-validator-and-builder-changes
+[EIP-7732]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7732.md#honest-validator-and-builder-changes
 -/
 
 @[expose] public section
@@ -126,7 +126,7 @@ def getExecutionPayloadBidSignature {stateFork : Base.Fork} (config : Config)
   -- The signing root of the bid.
   let root ← (liftSsz (executionPayloadBidSigningRoot config state bid)).mapError .root
   -- The BLS signature of that root with the key.
-  (Signatures.sign key (packBytes root)).mapError .bls
+  (Signatures.sign key (bytesOfVector root)).mapError .bls
 
 /-- Before Izar: the signature of an envelope by a builder with a BLS secret key.
 
@@ -143,7 +143,7 @@ def getExecutionPayloadEnvelopeSignature (config : Config) (state : BeaconState 
   -- The signing root under `DOMAIN_BEACON_BUILDER`, at the current epoch of the state.
   let root ← (builderSigningRoot config state envelope).mapError .root
   -- The BLS signature of that root with the key.
-  (Signatures.sign key (packBytes root)).mapError .bls
+  (Signatures.sign key (bytesOfVector root)).mapError .bls
 
 /-- From Izar: `get_execution_payload_bid_signature`, the signature of a bid by its builder.
 

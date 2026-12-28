@@ -1,0 +1,6 @@
+preset: minimal
+fork: izar
+runner: ssz_static
+handler: AttestingSet
+suite: ssz_limit
+case: orbit_at_limit

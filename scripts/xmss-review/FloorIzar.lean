@@ -90,7 +90,8 @@ def active (v : Validator) (epoch : Epoch) : Bool :=
 def withEffective (s : BeaconState Preset.minimal .pq) (i : Nat) (balance : Gwei) :
     BeaconState Preset.minimal .pq :=
   let records := s.validators.data.modify i fun v => { v with effectiveBalance := balance }
-  { s with validators := .ofData records fun h => absurd h (by decide) }
+  -- From Gloas the registry has no limit.
+  { s with validators := .ofData records rfl }
 
 /-- One attestation on a state, with the parent slot that the operation vectors take. -/
 def attest (s : BeaconState Preset.minimal .pq) (a : Attestation Preset.minimal .pq) :

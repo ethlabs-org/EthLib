@@ -19,11 +19,13 @@ A field that a later fork adds holds nothing at the forks before it, and its cod
 
 From Gloas the payload is a progressive container, as [EIP-7688] specifies.
 
-Its lists then have no limit in their type.
+The transactions and the withdrawals keep their limits.
+
+Neither a transaction nor the block access list has one.
 
 Gloas drops the header, since the beacon state then keeps a bid in its place.
 
-[EIP-7688]: https://eips.ethereum.org/EIPS/eip-7688#converted-types
+[EIP-7688]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7688.md#converted-types
 -/
 
 @[expose] public section
@@ -47,20 +49,24 @@ structure Withdrawal where
 instance : SszType Withdrawal :=
   .container ["index", "validator_index", "address", "amount"]
     (fun w => (w.index, w.validatorIndex, w.address, w.amount))
-    (fun (index, validatorIndex, address, amount) => ⟨index, validatorIndex, address, amount⟩)
+    (fun (index, validatorIndex, address, amount) => { index, validatorIndex, address, amount })
 
-/-- From Bellatrix: a transaction of the execution layer, as opaque bytes. -/
+/-- From Bellatrix: a transaction of the execution layer, as opaque bytes.
+
+From Gloas its length has no limit in its type. -/
 abbrev Transaction (preset : Preset) (fork : Fork) :=
-  ForkList .glamsterdam fork UInt8 preset.MAX_BYTES_PER_TRANSACTION.toNat
+  ForkList .glamsterdam fork UInt8 preset.MAX_BYTES_PER_TRANSACTION.toNat none
 
 /-- From Bellatrix: the transactions of an execution block, in their order. -/
 abbrev Transactions (preset : Preset) (fork : Fork) :=
-  LimitedForkList .glamsterdam fork (Transaction preset fork)
+  ForkList .glamsterdam fork (Transaction preset fork)
     preset.MAX_TRANSACTIONS_PER_PAYLOAD.toNat
+    (some preset.MAX_TRANSACTIONS_PER_PAYLOAD.toNat)
 
 /-- From Capella: the withdrawals of an execution block, in their order. -/
 abbrev Withdrawals (preset : Preset) (fork : Fork) :=
-  LimitedForkList .glamsterdam fork Withdrawal preset.MAX_WITHDRAWALS_PER_PAYLOAD.toNat
+  ForkList .glamsterdam fork Withdrawal preset.MAX_WITHDRAWALS_PER_PAYLOAD.toNat
+    (some preset.MAX_WITHDRAWALS_PER_PAYLOAD.toNat)
 
 /-- From Gloas: the block access list of an execution block, as opaque bytes.
 
@@ -78,7 +84,7 @@ Gloas adds the block access list of [EIP-7928] and the slot number of [EIP-7843]
 [EIP-4895]: https://eips.ethereum.org/EIPS/eip-4895#new-field-in-the-execution-payload-withdrawals
 [EIP-4844]: https://eips.ethereum.org/EIPS/eip-4844#header-extension
 [EIP-7928]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7928.md#specification
-[EIP-7843]: https://eips.ethereum.org/EIPS/eip-7843#specification
+[EIP-7843]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7843.md#specification
 -/
 structure ExecutionPayload (preset : Preset) (fork : Fork) where
   /-- The hash of the parent execution block. -/
@@ -134,7 +140,9 @@ def names (fork : Fork) : List String :=
   sinceNames .dencun fork ["blob_gas_used", "excess_blob_gas"] ++
   sinceNames .glamsterdam fork ["block_access_list", "slot_number"]
 
-/-- From Gloas: the layout of a payload, its nineteen fields in their order. -/
+/-- From Gloas: the layout of a payload, its nineteen fields in their order.
+
+The Gloas beacon chain specification gives this layout, §ExecutionPayload. -/
 def activeFields : List Bool := List.replicate 19 true
 
 instance : SszType (ExecutionPayload preset fork) :=
@@ -146,9 +154,25 @@ instance : SszType (ExecutionPayload preset fork) :=
     (fun (parentHash, feeRecipient, stateRoot, receiptsRoot, logsBloom, prevRandao, blockNumber,
         gasLimit, gasUsed, timestamp, extraData, baseFeePerGas, blockHash, transactions,
         withdrawals, blobGasUsed, excessBlobGas, blockAccessList, slotNumber) =>
-      ⟨parentHash, feeRecipient, stateRoot, receiptsRoot, logsBloom, prevRandao, blockNumber,
-        gasLimit, gasUsed, timestamp, extraData, baseFeePerGas, blockHash, transactions,
-        withdrawals, blobGasUsed, excessBlobGas, blockAccessList, slotNumber⟩)
+      { parentHash
+        feeRecipient
+        stateRoot
+        receiptsRoot
+        logsBloom
+        prevRandao
+        blockNumber
+        gasLimit
+        gasUsed
+        timestamp
+        extraData
+        baseFeePerGas
+        blockHash
+        transactions
+        withdrawals
+        blobGasUsed
+        excessBlobGas
+        blockAccessList
+        slotNumber })
 
 end ExecutionPayload
 
@@ -213,9 +237,23 @@ instance {preset : Preset} {fork : Fork} : SszType (ExecutionPayloadHeader prese
     (fun (parentHash, feeRecipient, stateRoot, receiptsRoot, logsBloom, prevRandao, blockNumber,
         gasLimit, gasUsed, timestamp, extraData, baseFeePerGas, blockHash, transactionsRoot,
         withdrawalsRoot, blobGasUsed, excessBlobGas) =>
-      ⟨parentHash, feeRecipient, stateRoot, receiptsRoot, logsBloom, prevRandao, blockNumber,
-        gasLimit, gasUsed, timestamp, extraData, baseFeePerGas, blockHash, transactionsRoot,
-        withdrawalsRoot, blobGasUsed, excessBlobGas⟩)
+      { parentHash
+        feeRecipient
+        stateRoot
+        receiptsRoot
+        logsBloom
+        prevRandao
+        blockNumber
+        gasLimit
+        gasUsed
+        timestamp
+        extraData
+        baseFeePerGas
+        blockHash
+        transactionsRoot
+        withdrawalsRoot
+        blobGasUsed
+        excessBlobGas })
 
 end ExecutionPayloadHeader
 
@@ -276,10 +314,22 @@ def ExecutionPayload.header {preset : Preset} {fork : Fork}
       let root ← SszType.hashTreeRoot (payload.withdrawals present)
       pure fun _ => root
     else pure fun later => absurd later present
-  return ⟨payload.parentHash, payload.feeRecipient, payload.stateRoot, payload.receiptsRoot,
-    payload.logsBloom, payload.prevRandao, payload.blockNumber, payload.gasLimit,
-    payload.gasUsed, payload.timestamp, payload.extraData, payload.baseFeePerGas,
-    payload.blockHash, transactionsRoot, withdrawalsRoot, payload.blobGasUsed,
-    payload.excessBlobGas⟩
+  return { parentHash := payload.parentHash
+           feeRecipient := payload.feeRecipient
+           stateRoot := payload.stateRoot
+           receiptsRoot := payload.receiptsRoot
+           logsBloom := payload.logsBloom
+           prevRandao := payload.prevRandao
+           blockNumber := payload.blockNumber
+           gasLimit := payload.gasLimit
+           gasUsed := payload.gasUsed
+           timestamp := payload.timestamp
+           extraData := payload.extraData
+           baseFeePerGas := payload.baseFeePerGas
+           blockHash := payload.blockHash
+           transactionsRoot
+           withdrawalsRoot
+           blobGasUsed := payload.blobGasUsed
+           excessBlobGas := payload.excessBlobGas }
 
 end EthLib.Consensus

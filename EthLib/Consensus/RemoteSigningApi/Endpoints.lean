@@ -31,8 +31,10 @@ The signer holds secret keys only, so each public key is the one of a held secre
 structure SignerState where
   /-- The secret keys that have been loaded. -/
   keys : List Signatures.SecretKey
-  /-- The record of the messages that the keys have signed. -/
-  protection : Interchange
+  /-- The record of the messages that the keys have signed.
+
+  Its genesis validators root names the chain of the signer. -/
+  slashingProtection : Interchange
 
 /-- The public keys of a signer, one for each secret key that it holds. -/
 def publicKeys (state : SignerState) : List BLSPubkey :=
@@ -50,8 +52,8 @@ def readIdentifier (identifier : String) : Option BLSPubkey :=
 
 It sees the record, the key, the request and the root that the signer would sign. -/
 abbrev SlashingPolicy (preset : Preset) : Type :=
-  Interchange → BLSPubkey → SigningRequest preset → Root →
-    Except SlashingProtectionError Interchange
+  (record : Interchange) → (pubkey : BLSPubkey) → (request : SigningRequest preset) →
+    (signingRoot : Root) → Except SlashingProtectionError Interchange
 
 /-- The slot of the block of a request of the second block kind. -/
 def BlockV2Body.slot {preset : Preset} : BlockV2Body preset → Slot
@@ -59,23 +61,28 @@ def BlockV2Body.slot {preset : Preset} : BlockV2Body preset → Slot
   | .phase0 block | .altair block => block.slot
   | .header _ blockHeader => blockHeader.slot
 
-/-- The rule of EIP-3076: a block or a vote is checked against the record, then recorded. -/
+/-- The rule of EIP-3076: a block or a vote of the record's chain is checked, then recorded. -/
 def eip3076Policy {preset : Preset} : SlashingPolicy preset := fun record pubkey request root =>
   match request with
+  -- Not in the conditions: a block or a vote names the chain of the record, as a file must.
+  --
   -- EIP-3076, conditions 1 and 2: refuse a block slashable with a recorded one.
   --
   -- Also refuse a slot at most the least recorded slot, unless it repeats a signing.
-  | .block _ block => do
+  | .block signing block => do
+    record.checkChain signing.forkInfo.genesisValidatorsRoot
     record.checkBlock pubkey block.slot root
     -- Else the record takes its slot and signing root.
     return record.recordBlock pubkey block.slot root
-  | .blockV2 _ body => do
+  | .blockV2 signing body => do
+    record.checkChain signing.forkInfo.genesisValidatorsRoot
     record.checkBlock pubkey body.slot root
     return record.recordBlock pubkey body.slot root
   -- EIP-3076, conditions 3 to 5: refuse a vote slashable with a recorded one.
   --
   -- Also refuse a source or a target epoch too low against the record, as the EIP sets.
-  | .attestation _ data => do
+  | .attestation signing data => do
+    record.checkChain signing.forkInfo.genesisValidatorsRoot
     record.checkAttestation pubkey data.source.epoch data.target.epoch root
     -- Else the record takes its source epoch, its target epoch and its signing root.
     return record.recordAttestation pubkey data.source.epoch data.target.epoch root
@@ -136,14 +143,14 @@ def protectAndSign {preset : Preset} (protect : SlashingPolicy preset) (state : 
     (pubkey : BLSPubkey) (key : Signatures.SecretKey) (request : SigningRequest preset)
     (root : Root) : SignResult × SignerState :=
   -- Slashing protection first: a refusal is HTTP 412.
-  match protect state.protection pubkey request root with
+  match protect state.slashingProtection pubkey request root with
   | .error error => (.slashable error, state)
   | .ok protection =>
     -- The BLS signature of the signing root under the secret key.
-    match Signatures.sign key (packBytes root) with
+    match Signatures.sign key (bytesOfVector root) with
     | .error error => (.signingFailed error, state)
     -- The record takes the request only with the signature.
-    | .ok signature => (.signed signature, { state with protection })
+    | .ok signature => (.signed signature, { state with slashingProtection := protection })
 
 /-- The answer of the sign endpoint to a document for the key that a path names, and the state.
 
@@ -188,29 +195,49 @@ def SigningRequest.attestationData? {preset : Preset} :
   | .attestation _ data => some data
   | _ => none
 
+/-- A block that a call asks to sign: its key, its slot and its signing root. -/
+structure RequestedBlock where
+  /-- The public key that signs the block. -/
+  pubkey : BLSPubkey
+  /-- The slot of the block. -/
+  slot : Slot
+  /-- The signing root of the request. -/
+  signingRoot : Root
+  deriving DecidableEq, Repr
+
+/-- A vote that a call asks to sign: its key, its attestation data and its signing root. -/
+structure RequestedVote where
+  /-- The public key that signs the vote. -/
+  pubkey : BLSPubkey
+  /-- The attestation data of the vote. -/
+  data : AttestationData
+  /-- The signing root of the request. -/
+  signingRoot : Root
+  deriving DecidableEq, Repr
+
 /-- The key, the slot and the root of a block that a call names, if it names one. -/
 def blockOfCall? (preset : Preset) (config : Config) (identifier : String) (document : Json) :
-    Option (BLSPubkey × Slot × Root) := do
+    Option RequestedBlock := do
   -- The request, the key of the path, the slot of a block kind and the signing root.
   let request ← (SigningRequest.ofJson preset document).toOption
   let pubkey ← readIdentifier identifier
   let slot ← request.blockSlot?
-  let root ← (requestSigningRoot config request).toOption
-  return (pubkey, slot, root)
+  let signingRoot ← (requestSigningRoot config request).toOption
+  return { pubkey, slot, signingRoot }
 
 /-- The key, the data and the root of a vote that a call names, if it names one. -/
 def voteOfCall? (preset : Preset) (config : Config) (identifier : String) (document : Json) :
-    Option (BLSPubkey × AttestationData × Root) := do
+    Option RequestedVote := do
   -- The request, the key of the path, the data of an attestation and the signing root.
   let request ← (SigningRequest.ofJson preset document).toOption
   let pubkey ← readIdentifier identifier
   let data ← request.attestationData?
-  let root ← (requestSigningRoot config request).toOption
-  return (pubkey, data, root)
+  let signingRoot ← (requestSigningRoot config request).toOption
+  return { pubkey, data, signingRoot }
 
 /-- The blocks that a run of calls signs under the rule of EIP-3076, in order. -/
 def signedBlocks (preset : Preset) (config : Config) :
-    SignerState → List (String × Json) → List (BLSPubkey × Slot × Root)
+    (state : SignerState) → (calls : List (String × Json)) → List RequestedBlock
   | _, [] => []
   | state, (identifier, document) :: rest =>
     -- Each call in turn, on the state that the call before it left.
@@ -223,7 +250,7 @@ def signedBlocks (preset : Preset) (config : Config) :
 
 /-- The votes that a run of calls signs under the rule of EIP-3076, in order. -/
 def signedVotes (preset : Preset) (config : Config) :
-    SignerState → List (String × Json) → List (BLSPubkey × AttestationData × Root)
+    (state : SignerState) → (calls : List (String × Json)) → List RequestedVote
   | _, [] => []
   | state, (identifier, document) :: rest =>
     -- Each call in turn, on the state that the call before it left.

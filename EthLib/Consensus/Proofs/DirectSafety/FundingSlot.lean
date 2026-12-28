@@ -58,10 +58,7 @@ private theorem funding_lowered {fork : Fork} {s t : BeaconState preset fork}
 private theorem funding_queuePreActivation {s t : BeaconState preset .pectra}
     {index : ValidatorIndex} (ok : queuePreActivation s (by decide) index = .ok t) :
     fundedStake ⟨.pectra, t⟩ ≤ fundedStake ⟨.pectra, s⟩ := by
-  simp only [queuePreActivation, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
-    Except.ok.injEq] at ok
-  obtain ⟨v, found, _, _, _, _, _, setBalance, _, setValidator, rfl⟩ := ok
-  obtain ⟨_, rfl⟩ := setBalance_ok setBalance
+  obtain ⟨v, _, _, _, _, found, _, _, setValidator, rfl⟩ := queuePreActivation_steps ok
   have life := RegistryLifecycle.setValidator (state := s.putBalance _ _ 0) found setValidator
     ⟨fun _ => rfl, fun _ => rfl⟩
   obtain ⟨inside, rfl⟩ := setValidator_ok setValidator
@@ -79,37 +76,32 @@ private theorem funding_queuePreActivation {s t : BeaconState preset .pectra}
 private theorem funding_queueCompoundingExcess {s t : BeaconState preset .pectra} {index : Nat}
     (ok : queueCompoundingExcess s (by decide) index = .ok t) :
     fundedStake ⟨.pectra, t⟩ ≤ fundedStake ⟨.pectra, s⟩ := by
-  unfold queueCompoundingExcess at ok
-  split at ok
-  · split at ok
-    · obtain ⟨run, rfl⟩ := queueExcessActiveBalance_steps (liftAccessor_ok.mp ok)
-      have frame := run.result_writes
-      have old := getBalance_eq_ok_iff.mp run.balanceOk
-      refine funding_lowered (by rw [frame]) (.of_data (by rw [frame])) (by rw [frame])
-        (by rw [frame]) fun i => ?_
-      have effective : effectiveAt ⟨.pectra, run.result⟩ i = effectiveAt ⟨.pectra, s⟩ i := by
-        rw [frame]
-        rfl
-      rw [effective]
-      apply max_le_max_left
-      -- The balance at the index becomes `min b MIN_ACTIVATION_BALANCE`, and every other stays.
-      simp only [actualBalanceAt, run.getElem?_balances_result]
+  rcases queueCompoundingExcess_cases ok with rfl | ⟨_, -, -, queueOk⟩
+  · exact Nat.le_refl _
+  · obtain ⟨run, rfl⟩ := queueExcessActiveBalance_steps queueOk
+    have frame := run.result_writes
+    have old := getBalance_eq_ok_iff.mp run.balanceOk
+    refine funding_lowered (by rw [frame]) (.of_data (by rw [frame])) (by rw [frame])
+      (by rw [frame]) fun i => ?_
+    have effective : effectiveAt ⟨.pectra, run.result⟩ i = effectiveAt ⟨.pectra, s⟩ i := by
+      rw [frame]
+      rfl
+    rw [effective]
+    apply max_le_max_left
+    -- The balance at the index becomes `min b MIN_ACTIVATION_BALANCE`, and every other stays.
+    simp only [actualBalanceAt, run.getElem?_balances_result]
+    split
+    · rename_i same
+      subst same
+      rw [old]
+      simp only [Option.map_some, Option.getD_some]
+      apply UInt64.le_iff_toNat_le.mp
+      rw [UInt64.min_def]
       split
-      · rename_i same
-        subst same
-        rw [old]
-        simp only [Option.map_some, Option.getD_some]
-        apply UInt64.le_iff_toNat_le.mp
-        rw [UInt64.min_def]
-        split
-        · exact UInt64.le_refl _
-        · rename_i notLe
-          exact UInt64.le_of_lt (UInt64.not_le.mp notLe)
-      · exact Nat.le_refl _
-    · cases ok
-      exact Nat.le_refl _
-  · cases ok
-    exact Nat.le_refl _
+      · exact UInt64.le_refl _
+      · rename_i notLe
+        exact UInt64.le_of_lt (UInt64.not_le.mp notLe)
+    · exact Nat.le_refl _
 
 /-- The upgrade to Electra does not raise the funded stake.
 
@@ -219,9 +211,12 @@ private theorem funding_slot_upgrades {s t : ForkedBeaconState preset}
 
 /-- Bounds for caching, epochs and upgrades give the funding bound of a slot. -/
 theorem funding_slot_of {x y : ForkedBeaconState preset}
+    -- The potential, any measure of a state, and a cap on what one epoch adds to it.
     (potential : ForkedBeaconState preset → Nat) {cap : Nat}
+    -- The caching of the slot keeps the potential.
     (cachedBound : ∀ {cached}, processSlot x.state = .ok cached →
       potential ⟨x.fork, cached⟩ = potential x)
+    -- Moving the slot of a state forward does not raise the potential.
     (incrementBound : ∀ (s : BeaconState preset x.fork) next,
       s.slot.toNat ≤ next.toNat →
       potential ⟨x.fork, { s with slot := next }⟩ ≤ potential ⟨x.fork, s⟩)
@@ -231,6 +226,7 @@ theorem funding_slot_of {x y : ForkedBeaconState preset}
       upgradeBalanceReplay (config := config) (checks := checks) ⟨x.fork, advanced⟩ =
         .ok crossings →
       potential y ≤ potential ⟨x.fork, advanced⟩ + (crossings.map fundingCredit).sum)
+    -- At a boundary, the epoch raises the potential plus the carry by at most `cap` and credits.
     (epochBound : ∀ {cached epoched}, processSlot x.state = .ok cached →
       (x.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
       (getCurrentEpoch y.state).toNat = (getCurrentEpoch cached).toNat + 1 →
@@ -240,11 +236,19 @@ theorem funding_slot_of {x y : ForkedBeaconState preset}
         potential ⟨x.fork, epoched⟩ + fundingCarry ⟨x.fork, epoched⟩ ≤
           potential ⟨x.fork, cached⟩ + fundingCarry ⟨x.fork, cached⟩ +
             cap + (added.map fundingCredit).sum)
+    -- The slot, with the upgrades due at the slot it reaches, takes `x` to `y`.
     (ok : advanceSlotAcross config checks x = .ok y)
+    -- The balance events that the replay of the slot records.
     (events : List (BalanceEvent preset))
+    -- The replay of the slot records those events.
     (replayed : (Step.slot ok).balanceEvents = .ok events) :
-    potential y + fundingCarry y ≤ potential x + fundingCarry x +
+    -- The potential plus the deposit carry at `y`.
+    potential y + fundingCarry y ≤
+      -- The bound is the same sum at `x`.
+      potential x + fundingCarry x +
+      -- It adds `cap` times the number of epochs from `x` to `y`.
       ((getCurrentEpoch y.state).toNat - (getCurrentEpoch x.state).toNat) * cap +
+      -- It also adds the funding credits of the events.
       (events.map fundingCredit).sum := by
   obtain ⟨advanced, advanceOk, upgrades⟩ := bind_ok_iff.mp ok
   obtain ⟨crossings, crossingOk, _⟩ := upgradeBalanceReplay_bounded upgrades
@@ -263,7 +267,7 @@ theorem funding_slot_of {x y : ForkedBeaconState preset}
     rw [cachedEq]; rfl
   have cachedSlot : run.cached.slot = x.state.slot := by rw [cachedEq]
   have epochedSlot : run.epoched.slot = run.cached.slot := by
-    obtain ⟨_, epochOk⟩ | ⟨_, same⟩ := epochIfLast_cases epochOk
+    obtain ⟨_, epochOk⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases epochOk
     · obtain ⟨_, justifiedOk, frame⟩ := processEpoch_frame epochOk
       exact frame.slot.trans (processJustificationAndFinalization_slot justifiedOk)
     · exact congrArg BeaconState.slot same
@@ -274,7 +278,7 @@ theorem funding_slot_of {x y : ForkedBeaconState preset}
     subst advancedEq
     exact Nat.add_le_add_right increment _
   -- Only a boundary slot spends one epoch's churn allowance.
-  obtain ⟨last, epochOk⟩ | ⟨notLast, same⟩ := epochIfLast_cases epochOk
+  obtain ⟨last, epochOk⟩ | ⟨notLast, same⟩ := processEpochIfLastSlot_cases epochOk
   · obtain ⟨middle, updated, added, replay, _⟩ :=
       epochBalanceReplay_result run.cached run.epoched epochOk
     have epochNext : (getCurrentEpoch y.state).toNat = (getCurrentEpoch run.cached).toNat + 1 := by
@@ -317,19 +321,36 @@ Take a source of 40.9 ETH that sends 1 ETH, and keeps effective balance 40 ETH.
 
 Its target reaches 2048 ETH, and the two count 0.1 ETH more than before. -/
 theorem funding_slot {x y : ForkedBeaconState preset}
-    (gloas : Bool) (flag : gloas = false → y.fork < .glamsterdam)
+    -- The flag that picks the deposit cap.
+    (gloas : Bool)
+    -- The flag must be set when `y` is at Gloas or later.
+    (flag : gloas = false → y.fork < .glamsterdam)
     -- The slot ends before Izar, or starts from it.
     (within : PqUncrossed x.fork y.fork)
+    -- Each position of the registry fits a 64-bit validator index.
     (indexable : x.state.RegistryIndexable)
+    -- The withdrawability delay is at least 2 epochs.
     (delay : 2 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (matched : BalancesMatch x.state) (ordered : ExitsOrdered x.state)
+    -- The state `x` has one balance for each validator.
+    (matched : BalancesMatch x.state)
+    -- Each validator may withdraw no earlier than it exits.
+    (ordered : ExitsOrdered x.state)
+    -- From Electra, pending sources are distinct, activated, with a set exit and withdrawal delay.
     (pending : PendingConsolidationInvariant config x.state)
+    -- The slot, with the upgrades due at the slot it reaches, takes `x` to `y`.
     (ok : advanceSlotAcross config checks x = .ok y)
+    -- The balance events that the replay of the slot records.
     (events : List (BalanceEvent preset))
+    -- The replay of the slot records those events.
     (replayed : (Step.slot ok).balanceEvents = .ok events) :
-    fundedStake y + fundingCarry y ≤ fundedStake x + fundingCarry x +
+    -- The funded stake plus the deposit carry at `y`.
+    fundedStake y + fundingCarry y ≤
+      -- The bound is the same sum at `x`.
+      fundedStake x + fundingCarry x +
+      -- It adds the deposit cap, which bounds the churn, once for each epoch from `x` to `y`.
       ((getCurrentEpoch y.state).toNat - (getCurrentEpoch x.state).toNat) *
         Apriori.depositCapFor config gloas +
+      -- It also adds the funding credits of the events.
       (events.map fundingCredit).sum := by
   apply funding_slot_of fundedStake
     (fun cachedOk => by obtain ⟨_, eq⟩ := processSlot_ok cachedOk; rw [eq]; rfl)

@@ -22,6 +22,7 @@ Each part names the EIPs that define it where they exist, and a later fork adds 
 ### Cryptography
 
 - Hash functions: Keccak-256, Keccak-512, SHA-256, RIPEMD-160, and the BLAKE2b compression function of EIP-152.
+- The extendable-output function SHAKE256 of FIPS 202.
 - Checksums: CRC-32 for the fork identifier of EIP-2124, and CRC-32C for the Snappy framing format.
 - Symmetric encryption: AES with the CTR and GCM modes, which the RLPx transport and discv5 use.
 - Key derivation over SHA-256: HMAC, HKDF, the Concatenation KDF, PBKDF2, and scrypt.
@@ -30,6 +31,7 @@ Each part names the EIPs that define it where they exist, and a later fork adds 
 - secp256r1: signature verification for the P256VERIFY precompile of EIP-7951.
 - alt_bn128: the curve operations and the pairing of EIP-196 and EIP-197.
 - BLS12-381: the fields, the curves, the pairing, hashing to the curve of RFC 9380, BLS signatures with their aggregation, and validator key derivation.
+- Validator keys: the mnemonics and seeds of BIP-39, which key derivation starts from, and the keystores of ERC-2335, which store a key under a password.
 - KZG: commitments and proofs to blobs of EIP-4844, and to cells of EIP-7594.
 - Merkle trees: the binary trees of SSZ, with their proofs.
 - Ethash: the proof of work of the execution layer before Paris.
@@ -43,7 +45,7 @@ Each part names the EIPs that define it where they exist, and a later fork adds 
 
 ### Networking
 
-- Discovery: Ethereum Node Records of EIP-778, and the discovery protocols that exchange them.
+- Discovery: Ethereum Node Records of EIP-778, the discovery protocols that exchange them, and the node lists of EIP-1459, published as DNS records.
 - Execution-layer peers: the encrypted RLPx transport, the "p2p" capability that opens a session, the states that a session passes through, and the snap capability.
   A node uses snap to download the state of a recent block.
 - Consensus-layer peers: gossip topics and their message IDs, request and response protocols, and the Snappy compression and length prefixes they use.
@@ -59,18 +61,24 @@ Each part names the EIPs that define it where they exist, and a later fork adds 
 - System contracts and requests: the beacon block root of EIP-4788, historical block hashes of EIP-2935, and the deposit, withdrawal and consolidation requests of EIP-6110, EIP-7002, EIP-7251 and EIP-7685.
 - State: accounts, storage and code, committed by the Merkle Patricia Trie, and the trees proposed to replace it, such as the binary tree of EIP-7864.
 - Blocks: the header, receipts and their logs bloom, withdrawals of EIP-4895, the block-level access lists of EIP-7928, and the state transition of a block from Frontier to the latest fork.
+- Genesis and chain configuration: the genesis block of a chain, and the configuration that schedules its forks, with the blob schedule of EIP-7840.
 - The eth wire protocol of devp2p, which carries blocks, transactions and receipts between peers.
 - History files: the era1 files of the blocks before the Merge, with their accumulator and block index, the ere files of the blocks before and after it, with their dynamic block index, and the e2hs files of headers with their proofs.
+- Header proofs of history files: the check of each proof against trusted roots, of each file accumulator against its epoch root, and of the epoch roots against EIP-7643.
 
 ### Consensus layer
 
 - The beacon chain state transition: slot processing, epoch processing, and block processing with each operation it applies.
+- Genesis and upgrades: the genesis state built from the deposits of the proof-of-work chain, and the upgrade of the state at the first slot of each consensus fork.
 - Epoch processing: justification and finalization, rewards and penalties, the validator registry, slashings, and effective balances.
 - Validators: deposits, exits, withdrawals, consolidations, shuffling into committees, and the selection of proposers and sync committees.
+- The deposit contract: its deposits, its Merkle tree and deposit root, and the snapshot of EIP-4881 from which a node rebuilds the tree.
 - Fork choice: LMD-GHOST with Casper FFG, proposer boost, optimistic sync, and fast confirmation.
+- The Merge: the terminal block of proof of work of EIP-3675, which the first execution payload must follow.
 - The interface to the execution layer: what the consensus layer asks of an execution engine, and what it learns back.
   Between two clients, the Engine API of [Interfaces](#interfaces) carries these calls.
 - Honest validator duties: proposing, attesting, aggregating and serving on a sync committee.
+- Slashing protection: the record of what a signer has signed, and the interchange file of EIP-3076 that moves it between clients.
 - Light clients: the sync protocol that follows the chain from sync committee signatures.
 - Weak subjectivity: how long a checkpoint stays safe to start from.
 - Data availability: the sidecars that carry blobs, and the custody and sampling of data columns of EIP-7594.
@@ -83,7 +91,7 @@ Each part names the EIPs that define it where they exist, and a later fork adds 
 Independent teams write the parts of a node and the tools around it.
 So the interfaces between those parts have published specifications, and EthLib is to specify each of them:
 
-- Engine API: the calls between the consensus client and the execution client of a node, from `ethereum/execution-apis`.
+- Engine API: the calls between the consensus client and the execution client of a node, and their authentication, from `ethereum/execution-apis`.
 - Execution JSON-RPC API: the methods of an execution client, from `ethereum/execution-apis`, such as the account proof that `eth_getProof` returns (EIP-1186).
 - Beacon API: the methods of a consensus client, from `ethereum/beacon-APIs`.
 - Builder API: the messages between a proposer and the builders that bid for its payload, from `ethereum/builder-specs`.
@@ -247,7 +255,9 @@ A pull request that breaks one says why in its description.
 - No export runs specification code while it is elaborated.
   No export, and no module that an export reaches through its imports, meta-imports a module that reaches a specification.
   A specification module whose own imports are all in the Lean toolchain does not count, since it runs no other specification code.
-  A specification never uses `meta import`, since an export may reach it later.
+  A specification uses `meta import` only if its own imports are all in the toolchain.
+  Then it runs no specification code, even if an export reaches it later.
+  The handler that derives the message form of an execution error is such a module.
   The command that derives the Python conversions of an export runs while the export is elaborated, and its module meta-imports only the Lean toolchain.
 - A C export imports only EthLib and the Lean toolchain, and a property that it imports reaches nothing else, directly or through other properties.
 - A construction shared by two modules is written once, in the lowest layer both can import.
@@ -363,9 +373,12 @@ Where none of them settles a reading, the field states the reading itself.
 
 ## Forks
 
-Ethereum changes its rules at forks, and EthLib specifies every fork of both layers, from Frontier and Phase 0 to the latest.
+Ethereum changes its rules at forks, and EthLib is to specify every fork of both layers, from Frontier and Phase 0 to the latest.
 It does not restate the specification at each fork.
 Each rule is written once, takes the fork as an argument, and branches only at the forks that changed it.
+
+Not every fork is complete yet.
+The comment of each fork in `EthLib/Base/Fork.lean` says when EthLib lacks some of its rules.
 
 ### One timeline
 
@@ -377,7 +390,7 @@ Both layers read the same fork, so they cannot disagree on which fork is active.
 
 The type holds only the order.
 When a fork activates, by block number, timestamp or epoch, on mainnet or on a testnet, is chain configuration.
-`EthLib/Base/ChainConfig.lean` gives the activations on an execution chain, in the order of the timeline.
+`EthLib/Base/ChainConfig/` gives the activations on an execution chain, in the order of the timeline, and reads and writes the configuration file of a client.
 A fork activates there by block number up to Paris, and by timestamp from Shapella on.
 On the consensus layer, a fork activates at an epoch, and `EthLib/Consensus/ForkSchedule.lean` gives the fork of each epoch.
 At each point of a chain, the active fork is the latest fork whose activation is at or before that point.
@@ -427,7 +440,7 @@ A component can be the exception, because EthLib means to be its reference by th
 The maintainers choose these components, and record each decision in an issue.
 No component is on the list today.
 Such a component is specified on its own, outside `Fork`, so no rule of an upgrade uses it.
-It joins the timeline by the rule above, when an upgrade schedules it.
+It joins the timeline by the rule above, when an upgrade includes it.
 
 The stages apply to changes, not to forks.
 On the branch of an upgrade, its constructor of `Fork`, such as Hegotá, exists from the first change that enters.
@@ -450,15 +463,15 @@ It is 50 at Frontier, 200 from Tangerine Whistle (EIP-150) and 800 from Istanbul
 From Berlin, EIP-2929 charges 2100 for a slot that the transaction has not accessed before, and 100 for a slot that it has:
 
 ```lean
-def sloadCost (fork : Fork) (cold : Bool) : Nat :=
-  if fork ≥ .berlin then (if cold then 2100 else 100)
+def sloadCost (fork : Fork) (access : AccessKind) : Nat :=
+  if fork ≥ .berlin then (match access with | .cold => 2100 | .warm => 100)
   else if fork ≥ .istanbul then 800
   else if fork ≥ .tangerineWhistle then 200
   else 50
 ```
 
 A theorem can then quantify over forks.
-"At every fork from Berlin on, a warm SLOAD costs 100" reads `∀ fork, fork ≥ .berlin → sloadCost fork false = 100`.
+"At every fork from Berlin on, a warm SLOAD costs 100" reads `∀ fork, fork ≥ .berlin → sloadCost fork .warm = 100`.
 
 A rule of one layer does not branch at a fork that changes only the other layer.
 At Altair, an execution rule behaves as at London.
@@ -478,7 +491,7 @@ Each value is then written once, at the fork that set it.
 The blob schedule is one example.
 The target and the maximum are 3 and 6 blobs per block from Dencun (EIP-4844), and 6 and 9 from Pectra (EIP-7691).
 They are 10 and 15 from BPO1 (EIP-8134), and 14 and 21 from BPO2 (EIP-8135).
-EIP-7892 makes this schedule chain configuration, so a testnet can set other values.
+EIP-7892 makes this blob schedule chain configuration, so a testnet can set other values.
 A rule therefore takes the blob schedule as an argument, and the function of the fork gives the mainnet values.
 
 A constant with one value at every fork is a definition, named as in its source.
@@ -565,15 +578,21 @@ So conversion proofs can enter through `meta import` without linking their objec
 
 The executables `check-decls`, `check-accessors` and `check-theorems` inspect the compiled declarations.
 They check which constructs the declarations use, which defaulting accessors the specification calls, and which theorems it needs.
-`gen-bindings` writes the binding contract from Lean, and `known-answers` runs pinned test vectors and checks the embedded trusted setup.
+`gen-bindings` writes the binding contract and the C constructor tags from Lean, and `known-answers` runs pinned test vectors and checks the embedded trusted setup.
+`gen-bindings --check` also runs `scripts/binding_readers.py` through uv to list the C readers of results, and compares them with the compiled export types.
+The tag and reader test cases are in the library `GenBindingsTest`, which CI builds after the check of `gen-bindings`.
 The library `KernelVectors`, in `tests/kernel/`, proves known answers in the kernel, and no default target imports it.
-Four more libraries hold test cases in `scripts/`: `CheckDeclsTest`, `CheckAccessorsTest`, `CheckTheoremsTest` and `CheckTheoremsAttributesTest`.
+Four other libraries hold test cases in `scripts/`: `CheckDeclsTest`, `CheckAccessorsTest`, `CheckTheoremsTest` and `CheckTheoremsAttributesTest`.
 They are not default targets.
 Their test scripts, `scripts/test_check_decls.sh`, `scripts/test_check_accessors.sh` and `scripts/test_check_theorems.sh`, build them.
 `CheckTheoremSupport` holds the source attribute inspection used by `check-theorems`.
 It also holds the definition of a specification module, which `proof-coverage` shares.
 `rule-history` writes the value of each fork-indexed rule at each fork.
 Its test cases are in one more library of `scripts/`, `RuleHistoryTest`, which `scripts/test_rule_history.sh` builds.
+`doc-names` finds what the names in backticks of the documents denote, for `scripts/check_doc_names.py`.
+Its test cases are in the library `DocNamesTest`, which `scripts/test_doc_names.sh` builds.
+`named-fields` lists the anonymous constructors that build a structure of the library in a file, for `scripts/check_named_fields.py`.
+Its test cases are in `scripts/NamedFieldsTest.lean`, which `scripts/test_named_fields.sh` checks.
 `proof-coverage` grades each consensus rule at each beacon fork by the theorems whose statements reach it.
 Its test cases are in the library `ProofCoverageTest`, which `scripts/test_proof_coverage.sh` builds.
 

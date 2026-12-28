@@ -76,7 +76,7 @@ GENESIS_BLOCKS = [
 #
 # Repository: ethereum/EIPs
 # Commit: edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d
-FORK_SCHEDULES = {
+FORK_BLOB_SCHEDULES = {
     "cancun": (3, 6, 3_338_477),
     "prague": (6, 9, 5_007_716),
     "bpo1": (10, 15, 8_346_193),
@@ -98,30 +98,20 @@ def terminal_block_hash() -> bytes:
 
 def genesis_hash() -> bytes:
     """The hash of the genesis block that the genesis file describes, at London."""
-    state = rlp.encode(
-        [
-            [
-                bytes.fromhex(address[2:]),
-                b"",
-                int(account["balance"], 16).to_bytes(32, "big").lstrip(b"\0"),
-                b"",
-                [],
-            ]
-            for address, account in GENESIS["alloc"].items()
-        ]
-    )
-    block = blocks.genesis_block(
-        "london",
-        state,
-        coinbase=bytes.fromhex(GENESIS["coinbase"][2:]),
-        difficulty=int(GENESIS["difficulty"], 16),
-        gas_limit=int(GENESIS["gasLimit"], 16),
-        timestamp=int(GENESIS["timestamp"], 16),
-        extra_data=bytes.fromhex(GENESIS["extraData"][2:]),
-        mix_hash=bytes.fromhex(GENESIS["mixhash"][2:]),
-        nonce=int(GENESIS["nonce"], 16).to_bytes(8, "big"),
-    )
+    block = blocks.genesis_block_of_file("london", GENESIS)
     return keccak256(rlp.encode(as_list(rlp.decode(block))[0]))
+
+
+# The genesis hash that the network publishes.
+#
+# File: README.md
+# Repository: eth-clients/sepolia
+# Commit: 7b1b9d9549787b6bbf538f943304c4cf84f7e39e
+PUBLISHED_GENESIS_HASH = "25a5cc106eea7138acab33231d7160d69cb777ee0c2c553fcddf5138993e6dd9"
+
+
+def test_genesis_hash_is_the_published_one() -> None:
+    assert genesis_hash().hex() == PUBLISHED_GENESIS_HASH
 
 
 def test_genesis_file_agrees_with_the_eips() -> None:
@@ -150,11 +140,12 @@ def test_configuration_is_the_genesis_file() -> None:
 
 
 def test_blob_schedules_are_those_of_the_forks() -> None:
-    """Each schedule of the genesis file is the one of its fork's EIP, so none is Sepolia's own."""
-    schedules = GENESIS["config"]["blobSchedule"]
+    """Each blob schedule of the genesis file is its fork's EIP's, so none is Sepolia's own."""
+    blob_schedules = GENESIS["config"]["blobSchedule"]
     assert {
-        fork: (s["target"], s["max"], s["baseFeeUpdateFraction"]) for fork, s in schedules.items()
-    } == FORK_SCHEDULES
+        fork: (s["target"], s["max"], s["baseFeeUpdateFraction"])
+        for fork, s in blob_schedules.items()
+    } == FORK_BLOB_SCHEDULES
 
 
 # The Glamsterdam time of Hoodi, under the key "amsterdamTime".
@@ -163,6 +154,13 @@ def test_blob_schedules_are_those_of_the_forks() -> None:
 # Repository: eth-clients/hoodi
 # Commit: 615af5e5c734f1515f1ee1b9f935220bb2601b50
 HOODI_GLAMSTERDAM = 1_797_361_944
+
+# The Glamsterdam time of mainnet, under the key "amsterdamTime".
+#
+# File: metadata/genesis.json
+# Repository: eth-clients/mainnet
+# Commit: 3a84741ff96881da10c59bc120a3636a3a6a5ecc
+MAINNET_GLAMSTERDAM = 1_800_974_423
 
 # Each chain with its own export, and blocks on both sides of its boundaries.
 CHAINS = [
@@ -174,7 +172,7 @@ CHAINS = [
 BOUNDARY_TIMES = sorted(
     {0, 1_681_338_455, 1_710_338_135, 1_746_612_311, 1_764_798_551, 1_765_290_071}
     | {1_767_747_671, 1_742_999_832, 1_761_677_592, 1_762_365_720, 1_762_955_544}
-    | {HOODI_GLAMSTERDAM}
+    | {HOODI_GLAMSTERDAM, MAINNET_GLAMSTERDAM}
     | {time for time, _, _, _ in TIMES}
 )
 
@@ -249,7 +247,7 @@ def test_fork_ids() -> None:
         ]
     ] + [(fork, TIME, time) for time, _, fork, _ in TIMES]
     # Paris activates by total difficulty, so the merge netsplit block takes its place.
-    chain = forkid.schedule(
+    chain = forkid.fork_schedule(
         genesis_hash(),
         int(GENESIS["timestamp"], 16),
         forks,

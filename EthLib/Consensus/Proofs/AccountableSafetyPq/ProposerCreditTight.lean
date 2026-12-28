@@ -36,10 +36,10 @@ def balanceRewardAt (preset : Preset) (T balance : Nat) : Nat :=
   balance / preset.EFFECTIVE_BALANCE_INCREMENT.toNat *
     (preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat / T.sqrt)
 
-/-- The cap's base reward is the balance reward at `MAX_EFFECTIVE_BALANCE_ELECTRA`. -/
+/-- The cap's base reward is the balance reward at `MAX_EFFECTIVE_BALANCE_IZAR`. -/
 theorem capRewardAt_eq (preset : Preset) (T : Nat) :
     capRewardAt preset T =
-      balanceRewardAt preset T preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := rfl
+      balanceRewardAt preset T preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := rfl
 
 /-- The weight of a position of an attesting set: the orbit's weight, else the core's, else zero. -/
 def attestingWeight (coreW orbW : Nat) (set : AttestingSet preset) (j : Nat) : Nat :=
@@ -157,16 +157,23 @@ theorem flagSumOf_attestingBase_le {fork : Fork} (coreW orbW count : Nat)
 
 /-- The base reward read at `index` is at most the balance reward at a balance above it. -/
 theorem baseReward_le_balanceRewardAt {fork : Fork} (altair : .altair ≤ fork)
+    -- A state, a total balance, a validator index and a base reward.
     {s : BeaconState preset fork} {total : Gwei} {index : ValidatorIndex} {base : Gwei}
-    {T balance : Nat} (positive : 0 < T) (config : Config)
+    -- The floor `T` on the total is positive.
+    {v : Validator} {T balance : Nat} (positive : 0 < T) (config : Config)
+    -- The base-reward total of the state is `total`.
     (totalOk : getBaseRewardTotal config s = .ok total)
+    -- Under any configuration, that total is at least `T`.
     (floor : ∀ (config : Config) total, getBaseRewardTotal config s = .ok total → T ≤ total.toNat)
-    (perOk : getBaseRewardPerIncrement preset total = .ok per)
+    -- The base reward at the index is `base`.
     (baseOk : getBaseReward s total index = .ok base)
+    -- The index names the validator `v`.
     (found : s.validators.data[index.toNat]? = some v)
+    -- The effective balance of `v` is at most `balance`.
     (balanceLe : v.effectiveBalance.toNat ≤ balance) :
+    -- The base reward is at most the reward of `balance` at the floor `T`.
     base.toNat ≤ balanceRewardAt preset T balance := by
-  obtain ⟨v', found', baseValue⟩ := getBaseReward_eq_mul_of_altair altair perOk baseOk
+  obtain ⟨v', per, found', perOk, baseValue⟩ := getBaseReward_eq_mul_of_altair altair baseOk
   rw [found] at found'
   cases found'
   rw [baseValue, balanceRewardAt]
@@ -193,12 +200,13 @@ Orbit members read that reward scaled by candidates over seats, at most `U`.
 theorem reads_attesting {fork : Fork} (pq : .pq ≤ fork) {s : BeaconState preset fork}
     {T U : Nat} (positive : 0 < T)
     (capped : ∀ v ∈ s.validators.data,
-      v.effectiveBalance.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
+      v.effectiveBalance.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat)
     (floor : ∀ (config : Config) total, getBaseRewardTotal config s = .ok total →
       T ≤ total.toNat)
     (uplift : ∀ epoch set, (epoch = getPreviousEpoch s ∨ epoch = getCurrentEpoch s) →
       getAttestingSet s pq epoch = .ok set →
-        set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size)
+        0 < set.orbit.data.size →
+          set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size)
     (orbitCap : Nat)
     (orbitBounded : ∀ epoch set, (epoch = getPreviousEpoch s ∨ epoch = getCurrentEpoch s) →
       getAttestingSet s pq epoch = .ok set →
@@ -242,13 +250,7 @@ theorem reads_attesting {fork : Fork} (pq : .pq ≤ fork) {s : BeaconState prese
     simp only [attestingWeight, notMap, inMap, ↓reduceIte]
     simp only [pure, Except.pure, Except.ok.injEq] at rewardOk
     subst rewardOk
-    obtain ⟨per, perOk⟩ : ∃ per, getBaseRewardPerIncrement preset total = .ok per := by
-      have copy := baseOk
-      simp only [getBaseReward, altair, ↓reduceIte, bind_ok_iff, liftArith,
-        mapError_ok_iff] at copy
-      obtain ⟨_, _, per, perOk, _⟩ := copy
-      exact ⟨per, perOk⟩
-    obtain ⟨v, found, baseValue⟩ := getBaseReward_eq_mul_of_altair altair perOk baseOk
+    obtain ⟨v, per, found, perOk, baseValue⟩ := getBaseReward_eq_mul_of_altair altair baseOk
     have ebLe := capped v (Array.mem_of_getElem? found)
     rw [baseValue, capRewardAt]
     exact Nat.mul_le_mul (Nat.div_le_div_right ebLe)
@@ -258,13 +260,7 @@ theorem reads_attesting {fork : Fork} (pq : .pq ≤ fork) {s : BeaconState prese
     have inMap : index.toNat ∈ set.orbit.data.toList.map (·.toNat) :=
       List.mem_map.mpr ⟨index, inOrbit, rfl⟩
     simp only [attestingWeight, inMap, ↓reduceIte]
-    obtain ⟨per, perOk⟩ : ∃ per, getBaseRewardPerIncrement preset total = .ok per := by
-      have copy := baseOk
-      simp only [getBaseReward, altair, ↓reduceIte, bind_ok_iff, liftArith,
-        mapError_ok_iff] at copy
-      obtain ⟨_, _, per, perOk, _⟩ := copy
-      exact ⟨per, perOk⟩
-    obtain ⟨v, found, baseValue⟩ := getBaseReward_eq_mul_of_altair altair perOk baseOk
+    obtain ⟨v, per, found, perOk, baseValue⟩ := getBaseReward_eq_mul_of_altair altair baseOk
     have ebLe := orbitBounded target set recent read index inOrbit v found
     have baseLe : baseReward.toNat ≤ balanceRewardAt preset T orbitCap := by
       rw [baseValue, balanceRewardAt]
@@ -275,11 +271,11 @@ theorem reads_attesting {fork : Fork} (pq : .pq ≤ fork) {s : BeaconState prese
     obtain ⟨-, productValue⟩ := Uint64.mulChecked_ok_iff.mp productOk
     obtain ⟨nonzero, value⟩ := Uint64.divChecked_ok_iff.mp quotient
     obtain ⟨-, seatsValue⟩ := Uint64.ofNatChecked_ok_iff.mp seatsOk
-    have count := uplift target set recent read
     have seatsPos : 0 < set.orbit.data.size := by
       rcases Nat.eq_zero_or_pos set.orbit.data.size with zero | pos
       · exact absurd (UInt64.toNat_inj.mp (by rw [seatsValue, zero]; rfl)) nonzero
       · exact pos
+    have count := uplift target set recent read seatsPos
     rw [value, productValue, seatsValue]
     calc baseReward.toNat * set.orbitCandidateCount.toNat / set.orbit.data.size
         ≤ baseReward.toNat * (U * set.orbit.data.size) / set.orbit.data.size :=
@@ -403,7 +399,7 @@ theorem slot_flagSum_attesting {z w : ForkedBeaconState preset}
         (getCurrentEpoch zs).toNat * preset.SLOTS_PER_EPOCH.toNat := by
       simpa [Nat.mul_comm] using Nat.mul_le_mul_left (getCurrentEpoch zs).toNat twoSlots
     omega
-  rcases epochIfLast_cases run.epochedOk with ⟨last, epochOk⟩ | ⟨inside, same⟩
+  rcases processEpochIfLastSlot_cases run.epochedOk with ⟨last, epochOk⟩ | ⟨inside, same⟩
   · -- The epoch moves the current list to the previous one and empties the current list.
     have sizedC : ParticipationMatches run.cached := by
       intro a
@@ -906,6 +902,8 @@ The orbit weight is `max U 1` times the base reward of `orbitCap`.
 theorem Run.stepSum_le_attesting {g x y : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     (q : (z y : ForkedBeaconState preset) → Step config checks z y → Nat)
     (slotZero : ∀ {z w : ForkedBeaconState preset} (ok : advanceSlotAcross config checks z = .ok w),
@@ -934,7 +932,8 @@ theorem Run.stepSum_le_attesting {g x y : ForkedBeaconState preset}
       (rest : Run config checks m y), tail = pre.append rest → ∀ (pqM : .pq ≤ m.fork) epoch set,
       (epoch = getPreviousEpoch m.state ∨ epoch = getCurrentEpoch m.state) →
       getAttestingSet m.state pqM epoch = .ok set →
-        set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size)
+        0 < set.orbit.data.size →
+          set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size)
     (orbitBounded : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
       (rest : Run config checks m y), tail = pre.append rest → ∀ (pqM : .pq ≤ m.fork) epoch set,
       (epoch = getPreviousEpoch m.state ∨ epoch = getCurrentEpoch m.state) →
@@ -972,9 +971,10 @@ theorem Run.stepSum_le_attesting {g x y : ForkedBeaconState preset}
       have sizedM : AttestingSetsSized config m.state :=
         reach.attestingSetsSized_of_lt (by rw [genesis.phase0]; decide)
       have capped : ∀ v ∈ m.state.validators.data,
-          v.effectiveBalance.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+          v.effectiveBalance.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
         intro v member
-        have le := reach.effectiveBalance_capped genesis caps v member
+        have le := reach.effectiveBalance_capped genesis caps
+          (fun _ => raised (Nat.le_trans (by decide) pq)) v member
         rw [capMaxAt_of_pq pqM] at le
         exact UInt64.le_iff_toNat_le.mp le
       have readsM : ∀ pq' : .pq ≤ m.fork, BlockCredits.ReadsAttesting m.state pq'
@@ -990,8 +990,10 @@ theorem Run.stepSum_le_attesting {g x y : ForkedBeaconState preset}
         (m.state.previousEpochParticipation (Nat.le_trans (by decide) pqM))
       simp only [fork_eq_pq_of_le pqM] at bound
       have altairM : Fork.altair ≤ m.fork := Nat.le_trans (by decide) pqM
-      refine ⟨⟨readsM, wellFormed, (reach.shaped genesis caps).participationMatches⟩,
-        (reach.shaped genesis caps).participationMatches, ?_⟩
+      refine ⟨⟨readsM, wellFormed, (reach.shaped genesis caps
+          (fun _ => raised (Nat.le_trans (by decide) pq))).participationMatches⟩,
+        (reach.shaped genesis caps
+          (fun _ => raised (Nat.le_trans (by decide) pq))).participationMatches, ?_⟩
       simpa only [previousFlagPotential, dite_eq_left altairM] using bound)
   have pqY : .pq ≤ y.fork := Nat.le_trans pq (fork_le_of_chainSteps tail.chainSteps)
   have sizedY : AttestingSetsSized config y.state :=
@@ -1069,7 +1071,7 @@ theorem Step.blockRewardCredits_paid_attesting {checks : SignatureChecks} (S : F
 
 The orbit weight is `max U 1 · balanceRewardAt orbitCap`, with `orbitBounded` as a premise.
 
-`Run.proposerCredits_le_attesting_cap` discharges it at `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+`Run.proposerCredits_le_attesting_cap` discharges it at `MAX_EFFECTIVE_BALANCE_IZAR`.
 
 The per-list cardinality comes from reachable `AttestingSetsSized`.
 
@@ -1077,6 +1079,8 @@ It supersedes the segment estimate, not the old segment theorem's union-coverage
 theorem Run.proposerCredits_le_attesting {g x y : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     (S : Finset Nat) (fits : ∀ i ∈ S, i < 2 ^ 64) {T U : Nat} (positive : 0 < T)
     (floor : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
@@ -1086,7 +1090,8 @@ theorem Run.proposerCredits_le_attesting {g x y : ForkedBeaconState preset}
       (rest : Run config checks m y), tail = pre.append rest → ∀ (pqM : .pq ≤ m.fork) epoch set,
       (epoch = getPreviousEpoch m.state ∨ epoch = getCurrentEpoch m.state) →
       getAttestingSet m.state pqM epoch = .ok set →
-        set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size)
+        0 < set.orbit.data.size →
+          set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size)
     (orbitCap : Nat)
     (orbitBounded : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
       (rest : Run config checks m y), tail = pre.append rest → ∀ (pqM : .pq ≤ m.fork) epoch set,
@@ -1100,7 +1105,7 @@ theorem Run.proposerCredits_le_attesting {g x y : ForkedBeaconState preset}
           config.ORBIT_SIZE.toNat * (max U 1 * balanceRewardAt preset T orbitCap)) *
           flagWeightTotal Fork.pq) := by
   have main := Run.stepSum_le_attesting (count := max (2 ^ 64) (2 ^ 64))
-    (orbitCap := orbitCap) genesis history tail pq caps window twoSlots
+    (orbitCap := orbitCap) genesis history tail pq caps raised window twoSlots
     (fun _ _ step => Step.blockRewardCredits S step) (fun _ => rfl)
     (fun pqF reads sized =>
       Step.blockRewardCredits_paid_attesting S fits (Nat.le_max_left _ _) pqF reads sized)
@@ -1139,12 +1144,14 @@ def proposerAttestingList (coreBalance orbitBalance U : Nat) : Nat :=
 
 /-- **From PQ, the proposer credits of a run's blocks at `ORBIT_SIZE` caps.**
 
-This is `Run.proposerCredits_le_attesting` with `orbitCap = MAX_EFFECTIVE_BALANCE_ELECTRA`.
+This is `Run.proposerCredits_le_attesting` with `orbitCap = MAX_EFFECTIVE_BALANCE_IZAR`.
 
 The orbit-balance premise is discharged by the effective-balance cap, so none remains. -/
 theorem Run.proposerCredits_le_attesting_cap {g x y : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     (S : Finset Nat) (fits : ∀ i ∈ S, i < 2 ^ 64) {T U : Nat} (positive : 0 < T)
     (floor : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
@@ -1154,29 +1161,38 @@ theorem Run.proposerCredits_le_attesting_cap {g x y : ForkedBeaconState preset}
       (rest : Run config checks m y), tail = pre.append rest → ∀ (pqM : .pq ≤ m.fork) epoch set,
       (epoch = getPreviousEpoch m.state ∨ epoch = getCurrentEpoch m.state) →
       getAttestingSet m.state pqM epoch = .ok set →
-        set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size) :
+        0 < set.orbit.data.size →
+          set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size) :
     Run.blockRewardCredits S tail * 448 ≤
       (2 + (epochAt y - epochAt x)) *
         ((config.CORE_SIZE.toNat * capRewardAt preset T +
           config.ORBIT_SIZE.toNat * (max U 1 * capRewardAt preset T)) *
           flagWeightTotal Fork.pq) := by
-  have main := Run.proposerCredits_le_attesting genesis history tail pq caps window twoSlots S fits
-    positive floor uplift preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat (by
+  have main := Run.proposerCredits_le_attesting genesis history tail pq caps raised window twoSlots
+    S fits
+    positive floor uplift preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat (by
       intro m pre rest split pqM epoch set recent read index inOrbit v found
       have reach := history.append pre
       have pqM' : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
-      have le := reach.effectiveBalance_capped genesis caps v (Array.mem_of_getElem? found)
+      have le := reach.effectiveBalance_capped genesis caps
+        (fun _ => raised (Nat.le_trans (by decide) pq)) v (Array.mem_of_getElem? found)
       rw [capMaxAt_of_pq pqM'] at le
       exact UInt64.le_iff_toNat_le.mp le)
   simpa only [capRewardAt_eq] using main
 
-/-- The tight proposer prices at mainnet, in Gwei.
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
 
-The common reference pair gives 243,544.38 ETH at `W = 860`.
+No such ring is expected on mainnet, and this says nothing about a real core.
 
-It gives 273,775.53 ETH at `W = 967`.
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
 
-The capped ring row uses its own `N = 16,600` and `U = 10`.
+**The tight proposer prices, in Gwei.**
+
+The common reference pair gives 974,177.52 ETH at `W = 860`.
+
+It gives 1,095,102.11 ETH at `W = 967`.
+
+The ring's own row uses `N = 16,600` and `U = 10`.
 
 Every row takes `floor` (T = 34,000,000 ETH) and `uplift` (U) at each state that splits the tail.
 
@@ -1186,35 +1202,32 @@ So the rows are conditional on them.
 
 Only the orbit-balance premise is removed by the `_cap` form.
 
-At `U = 1,036`, the capped ring's cap row is 81,782.61 ETH, 10.10% of its room, so it still fits.
+At `U = 1,036`, the ring's cap row is 327,130.44 ETH, 9.71% of its room, so it still fits.
 
-The 32 ETH orbit row uses its own `N = 1,060,864` and `U = 1,036`.
+The row at `N = 1,060,864` and `U = 1,036` is 367,737.12 ETH with the orbit at the cap.
 
-The 32 ETH orbit row is priced at the cap, 91,934.28 ETH.
-
-Its 32 ETH balance is a conditional sensitivity row. -/
-
+With a 32 ETH orbit it is a conditional sensitivity row. -/
 theorem proposerTight_mainnet :
-    (860 + 2) * proposerEpochList 1060864 1036 (2048 * 10 ^ 9) / 448 = 243544380932096 ∧
-      (967 + 2) * proposerEpochList 1060864 1036 (2048 * 10 ^ 9) / 448 = 273775527985152 ∧
-      4 * proposerEpochList 1060864 1036 (2048 * 10 ^ 9) / 448 = 1130136338432 ∧
-      4 * proposerAttestingTwoList (2048 * 10 ^ 9) (2048 * 10 ^ 9) 1036 / 448 = 756092502016 ∧
-      4 * proposerAttestingList (2048 * 10 ^ 9) (2048 * 10 ^ 9) 1036 / 448 = 379501674496 ∧
-      (860 + 2) * proposerEpochList 16600 10 (2048 * 10 ^ 9) / 448 = 2682511781888 ∧
-      (860 + 2) * proposerAttestingTwoList (2048 * 10 ^ 9) (2048 * 10 ^ 9) 10 / 448 =
-        2038684450816 ∧
-      (860 + 2) * proposerAttestingList (2048 * 10 ^ 9) (2048 * 10 ^ 9) 10 / 448 =
-        1332985987072 ∧
-      (967 + 2) * proposerAttestingTwoList (2048 * 10 ^ 9) (32 * 10 ^ 9) 1036 / 448 =
-        3469296095232 ∧
-      (967 + 2) * proposerAttestingList (2048 * 10 ^ 9) (32 * 10 ^ 9) 1036 / 448 =
-        2043840970752 ∧
-      (967 + 2) * proposerAttestingList (2048 * 10 ^ 9) (2048 * 10 ^ 9) 1036 / 448 =
-        91934280646656 := by
+    (860 + 2) * proposerEpochList 1060864 1036 (8192 * 10 ^ 9) / 448 = 974177523728384 ∧
+      (967 + 2) * proposerEpochList 1060864 1036 (8192 * 10 ^ 9) / 448 = 1095102111940608 ∧
+      4 * proposerEpochList 1060864 1036 (8192 * 10 ^ 9) / 448 = 4520545353728 ∧
+      4 * proposerAttestingTwoList (8192 * 10 ^ 9) (8192 * 10 ^ 9) 1036 / 448 = 3024370008064 ∧
+      4 * proposerAttestingList (8192 * 10 ^ 9) (8192 * 10 ^ 9) 1036 / 448 = 1518006697984 ∧
+      (860 + 2) * proposerEpochList 16600 10 (8192 * 10 ^ 9) / 448 = 10730047127552 ∧
+      (860 + 2) * proposerAttestingTwoList (8192 * 10 ^ 9) (8192 * 10 ^ 9) 10 / 448 =
+        8154737803264 ∧
+      (860 + 2) * proposerAttestingList (8192 * 10 ^ 9) (8192 * 10 ^ 9) 10 / 448 =
+        5331943948288 ∧
+      (967 + 2) * proposerAttestingTwoList (8192 * 10 ^ 9) (32 * 10 ^ 9) 1036 / 448 =
+        5320321880064 ∧
+      (967 + 2) * proposerAttestingList (8192 * 10 ^ 9) (32 * 10 ^ 9) 1036 / 448 =
+        3894866755584 ∧
+      (967 + 2) * proposerAttestingList (8192 * 10 ^ 9) (8192 * 10 ^ 9) 1036 / 448 =
+        367737122586624 := by
   have root : Nat.sqrt (34000000 * 10 ^ 9) = 184390889 :=
     (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
-  have maxeb : Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat = 2048 * 10 ^ 9 := by decide
-  have w0 : balanceRewardAt Preset.mainnet (34000000 * 10 ^ 9) (2048 * 10 ^ 9) = 710656 := by
+  have maxeb : Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat = 8192 * 10 ^ 9 := by decide
+  have w0 : balanceRewardAt Preset.mainnet (34000000 * 10 ^ 9) (8192 * 10 ^ 9) = 2842624 := by
     rw [balanceRewardAt, root]
     decide
   have w32 : balanceRewardAt Preset.mainnet (34000000 * 10 ^ 9) (32 * 10 ^ 9) = 11104 := by
@@ -1232,6 +1245,8 @@ This is `Run.proposerCredits_le_attesting` with `orbitCap = b`. -/
 theorem Run.proposerCredits_le_attesting_scenario {g x y : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     (S : Finset Nat) (fits : ∀ i ∈ S, i < 2 ^ 64) {T U b : Nat} (positive : 0 < T)
     (floor : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
@@ -1241,7 +1256,8 @@ theorem Run.proposerCredits_le_attesting_scenario {g x y : ForkedBeaconState pre
       (rest : Run config checks m y), tail = pre.append rest → ∀ (pqM : .pq ≤ m.fork) epoch set,
       (epoch = getPreviousEpoch m.state ∨ epoch = getCurrentEpoch m.state) →
       getAttestingSet m.state pqM epoch = .ok set →
-        set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size)
+        0 < set.orbit.data.size →
+          set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size)
     (scenario : OrbitBalanceScenario (config := config) tail b) :
     Run.blockRewardCredits S tail * 448 ≤
       (2 + (epochAt y - epochAt x)) *
@@ -1249,7 +1265,7 @@ theorem Run.proposerCredits_le_attesting_scenario {g x y : ForkedBeaconState pre
           config.ORBIT_SIZE.toNat * (max U 1 * balanceRewardAt preset T b)) *
           flagWeightTotal Fork.pq) := by
   have early : g.fork < .pq := by rw [genesis.phase0]; decide
-  refine Run.proposerCredits_le_attesting genesis history tail pq caps window twoSlots S fits
+  refine Run.proposerCredits_le_attesting genesis history tail pq caps raised window twoSlots S fits
     positive floor uplift b ?_
   intro m pre rest split pqM epoch set recent read index inOrbit v found
   have reach := history.append pre
@@ -1257,17 +1273,23 @@ theorem Run.proposerCredits_le_attesting_scenario {g x y : ForkedBeaconState pre
     reach.attestingSetsWellFormed window.seedRoom (.of_lt early _)
   exact effectiveBalance_le_of_orbitBalanceScenario scenario split wellFormed read inOrbit found
 
-/-- The 32 ETH orbit's proposer credits at its own `N` and `U`, under the scenario.
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
 
-The row is 2,043.84 ETH against the 371,506 ETH room. -/
+No such ring is expected on mainnet, and this says nothing about a real core.
+
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
+
+**The proposer credits with a 32 ETH orbit, under the scenario.**
+
+The row is 3,894.87 ETH against the 1,615,051 ETH room. -/
 theorem proposerTightScenario_mainnet :
-    (967 + 2) * proposerAttestingList (2048 * 10 ^ 9) (32 * 10 ^ 9) 1036 / 448 =
-        2043840970752 ∧
-      (967 + 2) * proposerAttestingList (2048 * 10 ^ 9) (32 * 10 ^ 9) 1036 / 448 ≤
-        371506 * 10 ^ 9 := by
+    (967 + 2) * proposerAttestingList (8192 * 10 ^ 9) (32 * 10 ^ 9) 1036 / 448 =
+        3894866755584 ∧
+      (967 + 2) * proposerAttestingList (8192 * 10 ^ 9) (32 * 10 ^ 9) 1036 / 448 ≤
+        1615051 * 10 ^ 9 := by
   have root : Nat.sqrt (34000000 * 10 ^ 9) = 184390889 :=
     (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
-  have w0 : balanceRewardAt Preset.mainnet (34000000 * 10 ^ 9) (2048 * 10 ^ 9) = 710656 := by
+  have w0 : balanceRewardAt Preset.mainnet (34000000 * 10 ^ 9) (8192 * 10 ^ 9) = 2842624 := by
     rw [balanceRewardAt, root]
     decide
   have w32 : balanceRewardAt Preset.mainnet (34000000 * 10 ^ 9) (32 * 10 ^ 9) = 11104 := by

@@ -9,7 +9,7 @@ public import EthLib.Consensus.HonestAggregation
 
 C-ABI exports of the vote of an honest attester and of the aggregates of votes.
 
-A state, attestation data, a vote and a sync committee come as SSZ bytes, at a fork up to Izar.
+A state, attestation data, a vote and a sync committee come as SSZ bytes, at a fork up to Heze.
 
 One export builds the attestation data of an attester, from the head block and its state.
 
@@ -79,7 +79,7 @@ def getAggregateSignatureOf (args : String × String × List ByteArray) :
   let attestations ← attestations.mapM (decodeInput (Attestation preset fork))
   let signature ←
     toResult none ((getAggregateSignature before attestations).mapError ValidatorDutyError.bls)
-  return signature.map packBytes
+  return signature.map bytesOfVector
 
 /-- The aggregate of the signatures of attestations, as 96 bytes, or none at infinity.
 

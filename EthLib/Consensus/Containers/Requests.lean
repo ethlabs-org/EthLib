@@ -16,7 +16,9 @@ From Electra: the requests that an execution block passes to the beacon chain, a
 
 [EIP-7251] adds consolidations, and queues deposits and partial withdrawals by their balance.
 
-From Gloas the request lists have no limit in their type, as [EIP-7688] specifies.
+From Gloas the request lists are progressive, as [EIP-7688] specifies.
+
+Each keeps its limit, except the deposit requests, which have none.
 
 Gloas also adds the deposit and exit requests of builders, as [EIP-8282] specifies.
 
@@ -28,8 +30,8 @@ The beacon chain asks the execution layer to check a payload with a new payload 
 [EIP-6110]: https://eips.ethereum.org/EIPS/eip-6110#consensus-layer
 [EIP-7002]: https://eips.ethereum.org/EIPS/eip-7002#consensus-layer
 [EIP-7251]: https://eips.ethereum.org/EIPS/eip-7251#consensus-layer-1
-[EIP-7688]: https://eips.ethereum.org/EIPS/eip-7688#converted-types
-[EIP-8282]: https://eips.ethereum.org/EIPS/eip-8282#consensus-layer-processing
+[EIP-7688]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7688.md#converted-types
+[EIP-8282]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8282.md#consensus-layer-processing
 [EIP-8483]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8483.md#consensus-layer
 -/
 
@@ -57,7 +59,7 @@ instance : SszType PendingDeposit :=
   .container ["pubkey", "withdrawal_credentials", "amount", "signature", "slot"]
     (fun d => (d.pubkey, d.withdrawalCredentials, d.amount, d.signature, d.slot))
     (fun (pubkey, withdrawalCredentials, amount, signature, slot) =>
-      ⟨pubkey, withdrawalCredentials, amount, signature, slot⟩)
+      { pubkey, withdrawalCredentials, amount, signature, slot })
 
 /-- A withdrawal of part of a balance, waiting until it can be paid. -/
 structure PendingPartialWithdrawal where
@@ -73,7 +75,7 @@ instance : SszType PendingPartialWithdrawal :=
   .container ["validator_index", "amount", "withdrawable_epoch"]
     (fun w => (w.validatorIndex, w.amount, w.withdrawableEpoch))
     (fun (validatorIndex, amount, withdrawableEpoch) =>
-      ⟨validatorIndex, amount, withdrawableEpoch⟩)
+      { validatorIndex, amount, withdrawableEpoch })
 
 /-- A consolidation of one validator into another, waiting until the source can be withdrawn. -/
 structure PendingConsolidation where
@@ -85,7 +87,7 @@ structure PendingConsolidation where
 
 instance : SszType PendingConsolidation :=
   .container ["source_index", "target_index"] (fun c => (c.sourceIndex, c.targetIndex))
-    (fun (sourceIndex, targetIndex) => ⟨sourceIndex, targetIndex⟩)
+    (fun (sourceIndex, targetIndex) => { sourceIndex, targetIndex })
 
 /-- A deposit as the execution layer reports it from the logs of the deposit contract. -/
 structure DepositRequest where
@@ -105,7 +107,7 @@ instance : SszType DepositRequest :=
   .container ["pubkey", "withdrawal_credentials", "amount", "signature", "index"]
     (fun d => (d.pubkey, d.withdrawalCredentials, d.amount, d.signature, d.index))
     (fun (pubkey, withdrawalCredentials, amount, signature, index) =>
-      ⟨pubkey, withdrawalCredentials, amount, signature, index⟩)
+      { pubkey, withdrawalCredentials, amount, signature, index })
 
 /-- A request, sent from the withdrawal address, to withdraw from a validator or to exit it.
 
@@ -122,7 +124,7 @@ structure WithdrawalRequest where
 instance : SszType WithdrawalRequest :=
   .container ["source_address", "validator_pubkey", "amount"]
     (fun r => (r.sourceAddress, r.validatorPubkey, r.amount))
-    (fun (sourceAddress, validatorPubkey, amount) => ⟨sourceAddress, validatorPubkey, amount⟩)
+    (fun (sourceAddress, validatorPubkey, amount) => { sourceAddress, validatorPubkey, amount })
 
 /-- A request, sent from the withdrawal address of the source, to move its balance to a target. -/
 structure ConsolidationRequest where
@@ -137,7 +139,8 @@ structure ConsolidationRequest where
 instance : SszType ConsolidationRequest :=
   .container ["source_address", "source_pubkey", "target_pubkey"]
     (fun r => (r.sourceAddress, r.sourcePubkey, r.targetPubkey))
-    (fun (sourceAddress, sourcePubkey, targetPubkey) => ⟨sourceAddress, sourcePubkey, targetPubkey⟩)
+    (fun (sourceAddress, sourcePubkey, targetPubkey) =>
+      { sourceAddress, sourcePubkey, targetPubkey })
 
 /-- From Heze: a request, sent from the withdrawal address, to register PQ data for a validator.
 
@@ -247,40 +250,23 @@ abbrev BuilderPQRegistrationRequests (preset : Preset) :=
 /-- From Heze: the PQ data of builders, at most one entry for each, with no limit. -/
 abbrev BuilderPQRegistrations := ProgressiveList BuilderPQRegistration
 
-/-- The deposit requests of one execution block. -/
+/-- The deposit requests of one execution block.
+
+From Gloas their count has no limit in its type. -/
 abbrev DepositRequests (preset : Preset) (fork : Fork) :=
-  ForkList .glamsterdam fork DepositRequest preset.MAX_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat
+  ForkList .glamsterdam fork DepositRequest preset.MAX_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat none
 
 /-- The withdrawal requests of one execution block. -/
 abbrev WithdrawalRequests (preset : Preset) (fork : Fork) :=
-  LimitedForkList .glamsterdam fork WithdrawalRequest
+  ForkList .glamsterdam fork WithdrawalRequest
     preset.MAX_WITHDRAWAL_REQUESTS_PER_PAYLOAD.toNat
+    (some preset.MAX_WITHDRAWAL_REQUESTS_PER_PAYLOAD.toNat)
 
 /-- The consolidation requests of one execution block. -/
 abbrev ConsolidationRequests (preset : Preset) (fork : Fork) :=
-  LimitedForkList .glamsterdam fork ConsolidationRequest
+  ForkList .glamsterdam fork ConsolidationRequest
     preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat
-
-/-- A PQ exit requested with the signing key of the validator. -/
-structure VoluntaryExitRequest where
-  pubkey : XMSSPubkey
-  deriving DecidableEq, Repr
-
-instance : SszType VoluntaryExitRequest :=
-  .container ["pubkey"] (fun r => r.pubkey) (fun key => ⟨key⟩)
-
-/-- From Izar: a request to set a validator's largest effective balance, which names the validator
-by its XMSS key (izar/beacon-chain.md:1250–1253 at ethlabs-org/consensus-specs 1880af939). -/
-structure SetSweepThresholdRequest where
-  sourceAddress : ExecutionAddress
-  validatorPubkey : XMSSPubkey
-  threshold : Gwei
-  deriving DecidableEq, Repr
-
-instance : SszType SetSweepThresholdRequest :=
-  .container ["source_address", "validator_pubkey", "threshold"]
-    (fun r => (r.sourceAddress, r.validatorPubkey, r.threshold))
-    (fun (sourceAddress, validatorPubkey, threshold) => ⟨sourceAddress, validatorPubkey, threshold⟩)
+    (some preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat)
 
 /-- The requests of one execution block, one list for each type. -/
 structure ExecutionRequests (preset : Preset) (fork : Fork) where
@@ -298,51 +284,39 @@ structure ExecutionRequests (preset : Preset) (fork : Fork) where
   validatorPqRegistrations : Since .hegota fork (ValidatorPQRegistrationRequests preset)
   /-- From Heze: the PQ registration requests of builders. -/
   builderPqRegistrations : Since .hegota fork (BuilderPQRegistrationRequests preset)
-  /-- From Izar: voluntary exits requested with a validator's XMSS key. -/
-  voluntaryExits : Since .izar fork (LimitedProgressiveList VoluntaryExitRequest
-    preset.MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD.toNat)
-  /-- From Izar: changes to validators' sweep thresholds, applied after voluntary exits. -/
-  sweepThresholds : Since .izar fork (LimitedProgressiveList SetSweepThresholdRequest
-    preset.MAX_SET_SWEEP_THRESHOLD_REQUESTS_PER_PAYLOAD.toNat)
 
 namespace ExecutionRequests
 
 /-- The requests with every list empty. -/
 def empty (preset : Preset) (fork : Fork) : ExecutionRequests preset fork where
-  deposits := ⟨#[], fun _ => Nat.zero_le _⟩
-  withdrawals := ⟨#[], Nat.zero_le _⟩
-  consolidations := ⟨#[], Nat.zero_le _⟩
+  deposits := ⟨#[], withinBound_zero _⟩
+  withdrawals := ⟨#[], withinBound_zero _⟩
+  consolidations := ⟨#[], withinBound_zero _⟩
   builderDeposits := fun _ => ⟨#[], Nat.zero_le _⟩
   builderExits := fun _ => ⟨#[], Nat.zero_le _⟩
   validatorPqRegistrations := fun _ => ⟨#[], Nat.zero_le _⟩
   builderPqRegistrations := fun _ => ⟨#[], Nat.zero_le _⟩
-  voluntaryExits := fun _ => ⟨#[], Nat.zero_le _⟩
-  sweepThresholds := fun _ => ⟨#[], Nat.zero_le _⟩
 
 /-- The names of the fields of the requests at a fork, in their order. -/
 def names (fork : Fork) : List String :=
   ["deposits", "withdrawals", "consolidations"] ++
   sinceNames .glamsterdam fork ["builder_deposits", "builder_exits"] ++
-  sinceNames .hegota fork ["validator_pq_registrations", "builder_pq_registrations"] ++
-  sinceNames .izar fork ["voluntary_exits", "sweep_thresholds"]
+  sinceNames .hegota fork ["validator_pq_registrations", "builder_pq_registrations"]
 
 /-- From Gloas: the layout of the requests, their five fields in their order.
 
-From Heze the two lists of PQ registrations follow them.
-
-Izar adds voluntary exits and sweep thresholds at 7 and 8 (1880af939, beacon-chain.md:911–924). -/
+From Heze the two lists of PQ registrations follow them, and Izar keeps that layout. -/
 def activeFields (fork : Fork) : List Bool :=
-  if .izar ≤ fork then List.replicate 9 true
-  else if .hegota ≤ fork then List.replicate 7 true else List.replicate 5 true
+  if .hegota ≤ fork then List.replicate 7 true else List.replicate 5 true
 
 instance {preset : Preset} {fork : Fork} : SszType (ExecutionRequests preset fork) :=
   .forkContainer .glamsterdam fork (activeFields fork) (names fork)
     (fun r => (r.deposits, r.withdrawals, r.consolidations, r.builderDeposits, r.builderExits,
-      r.validatorPqRegistrations, r.builderPqRegistrations, r.voluntaryExits, r.sweepThresholds))
+      r.validatorPqRegistrations, r.builderPqRegistrations))
     (fun (deposits, withdrawals, consolidations, builderDeposits, builderExits,
-        validatorPqRegistrations, builderPqRegistrations, voluntaryExits, sweepThresholds) =>
-      ⟨deposits, withdrawals, consolidations, builderDeposits, builderExits,
-        validatorPqRegistrations, builderPqRegistrations, voluntaryExits, sweepThresholds⟩)
+        validatorPqRegistrations, builderPqRegistrations) =>
+      { deposits, withdrawals, consolidations, builderDeposits, builderExits,
+        validatorPqRegistrations, builderPqRegistrations })
 
 /-- One list of requests: its type, the number of its requests, and its SSZ bytes. -/
 structure TypedList where
@@ -356,28 +330,28 @@ structure TypedList where
 /-- Each list of the requests with its type, in the order of the types. -/
 def typedLists {preset : Preset} {fork : Fork} (requests : ExecutionRequests preset fork) :
     List TypedList :=
-  [⟨DEPOSIT_REQUEST_TYPE, requests.deposits.data.size, SszType.serialize requests.deposits⟩,
-    ⟨WITHDRAWAL_REQUEST_TYPE, requests.withdrawals.data.size,
-      SszType.serialize requests.withdrawals⟩,
-    ⟨CONSOLIDATION_REQUEST_TYPE, requests.consolidations.data.size,
-      SszType.serialize requests.consolidations⟩] ++
+  [{ type := DEPOSIT_REQUEST_TYPE
+     count := requests.deposits.data.size
+     bytes := SszType.serialize requests.deposits },
+    { type := WITHDRAWAL_REQUEST_TYPE
+      count := requests.withdrawals.data.size
+      bytes := SszType.serialize requests.withdrawals },
+    { type := CONSOLIDATION_REQUEST_TYPE
+      count := requests.consolidations.data.size
+      bytes := SszType.serialize requests.consolidations }] ++
   (if gloas : .glamsterdam ≤ fork then
-    [⟨BUILDER_DEPOSIT_REQUEST_TYPE, (requests.builderDeposits gloas).data.size,
-        SszType.serialize (requests.builderDeposits gloas)⟩,
-      ⟨BUILDER_EXIT_REQUEST_TYPE, (requests.builderExits gloas).data.size,
-        SszType.serialize (requests.builderExits gloas)⟩]
+    [{ type := BUILDER_DEPOSIT_REQUEST_TYPE
+       count := (requests.builderDeposits gloas).data.size
+       bytes := SszType.serialize (requests.builderDeposits gloas) },
+      { type := BUILDER_EXIT_REQUEST_TYPE
+        count := (requests.builderExits gloas).data.size
+        bytes := SszType.serialize (requests.builderExits gloas) }]
   else []) ++
-  (if heze : .hegota ≤ fork then
+  if heze : .hegota ≤ fork then
     [⟨VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE, (requests.validatorPqRegistrations heze).data.size,
         SszType.serialize (requests.validatorPqRegistrations heze)⟩,
       ⟨BUILDER_PQ_REGISTRATION_REQUEST_TYPE, (requests.builderPqRegistrations heze).data.size,
         SszType.serialize (requests.builderPqRegistrations heze)⟩]
-  else []) ++
-  if izar : .izar ≤ fork then
-    [⟨VOLUNTARY_EXIT_REQUEST_TYPE, (requests.voluntaryExits izar).data.size,
-      SszType.serialize (requests.voluntaryExits izar)⟩,
-     ⟨SWEEP_THRESHOLD_REQUEST_TYPE, (requests.sweepThresholds izar).data.size,
-      SszType.serialize (requests.sweepThresholds izar)⟩]
   else []
 
 end ExecutionRequests
@@ -429,7 +403,7 @@ instance {preset : Preset} {fork : Fork} : SszType (NewPayloadRequest preset for
     (fun r => (r.executionPayload, r.versionedHashes, r.parentBeaconBlockRoot,
       r.executionRequests))
     (fun (executionPayload, versionedHashes, parentBeaconBlockRoot, executionRequests) =>
-      ⟨executionPayload, versionedHashes, parentBeaconBlockRoot, executionRequests⟩)
+      { executionPayload, versionedHashes, parentBeaconBlockRoot, executionRequests })
 
 end NewPayloadRequest
 

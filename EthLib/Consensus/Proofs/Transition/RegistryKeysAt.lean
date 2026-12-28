@@ -163,7 +163,7 @@ private theorem validatorKeysKept_initiateValidatorExit {state after : BeaconSta
   obtain ⟨validator, found, ⟨_, rfl⟩ | ⟨-, queued, _, _, queue, -, set⟩⟩ :=
     initiateValidatorExit_ok computed
   · exact .refl _
-  · have same := (exitQueue_validators queue).1
+  · have same := (exitEpochAndUpdateChurnAtFork_validators queue).1
     exact (ValidatorKeysKept.of_validators same).trans <|
       .setValidator ((getValidator_of_validators_eq same index).trans found) set id
 
@@ -175,7 +175,7 @@ private theorem validatorKeysKept_slashValidator {state after : BeaconState pres
   have marked : ValidatorKeysKept run.exited run.marked :=
     .setValidator run.validatorOk run.markedOk id
   have balances : run.result.validators = run.marked.validators := by
-    rw [run.validators_result, increaseBalance_validators run.lastOk,
+    rw [run.validators_result, increaseBalance_validators run.whistleblowerPaidOk,
       increaseBalance_validators run.raisedOk, decreaseBalance_validators run.loweredOk]
   exact (validatorKeysKept_initiateValidatorExit run.exitedOk).trans
     (marked.trans (.of_validators balances))
@@ -189,12 +189,12 @@ Its XMSS key is `compute_validator_deposit_pubkey` of the deposit.
 Its 48-byte key is the request form of that XMSS key, and its credentials are zero. -/
 private theorem keysAt_getValidatorFromDeposit (pq : .izar ≤ fork) (deposit : PendingDeposit)
     (credentials : Bytes32) (amount : Gwei) :
-    (getValidatorFromDeposit preset fork
+    (validatorOfDeposit preset fork
       (validatorDepositRecordPubkey fork deposit.pubkey deposit.withdrawalCredentials) credentials
       amount (depositRecordKeys fork deposit).1
       (depositRecordKeys fork deposit).2).KeysAt fork := by
   simp only [Validator.KeysAt, pq, ↓reduceIte]
-  refine ⟨?_, by simp only [getValidatorFromDeposit, pq, ↓reduceIte]⟩
+  refine ⟨?_, by simp only [validatorOfDeposit, validatorOfRounded, pq, ↓reduceIte]⟩
   show validatorDepositRecordPubkey fork deposit.pubkey deposit.withdrawalCredentials =
     requestPubkey (depositRecordKeys fork deposit).1
   simp only [validatorDepositRecordPubkey, depositRecordKeys, pq, ↓reduceIte]
@@ -301,7 +301,7 @@ private theorem validatorKeysKept_advanceSlot (pq : .izar ≤ fork)
   have first : ValidatorKeysKept state run.cached := .of_validators (by rw [cached])
   refine first.trans ?_
   change ValidatorKeysKept run.cached run.epoched
-  rcases epochIfLast_cases run.epochedOk with ⟨_, crossed⟩ | ⟨_, same⟩
+  rcases processEpochIfLastSlot_cases run.epochedOk with ⟨_, crossed⟩ | ⟨_, same⟩
   · exact validatorKeysKept_processEpoch pq crossed
   · rw [same]
     exact .refl _
@@ -347,21 +347,7 @@ private theorem validatorKeysKept_processParentExecutionPayload (pq : .izar ≤ 
   processParentExecutionPayload_step_of ValidatorKeysKept .refl (fun one two => one.trans two)
     (fun _ same => .of_validators same)
     (fun ok => validatorKeysKept_processWithdrawalRequest ok)
-    (fun ok => validatorKeysKept_processConsolidationRequest pq ok)
-    (fun ok => by
-      rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩
-      · exact .refl _
-      · exact validatorKeysKept_initiateValidatorExit exited)
-    (fun {state _ _ _} ok => by
-      rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨position, -, rfl⟩
-      · exact .refl _
-      · intro held
-        have old : state.validators.data[position].KeysAt fork :=
-          held _ (Array.getElem_mem position.isLt)
-        exact held.putValidator (by
-          simp only [Validator.KeysAt, pq, ↓reduceIte] at old ⊢
-          exact old))
-    computed
+    (fun ok => validatorKeysKept_processConsolidationRequest pq ok) computed
 
 /-- An attestation writes no validator. -/
 private theorem validatorKeysKept_processAttestation (altair : .altair ≤ fork)
@@ -597,31 +583,19 @@ private theorem builderKeysKept_processParentExecutionPayload (pq : .izar ≤ fo
     {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
     BuilderKeysKept state after := by
-  rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ | ⟨-, early, -⟩ |
-    ⟨-, -, applied⟩
+  rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
+    ⟨-, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, -, -, rfl⟩
   · exact .refl _
-  · exact absurd pq (Nat.not_le_of_lt early)
-  obtain ⟨_, _, _, consolidated, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk,
-    consolidationsOk, buildersOk, exitsOk, voluntaryOk, thresholdsOk, -, rfl⟩ :=
-    applyParentExecutionPayload_ok_of_pq pq applied
   -- The requests of validators keep the builders.
   have frame := builderFrame_validatorRequests depositsOk withdrawalsOk consolidationsOk
   have deposited := foldlM_ok_rel BuilderKeysKept .refl (fun one two => one.trans two)
     (fun _ _ _ ok => builderKeysKept_processBuilderDepositRequest pq ok) buildersOk
   have exited := foldlM_ok_rel BuilderKeysKept .refl (fun one two => one.trans two)
     (fun _ _ _ ok => builderKeysKept_processBuilderExitRequest ok) exitsOk
-  have voluntary := foldlM_ok_rel BuilderKeysKept .refl (fun one two => one.trans two)
-    (fun _ _ _ ok => .of_builders
-      ((writesRegistry_processVoluntaryExitRequest ok).keeps
-        (R := fun s t => t.builders = s.builders) fun _ _ => rfl)) voluntaryOk
-  have thresholds := foldlM_ok_rel BuilderKeysKept .refl (fun one two => one.trans two)
-    (fun _ _ _ ok => by
-      rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨_, -, rfl⟩
-      · exact .refl _
-      · exact .of_builders rfl) thresholdsOk
   exact (BuilderKeysKept.of_builders (settleParentPayment_builders settledOk)).trans <|
-    (BuilderKeysKept.of_builders frame.builders).trans <| deposited.trans <| exited.trans <|
-    voluntary.trans <| thresholds.trans (.of_builders rfl)
+    (BuilderKeysKept.of_builders frame.builders).trans <| deposited.trans <| exited.trans
+      (.of_builders rfl)
 
 /-- From Izar, a slot keeps each builder in request form. -/
 private theorem builderKeysKept_advanceSlot {state after : BeaconState preset fork}

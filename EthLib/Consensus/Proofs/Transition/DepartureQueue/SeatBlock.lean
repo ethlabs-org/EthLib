@@ -55,10 +55,10 @@ private theorem total_of_prefix {fork : Fork} {s u : BeaconState preset fork}
 /-- Such a prefix keeps the exit churn and the consolidation churn. -/
 private theorem churns_of_prefix {fork : Fork} {s u : BeaconState preset fork}
     (kept : SitePrefix s u) (frame : SiteFrame s u) :
-    exitChurnLimit config u = exitChurnLimit config s ∧
+    exitChurnLimitAtFork config u = exitChurnLimitAtFork config s ∧
       getConsolidationChurnLimit config u = getConsolidationChurnLimit config s := by
   have total := total_of_prefix kept frame
-  exact ⟨by simp only [exitChurnLimit, getExitChurnLimit, getActivationExitChurnLimit,
+  exact ⟨by simp only [exitChurnLimitAtFork, getExitChurnLimit, getActivationExitChurnLimit,
       getBalanceChurnLimit, total],
     by simp only [getConsolidationChurnLimit, getActivationExitChurnLimit, getBalanceChurnLimit,
       total]⟩
@@ -84,7 +84,8 @@ private structure PqExitSites (config : Config) {fork : Fork} (electra : .pectra
   calls : ∃ calls : List (IndexedDepartureCall preset config),
     DepartureQueueTrace (s.earliestExitEpoch electra) (s.exitBalanceToConsume electra)
       (calls.map (·.call)) (t.earliestExitEpoch electra) (t.exitBalanceToConsume electra) ∧
-    DepartureCoverage s t calls ∧ ∀ called ∈ calls, exitChurnLimit config s = .ok called.call.rate
+    DepartureCoverage s t calls ∧
+    ∀ called ∈ calls, exitChurnLimitAtFork config s = .ok called.call.rate
 
 private theorem PqExitSites.of_queues {fork : Fork} {electra : .pectra ≤ fork}
     {s t : BeaconState preset fork} (life : RegistryLifecycle s t) (kept : SitePrefix s t)
@@ -273,40 +274,6 @@ private theorem IndexedPqExitSites.withdrawalRequest {fork : Fork} (electra : .p
     fun called member => (read called member).1⟩,
     (sameSizes_processWithdrawalRequest ok).1.trans_le indexable⟩
 
-/-- A voluntary exit request of a parent payload keeps the state or initiates an exit. -/
-private theorem IndexedPqExitSites.exitRequest {fork : Fork} (pq : .izar ≤ fork)
-    (electra : .pectra ≤ fork) {s t : BeaconState preset fork} {request : VoluntaryExitRequest}
-    (ok : processVoluntaryExitRequest config s pq request = .ok t) :
-    IndexedPqExitSites config electra s t := by
-  rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩
-  · exact .refl _
-  · exact fun indexable => ⟨PqExitSites.exit electra indexable exited,
-      (frame_initiateValidatorExit exited).registryIndexable indexable⟩
-
-/-- From Izar a sweep threshold request makes no call.
-
-It writes at most the stored maximum effective balance of one validator. -/
-private theorem IndexedPqExitSites.thresholdRequest {fork : Fork} {pq : .izar ≤ fork}
-    (electra : .pectra ≤ fork) {s t : BeaconState preset fork} {request : SetSweepThresholdRequest}
-    (ok : processSetSweepThresholdRequest s pq request = .ok t) :
-    IndexedPqExitSites config electra s t := by
-  rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨position, -, rfl⟩
-  · exact .refl _
-  have found : getValidatorAt s position.val = .ok s.validators.data[position] := by
-    simp [getValidatorAt]
-  have set : s.setValidatorAt position.val { s.validators.data[position] with
-      maxEffectiveBalance := request.threshold } = .ok (s.putValidator position.val position.isLt
-        { s.validators.data[position] with maxEffectiveBalance := request.threshold }) := by
-    simp [BeaconState.setValidatorAt]
-  exact .of_sites (.of_queues
-      (RegistryLifecycle.setValidatorAt found set ⟨fun _ => rfl, fun _ => rfl⟩)
-      ⟨Nat.le_of_eq (by simp [BeaconState.putValidator]),
-        activeStep_setValidatorAt found (by exact fun _ _ => rfl) set,
-        effectiveKept_setValidatorAt found set rfl⟩
-      ⟨⟨rfl, rfl⟩, by simp [BeaconState.putValidator]⟩
-      (.setValidatorAt found set rfl) rfl)
-    fun indexable => (sameSizes_setValidatorAt set).1.trans_le indexable
-
 /-- The inputs of queued consolidations keep the prefix and the frame of the first state. -/
 private theorem consolidationRequestsSites_prefix_frame {fork : Fork}
     {electra : .pectra ≤ fork} {s t : BeaconState preset fork}
@@ -352,31 +319,38 @@ private theorem consolidationRequests_calls {fork : Fork} (electra : .pectra ≤
 /-- From PQ, the parent payload records its exit and consolidation calls in queue order.
 
 Each call reads the churn of the state before the payload. -/
-private theorem parentPayload_calls_pq {fork : Fork} (pq : .izar ≤ fork)
+private theorem parentPayload_calls_pq {fork : Fork}
+    -- The fork is Gloas or later, so also Electra or later.
     (gloas : .glamsterdam ≤ fork) (electra : .pectra ≤ fork) {s parented : BeaconState preset fork}
+    -- The registry positions of `s` fit 64-bit indices.
     {body : BeaconBlockBody preset fork} (indexable : s.RegistryIndexable)
+    -- Processing the parent execution payload on `s` succeeds with `parented`.
     (ok : processParentExecutionPayload config checks s gloas body = .ok parented) :
+    -- There are calls `exits` to the exit queue and calls `cons` to the consolidation queue.
     ∃ exits cons : List (IndexedDepartureCall preset config),
+      -- Each validator of `s` keeps its index and assigned epochs in `parented`.
       RegistryLifecycle s parented ∧
+      -- The calls cover each exit that the payload assigns to a validator of `s`.
       DepartureCoverage s parented (exits ++ cons) ∧
+      -- The exit calls lead in order from the exit queue of `s` to that of `parented`.
       DepartureQueueTrace (s.earliestExitEpoch electra) (s.exitBalanceToConsume electra)
         (exits.map (·.call)) (parented.earliestExitEpoch electra)
         (parented.exitBalanceToConsume electra) ∧
+      -- The other calls lead in order from the consolidation queue of `s` to that of `parented`.
       DepartureQueueTrace (s.earliestConsolidationEpoch electra)
         (s.consolidationBalanceToConsume electra) (cons.map (·.call))
         (parented.earliestConsolidationEpoch electra)
         (parented.consolidationBalanceToConsume electra) ∧
-      (∀ called ∈ exits, exitChurnLimit config s = .ok called.call.rate) ∧
+      -- Each exit call reads the exit churn of `s`.
+      (∀ called ∈ exits, exitChurnLimitAtFork config s = .ok called.call.rate) ∧
+      -- Each consolidation call reads the consolidation churn of `s`.
       (∀ called ∈ cons, getConsolidationChurnLimit config s = .ok called.call.rate) := by
-  rcases processParentExecutionPayload_ok ok with ⟨-, -, rfl⟩ | ⟨-, early, -⟩ | ⟨-, -, applied⟩
+  rcases processParentExecutionPayload_ok ok with ⟨-, -, rfl⟩ |
+    ⟨-, settled, deposited, withdrawn, consolidated, builderDeposited, exited,
+      validatorRegistrations, builderRegistrations, bits, settledOk, depositsOk, withdrawalsOk,
+      consolidationsOk, buildersOk, exitsOk, -, -, rfl⟩
   -- An empty parent runs no request.
   · exact ⟨[], [], .refl _, .of_data rfl, .nil _ _, .nil _ _, by simp, by simp⟩
-  -- The arm before Izar does not occur.
-  · exact absurd pq (Nat.not_le_of_lt early)
-  obtain ⟨settled, deposited, withdrawn, consolidated, builderDeposited, exited, voluntarilyExited,
-    requested, bits, settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk,
-    voluntaryOk, thresholdsOk, -, rfl⟩ :=
-    applyParentExecutionPayload_ok_of_pq pq applied
   -- The payment, the deposit requests and the withdrawal requests.
   have settledSites : IndexedPqExitSites config electra s settled := by
     obtain ⟨kept, validators, queues⟩ := settle_sitePrefix electra settledOk
@@ -415,7 +389,7 @@ private theorem parentPayload_calls_pq {fork : Fork} (pq : .izar ≤ fork)
     foldlM_ok_invariant BeaconState.RegistryIndexable
       (fun _ _ _ bound step => (sameSizes_processConsolidationRequest step).1.trans_le bound)
       withdrawnIndexable consolidationsOk
-  -- The builder requests, the exit requests, the sweep thresholds and the payload record.
+  -- The builder requests and the payload record.
   have builderSites : IndexedPqExitSites config electra consolidated builderDeposited :=
     .fold (fun _ _ _ step => by
       obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders step
@@ -424,16 +398,13 @@ private theorem parentPayload_calls_pq {fork : Fork} (pq : .izar ≤ fork)
     .fold (fun _ _ _ step => by
       obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders step
       exact .of_same electra rfl rfl rfl ⟨rfl, rfl⟩) exitsOk
-  have voluntarySites : IndexedPqExitSites config electra exited voluntarilyExited :=
-    .fold (fun _ _ _ step => .exitRequest pq electra step) voluntaryOk
-  have thresholdSites : IndexedPqExitSites config electra voluntarilyExited requested :=
-    .fold (fun _ _ _ step => .thresholdRequest electra step) thresholdsOk
-  have recordedSites : IndexedPqExitSites config electra requested { requested with
+  have recordedSites : IndexedPqExitSites config electra exited { exited with
+      validatorPqRegistrations := validatorRegistrations
+      builderPqRegistrations := builderRegistrations
       executionPayloadAvailability := fun _ => ⟨bits⟩
       latestBlockHash := fun _ => (s.latestExecutionPayloadBid gloas).blockHash } :=
     .of_same electra rfl rfl rfl ⟨rfl, rfl⟩
-  obtain ⟨second, -⟩ := (builderSites.trans (builderExitSites.trans (voluntarySites.trans
-    (thresholdSites.trans recordedSites)))) consIndexable
+  obtain ⟨second, -⟩ := (builderSites.trans (builderExitSites.trans recordedSites)) consIndexable
   obtain ⟨early, earlyTrace, earlyCoverage, earlyRates⟩ := first.calls
   obtain ⟨late, lateTrace, lateCoverage, lateRates⟩ := second.calls
   have toConsolidated := first.kept.trans consPrefix
@@ -465,20 +436,28 @@ private theorem parentPayload_calls_pq {fork : Fork} (pq : .izar ≤ fork)
 Every exit goes through the exit queue. -/
 private theorem block_seats_pq {fork : Fork} (pq : .izar ≤ fork)
     {engine : ExecutionEngine preset fork} {s t : BeaconState preset fork}
+    -- The registry positions of `s` fit 64-bit indices.
     {block : BeaconBlock preset fork} (indexable : s.RegistryIndexable)
+    -- Processing the block on `s` succeeds with `t`.
     (ok : processBlock config checks engine s block = .ok t) :
+    -- There are calls to the exit queue and calls to the consolidation queue.
     ∃ exits consolidations : List (IndexedDepartureCall preset config),
+      -- The calls cover each exit that the block assigns to a validator of `s`.
       DepartureCoverage s t (exits ++ consolidations) ∧
+      -- The exit calls lead in order from the exit queue of `s` to that of `t`.
       DepartureQueueTrace (s.earliestExitEpoch (Nat.le_trans (by decide) pq))
         (s.exitBalanceToConsume (Nat.le_trans (by decide) pq)) (exits.map (·.call))
         (t.earliestExitEpoch (Nat.le_trans (by decide) pq))
         (t.exitBalanceToConsume (Nat.le_trans (by decide) pq)) ∧
+      -- The other calls lead in order from the consolidation queue of `s` to that of `t`.
       DepartureQueueTrace (s.earliestConsolidationEpoch (Nat.le_trans (by decide) pq))
         (s.consolidationBalanceToConsume (Nat.le_trans (by decide) pq))
         (consolidations.map (·.call))
         (t.earliestConsolidationEpoch (Nat.le_trans (by decide) pq))
         (t.consolidationBalanceToConsume (Nat.le_trans (by decide) pq)) ∧
-      (∀ called ∈ exits, exitChurnLimit config s = .ok called.call.rate) ∧
+      -- Each exit call reads the exit churn of `s`.
+      (∀ called ∈ exits, exitChurnLimitAtFork config s = .ok called.call.rate) ∧
+      -- Each consolidation call reads the consolidation churn of `s`.
       (∀ called ∈ consolidations, getConsolidationChurnLimit config s = .ok called.call.rate) := by
   have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
   have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) pq
@@ -493,7 +472,7 @@ private theorem block_seats_pq {fork : Fork} (pq : .izar ≤ fork)
   have parentedOk := run.parentedOk gloas
   obtain ⟨parentExits, cons, parentLife, parentCoverage, parentExitTrace, parentConsTrace,
     parentExitRates, parentConsRates⟩ :=
-    parentPayload_calls_pq pq gloas electra indexable parentedOk
+    parentPayload_calls_pq gloas electra indexable parentedOk
   have parentPrefix := parentPayload_sitePrefix parentedOk
   have headPrefix := blockHead_sitePrefix (Nat.le_trans (by decide) electra) run
   obtain ⟨headData, headQueues⟩ := blockHead_queues electra run

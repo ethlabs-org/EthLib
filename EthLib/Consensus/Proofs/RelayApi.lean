@@ -253,72 +253,91 @@ theorem ReceivedFilter.keeps_slot (slot : Slot) (entry : BidTraceV2WithTimestamp
     ({ slot := some slot } : ReceivedFilter).keeps entry ↔ entry.bid.trace.slot = slot := by
   simp [ReceivedFilter.keeps, eq_comm]
 
+/-- Sorting lowest first compares payloads by a total preorder on their values. -/
+private theorem ascending_preorder :
+    (∀ a b c : BidTraceV2, decide (a.trace.value ≤ b.trace.value) = true →
+      decide (b.trace.value ≤ c.trace.value) = true →
+        decide (a.trace.value ≤ c.trace.value) = true) ∧
+    ∀ a b : BidTraceV2,
+      (decide (a.trace.value ≤ b.trace.value) || decide (b.trace.value ≤ a.trace.value)) = true :=
+  ⟨fun a b c first second => by
+    simp only [decide_eq_true_eq] at first second ⊢
+    bv_omega, fun a b => by
+    simp only [Bool.or_eq_true, decide_eq_true_eq]
+    bv_omega⟩
+
+/-- Sorting highest first compares payloads by a total preorder on their values. -/
+private theorem descending_preorder :
+    (∀ a b c : BidTraceV2, decide (b.trace.value ≤ a.trace.value) = true →
+      decide (c.trace.value ≤ b.trace.value) = true →
+        decide (c.trace.value ≤ a.trace.value) = true) ∧
+    ∀ a b : BidTraceV2,
+      (decide (b.trace.value ≤ a.trace.value) || decide (a.trace.value ≤ b.trace.value)) = true :=
+  ⟨fun a b c first second => ascending_preorder.1 c b a second first,
+    fun a b => ascending_preorder.2 b a⟩
+
 /-- Sorted lowest first, the values never decrease, and the payloads are those of the input. -/
 theorem sortBy_ascending (entries : List BidTraceV2) :
     (sortBy .ascending entries).Pairwise (fun a b => a.trace.value ≤ b.trace.value) ∧
       (sortBy .ascending entries).Perm entries := by
   refine ⟨?_, List.mergeSort_perm _ _⟩
-  have sorted := List.pairwise_mergeSort
-    (le := fun a b : BidTraceV2 => decide (a.trace.value ≤ b.trace.value))
-    (fun a b c first second => by
-      simp only [decide_eq_true_eq] at first second ⊢
-      bv_omega)
-    (fun a b => by
-      simp only [Bool.or_eq_true, decide_eq_true_eq]
-      bv_omega)
-    entries
-  simpa [sortBy] using sorted
+  simpa [sortBy] using List.pairwise_mergeSort ascending_preorder.1 ascending_preorder.2 entries
 
 /-- Sorted highest first, the values never increase, and the payloads are those of the input. -/
 theorem sortBy_descending (entries : List BidTraceV2) :
     (sortBy .descending entries).Pairwise (fun a b => b.trace.value ≤ a.trace.value) ∧
       (sortBy .descending entries).Perm entries := by
   refine ⟨?_, List.mergeSort_perm _ _⟩
-  have sorted := List.pairwise_mergeSort
-    (le := fun a b : BidTraceV2 => decide (b.trace.value ≤ a.trace.value))
-    (fun a b c first second => by
-      simp only [decide_eq_true_eq] at first second ⊢
-      bv_omega)
-    (fun a b => by
-      simp only [Bool.or_eq_true, decide_eq_true_eq]
-      bv_omega)
-    entries
-  simpa [sortBy] using sorted
+  simpa [sortBy] using List.pairwise_mergeSort descending_preorder.1 descending_preorder.2 entries
+
+/-- Filtering delivered payloads before or after sorting produces the same list. -/
+theorem sortBy_filter (order : OrderBy) (keep : BidTraceV2 → Bool) (entries : List BidTraceV2) :
+    sortBy order (entries.filter keep) = (sortBy order entries).filter keep := by
+  cases order
+  · exact List.mergeSort_filter ascending_preorder.1 ascending_preorder.2 keep entries
+  · exact List.mergeSort_filter descending_preorder.1 descending_preorder.2 keep entries
 
 /-- Payloads of equal value keep their input order, in either order of the sort. -/
 theorem sortBy_stable (order : OrderBy) (entries : List BidTraceV2) (value : U256) :
     (sortBy order entries).filter (fun entry => entry.trace.value = value) =
       entries.filter (fun entry => entry.trace.value = value) := by
-  -- The payloads of one value form a sublist of the input that the sort keeps in place.
-  have stable (le : BidTraceV2 → BidTraceV2 → Bool)
-      (trans : ∀ a b c, le a b = true → le b c = true → le a c = true)
-      (total : ∀ a b, (le a b || le b a) = true)
+  -- The payloads of one value are sorted already, so sorting them changes nothing.
+  have ties (le : BidTraceV2 → BidTraceV2 → Bool)
       (equal : ∀ a b, a.trace.value = b.trace.value → le a b = true) :
-      (entries.mergeSort le).filter (fun entry => entry.trace.value = value) =
-        entries.filter (fun entry => entry.trace.value = value) := by
-    have ordered : (entries.filter fun entry => entry.trace.value = value).Pairwise
-        (fun a b => le a b = true) := by
-      rw [List.pairwise_filter]
-      exact List.pairwise_of_forall fun a b first second => by
-        simp only [decide_eq_true_eq] at first second
-        exact equal a b (first.trans second.symm)
-    have kept := (List.sublist_mergeSort trans total ordered List.filter_sublist).filter
-      (fun entry : BidTraceV2 => decide (entry.trace.value = value))
-    rw [List.filter_filter, show (fun entry : BidTraceV2 =>
-        (decide (entry.trace.value = value) && decide (entry.trace.value = value)))
-          = fun entry => decide (entry.trace.value = value) by simp] at kept
-    exact (kept.eq_of_length ((List.mergeSort_perm _ _).filter _).length_eq.symm).symm
+      (entries.filter fun entry => entry.trace.value = value).Pairwise (fun a b => le a b) := by
+    rw [List.pairwise_filter]
+    exact List.pairwise_of_forall fun a b first second => by
+      simp only [decide_eq_true_eq] at first second
+      exact equal a b (first.trans second.symm)
+  rw [← sortBy_filter]
   cases order
-  · exact stable _ (fun a b c first second => by
-      simp only [decide_eq_true_eq] at first second ⊢
-      bv_omega) (fun a b => by
-      simp only [Bool.or_eq_true, decide_eq_true_eq]
-      bv_omega) fun a b same => by simp [same]
-  · exact stable _ (fun a b c first second => by
-      simp only [decide_eq_true_eq] at first second ⊢
-      bv_omega) (fun a b => by
-      simp only [Bool.or_eq_true, decide_eq_true_eq]
-      bv_omega) fun a b same => by simp [same]
+  · exact List.mergeSort_of_pairwise (ties _ fun a b same => by simp [same])
+  · exact List.mergeSort_of_pairwise (ties _ fun a b same => by simp [same])
+
+/-- A payload sits after the payloads that sort strictly before it and its ties to its left. -/
+theorem getElem?_sortBy_eq_some_iff (order : OrderBy) (entries : List BidTraceV2) (i : Nat)
+    (bid : BidTraceV2) :
+    -- The index holds the payload exactly when the payload splits the input there.
+    (sortBy order entries)[i]? = some bid ↔
+      ∃ left right, entries = left ++ bid :: right ∧
+        -- The index counts the payloads that sort strictly before it in the order.
+        i = (entries.filter fun y => if order = .ascending
+            then decide (y.trace.value < bid.trace.value)
+            else decide (bid.trace.value < y.trace.value)).length +
+          -- It then counts the payloads of equal value to its left in the input.
+          (left.filter fun y => decide (y.trace.value = bid.trace.value)).length := by
+  -- Not before in the order means strictly after, and both ways before means equal.
+  have strict (a b : U256) : (!decide (a ≤ b)) = decide (b < a) := by
+    simp only [← decide_not, BitVec.not_le]
+  have tie (a b : U256) : (decide (a ≤ b) && decide (b ≤ a)) = decide (b = a) := by
+    simp only [← Bool.decide_and, decide_eq_decide]
+    exact ⟨fun both => BitVec.le_antisymm both.2 both.1,
+      fun same => same ▸ ⟨BitVec.le_refl _, BitVec.le_refl _⟩⟩
+  cases order
+  · rw [sortBy, List.getElem?_mergeSort_eq_some_iff ascending_preorder.1 ascending_preorder.2]
+    simp only [strict, tie, ite_true]
+  · rw [sortBy, List.getElem?_mergeSort_eq_some_iff descending_preorder.1 descending_preorder.2]
+    simp only [strict, tie, reduceCtorEq, ite_false, eq_comm]
 
 /-! ## The validators that a relay lists -/
 
@@ -331,15 +350,15 @@ theorem ValidatorsResponseEntry.ofApiJson_toApiJson {entry : ValidatorsResponseE
     BeaconApi.ofApiJson ValidatorsResponseEntry document = .ok entry :=
   BeaconApi.ofApiJson_toApiJson wrote
 
-/-- An entry is in the list of a schedule exactly when it lies in its slots and names its proposer.
+/-- An entry is in the list of a proposer schedule exactly when it lies in its range of slots.
 
-Its registration must also be the one kept for the key of that proposer. -/
-theorem mem_scheduledEntries {schedule : Slot → Option ValidatorIndex}
+It must also name the proposer of its slot, with the registration kept for that proposer's key. -/
+theorem mem_scheduledEntries {proposerSchedule : Slot → Option ValidatorIndex}
     {keyOf : ValidatorIndex → Option BLSPubkey} {registry : Registry} {first count : Nat}
     {entry : ValidatorsResponseEntry} :
-    entry ∈ scheduledEntries schedule keyOf registry first count ↔
+    entry ∈ scheduledEntries proposerSchedule keyOf registry first count ↔
       first ≤ entry.slot.toNat ∧ entry.slot.toNat < first + count ∧
-        schedule entry.slot = some entry.validatorIndex ∧
+        proposerSchedule entry.slot = some entry.validatorIndex ∧
         ∃ key, keyOf entry.validatorIndex = some key ∧ registry.find? key = some entry.entry := by
   unfold scheduledEntries
   rw [List.mem_filterMap]
@@ -361,17 +380,17 @@ theorem mem_scheduledEntries {schedule : Slot → Option ValidatorIndex}
     simp only [fits, ↓reduceDIte, same, scheduled, keyed, found, Option.bind_eq_bind,
       Option.bind_some]
 
-/-- The slots of the entries of a schedule are distinct. -/
-theorem scheduledEntries_slots_nodup (schedule : Slot → Option ValidatorIndex)
+/-- The slots of the entries of a proposer schedule are distinct. -/
+theorem scheduledEntries_slots_nodup (proposerSchedule : Slot → Option ValidatorIndex)
     (keyOf : ValidatorIndex → Option BLSPubkey) (registry : Registry) (first count : Nat) :
-    ((scheduledEntries schedule keyOf registry first count).map (·.slot)).Nodup := by
+    ((scheduledEntries proposerSchedule keyOf registry first count).map (·.slot)).Nodup := by
   unfold scheduledEntries
   rw [List.map_filterMap]
   refine List.Pairwise.filterMap _ ?_ List.nodup_range
   have slotOf : ∀ offset slot, (fun offset => Option.map (·.slot) (if fits :
       first + offset < 2 ^ 64 then do
         let slot : Slot := ⟨⟨first + offset, fits⟩⟩
-        let index ← schedule slot
+        let index ← proposerSchedule slot
         let key ← keyOf index
         let entry ← registry.find? key
         some (⟨slot, index, entry⟩ : ValidatorsResponseEntry)
@@ -389,11 +408,11 @@ theorem scheduledEntries_slots_nodup (schedule : Slot → Option ValidatorIndex)
   subst same
   omega
 
-/-- For any schedule, its entries over an epoch and the next are what a relay serves. -/
-theorem scheduledEntries_sound (schedule : Slot → Option ValidatorIndex)
+/-- For any proposer schedule, its entries over an epoch and the next are what a relay serves. -/
+theorem scheduledEntries_sound (proposerSchedule : Slot → Option ValidatorIndex)
     (keyOf : ValidatorIndex → Option BLSPubkey) (registry : Registry) (epoch : Epoch) :
-    ValidatorsResponse.Sound preset schedule keyOf registry epoch
-      (scheduledEntries schedule keyOf registry (epoch.toNat * preset.SLOTS_PER_EPOCH.toNat)
+    ValidatorsResponse.Sound preset proposerSchedule keyOf registry epoch
+      (scheduledEntries proposerSchedule keyOf registry (epoch.toNat * preset.SLOTS_PER_EPOCH.toNat)
         (2 * preset.SLOTS_PER_EPOCH.toNat)) := by
   constructor
   · intro entry member
@@ -401,11 +420,12 @@ theorem scheduledEntries_sound (schedule : Slot → Option ValidatorIndex)
     exact ⟨⟨low, by rw [Nat.add_mul]; omega⟩, scheduled, registered⟩
   · intro slot index key signed within scheduled keyed found
     have member : (⟨slot, index, signed⟩ : ValidatorsResponseEntry) ∈
-        scheduledEntries schedule keyOf registry (epoch.toNat * preset.SLOTS_PER_EPOCH.toNat)
+        scheduledEntries proposerSchedule keyOf registry
+          (epoch.toNat * preset.SLOTS_PER_EPOCH.toNat)
           (2 * preset.SLOTS_PER_EPOCH.toNat) :=
       mem_scheduledEntries.mpr ⟨within.1, by have := within.2; rw [Nat.add_mul] at this; omega,
         scheduled, key, keyed, found⟩
-    have counted := (scheduledEntries_slots_nodup schedule keyOf registry _ _).count_of_mem
+    have counted := (scheduledEntries_slots_nodup proposerSchedule keyOf registry _ _).count_of_mem
       (List.mem_map_of_mem (f := (·.slot)) member)
     rw [List.count, List.countP_map] at counted
     refine Eq.trans (List.countP_congr fun x _ => ?_) counted
@@ -451,8 +471,7 @@ theorem validatorsResponse_proposer {config : Config} {checks : SignatureChecks}
   obtain ⟨nonzero, low, found⟩ := lookahead_of_mem listed
   obtain ⟨-, reached⟩ := processSlots_slot advanced
   have shifted : ProposerLookaheadShifted ⟨fork, state⟩ ⟨fork, after⟩ := by
-    simp only [processSlots, bind_ok_iff, ensure_ok_iff] at advanced
-    obtain ⟨_, _, run⟩ := advanced
+    obtain ⟨_, run⟩ := processSlots_ok_iff.mp advanced
     exact proposerLookaheadShifted_advanceSlots _ run
   have inside : entry.slot.toNat - currentEpochStart state <
       (preset.MIN_SEED_LOOKAHEAD.toNat + 1) * preset.SLOTS_PER_EPOCH.toNat := by
@@ -503,16 +522,20 @@ theorem getValidatorRegistration_insert_toHex (registry : Registry)
         (some (Serialization.Ssz.toHex ⟨signed.message.pubkey.bytes.toArray⟩)) = .found signed :=
   getValidatorRegistration_insert registry signed (Serialization.Ssz.parseHexBytes_toHex _)
 
-/-- After a registration passes and is kept, a request for its key gets 200 with it.
-
-Its timestamp is at least that of the registration that the relay held before for the key. -/
+/-- After a registration passes and is kept, a request for its key gets 200 with it. -/
 theorem getValidatorRegistration_insert_monotone {preset : Preset} {fork : Fork} {config : Config}
+    -- Signature checks, a state, the relay registry, a new and a held registration, a time, a text.
     {checks : SignatureChecks} {state : BeaconState preset fork} {registry : Registry}
     {signed previous : SignedValidatorRegistrationV1} {now : UInt64} {text : String}
+    -- The relay accepts the registration `signed` at time `now`.
     (kept : processRegistration config checks state registry signed now = .ok ())
+    -- Before, the relay held the registration `previous` for the same key.
     (before : registry.find? signed.message.pubkey = some previous)
+    -- The text reads as the 48 bytes of the key of `signed`.
     (spells : Serialization.Ssz.parseHexBytes 48 text = some signed.message.pubkey.bytes) :
+    -- Once the relay keeps `signed`, a request with the text gets 200 with `signed`.
     getValidatorRegistration (registry.insert signed) (some text) = .found signed ∧
+      -- The timestamp of `signed` is at least that of `previous`.
       previous.message.timestamp ≤ signed.message.timestamp :=
   ⟨getValidatorRegistration_insert registry signed spells,
     (processRegistration_monotone kept before).2⟩
@@ -521,7 +544,7 @@ theorem getValidatorRegistration_insert_monotone {preset : Preset} {fork : Fork}
 theorem getValidatorRegistration_malformed {registry : Registry} {text : String}
     (unread : Serialization.Ssz.parseHexBytes 48 text = none) :
     getValidatorRegistration registry (some text) =
-      .badRequest ⟨400, "invalid pubkey argument", none⟩ := by
+      .badRequest { code := 400, message := "invalid pubkey argument", stacktraces := none } := by
   simp [getValidatorRegistration, unread]
 
 /-- A key that the relay does not hold gets no status, since the source gives none. -/

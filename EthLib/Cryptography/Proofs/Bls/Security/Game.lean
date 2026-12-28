@@ -53,7 +53,7 @@ structure State (F M : Type) where
   calls : ℕ
 
 /-- The empty state, at the start of the game. -/
-def State.init : State F M := ⟨[], [], 0⟩
+def State.init : State F M := { table := [], signed := [], calls := 0 }
 
 variable [DecidableEq M]
 
@@ -98,10 +98,11 @@ def sign (g₂ : G₂) (a : F) (m : M) : StateT (State F M) ProbComp G₂ := fun
 /-- The oracles of the game under the secret key `a`.
 
 Coins pass through, and the state is unchanged by them. -/
-def impl (g₂ : G₂) (a : F) : QueryImpl (Spec M G₂) (StateT (State F M) ProbComp)
-  | .inl n => fun st => (·, st) <$> (query (spec := unifSpec) n : ProbComp (Fin (n + 1)))
-  | .inr (.inl m) => (hash g₂ m : StateT (State F M) ProbComp G₂)
-  | .inr (.inr m) => (sign g₂ a m : StateT (State F M) ProbComp G₂)
+def impl (g₂ : G₂) (a : F) : QueryImpl (Spec M G₂) (StateT (State F M) ProbComp) where
+  toFun
+    | .inl n => fun st => (·, st) <$> (query (spec := unifSpec) n : ProbComp (Fin (n + 1)))
+    | .inr (.inl m) => (hash g₂ m : StateT (State F M) ProbComp G₂)
+    | .inr (.inr m) => (sign g₂ a m : StateT (State F M) ProbComp G₂)
 
 /-- The adversary's run on the public key, then the hash call that verification makes.
 

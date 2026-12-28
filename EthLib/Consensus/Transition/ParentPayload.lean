@@ -33,8 +33,8 @@ The block carries the requests of the parent payload, which must match the root 
 
 The first block of Heze may build on a full parent of Gloas, whose bid commits to Gloas requests.
 
-[EIP-7732]: https://eips.ethereum.org/EIPS/eip-7732#beacon-chain-changes
-[EIP-8282]: https://eips.ethereum.org/EIPS/eip-8282#consensus-layer-processing
+[EIP-7732]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7732.md#beacon-chain-changes
+[EIP-8282]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8282.md#consensus-layer-processing
 [EIP-8483]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8483.md#consensus-layer
 -/
 
@@ -42,20 +42,17 @@ The first block of Heze may build on a full parent of Gloas, whose bid commits t
 
 namespace EthLib.Consensus
 
-open Base Serialization.Ssz.SszType
+open Base Serialization.Ssz Serialization.Ssz.SszType
 
 variable {preset : Preset} {fork : Base.Fork}
 
-/-- The number of requests added by Heze and Izar, including the two registration lists.
+/-- The number of requests that Heze adds, over the two registration lists.
 
 Before Heze it is zero. -/
 def ExecutionRequests.pqCount (requests : ExecutionRequests preset fork) : Nat :=
   if heze : .hegota ≤ fork then
     (requests.validatorPqRegistrations heze).data.size +
-      (requests.builderPqRegistrations heze).data.size +
-      (if izar : .izar ≤ fork then
-        (requests.voluntaryExits izar).data.size + (requests.sweepThresholds izar).data.size
-       else 0)
+      (requests.builderPqRegistrations heze).data.size
   else 0
 
 /-- From Gloas: whether the requests of a payload hold no request of any type. -/
@@ -77,28 +74,14 @@ def ExecutionRequests.count (requests : ExecutionRequests preset fork)
 /-- From Gloas: the requests in the form of Gloas, without the lists that Heze adds. -/
 def ExecutionRequests.toGloas (requests : ExecutionRequests preset fork)
     (gloas : .glamsterdam ≤ fork) : ExecutionRequests preset .glamsterdam where
-  deposits := ⟨requests.deposits.data, fun before => absurd before (by decide)⟩
+  deposits := ⟨requests.deposits.data,
+    withinBound_forkLimit_none fun before => absurd before (by decide)⟩
   withdrawals := requests.withdrawals.cast .glamsterdam
   consolidations := requests.consolidations.cast .glamsterdam
   builderDeposits := fun _ => requests.builderDeposits gloas
   builderExits := fun _ => requests.builderExits gloas
   validatorPqRegistrations := fun heze => absurd heze (by decide)
   builderPqRegistrations := fun heze => absurd heze (by decide)
-  voluntaryExits := fun izar => absurd izar (by decide)
-  sweepThresholds := fun izar => absurd izar (by decide)
-
-/-- The seven lists committed by the last full parent before PQ. -/
-def ExecutionRequests.toHeze (requests : ExecutionRequests preset fork)
-    (heze : .hegota ≤ fork) : ExecutionRequests preset .hegota where
-  deposits := ⟨requests.deposits.data, fun before => absurd before (by decide)⟩
-  withdrawals := requests.withdrawals.cast .hegota
-  consolidations := requests.consolidations.cast .hegota
-  builderDeposits := fun _ => requests.builderDeposits (Nat.le_trans (by decide) heze)
-  builderExits := fun _ => requests.builderExits (Nat.le_trans (by decide) heze)
-  validatorPqRegistrations := fun _ => requests.validatorPqRegistrations heze
-  builderPqRegistrations := fun _ => requests.builderPqRegistrations heze
-  voluntaryExits := fun izar => absurd izar (by decide)
-  sweepThresholds := fun izar => absurd izar (by decide)
 
 /-- From Gloas: the position of the pending payment of the block at a slot, if it has one.
 
@@ -134,7 +117,9 @@ def settleParentPayment (state : BeaconState preset fork) (gloas : .glamsterdam 
     -- If its bid has a value, that value joins the builder withdrawals directly.
     if 0 < parentBid.value then
       let withdrawal : BuilderPendingWithdrawal :=
-        ⟨parentBid.feeRecipient, parentBid.value, parentBid.builderIndex⟩
+        { feeRecipient := parentBid.feeRecipient
+          amount := parentBid.value
+          builderIndex := parentBid.builderIndex }
       let withdrawals := (state.builderPendingWithdrawals gloas).data.push withdrawal
       .ok { state with builderPendingWithdrawals := fun _ => ⟨withdrawals⟩ }
     else .ok state
@@ -167,17 +152,14 @@ def processParentRequests (config : Config) (checks : SignatureChecks)
   let state ← requests.withdrawals.data.foldlM (processWithdrawalRequest config · electra ·) state
   let state ←
     requests.consolidations.data.foldlM (processConsolidationRequest config · electra ·) state
-  -- The builder deposit requests follow, then the builder exit requests, as EIP-7732 specifies.
+  -- The builder deposit requests follow, then the builder exit requests, as EIP-8282 specifies.
   let state ← (requests.builderDeposits gloas).data.foldlM
     (processBuilderDepositRequest config checks · gloas ·) state
   let state ←
     (requests.builderExits gloas).data.foldlM (processBuilderExitRequest config · gloas ·) state
-  -- An exit in this payload prevents a later threshold change (1880af939, lines 4428–4430).
-  if izar : .izar ≤ fork then
-    let state ← (requests.voluntaryExits izar).data.foldlM
-      (processVoluntaryExitRequest config · izar ·) state
-    return ← (requests.sweepThresholds izar).data.foldlM
-      (processSetSweepThresholdRequest · izar ·) state
+  -- At Heze the PQ registrations follow.
+  --
+  -- Izar keeps their lists but does not process them.
   processParentPqRegistrations state requests
 
 /-- From Gloas: the state after the payload of a full parent, given its requests.
@@ -207,20 +189,18 @@ def applyParentExecutionPayload (config : Config) (checks : SignatureChecks)
 
 /-- From Gloas: the root of the requests that a block carries for its full parent.
 
-From Heze, a parent of a slot before the fork has a bid that commits to requests of Gloas.
+At Heze, a parent of a slot before the fork has a bid that commits to requests of Gloas.
 
-Such requests carry no PQ registration, and their root is that of the Gloas form. -/
+Such requests carry no PQ registration, and their root is that of the Gloas form.
+
+The requests of Izar have the root of those of Heze, so Izar checks every full parent alike.
+
+The specification is izar/beacon-chain.md:4201–4214 at 0a523c914. -/
 def parentRequestsRoot (config : Config) (parentBid : ExecutionPayloadBid preset fork)
     (gloas : .glamsterdam ≤ fork) (requests : ExecutionRequests preset fork) :
     Except TransitionError Root :=
-  if izar : .izar ≤ fork then do
-    if computeEpochAtSlot preset parentBid.slot < config.IZAR_FORK_EPOCH then
-      let count := (requests.voluntaryExits izar).data.size
-      checkCount count 0
-      checkCount (requests.sweepThresholds izar).data.size 0
-      liftSsz (hashTreeRoot (requests.toHeze (Nat.le_trans (by decide) izar)))
-    else liftSsz (hashTreeRoot requests)
-  else if .hegota ≤ fork ∧ computeEpochAtSlot preset parentBid.slot < config.HEZE_FORK_EPOCH then do
+  if (.hegota ≤ fork ∧ fork < .izar) ∧
+      computeEpochAtSlot preset parentBid.slot < config.HEZE_FORK_EPOCH then do
     ensure (requests.pqCount = 0) (.preForkParentPqRegistrations requests.pqCount)
     liftSsz (hashTreeRoot (requests.toGloas gloas))
   else liftSsz (hashTreeRoot requests)
@@ -229,7 +209,7 @@ def parentRequestsRoot (config : Config) (parentBid : ExecutionPayloadBid preset
 
 [EIP-7732] specifies this step.
 
-[EIP-7732]: https://eips.ethereum.org/EIPS/eip-7732#state-transition
+[EIP-7732]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7732.md#state-transition
 -/
 def processParentExecutionPayload (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)

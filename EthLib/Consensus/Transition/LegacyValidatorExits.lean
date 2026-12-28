@@ -11,7 +11,7 @@ Anyone can derive that key, so nobody can sign for it, and the upgrade ends its 
 
 `initiateLegacyValidatorExits` sets that exit on the upgraded registry.
 
-It is `initiate_legacy_validator_exits` in izar/fork.md at ethlabs-org/consensus-specs 1880af939.
+It is `initiate_legacy_validator_exits` in izar/fork.md.
 
 It takes `is_legacy_validator` as an argument, `isLegacy old new` for one index before and after the upgrade.
 -/
@@ -28,7 +28,7 @@ The conditions read `old`, the validator before the upgrade; the result rewrites
 
 `withdrawable` is the upgrade epoch plus `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY`. -/
 def legacyValidatorExit (currentEpoch withdrawable : Epoch) (old v : Validator) : Validator :=
-  -- A slashed validator keeps its dates, so that `process_slashings` applies its penalty on schedule.
+  -- A slashed validator keeps its dates so that the slashings pass applies its penalty on schedule.
   if old.slashed then v
   -- A validator already withdrawable before the fork keeps its dates.
   else if old.withdrawableEpoch < currentEpoch then v
@@ -70,7 +70,7 @@ The withdrawable epoch is computed once, before the loop, so its overflow fails 
 def initiateLegacyValidatorExits (isLegacy : Validator → Validator → Bool)
     (currentEpoch delay : Epoch) (pre post : Array Validator) :
     Except AccessorError (Array Validator) := do
-  -- `Epoch(current_epoch + UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY)`.
+  -- The withdrawable epoch is the current epoch plus the delay.
   let withdrawable ← liftArith (addChecked currentEpoch delay)
   legacyValidatorExitsWith isLegacy currentEpoch withdrawable pre post
 

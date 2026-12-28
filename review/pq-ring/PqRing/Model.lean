@@ -123,7 +123,9 @@ def RingConfig.Valid (rc : RingConfig) : Prop :=
 These are 7,168 and 1,024, the values of configs/mainnet.yaml at pq-orbit fb56b74f1. -/
 def RingConfig.mainnet : RingConfig := ⟨7168, 2 ^ 10⟩
 
-/-- The minimal ring configuration (configs/minimal.yaml), the same as mainnet. -/
+/-- The minimal ring configuration of configs/minimal.yaml at that commit, the same as mainnet.
+
+`Config.minimal` follows the current specification, with 224 and 32. -/
 def RingConfig.minimal : RingConfig := ⟨7168, 2 ^ 10⟩
 
 /-- The mainnet ring configuration meets the spec's requirement: 7168 + 1024 ≤ 16384. -/
@@ -284,9 +286,9 @@ def getBaseRewardPerIncrement (s : RingState preset) : Except RingError Gwei := 
 /-- `get_exit_churn_limit` (Gloas, EIP-8061), over the attesting set's total. -/
 def getExitChurnLimit (config : Config) (s : RingState preset) : Except RingError Gwei := do
   let total ← getTotalActiveBalance s
-  return roundToIncrement preset
+  arith (roundToIncrement preset
     (max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA
-      (← arith (divChecked total config.CHURN_LIMIT_QUOTIENT_GLOAS)))
+      (← arith (divChecked total config.CHURN_LIMIT_QUOTIENT_GLOAS))))
 
 /-- `get_activation_churn_limit` (Gloas, EIP-8061), over the attesting set's total. -/
 def getActivationChurnLimit (config : Config) (s : RingState preset) : Except RingError Gwei := do
@@ -296,7 +298,8 @@ def getActivationChurnLimit (config : Config) (s : RingState preset) : Except Ri
 def getConsolidationChurnLimit (config : Config) (s : RingState preset) :
     Except RingError Gwei := do
   let total ← getTotalActiveBalance s
-  return roundToIncrement preset (← arith (divChecked total config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT))
+  arith (roundToIncrement preset
+    (← arith (divChecked total config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT)))
 
 /-- `get_core_entry_churn_limit`: half the consolidation churn.
 
@@ -598,8 +601,10 @@ def getFlagIndexDeltas (s : RingState preset) (flagIndex : Fin PARTICIPATION_FLA
   let stake ← getTotalActiveStake s
   let zeros : Array Gwei := Array.replicate size 0
   let eligible ← getEligibleValidatorIndices s
-  transition (eligible.foldlM (addFlagDelta s.beacon flagIndex (markIndices size participating) stake
-    (participatingBalance / increment) activeIncrements) (zeros, zeros))
+  let deltas ← transition (eligible.foldlM
+    (addFlagDelta s.beacon flagIndex (markIndices size participating) stake
+      (participatingBalance / increment) activeIncrements) { rewards := zeros, penalties := zeros })
+  return (deltas.rewards, deltas.penalties)
 
 /-- `get_inactivity_penalty_deltas` (Bellatrix): the penalties of eligible validators.
 
@@ -642,7 +647,8 @@ def processRewardsAndPenalties (config : Config) (s : RingState preset) :
   if getCurrentEpoch s.beacon = GENESIS_EPOCH then return s
   let deltas ← getRewardsAndPenaltiesDeltas config s
   let beacon ← transition (deltas.foldlM
-    (fun beacon (rewards, penalties) => applyAllDeltas beacon (rewards.toArray, penalties.toArray))
+    (fun beacon (rewards, penalties) => applyAllDeltas beacon
+      { rewards := rewards.toArray, penalties := penalties.toArray })
     s.beacon)
   return { s with beacon }
 
@@ -734,10 +740,12 @@ def computeExitEpochAndUpdateChurn (config : Config) (s : RingState preset) (exi
     Except RingError (RingState preset × Epoch) := do
   let firstEpoch ← arith (computeActivationExitEpoch preset (getCurrentEpoch s.beacon))
   let perEpochChurn ← getExitChurnLimit config s
-  let (epoch, left) ← arith (churnQueue (s.beacon.earliestExitEpoch (by decide)) firstEpoch
-    perEpochChurn (s.beacon.exitBalanceToConsume (by decide)) exitBalance)
+  let queue ← arith (placeInChurnQueue
+    { epoch := s.beacon.earliestExitEpoch (by decide)
+      churnLeft := s.beacon.exitBalanceToConsume (by decide) } firstEpoch perEpochChurn exitBalance)
   return ({ s with beacon := { s.beacon with
-    exitBalanceToConsume := fun _ => left, earliestExitEpoch := fun _ => epoch } }, epoch)
+    exitBalanceToConsume := fun _ => queue.churnLeft
+    earliestExitEpoch := fun _ => queue.epoch } }, queue.epoch)
 
 /-- `initiate_validator_exit` [Modified in PQ:EIP8530] starts an exit at the exit queue's epoch.
 
@@ -1007,7 +1015,7 @@ def upgradeToIzarRing (config : Config) (pre : BeaconState preset .hegota) :
   let base ← transition (upgradeToIzar config pre)
   -- The departure queues carry over from the filtered Heze state (fork.md at 1747ff569).
   return { base with
-    validators := .ofData validators fun before => absurd before (by decide)
+    validators := .ofData validators rfl
     builders := fun _ => builders
     builderPendingPayments := fun _ => payments
     builderPendingWithdrawals := fun _ => builderWithdrawals }

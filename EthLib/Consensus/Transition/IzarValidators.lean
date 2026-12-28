@@ -8,9 +8,7 @@ public import EthLib.Consensus.Transition.PqRegistrations
 /-!
 # The validators at the upgrade to Izar
 
-Izar `upgrade_validators_to_izar` and `is_legacy_validator`, consensus-specs d3955a199 (#6050).
-
-The text is specs/izar/fork.md:87-148, the same at ethlabs-org/consensus-specs 28bf3801c.
+Izar `upgrade_validators_to_izar` and `is_legacy_validator` (izar/fork.md).
 
 The derivation of keys from a BLS key and the sweep threshold are arguments.
 -/
@@ -21,7 +19,7 @@ namespace EthLib.Consensus
 
 open Base Uint64
 
-/-- Izar `Validator` (izar/beacon-chain.md:1074), with its eleven fields in order.
+/-- Izar `Validator` (izar/beacon-chain.md), with its eleven fields in order.
 
 It has no withdrawal credentials: the execution address replaces them. -/
 structure IzarValidator where
@@ -108,7 +106,7 @@ def upgradeValidatorsToIzar (deriveKey : Vector UInt8 48 → XMSSPubkey)
     (pre : BeaconState preset .hegota) : Except TransitionError (Array IzarValidator) := do
   let legacy := pre.validators.data
   let validators := legacy.map (izarValidatorOfLegacy preset deriveKey deriveVrf)
-  -- `compute_start_slot_at_epoch` fails when the product overflows 64 bits.
+  -- `computeStartSlotAtEpoch` fails when the product overflows 64 bits.
   let finalizedSlot ←
     liftAccessor (liftArith (computeStartSlotAtEpoch preset pre.finalizedCheckpoint.epoch))
   (pre.validatorPqRegistrations (by decide)).data.foldlM

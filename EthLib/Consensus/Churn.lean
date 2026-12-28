@@ -32,7 +32,7 @@ The churn of an epoch is a natural number of Gwei, so a churn of zero gives no l
 An amount that needs a later epoch then fails, since the number of epochs divides by zero.
 
 [EIP-7251]: https://eips.ethereum.org/EIPS/eip-7251#consensus-layer-1
-[EIP-8061]: https://eips.ethereum.org/EIPS/eip-8061#churn-computations
+[EIP-8061]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8061.md#churn-computations
 -/
 
 @[expose] public section
@@ -43,22 +43,25 @@ open Base Uint64
 
 variable {preset : Preset} {fork : Base.Fork}
 
-/-- An amount rounded down to a whole number of effective balance increments. -/
-def roundToIncrement (preset : Preset) (amount : Gwei) : Gwei :=
-  -- `x - x mod EFFECTIVE_BALANCE_INCREMENT`.
-  amount - amount % preset.EFFECTIVE_BALANCE_INCREMENT
+/-- An amount rounded down to a whole number of effective balance increments.
+
+An increment of 0 is an error. -/
+def roundToIncrement (preset : Preset) (amount : Gwei) : Except ArithError Gwei :=
+  -- `x - x mod EFFECTIVE_BALANCE_INCREMENT`, which does not wrap.
+  return amount - (← modChecked amount preset.EFFECTIVE_BALANCE_INCREMENT)
 
 /-- From Electra: the churn of the current epoch, before its split.
 
-A quotient of 0 is an error. -/
+A quotient of 0 is an error, and so is an increment of 0. -/
 def getBalanceChurnLimit (config : Config) (state : BeaconState preset fork) :
     Except AccessorError Gwei := do
   -- For the total active balance `T`, rounded down to an increment:
   --
   -- `max(MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA, floor(T / CHURN_LIMIT_QUOTIENT))`.
-  return roundToIncrement preset
-    (max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA
-      (← liftArith (divChecked (← getTotalActiveBalance state) config.CHURN_LIMIT_QUOTIENT)))
+  let total ← getTotalActiveBalance state
+  liftArith do
+    roundToIncrement preset (max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA
+      (← divChecked total config.CHURN_LIMIT_QUOTIENT))
 
 /-- From Electra: the part of the churn that activations and exits share, up to a maximum. -/
 def getActivationExitChurnLimit (config : Config) (state : BeaconState preset fork) :
@@ -68,18 +71,19 @@ def getActivationExitChurnLimit (config : Config) (state : BeaconState preset fo
 
 /-- From Gloas: the churn of exits, as [EIP-8061] specifies.
 
-A quotient of 0 is an error.
+A quotient of 0 is an error, and so is an increment of 0.
 
-[EIP-8061]: https://eips.ethereum.org/EIPS/eip-8061#churn-computations
+[EIP-8061]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8061.md#churn-computations
 -/
 def getExitChurnLimit (config : Config) (state : BeaconState preset fork) :
     Except AccessorError Gwei := do
   -- EIP-8061, for the total active balance `T`, rounded down to an increment, with no cap:
   --
   -- `max(MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA, floor(T / CHURN_LIMIT_QUOTIENT_GLOAS))`.
-  return roundToIncrement preset
-    (max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA
-      (← liftArith (divChecked (← getTotalActiveBalance state) config.CHURN_LIMIT_QUOTIENT_GLOAS)))
+  let total ← getTotalActiveBalance state
+  liftArith do
+    roundToIncrement preset (max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA
+      (← divChecked total config.CHURN_LIMIT_QUOTIENT_GLOAS))
 
 /-- From Gloas: the churn of activations, which is the churn of exits up to a maximum. -/
 def getActivationChurnLimit (config : Config) (state : BeaconState preset fork) :
@@ -91,22 +95,25 @@ def getActivationChurnLimit (config : Config) (state : BeaconState preset fork) 
 
 In Electra it is the part of the churn that activations and exits do not take.
 
-From Gloas it is its own share of the total active balance, and a quotient of 0 is an error. -/
+From Gloas it is its own share of the total active balance.
+
+A quotient of 0 is an error, and so is an increment of 0. -/
 def getConsolidationChurnLimit (config : Config) (state : BeaconState preset fork) :
     Except AccessorError Gwei := do
   -- From Gloas, EIP-8061, for the total active balance `T`, with no minimum and no cap:
   --
   -- `floor(T / CONSOLIDATION_CHURN_LIMIT_QUOTIENT)`, rounded down to an increment.
   if .glamsterdam ≤ fork then
-    return roundToIncrement preset (← liftArith
-      (divChecked (← getTotalActiveBalance state) config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT))
+    let total ← getTotalActiveBalance state
+    liftArith do
+      roundToIncrement preset (← divChecked total config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT)
   -- In Electra, the churn of the epoch less the part of activations and exits.
   else
     -- The second churn is the first one up to a maximum, so the difference does not wrap.
     return (← getBalanceChurnLimit config state) - (← getActivationExitChurnLimit config state)
 
 /-- From Electra: the churn of exits, which Gloas separates from that of activations. -/
-def exitChurnLimit (config : Config) (state : BeaconState preset fork) :
+def exitChurnLimitAtFork (config : Config) (state : BeaconState preset fork) :
     Except AccessorError Gwei :=
   -- From Gloas exits have their own churn, as EIP-8061 specifies.
   --
@@ -119,11 +126,19 @@ def exitChurnLimit (config : Config) (state : BeaconState preset fork) :
 Before Gloas it is the churn that activations and exits share.
 
 From Gloas it is the churn of activations alone. -/
-def depositChurnLimit (config : Config) (state : BeaconState preset fork) :
+def depositChurnLimitAtFork (config : Config) (state : BeaconState preset fork) :
     Except AccessorError Gwei :=
   -- From Gloas deposits take the churn of activations, as EIP-8061 specifies.
   if .glamsterdam ≤ fork then getActivationChurnLimit config state
   else getActivationExitChurnLimit config state
+
+/-- A churn queue: its earliest open epoch and the churn left in that epoch. -/
+structure ChurnQueue where
+  /-- The earliest open epoch of the queue. -/
+  epoch : Epoch
+  /-- The churn left in that epoch. -/
+  churnLeft : Gwei
+  deriving DecidableEq, Repr
 
 /-- The place of an amount in a queue, and the churn left in its epoch.
 
@@ -134,14 +149,14 @@ An exit or a consolidation leaves no earlier than a first epoch.
 An epoch, a product or a sum of churn that reaches `2^64` is an error.
 
 So is a churn of zero for an amount that needs a later epoch. -/
-def churnQueue (earliestEpoch firstEpoch perEpochChurn churnLeft amount : UInt64) :
-    Except ArithError (Epoch × Gwei) := do
+def placeInChurnQueue (queue : ChurnQueue) (firstEpoch perEpochChurn amount : UInt64) :
+    Except ArithError ChurnQueue := do
   -- The epoch is the later of the earliest open epoch and the first epoch.
-  let epoch := max earliestEpoch firstEpoch
+  let epoch := max queue.epoch firstEpoch
   -- A new epoch opens with the full churn `C`, and else the churn left applies.
-  let available := if earliestEpoch < epoch then perEpochChurn else churnLeft
+  let available := if queue.epoch < epoch then perEpochChurn else queue.churnLeft
   -- An amount `x` within the churn `a` available takes it, and leaves `a - x`.
-  if amount ≤ available then return (epoch, available - amount)
+  if amount ≤ available then return { epoch, churnLeft := available - amount }
   else
     -- Else it takes `k = floor((x - a - 1) / C) + 1` more epochs, the fewest that cover the rest.
     --
@@ -151,7 +166,7 @@ def churnQueue (earliestEpoch firstEpoch perEpochChurn churnLeft amount : UInt64
     let epoch ← addChecked epoch additional
     let available ← addChecked available (← mulChecked additional perEpochChurn)
     -- The added epochs cover the rest, so the difference does not wrap.
-    return (epoch, available - amount)
+    return { epoch, churnLeft := available - amount }
 
 /-- From Electra: the epoch at which an exit of a balance leaves.
 
@@ -162,11 +177,15 @@ def computeExitEpochAndUpdateChurn (config : Config) (state : BeaconState preset
   -- An exit leaves no earlier than `e + 1 + MAX_SEED_LOOKAHEAD`, for the current epoch `e`.
   let firstEpoch ← liftArith (computeActivationExitEpoch preset (getCurrentEpoch state))
   -- It waits in the queue of exits, with the churn of exits.
-  let perEpochChurn ← exitChurnLimit config state
-  let (epoch, left) ← liftArith (churnQueue (state.earliestExitEpoch electra) firstEpoch
-    perEpochChurn (state.exitBalanceToConsume electra) exitBalance)
-  return ({ state with exitBalanceToConsume := fun _ => left, earliestExitEpoch := fun _ => epoch },
-    epoch)
+  let perEpochChurn ← exitChurnLimitAtFork config state
+  let queue ← liftArith
+    (placeInChurnQueue
+      { epoch := state.earliestExitEpoch electra
+        churnLeft := state.exitBalanceToConsume electra }
+      firstEpoch perEpochChurn exitBalance)
+  return ({ state with
+    exitBalanceToConsume := fun _ => queue.churnLeft, earliestExitEpoch := fun _ => queue.epoch },
+    queue.epoch)
 
 /-- From Electra: the epoch at which a consolidation of a balance takes effect.
 
@@ -178,10 +197,14 @@ def computeConsolidationEpochAndUpdateChurn (config : Config) (state : BeaconSta
   let firstEpoch ← liftArith (computeActivationExitEpoch preset (getCurrentEpoch state))
   -- It waits in the queue of consolidations, with the churn of consolidations.
   let perEpochChurn ← getConsolidationChurnLimit config state
-  let (epoch, left) ← liftArith (churnQueue (state.earliestConsolidationEpoch electra) firstEpoch
-    perEpochChurn (state.consolidationBalanceToConsume electra) consolidationBalance)
+  let queue ← liftArith
+    (placeInChurnQueue
+      { epoch := state.earliestConsolidationEpoch electra
+        churnLeft := state.consolidationBalanceToConsume electra }
+      firstEpoch perEpochChurn consolidationBalance)
   return ({ state with
-    consolidationBalanceToConsume := fun _ => left, earliestConsolidationEpoch := fun _ => epoch },
-    epoch)
+    consolidationBalanceToConsume := fun _ => queue.churnLeft,
+    earliestConsolidationEpoch := fun _ => queue.epoch },
+    queue.epoch)
 
 end EthLib.Consensus

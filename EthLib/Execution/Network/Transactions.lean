@@ -3,15 +3,16 @@ module
 public import EthLib.Base.Hash32
 public import EthLib.Cryptography.Hash.Keccak
 public import EthLib.Execution.Network.Protocol
+public import EthLib.Execution.Transactions.Types
 public import EthLib.Serialization.Rlp.Decode
 public import EthLib.Serialization.Rlp.Codec
 
 /-!
 # `Execution.Network.Transactions`
 
-The transaction exchange of the eth capability, from Protocol Messages in [`caps/eth.md`][eth].
+The transaction exchange of the eth capability, from Protocol Messages in [`execution/eth.md`][eth].
 
-[eth]: https://github.com/ethereum/devp2p/blob/277ceb399c15df86efb17d51eb58200c26879784/caps/eth.md#protocol-messages
+[eth]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/eth.md#protocol-messages
 -/
 
 @[expose] public section
@@ -20,17 +21,34 @@ namespace EthLib.Execution.Network
 
 open EthLib.Base
 open EthLib.Serialization.Rlp
+open EthLib.Execution.Transactions (TxType)
 
-/-- The message ID of Transactions, which sends whole transactions. -/
+/-- The message ID of Transactions, which sends whole transactions.
+
+It is the ID in the heading [§Transactions (0x02)][message].
+
+[message]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/eth.md#transactions-0x02 -/
 def TRANSACTIONS_ID : Nat := 0x02
 
-/-- The message ID of NewPooledTransactionHashes, which announces transactions. -/
+/-- The message ID of NewPooledTransactionHashes, which announces transactions.
+
+It is the ID in the heading [§NewPooledTransactionHashes (0x08)][message].
+
+[message]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/eth.md#newpooledtransactionhashes-0x08 -/
 def NEW_POOLED_TRANSACTION_HASHES_ID : Nat := 0x08
 
-/-- The message ID of GetPooledTransactions, which asks for transactions by hash. -/
+/-- The message ID of GetPooledTransactions, which asks for transactions by hash.
+
+It is the ID in the heading [§GetPooledTransactions (0x09)][message].
+
+[message]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/eth.md#getpooledtransactions-0x09 -/
 def GET_POOLED_TRANSACTIONS_ID : Nat := 0x09
 
-/-- The message ID of PooledTransactions, which answers GetPooledTransactions. -/
+/-- The message ID of PooledTransactions, which answers GetPooledTransactions.
+
+It is the ID in the heading [§PooledTransactions (0x0a)][message].
+
+[message]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/eth.md#pooledtransactions-0x0a -/
 def POOLED_TRANSACTIONS_ID : Nat := 0x0a
 
 /-- An announcement of transactions: one type, one size and one hash for each transaction. -/
@@ -45,7 +63,7 @@ inductive Announcement where
 
   The recipient may then ignore it.
 
-  [eip-8070]: https://eips.ethereum.org/EIPS/eip-8070#specification -/
+  [eip-8070]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8070.md#specification -/
   | eth72 (types : ByteArray) (sizes : List Nat) (hashes : List Hash32)
       (cells : Vector UInt8 16)
   deriving DecidableEq
@@ -86,8 +104,12 @@ def ofItem (version : EthVersion) (item : Item) : Except RlpError Announcement :
 
 end Announcement
 
-/-- The transaction type of a blob transaction, from EIP-4844. -/
-def BLOB_TX_TYPE : UInt8 := 0x03
+/-- The byte of the type of a blob transaction, `0x03`.
+
+[EIP-4844, §Parameters][eip4844] sets it to `Bytes1(0x03)`, under the same name.
+
+[eip4844]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-4844.md#parameters -/
+def BLOB_TX_TYPE : UInt8 := TxType.blob.toByte
 
 /-- The transaction type of a frame transaction.
 
@@ -159,8 +181,8 @@ def wireHash (tx : Encoded) : Hash32 :=
 They only announce it, and a peer requests it with GetPooledTransactions.
 
 [eip-4844]: https://eips.ethereum.org/EIPS/eip-4844#networking -/
-def mayBroadcastType (type : UInt8) : Bool :=
-  type != BLOB_TX_TYPE
+def mayBroadcastType (type : TxType) : Bool :=
+  type != .blob
 
 /-- Whether a node may send a transaction whole in a Transactions message, from its wire form. -/
 def mayBroadcastWire (tx : Encoded) : Bool :=
@@ -170,7 +192,8 @@ def mayBroadcastWire (tx : Encoded) : Bool :=
   -- Only the type byte is read, so a malformed payload after the type 3 is also held back.
   | .bytes b =>
     match b.data[0]? with
-    | some type => mayBroadcastType type
+    -- A byte of no type marks no blob transaction either.
+    | some byte => (TxType.ofByte? byte).all mayBroadcastType
     -- An empty byte array has no type byte, so nothing marks it as a blob transaction.
     | none => true
   -- EIP-2976: a legacy transaction is an RLP list, with no type byte.

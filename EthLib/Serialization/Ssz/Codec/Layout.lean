@@ -13,9 +13,9 @@ A root mixing in a word `w` is `H(r || w)`, with `r` the root of the contents an
 
 [EIP-7916][eip7916], [EIP-7495][eip7495] and [EIP-8016][eip8016] root the newer types.
 
-[eip7916]: https://github.com/ethereum/EIPs/blob/875fcf6d084c096195fec170310514444f537133/EIPS/eip-7916.md#merkleization
-[eip7495]: https://github.com/ethereum/EIPs/blob/875fcf6d084c096195fec170310514444f537133/EIPS/eip-7495.md#merkleization
-[eip8016]: https://github.com/ethereum/EIPs/blob/f2a1996987ca6753f026f7265dfac9c036bcfa58/EIPS/eip-8016.md#merkleization
+[eip7916]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7916.md#merkleization
+[eip7495]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7495.md#merkleization
+[eip8016]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8016.md#merkleization
 -/
 
 @[expose] public section
@@ -31,13 +31,12 @@ def Desc.isBasic : Desc → Bool
 
 /-- Number of nodes needed to hold a given number of bytes. -/
 def chunksForBytes (byteCount : Nat) : Nat :=
-  -- `ceil(n / 32)`.
-  (byteCount + bytesPerChunk - 1) / bytesPerChunk
+  byteCount.ceilDiv bytesPerChunk
 
 /-- Number of nodes needed to hold a given number of bits. -/
 def chunksForBits (bitCount : Nat) : Nat :=
-  -- `ceil(n / 256)`, 256 bits to a chunk.
-  (bitCount + 8 * bytesPerChunk - 1) / (8 * bytesPerChunk)
+  -- 256 bits to a chunk.
+  bitCount.ceilDiv (8 * bytesPerChunk)
 
 /-- Nodes over a sequence of basic elements, packed back to back before being split. -/
 def packElements (parts : List Bytes) : Array Bytes :=
@@ -81,12 +80,12 @@ structure MerkleLayout where
 /-- A layout whose leaves are packed data. -/
 def MerkleLayout.packing (chunks : Array Bytes) (limit : Option Nat)
     (mixin : Option Bytes := none) : MerkleLayout :=
-  ⟨.packed chunks, limit, mixin⟩
+  { leaves := .packed chunks, limit, mixin }
 
 /-- A layout whose leaves are the roots of nested values. -/
 def MerkleLayout.nesting (values : List (Option (Desc × Value))) (limit : Option Nat)
     (mixin : Option Bytes := none) : MerkleLayout :=
-  ⟨.nested values, limit, mixin⟩
+  { leaves := .nested values, limit, mixin }
 
 /-- The option selector a compatible union mixes in, as one little-endian node. -/
 def selectorWord (selector : Nat) : Except Err Bytes := do
@@ -121,7 +120,7 @@ def packedBits (data : Array Bool) : Array Bytes :=
   -- Bit `i` in bit `i mod 8` of byte `floor(i / 8)`, without the closing bit of a bitlist.
   --
   -- The `ceil(n / 8)` bytes are then packed into chunks.
-  packBytes (packBits data ((data.size + 7) / 8))
+  packBytes (packBits data (data.size.ceilDiv 8))
 
 /--
 A leaf of fixed width, which fills its own nodes exactly and mixes nothing in.

@@ -63,7 +63,7 @@ def hezeBid : ExecutionPayloadBid Preset.minimal .hegota where
   slot := 79
   value := 0
   executionPayment := 0
-  blobKzgCommitments := ⟨#[], by decide⟩
+  blobKzgCommitments := ⟨#[], rfl⟩
   executionRequestsRoot := Vector.replicate 32 0
 
 /-- A sync committee with one repeated key. -/
@@ -91,19 +91,19 @@ def heze : BeaconState Preset.minimal .hegota where
   eth1DataVotes := fun h => absurd h (by decide)
   eth1DepositIndex := fun h => absurd h (by decide)
   validators := .ofData #[light 1, light 2, light 3, light 4, light 5, light 6, light 7, light 8]
-    (fun h => absurd h (by decide))
-  balances := ⟨Array.replicate 8 32000000000, fun h => absurd h (by decide)⟩
+    rfl
+  balances := ⟨Array.replicate 8 32000000000, rfl⟩
   randaoMixes := .ofVector (Vector.replicate _ (Vector.replicate 32 5))
   slashings := .ofVector (Vector.replicate _ 0)
   previousEpochAttestations := fun h => absurd h (by decide)
   currentEpochAttestations := fun h => absurd h (by decide)
-  previousEpochParticipation := fun _ => ⟨Array.replicate 8 0, fun h => absurd h (by decide)⟩
-  currentEpochParticipation := fun _ => ⟨Array.replicate 8 0, fun h => absurd h (by decide)⟩
+  previousEpochParticipation := fun _ => ⟨Array.replicate 8 0, rfl⟩
+  currentEpochParticipation := fun _ => ⟨Array.replicate 8 0, rfl⟩
   justificationBits := ⟨Vector.replicate _ false⟩
   previousJustifiedCheckpoint := ⟨0, Vector.replicate 32 0⟩
   currentJustifiedCheckpoint := ⟨0, Vector.replicate 32 0⟩
   finalizedCheckpoint := ⟨0, Vector.replicate 32 0⟩
-  inactivityScores := fun _ => ⟨Array.replicate 8 0, fun h => absurd h (by decide)⟩
+  inactivityScores := fun _ => ⟨Array.replicate 8 0, rfl⟩
   currentSyncCommittee := fun _ => .of committee
   nextSyncCommittee := fun _ => .of committee
   latestExecutionPayloadHeader := fun h => absurd h.2 (by decide)
@@ -117,9 +117,9 @@ def heze : BeaconState Preset.minimal .hegota where
   earliestExitEpoch := fun _ => 0
   consolidationBalanceToConsume := fun _ => 0
   earliestConsolidationEpoch := fun _ => 0
-  pendingDeposits := fun _ => ⟨#[], fun h => absurd h (by decide)⟩
-  pendingPartialWithdrawals := fun _ => ⟨#[], fun h => absurd h (by decide)⟩
-  pendingConsolidations := fun _ => ⟨#[], fun h => absurd h (by decide)⟩
+  pendingDeposits := fun _ => ⟨#[], rfl⟩
+  pendingPartialWithdrawals := fun _ => ⟨#[], rfl⟩
+  pendingConsolidations := fun _ => ⟨#[], rfl⟩
   proposerLookahead := fun _ => Vector.replicate _ 0
   builders := fun _ => ⟨#[]⟩
   nextWithdrawalBuilderIndex := fun _ => 0
@@ -127,7 +127,7 @@ def heze : BeaconState Preset.minimal .hegota where
   builderPendingPayments := fun _ => .ofVector (Vector.replicate _ BuilderPendingPayment.empty)
   builderPendingWithdrawals := fun _ => ⟨#[]⟩
   latestExecutionPayloadBid := fun _ => hezeBid
-  payloadExpectedWithdrawals := fun _ => ⟨#[], by decide⟩
+  payloadExpectedWithdrawals := fun _ => ⟨#[], rfl⟩
   ptcWindow := fun _ => .ofVector (Vector.replicate _ (Vector.replicate _ 0))
   validatorPqRegistrations := fun _ => ⟨((List.range 8).map registration).toArray⟩
   builderPqRegistrations := fun _ => ⟨#[]⟩

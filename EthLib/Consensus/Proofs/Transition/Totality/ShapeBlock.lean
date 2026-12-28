@@ -29,7 +29,7 @@ A new validator appends one entry to each list indexed by the registry, and star
 
 No other step of a block changes those lengths or an existing effective balance.
 
-A sweep request can lower the stored maximum. A queued consolidation stays in the registry.
+A queued consolidation stays in the registry.
 
 So a block keeps the shape, and so does a block applied across the forks.
 
@@ -140,7 +140,7 @@ private theorem Kept.exit {i : ValidatorIndex} (ok : initiateValidatorExit confi
     Kept s t := by
   obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, _, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok ok
   · exact Kept.refl _
-  · obtain ⟨_, _, rfl⟩ := exitQueue_eq queue
+  · obtain ⟨_, _, rfl⟩ := exitEpochAndUpdateChurnAtFork_eq queue
     have kept := Kept.setValidator set
     exact kept
 
@@ -148,11 +148,11 @@ private theorem Kept.slash {i : ValidatorIndex} {whistleblower : Option Validato
     (ok : slashValidator config s i whistleblower = .ok t) : Kept s t := by
   obtain ⟨run, rfl⟩ := slashValidator_ok ok
   have first := (Kept.exit run.exitedOk).trans (Kept.setValidator run.markedOk)
-  have second : Kept run.marked run.last :=
+  have second : Kept run.marked run.whistleblowerPaid :=
     (show Kept run.marked { run.marked with slashings := run.slashings } from
       ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩).trans
       ((Kept.decrease run.loweredOk).trans
-        ((Kept.increase run.raisedOk).trans (Kept.increase run.lastOk)))
+        ((Kept.increase run.raisedOk).trans (Kept.increase run.whistleblowerPaidOk)))
   refine (first.trans second).trans ?_
   rw [run.result_writes]
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
@@ -186,14 +186,9 @@ private theorem Kept.partialWithdrawal {electra : .pectra ≤ fork} {index : Val
     {validator : Validator} {amount owed : Gwei}
     (ok : requestPartialWithdrawal config s electra index validator amount owed = .ok t) :
     Kept s t := by
-  simp only [requestPartialWithdrawal, bind_ok_iff, liftAccessor_ok, pure, Except.pure] at ok
-  obtain ⟨_, _, _, _, ok⟩ := ok
-  split at ok
-  · simp only [bind_ok_iff, liftAccessor_ok, Except.ok.injEq] at ok
-    obtain ⟨⟨_, _⟩, churned, _, _, _, _, rfl⟩ := ok
-    exact (Kept.exitChurn churned).trans ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  · cases ok
-    exact Kept.refl _
+  rcases requestPartialWithdrawal_steps ok with rfl | ⟨_, _, _, _, _, churned, -, -, rfl⟩
+  · exact Kept.refl _
+  · exact (Kept.exitChurn churned).trans ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 private theorem Kept.withdrawalRequest {electra : .pectra ≤ fork} {request : WithdrawalRequest}
     (ok : processWithdrawalRequest config s electra request = .ok t) : Kept s t := by
@@ -283,19 +278,18 @@ private theorem listed_attestation {attestation : Attestation preset fork} {pare
     (listed : Listed s) : Listed t := by
   by_cases altair : Fork.altair ≤ fork
   · rw [processAttestation_of_altair altair] at ok
-    obtain ⟨-, _, _, _, _, updated, _, _, _, -, -, -, -, -, folded, -, raisedOk, written⟩ :=
-      processAttestationAltair_reads ok
-    have sized := (foldlM_addAttesterFlags_target folded).1
+    obtain ⟨run, rfl⟩ := processAttestationAltair_steps ok
+    have sized := (foldlM_addAttesterFlags_target run.foldedOk).1
     obtain ⟨flags, scored, inside⟩ := listed
     -- The new flags have the length of the flags that they replace.
     have flagged : Listed (setEpochParticipation s
-        (attestation.data.target.epoch == getCurrentEpoch s) updated) := by
+        (attestation.data.target.epoch == getCurrentEpoch s) run.updated) := by
       cases current : (attestation.data.target.epoch == getCurrentEpoch s) <;>
         simp only [current, setEpochParticipation, Bool.false_eq_true, ↓reduceIte] at sized ⊢
       · exact ⟨fun altair => ⟨sized.trans (flags altair).1, (flags altair).2⟩, scored, inside⟩
       · exact ⟨fun altair => ⟨(flags altair).1, sized.trans (flags altair).2⟩, scored, inside⟩
-    have raised := (Kept.increase raisedOk).listed flagged
-    rw [written]
+    have raised := (Kept.increase run.raisedOk).listed flagged
+    rw [run.result_writes]
     exact raised
   · obtain ⟨_, _, _, _, _, recorded, _⟩ := processAttestation_records (Nat.lt_of_not_le altair) ok
     have kept := recordPendingAttestation_ok recorded
@@ -353,9 +347,7 @@ private theorem listed_executionRequests {body : BeaconBlockBody preset fork}
 
 /-- From Gloas, the payload of the parent keeps a relation that each of its steps keeps.
 
-Each step other than a consolidation request keeps the registry size and the lists.
-
-From Izar the voluntary exits and the sweep thresholds of the payload run last. -/
+Each step other than a consolidation request keeps the registry size and the lists. -/
 private theorem parentPayload_rel (R : BeaconState preset fork → BeaconState preset fork → Prop)
     (refl : ∀ a, R a a) (trans : ∀ {a b c}, R a b → R b c → R a c)
     (kept : ∀ {a b}, Kept a b → R a b)
@@ -367,57 +359,24 @@ private theorem parentPayload_rel (R : BeaconState preset fork → BeaconState p
       (each : ∀ a x b, step a x = .ok b → R a b) {items : List α} {a b : BeaconState preset fork}
       (computed : items.foldlM step a = .ok b) : R a b :=
     foldlM_ok_rel R refl trans each computed
-  -- The requests from the payment of the builder to the builder exits, common to both forms.
-  have common {settled deposited withdrawn consolidated builderDeposited exited :
-      BeaconState preset fork} {requests : ExecutionRequests preset fork}
-      (settledOk : settleParentPayment s gloas = .ok settled)
-      (depositsOk : requests.deposits.data.toList.foldlM
-        (processDepositRequest · (Nat.le_trans (by decide) gloas) ·) settled = .ok deposited)
-      (withdrawalsOk : requests.withdrawals.data.toList.foldlM
-        (processWithdrawalRequest config · (Nat.le_trans (by decide) gloas) ·) deposited =
-        .ok withdrawn)
-      (consolidationsOk : requests.consolidations.data.toList.foldlM
-        (processConsolidationRequest config · (Nat.le_trans (by decide) gloas) ·) withdrawn =
-        .ok consolidated)
-      (buildersOk : (requests.builderDeposits gloas).data.toList.foldlM
-        (processBuilderDepositRequest config checks · gloas ·) consolidated = .ok builderDeposited)
-      (exitsOk : (requests.builderExits gloas).data.toList.foldlM
-        (processBuilderExitRequest config · gloas ·) builderDeposited = .ok exited) :
-      R s exited := by
-    have first : Kept s settled := by
-      rw [settleParentPayment_eq settledOk]
-      exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-    exact trans (kept first) <|
-      trans (fold (fun _ _ _ ok => kept (Kept.depositRequest ok)) depositsOk) <|
-      trans (fold (fun _ _ _ ok => kept (Kept.withdrawalRequest ok)) withdrawalsOk) <|
-      trans (fold (fun _ _ _ ok => consolidation ok) consolidationsOk) <|
-      trans (fold (fun _ _ _ ok => kept (by
-        obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
-        exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)) buildersOk) <|
-      fold (fun _ _ _ ok => kept (by
-        obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
-        exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)) exitsOk
   rcases processParentExecutionPayload_ok ok with ⟨-, -, rfl⟩ |
-    ⟨-, -, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, -, -, rfl⟩ | ⟨-, pq, applied⟩
+    ⟨-, settled, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, -, -, rfl⟩
   · exact refl _
-  · exact trans (common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk)
+  have first : Kept s settled := by
+    rw [settleParentPayment_eq settledOk]
+    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  exact trans (kept first) <|
+    trans (fold (fun _ _ _ ok => kept (Kept.depositRequest ok)) depositsOk) <|
+    trans (fold (fun _ _ _ ok => kept (Kept.withdrawalRequest ok)) withdrawalsOk) <|
+    trans (fold (fun _ _ _ ok => consolidation ok) consolidationsOk) <|
+    trans (fold (fun _ _ _ ok => kept (by
+      obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
+      exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)) buildersOk) <|
+    trans (fold (fun _ _ _ ok => kept (by
+      obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
+      exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)) exitsOk)
       (kept ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
-  · obtain ⟨_, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, voluntaryOk, thresholdsOk, -, rfl⟩ :=
-      applyParentExecutionPayload_ok_of_pq pq applied
-    refine trans (common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk) <|
-      trans (fold (fun _ _ _ ok => kept ?_) voluntaryOk) <|
-      trans (fold (fun _ _ _ ok => kept ?_) thresholdsOk)
-        (kept ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
-    · -- An exit request keeps the state or starts an exit.
-      rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exit⟩
-      · exact Kept.refl _
-      · exact Kept.exit exit
-    · -- A sweep threshold request replaces at most one validator.
-      rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨_, -, rfl⟩
-      · exact Kept.refl _
-      · exact ⟨by simp [BeaconState.putValidator], rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- From Gloas, the payload of the parent keeps the facts. -/
 private theorem listed_parentPayload {gloas : .glamsterdam ≤ fork}
@@ -432,39 +391,40 @@ private theorem listed_parentPayload {gloas : .glamsterdam ≤ fork}
 private theorem processBlock_listed {block : BeaconBlock preset fork}
     (computed : processBlock config checks engine s block = .ok t) (listed : Listed s) :
     Listed t := by
-  obtain ⟨input, last, started, operated, -, synced⟩ := processBlock_operationsInput computed
-  have head : Listed input := started.step_of (fun a b => Listed a → Listed b) (fun _ => id)
-    (fun one two => two ∘ one) (fun _ paid => listed_parentPayload paid)
-    (fun headed => by
-      obtain ⟨_, _, rfl⟩ := processBlockHeader_eq headed
-      exact id)
-    (fun _ executed => (Kept.blockExecution executed).listed)
-    (fun revealed => by
-      obtain ⟨_, rfl⟩ := processRandao_eq revealed
-      exact id)
-    (fun _ voted held => by
-      obtain ⟨_, _, rest⟩ := processEth1Data_eq voted
-      rw [← rest] at held
-      exact held)
-    listed
+  obtain ⟨run, rfl⟩ := processBlock_ok computed
+  have head : Listed run.input.result :=
+    (OperationsInput.of_run run.input).step_of (fun a b => Listed a → Listed b) (fun _ => id)
+      (fun one two => two ∘ one) (fun _ paid => listed_parentPayload paid)
+      (fun headed => by
+        obtain ⟨_, _, rfl⟩ := processBlockHeader_eq headed
+        exact id)
+      (fun _ executed => (Kept.blockExecution executed).listed)
+      (fun revealed => by
+        obtain ⟨_, rfl⟩ := processRandao_eq revealed
+        exact id)
+      (fun _ voted held => by
+        obtain ⟨_, _, rest⟩ := processEth1Data_eq voted
+        rw [← rest] at held
+        exact held)
+      listed
   obtain ⟨_, _, _, proposersOk, slashingsOk, attestedOk, rest⟩ :=
     processOperations_folds_of (fun a b => Listed a → Listed b) (fun _ => id)
       (fun one two => two ∘ one) (fun deposited => listed_deposit deposited)
       (fun exited => (Kept.exit (processVoluntaryExit_initiates exited)).listed)
       (fun changed => by
-        obtain ⟨run, rfl⟩ := processBlsToExecutionChange_ok changed
-        have set := run.nextOk
+        obtain ⟨changeRun, rfl⟩ := processBlsToExecutionChange_ok changed
+        have set := changeRun.nextOk
         exact (Kept.setValidator set).listed)
-      (fun requested => listed_executionRequests requested) operated
+      (fun requested => listed_executionRequests requested) run.operatedOk
   have operatedListed := rest <|
     listed_foldlM (fun _ _ _ ok => listed_attestation ok) attestedOk <|
     (Kept.foldlM (fun _ _ _ => Kept.attesterSlashing) slashingsOk).listed <|
     (Kept.foldlM (fun _ _ _ => Kept.proposerSlashing) proposersOk).listed head
-  split at synced
-  · obtain ⟨_, rfl⟩ := processSyncAggregate_eq synced
-    exact operatedListed
-  · cases synced
-    exact operatedListed
+  -- From Altair the sync aggregate follows, and it keeps the registry.
+  exact run.syncedStep_of (fun a b => Listed a → Listed b) (fun _ => id)
+    (fun _ synced => by
+      obtain ⟨_, rfl⟩ := processSyncAggregate_eq synced
+      exact id) operatedListed
 
 /-! ### What a block keeps of the history, the deposit carry and the scores -/
 
@@ -539,13 +499,13 @@ private theorem kept_attestation {attestation : Attestation preset fork} {parent
     (ok : processAttestation config checks s parentSlot attestation = .ok t) : BlockKept s t := by
   by_cases altair : Fork.altair ≤ fork
   · rw [processAttestation_of_altair altair] at ok
-    obtain ⟨updated, _, _, _, raisedOk, written⟩ := processAttestationAltair_writes ok
+    obtain ⟨run, rfl⟩ := processAttestationAltair_steps ok
     have flagged : BlockKept s (setEpochParticipation s
-        (attestation.data.target.epoch == getCurrentEpoch s) updated) := by
-      unfold setEpochParticipation
-      split <;> exact BlockKept.of_eq
-    have raised := flagged.trans (Kept.increase raisedOk).kept
-    rw [written]
+        (attestation.data.target.epoch == getCurrentEpoch s) run.updated) := by
+      rw [setEpochParticipation_eq]
+      exact BlockKept.of_eq
+    have raised := flagged.trans (Kept.increase run.raisedOk).kept
+    rw [run.result_writes]
     exact raised.trans BlockKept.of_eq
   · obtain ⟨_, _, _, _, _, recorded, _⟩ := processAttestation_records (Nat.lt_of_not_le altair) ok
     have kept := recordPendingAttestation_ok recorded
@@ -561,19 +521,13 @@ private theorem kept_addValidator {key : Cryptography.Bls.BLSPubkey} {credential
     {amount : Gwei} (ok : addValidatorToRegistry s key credentials amount xmssPubkey vrfRoot
       = .ok t) :
     BlockKept s t := by
-  unfold addValidatorToRegistry at ok
-  split at ok
-  · simp only [addValidatorToRegistryAltair, liftAccessor_ok, bind_ok_iff, pure, Except.pure,
-      Except.ok.injEq] at ok
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, scoresOk, rfl⟩ := ok
-    refine ⟨rfl, rfl, rfl, fun altair i => ?_⟩
-    simp only
-    rw [setOrAppendList_getElem? scoresOk]
-    split
-    · exact .inr rfl
-    · exact .inl rfl
-  · split at ok <;> cases ok
-    exact ⟨rfl, rfl, rfl, fun altair => absurd altair ‹_›⟩
+  obtain ⟨run, rfl⟩ := addValidatorToRegistry_ok ok
+  refine ⟨rfl, rfl, rfl, fun altair i => ?_⟩
+  simp only
+  rw [run.scoresOk altair i]
+  split
+  · exact .inr rfl
+  · exact .inl rfl
 
 /-- A deposit keeps the history and the carry, and from Altair adds at most a zero score. -/
 private theorem kept_deposit {before : fork < .hegota} {deposit : Deposit}
@@ -596,9 +550,9 @@ private theorem kept_deposit {before : fork < .hegota} {deposit : Deposit}
 This holds when the block succeeds. -/
 theorem processBlock_blockKept {block : BeaconBlock preset fork}
     (computed : processBlock config checks engine s block = .ok t) : BlockKept s t := by
-  obtain ⟨input, last, started, operated, -, synced⟩ := processBlock_operationsInput computed
-  have head : BlockKept s input :=
-    started.step_of BlockKept BlockKept.refl BlockKept.trans
+  obtain ⟨run, rfl⟩ := processBlock_ok computed
+  have head : BlockKept s run.input.result :=
+    (OperationsInput.of_run run.input).step_of BlockKept BlockKept.refl BlockKept.trans
       (fun _ paid => kept_parentPayload paid)
       (fun headed => by
         obtain ⟨_, _, rfl⟩ := processBlockHeader_eq headed
@@ -616,19 +570,18 @@ theorem processBlock_blockKept {block : BeaconBlock preset fork}
       (fun deposited => kept_deposit deposited)
       (fun exited => (Kept.exit (processVoluntaryExit_initiates exited)).kept)
       (fun changed => by
-        obtain ⟨run, rfl⟩ := processBlsToExecutionChange_ok changed
-        have set := run.nextOk
+        obtain ⟨changeRun, rfl⟩ := processBlsToExecutionChange_ok changed
+        have set := changeRun.nextOk
         exact (Kept.setValidator set).kept)
-      (fun requested => kept_executionRequests requested) operated
+      (fun requested => kept_executionRequests requested) run.operatedOk
   have operatedKept := (head.trans
     ((BlockKept.foldlM (fun _ _ _ ok => (Kept.proposerSlashing ok).kept) proposersOk).trans
       ((BlockKept.foldlM (fun _ _ _ ok => (Kept.attesterSlashing ok).kept) slashingsOk).trans
         (BlockKept.foldlM (fun _ _ _ => kept_attestation) attestedOk)))).trans rest
-  split at synced
-  · obtain ⟨_, rfl⟩ := processSyncAggregate_eq synced
-    exact operatedKept.trans BlockKept.of_eq
-  · cases synced
-    exact operatedKept
+  -- From Altair the sync aggregate follows, and it keeps the registry.
+  exact operatedKept.trans <| run.syncedStep_of BlockKept BlockKept.refl fun _ synced => by
+    obtain ⟨_, rfl⟩ := processSyncAggregate_eq synced
+    exact BlockKept.of_eq
 
 end Steps
 
@@ -690,8 +643,7 @@ theorem stateTransitionAcross_shaped {fork : Fork} {engine : ExecutionEngine pre
       stateTransitionAcross config checks engine forked signed validateResult = .ok after)
     (shaped : Shaped forked.state) : Shaped after := by
   obtain ⟨advanced, slotsOk, applied⟩ := stateTransitionAcross_ok computed
-  simp only [processSlotsAcross, bind_ok_iff, ensure_ok_iff] at slotsOk
-  obtain ⟨_, _, advancedOk⟩ := slotsOk
+  obtain ⟨_, advancedOk⟩ := processSlotsAcross_ok_iff.mp slotsOk
   obtain ⟨run, rfl⟩ := applySignedBlock_steps applied
   exact processBlock_shaped caps run.processedOk
     (advanceSlotsAcross_shaped caps order advancedOk shaped)
@@ -712,7 +664,7 @@ theorem Genesis.shaped {g : ForkedBeaconState preset} (genesis : Genesis config 
   exact ⟨genesis.invariant.balancesMatch, fun altair => absurd altair notAltair,
     fun altair => absurd altair notAltair, fun v member =>
       UInt64.le_trans (genesis.effectiveBalance_capped v member)
-        (withdrawalMaxEffectiveBalance_le_capBoundAt (fun izar => absurd izar notIzar)),
+        (maxEffectiveBalanceAtFork_le_capBoundAt (fun izar => absurd izar notIzar)),
     fun izar => absurd izar notIzar,
     fun electra => absurd electra notElectra⟩
 

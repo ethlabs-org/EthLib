@@ -383,7 +383,7 @@ This is `quorum_of_genesis_top` with the rises and falls of the core bounded mem
 
 `moves` bounds each member's total movement over two hops of a run from `x` by `d v`.
 
-It holds for every run that ends by `e + 2`.
+It holds for every run that ends by `e + 2` with no honest validator slashed.
 
 `d v` covers every cause of movement: the hysteresis band and the member's own balance changes.
 
@@ -400,7 +400,10 @@ The movement adds twice `d` over the core's other members and `CORE_SIZE · δma
 It adds once `d` over the honest members, and twice `N · δmax` for those in the committees.
 
 `quorum_of_genesis_top` stays as it is. -/
-theorem quorum_of_genesis_band (caps : CapOrder preset) (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
+theorem quorum_of_genesis_band (caps : CapOrder preset)
+    -- Balances at `x` are within Izar's maximum only if that is at least Electra's.
+    (raised : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     (three : preset.ATTESTING_SET_EPOCHS = 3) (seedLookahead : 2 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     {g : ForkedBeaconState preset} (genesis : Genesis config .bls g)
     {x : BeaconState preset .pq} (shared : Run config .bls g ⟨.pq, x⟩)
@@ -408,12 +411,14 @@ theorem quorum_of_genesis_band (caps : CapOrder preset) (lookahead : preset.MIN_
     (dCore : ∀ v ∈ Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1), d v ≤ δmax)
     (dLater : ∀ u : BeaconState preset .pq, Nonempty (Run config .bls ⟨.pq, x⟩ ⟨.pq, u⟩) →
       (getCurrentEpoch u).toNat ≤ (getCurrentEpoch x).toNat + 2 →
+      HonestUnslashed honest u →
       ∀ attestingSet : AttestingSet preset,
         getAttestingSet u (by decide) (getCurrentEpoch u) = .ok attestingSet →
       ∀ v ∈ attestingSet.core.data.toList.toFinset, d v ≤ δmax)
     (moves : ∀ (s u : BeaconState preset .pq), Nonempty (Run config .bls ⟨.pq, x⟩ ⟨.pq, s⟩) →
       Nonempty (Run config .bls ⟨.pq, s⟩ ⟨.pq, u⟩) →
       (getCurrentEpoch u).toNat ≤ (getCurrentEpoch x).toNat + 2 →
+      HonestUnslashed honest u →
       ∀ v, natDist (balanceAt x v.toNat) (balanceAt s v.toNat) +
         natDist (balanceAt s v.toNat) (balanceAt u v.toNat) ≤ d v)
     (active : ∀ v ∈ honest.filter
@@ -438,6 +443,7 @@ theorem quorum_of_genesis_band (caps : CapOrder preset) (lookahead : preset.MIN_
     ∀ (t : BeaconState preset .pq) (_ : Run config .bls ⟨.pq, x⟩ ⟨.pq, t⟩),
       (getCurrentEpoch x).toNat < (getCurrentEpoch t).toNat →
       (getCurrentEpoch t).toNat ≤ (getCurrentEpoch x).toNat + 2 →
+      HonestUnslashed honest t →
       ∀ (attestingSet : AttestingSet preset),
         getAttestingSet t (by decide) (getCurrentEpoch t) = .ok attestingSet →
       ∀ committees : List (Array ValidatorIndex), (List.range
@@ -448,7 +454,7 @@ theorem quorum_of_genesis_band (caps : CapOrder preset) (lookahead : preset.MIN_
           (honest.filter (· ∈ attestingSet.core.data) \
             (committees.flatMap Array.toList).toFinset) := by
   classical
-  intro t run after within attestingSet read committees committeesOk
+  intro t run after within clean attestingSet read committees committeesOk
   have early : g.fork < .pq := by rw [genesis.phase0]; decide
   have sized : AttestingSetsSized config x := shared.attestingSetsSized_of_lt early
   have count := count_of_run sized t ⟨run⟩ committees committeesOk
@@ -458,7 +464,7 @@ theorem quorum_of_genesis_band (caps : CapOrder preset) (lookahead : preset.MIN_
         Nat.mod_eq_of_lt (next ▸ (getCurrentEpoch t).toNat_lt)]
       omega)
     have moved : ∀ v, natDist (balanceAt x v.toNat) (balanceAt t v.toNat) ≤ d v := fun v => by
-      have := moves t t ⟨run⟩ ⟨.nil⟩ within v
+      have := moves t t ⟨run⟩ ⟨.nil⟩ within clean v
       unfold natDist at this ⊢
       omega
     rw [epochT] at margin dCore
@@ -483,7 +489,8 @@ theorem quorum_of_genesis_band (caps : CapOrder preset) (lookahead : preset.MIN_
       (List.toFinset_card_le _).trans (by simpa using sizedT.1)
     -- Only the members the update admits need `δmax`.
     have stakeW := stake_le_card_mul (S := W \ C₁) (d := d) (δ := δmax)
-      (fun v member => dLater t ⟨run⟩ within attestingSet read v (Finset.mem_sdiff.mp member).1)
+      (fun v member =>
+        dLater t ⟨run⟩ within clean attestingSet read v (Finset.mem_sdiff.mp member).1)
     have cardAdmitted : (W \ C₁).card ≤ config.CORE_SIZE.toNat :=
       (Finset.card_le_card Finset.sdiff_subset).trans cardW
     have bound : (W \ C₁).card * δmax ≤ config.CORE_SIZE.toNat * δmax :=
@@ -502,10 +509,10 @@ theorem quorum_of_genesis_band (caps : CapOrder preset) (lookahead : preset.MIN_
       omega
     exact quorum_two_epochs_band lookahead three seedLookahead run sized
       (shared.attestingSetsNodup_of_lt early) two read honest d
-      (fun s first second v => moves s t first second within v) count
+      (fun s first second v => moves s t first second within clean v) count
       (fun mid update input updateEpoch limit computed =>
-        Models.Network.runCoreChurnWithin_of_run caps (Nat.le_refl _) genesis shared update
-          (input.within (Nat.le_refl _) updateEpoch) limit computed)
+        Models.Network.runCoreChurnWithin_of_run caps (Nat.le_refl _) genesis (fun _ => raised)
+          shared update (input.within (Nat.le_refl _) updateEpoch) limit computed)
       active marginTwo
 
 end EthLib.Consensus

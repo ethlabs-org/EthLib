@@ -21,9 +21,7 @@ It does not bound the stake that moves along a chain.
 
 PQ `process_consolidation_request` accepts a source that a pending consolidation targets.
 
-The rule is in `specs/izar/beacon-chain.md`, lines 4169–4231.
-
-The source is ethlabs-org/consensus-specs at 1880af939139059909460d27ee8df15dc38fcb4a.
+The rule is in `specs/izar/beacon-chain.md`.
 
 Eight sources `S1, …, S8` of 256 ETH each request, in one epoch, `S1 → S2`, …, `S7 → S8`, `S8 → T`.
 
@@ -110,19 +108,19 @@ def start : BeaconState Preset.minimal .pq where
   eth1Data := fun h => absurd h (by decide)
   eth1DataVotes := fun h => absurd h (by decide)
   eth1DepositIndex := fun h => absurd h (by decide)
-  validators := RootedForkList.ofData validators fun h => absurd h (by decide)
-  balances := ⟨balances, fun h => absurd h (by decide)⟩
+  validators := RootedForkList.ofData validators (by decide)
+  balances := ⟨balances, by decide⟩
   randaoMixes := RootedVector.ofVector (Vector.replicate _ default)
   slashings := RootedVector.ofVector (Vector.replicate _ 0)
   previousEpochAttestations := fun h => absurd h (by decide)
   currentEpochAttestations := fun h => absurd h (by decide)
-  previousEpochParticipation := fun _ => ⟨#[], fun h => absurd h (by decide)⟩
-  currentEpochParticipation := fun _ => ⟨#[], fun h => absurd h (by decide)⟩
+  previousEpochParticipation := fun _ => ⟨#[], withinBound_zero _⟩
+  currentEpochParticipation := fun _ => ⟨#[], withinBound_zero _⟩
   justificationBits := ⟨Vector.replicate _ false⟩
   previousJustifiedCheckpoint := ⟨0, default⟩
   currentJustifiedCheckpoint := ⟨0, default⟩
   finalizedCheckpoint := ⟨0, default⟩
-  inactivityScores := fun _ => ⟨#[], fun h => absurd h (by decide)⟩
+  inactivityScores := fun _ => ⟨#[], withinBound_zero _⟩
   currentSyncCommittee := fun h => absurd h (by decide)
   nextSyncCommittee := fun h => absurd h (by decide)
   latestExecutionPayloadHeader := fun h => absurd h (by decide)
@@ -136,9 +134,9 @@ def start : BeaconState Preset.minimal .pq where
   earliestExitEpoch := fun _ => 0
   consolidationBalanceToConsume := fun _ => 0
   earliestConsolidationEpoch := fun _ => 0
-  pendingDeposits := fun _ => ⟨#[], fun h => absurd h (by decide)⟩
-  pendingPartialWithdrawals := fun _ => ⟨#[], fun h => absurd h (by decide)⟩
-  pendingConsolidations := fun _ => ⟨#[], fun h => absurd h (by decide)⟩
+  pendingDeposits := fun _ => ⟨#[], withinBound_zero _⟩
+  pendingPartialWithdrawals := fun _ => ⟨#[], withinBound_zero _⟩
+  pendingConsolidations := fun _ => ⟨#[], withinBound_zero _⟩
   proposerLookahead := fun _ => Vector.replicate _ 0
   builders := fun _ => ⟨#[]⟩
   nextWithdrawalBuilderIndex := fun _ => 0
@@ -147,8 +145,12 @@ def start : BeaconState Preset.minimal .pq where
     RootedVector.ofVector (Vector.replicate _ BuilderPendingPayment.empty)
   builderPendingWithdrawals := fun _ => ⟨#[]⟩
   latestExecutionPayloadBid := fun _ =>
-    ⟨default, default, default, default, default, 0, 0, 0, 0, 0, ⟨#[], Nat.zero_le _⟩, default⟩
-  payloadExpectedWithdrawals := fun _ => ⟨#[], Nat.zero_le _⟩
+    { parentBlockHash := default, parentBlockRoot := default, blockHash := default
+      prevRandao := default, feeRecipient := default, gasLimit := 0, builderIndex := 0
+      slot := 0, value := 0, executionPayment := 0
+      blobKzgCommitments := { data := #[], bound := withinBound_zero _ }
+      executionRequestsRoot := default }
+  payloadExpectedWithdrawals := fun _ => ⟨#[], withinBound_zero _⟩
   ptcWindow := fun _ => RootedVector.ofVector (Vector.replicate _ (Vector.replicate _ 0))
   validatorPqRegistrations := fun h => absurd h (by decide)
   builderPqRegistrations := fun h => absurd h (by decide)

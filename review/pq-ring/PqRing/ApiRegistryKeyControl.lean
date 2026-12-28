@@ -27,7 +27,7 @@ private def keyed (k : UInt8) : Validator :=
 /-- The PQ control state with two such validators. -/
 private def state : BeaconState Preset.minimal .pq :=
   { EnterCoreControl.s0 with
-    validators := .ofData #[keyed 7, keyed 8] (fun h => absurd h (by decide)) }
+    validators := .ofData #[keyed 7, keyed 8] rfl }
 
 /-- The text of validator 1's 40-byte key names it; the text of its 48-byte form names none. -/
 theorem pq_names_by_xmss_key :

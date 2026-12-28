@@ -28,7 +28,7 @@ Those are the blocks that the slashed validator proposed.
 
 [EIP-7732] adds the builder payments.
 
-[EIP-7732]: https://eips.ethereum.org/EIPS/eip-7732#beacon-chain-changes
+[EIP-7732]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7732.md#beacon-chain-changes
 -/
 
 @[expose] public section
@@ -151,7 +151,8 @@ From Electra the queue counts balance, as [EIP-7251] specifies, so the exit spen
 
 [EIP-7251]: https://eips.ethereum.org/EIPS/eip-7251#consensus-layer-1
 -/
-def exitQueue (config : Config) (state : BeaconState preset fork) (exitBalance : Gwei) :
+def exitEpochAndUpdateChurnAtFork (config : Config) (state : BeaconState preset fork)
+    (exitBalance : Gwei) :
     Except AccessorError (BeaconState preset fork × Epoch) :=
   -- From Electra the exit spends churn of balance.
   if electra : .pectra ≤ fork then computeExitEpochAndUpdateChurn config state electra exitBalance
@@ -178,7 +179,7 @@ def initiateValidatorExit (config : Config) (state : BeaconState preset fork)
   if validator.exitEpoch != FAR_FUTURE_EPOCH then return state
   else
     -- It leaves at the epoch of the exit queue for its effective balance.
-    let (state, exitEpoch) ← exitQueue config state validator.effectiveBalance
+    let (state, exitEpoch) ← exitEpochAndUpdateChurnAtFork config state validator.effectiveBalance
     -- It may withdraw `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` epochs after that.
     let withdrawableEpoch ←
       liftArith (addChecked exitEpoch config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY)
@@ -186,14 +187,14 @@ def initiateValidatorExit (config : Config) (state : BeaconState preset fork)
 
 /-- A list of the state with one more element at its end.
 
-Before the fork at which the list loses its limit, an append to a full list is an error. -/
-def appendWithinLimit {switch : Base.Fork} {α : Type} {limit : Nat}
-    (list : ForkList switch fork α limit) (item : α) :
-    Except AccessorError (ForkList switch fork α limit) :=
-  -- Before the fork at which the list loses its limit, the list stays within it.
-  if fits : fork < switch → list.data.size + 1 ≤ limit then
-    .ok ⟨list.data.push item, fun before => by simpa using fits before⟩
-  else .error (.listFull limit)
+An append to a list full at the fork is an error. -/
+def appendWithinLimit {switch : Base.Fork} {α : Type} {limit : Nat} {progressive : Option Nat}
+    (list : ForkList switch fork α limit progressive) (item : α) :
+    Except AccessorError (ForkList switch fork α limit progressive) :=
+  -- The list stays within its limit at the fork, if it has one.
+  if fits : withinBound (forkLimit switch fork limit progressive) (list.data.size + 1) then
+    .ok ⟨list.data.push item, by simpa using fits⟩
+  else .error (.listFull ((forkLimit switch fork limit progressive).getD 0))
 
 /-- From Electra: the state with a deposit at the end of the pending deposits.
 
@@ -223,8 +224,12 @@ def queueExcessActiveBalance (state : BeaconState preset fork) (electra : .pectr
     --
     -- It carries `excessDepositSignature fork` and the slot `GENESIS_SLOT`.
     let validator ← getValidator state index
-    let deposit : PendingDeposit := ⟨validator.pubkey, validator.withdrawalCredentials,
-      balance - preset.MIN_ACTIVATION_BALANCE, excessDepositSignature fork, GENESIS_SLOT⟩
+    let deposit : PendingDeposit :=
+      { pubkey := validator.pubkey
+        withdrawalCredentials := validator.withdrawalCredentials
+        amount := balance - preset.MIN_ACTIVATION_BALANCE
+        signature := excessDepositSignature fork
+        slot := GENESIS_SLOT }
     let pending ← appendWithinLimit (state.pendingDeposits electra) deposit
     -- The balance becomes `MIN_ACTIVATION_BALANCE`.
     let state ← state.setBalance index preset.MIN_ACTIVATION_BALANCE
@@ -242,14 +247,25 @@ def switchToCompoundingValidator (state : BeaconState preset fork) (electra : .p
   queueExcessActiveBalance (← state.setValidator index { validator with withdrawalCredentials })
     electra index
 
-/-- The share of the whistleblower reward that goes to the proposer. -/
+/-- The whistleblower reward for the slashing of a validator, in Gwei.
+
+A reward quotient of 0 is an error. -/
+def whistleblowerReward (preset : Preset) (fork : Base.Fork) (validator : Validator) :
+    Except AccessorError Gwei :=
+  -- `floor(b / WHISTLEBLOWER_REWARD_QUOTIENT)` for the effective balance `b`, by the fork.
+  liftArith (divChecked validator.effectiveBalance
+    (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT)
+
+/-- The share of the whistleblower reward that goes to the proposer.
+
+Before Altair, a proposer reward quotient of 0 is an error. -/
 def proposerShare (preset : Preset) (fork : Base.Fork) (whistleblowerReward : Gwei) :
     Except AccessorError Gwei :=
   -- From Altair `floor(w * PROPOSER_WEIGHT / WEIGHT_DENOMINATOR)`, for the reward `w`.
   if .altair ≤ fork then
     return (← liftArith (mulChecked whistleblowerReward PROPOSER_WEIGHT)) / WEIGHT_DENOMINATOR
   -- Before Altair `floor(w / PROPOSER_REWARD_QUOTIENT)`.
-  else return whistleblowerReward / preset.PROPOSER_REWARD_QUOTIENT
+  else liftArith (divChecked whistleblowerReward preset.PROPOSER_REWARD_QUOTIENT)
 
 /-- From Gloas: the state without the pending builder payments of the blocks of a proposer. -/
 def cancelProposerPayments (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)
@@ -262,7 +278,9 @@ def cancelProposerPayments (state : BeaconState preset fork) (gloas : .glamsterd
 
 /-- The state after a validator is slashed.
 
-The proposer is the whistleblower by default. -/
+The proposer is the whistleblower by default.
+
+The penalty and the reward fail on a quotient of 0, and so does the share before Altair. -/
 def slashValidator (config : Config) (state : BeaconState preset fork)
     (slashedIndex : ValidatorIndex) (whistleblowerIndex : Option ValidatorIndex := none) :
     Except AccessorError (BeaconState preset fork) := do
@@ -283,14 +301,14 @@ def slashValidator (config : Config) (state : BeaconState preset fork)
   let slashings ← writeCircularRooted state.slashings epoch slashed
   let state := { state with slashings }
   -- It pays `floor(b / MIN_SLASHING_PENALTY_QUOTIENT)` at once, by the quotient of the fork.
-  let parameters := parameters preset fork
-  let state ← decreaseBalance state slashedIndex
-    (validator.effectiveBalance / parameters.MIN_SLASHING_PENALTY_QUOTIENT)
+  let penalty ← liftArith (divChecked validator.effectiveBalance
+    (parameters preset fork).MIN_SLASHING_PENALTY_QUOTIENT)
+  let state ← decreaseBalance state slashedIndex penalty
   -- The whistleblower is the proposer of the slot unless one is given.
   let proposerIndex ← getBeaconProposerIndex state
   let whistleblowerIndex := whistleblowerIndex.getD proposerIndex
-  -- The whistleblower reward is `w = floor(b / WHISTLEBLOWER_REWARD_QUOTIENT)`, by the fork.
-  let whistleblowerReward := validator.effectiveBalance / parameters.WHISTLEBLOWER_REWARD_QUOTIENT
+  -- The whistleblower reward `w` of the slashed validator, by the fork.
+  let whistleblowerReward ← whistleblowerReward preset fork validator
   -- The proposer earns its share of `w`, and the whistleblower the rest.
   let proposerReward ← proposerShare preset fork whistleblowerReward
   let state ← increaseBalance state proposerIndex proposerReward

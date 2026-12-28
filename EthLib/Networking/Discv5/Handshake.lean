@@ -9,7 +9,7 @@ public import EthLib.Networking.Discv5.Packet
 The two sides of the discv5 handshake for the identity scheme v4.
 
 The source is the section Handshake Steps of `discv5-theory.md` in `ethereum/devp2p`:
-<https://github.com/ethereum/devp2p/blob/277ceb399c15df86efb17d51eb58200c26879784/discv5/discv5-theory.md#handshake-steps>
+<https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/discovery/discv5/discv5-theory.md#handshake-steps>
 
 Node A starts the handshake, and node B sent it the WHOAREYOU challenge.
 
@@ -97,7 +97,7 @@ def initiateHandshake (ephemeralKey staticKey : Fn) (challengeData : ByteArray)
   --
   -- `id-signature-input = id-signature-text || challenge-data || ephemeral-pubkey || node-id-B`.
   let idSignature ← (idSign staticKey challengeData ephemeralPubkey nodeIdB).mapError .signing
-  return ⟨ephemeralPubkey, idSignature, keys⟩
+  return { ephemeralPubkey, idSignature, keys }
 
 /-- Step 4, for node B: the session keys, once the ID signature of node A verifies.
 
@@ -142,7 +142,7 @@ structure HandshakeReceived where
 /-- Node A's handshake message packet for node B, and the session keys of node A.
 
 The section Handshake Message Packet of `discv5-wire.md` defines the packet:
-<https://github.com/ethereum/devp2p/blob/277ceb399c15df86efb17d51eb58200c26879784/discv5/discv5-wire.md#handshake-message-packet-flag--2>
+<https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/discovery/discv5/discv5-wire.md#handshake-message-packet-flag--2>
 
 The caller chooses the masking IV, the nonce and whether to send the record.
 
@@ -157,7 +157,7 @@ def sealHandshake (ephemeralKey staticKey : Fn) (challengeData : ByteArray)
   --
   -- `authdata = authdata-head || id-signature || eph-pubkey || record`, with `src-id = node-id-A`.
   let header : Header :=
-    ⟨nonce, .handshake nodeIdA init.idSignature init.ephemeralPubkey record⟩
+    { nonce, authdata := .handshake nodeIdA init.idSignature init.ephemeralPubkey record }
   -- Step 3: the request is re-sent, encrypted under the new `initiator-key`.
   --
   -- `message` is AES-GCM of `message-pt` and `message-ad`, under `initiator-key` and `nonce`.
@@ -186,6 +186,6 @@ def openHandshake (staticKey : Fn) (challengeData : ByteArray) (nodeIdB : NodeId
     idSignature
   -- Step 4: node B decrypts and authenticates the message under the new `initiator-key`.
   let plaintext ← openPacket .packet .decryption (sessionKey keys.initiatorKey) packet
-  return ⟨srcId, record, plaintext, keys⟩
+  return { srcId, record, message := plaintext, keys }
 
 end EthLib.Networking.Discv5

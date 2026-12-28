@@ -8,7 +8,7 @@ public import EthLib.Base.ByteOrder
 
 The frames of RLPx and their MAC, from the sections "Framing" and "MAC" of [`rlpx.md`][rlpx].
 
-[rlpx]: https://github.com/ethereum/devp2p/blob/277ceb399c15df86efb17d51eb58200c26879784/rlpx.md#framing
+[rlpx]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/transport/rlpx.md#framing
 
 Each direction of a connection has one cipher stream and one Keccak-256 MAC state.
 
@@ -43,13 +43,22 @@ def FrameError.code : FrameError → UInt32
   | .headerMacMismatch => 203
   | .frameMacMismatch => 204
 
-/-- The size of a header, of a MAC and of a cipher block. -/
+/-- The size of a header, of a MAC and of a cipher block.
+
+[§Framing][framing] pads the header and the frame data to a 16-byte boundary.
+
+Each MAC is the first 16 bytes of a Keccak-256 digest, in [§MAC][mac].
+
+[mac]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/transport/rlpx.md#mac
+[framing]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/transport/rlpx.md#framing -/
 def BLOCK_SIZE : Nat := 16
 
 /--
 The header data `[capability-id, context-id]`: the RLP list `[0, 0]`.
 
-`rlpx.md` fixes both integers at zero.
+[§Framing][framing] of `rlpx.md` fixes both integers at zero.
+
+[framing]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/transport/rlpx.md#framing
 -/
 def HEADER_DATA : List UInt8 := [0xc2, 0x80, 0x80]
 
@@ -73,9 +82,7 @@ def macDigest (h : Hasher256) : Aes.Block :=
 def macSeed (macKey : Aes.Key .aes256) (h : Hasher256) (value : List UInt8) : ByteArray :=
   -- `aes(mac-secret, keccak256.digest(mac)[:16]) ^ value`, where every caller passes 16 bytes.
   --
-  -- `rlpx.md` writes `aes` with no key size: `mac-secret` has 32 bytes, so EthLib takes AES-256.
-  --
-  -- EthLib reads `aes` here as the forward cipher on one block, since its input is one block.
+  -- Here `aes(mac-secret, x)` is the AES-256 encryption of the single 16-byte block `x`.
   ⟨(List.zipWith (· ^^^ ·) (Aes.ciph .aes256 macKey (macDigest h)).toList value).toArray⟩
 
 /-- The MAC state after it absorbs the seed of `value`. -/
@@ -100,9 +107,7 @@ Data XORed with the cipher stream of AES-256 in counter mode, from the counter b
 One stream runs on across the frames of a direction.
 -/
 def crypt (aesKey : Aes.Key .aes256) (counter : Aes.Block) (data : ByteArray) : ByteArray :=
-  -- `aes(aes-secret, data)`: `rlpx.md` names CTR mode only in Known Issues, with no key size.
-  --
-  -- `aes-secret` has 32 bytes, so EthLib takes AES-256 in counter mode.
+  -- `aes(aes-secret, data)` is AES-256 in CTR mode, with the 32-byte `aes-secret` as the key.
   --
   -- Each next counter block is the one before plus one, modulo `2^128` (SP 800-38A, Appendix B.1).
   Aes.ctr (Aes.ciph .aes256 aesKey) 128 counter data
@@ -113,7 +118,7 @@ def advance (n : Nat) (counter : Aes.Block) : Aes.Block :=
   Nat.repeat (Aes.inc 128) n counter
 
 /-- The size of `size` bytes zero-filled to a multiple of 16. -/
-def paddedSize (size : Nat) : Nat := (size + 15) / 16 * 16
+def paddedSize (size : Nat) : Nat := size.ceilDiv 16 * 16
 
 /-- The header of a frame of `size` bytes, in 16 bytes. -/
 def header (size : Nat) : ByteArray :=
@@ -160,11 +165,29 @@ def writeFrame (st : FrameState) (frameData : ByteArray) :
       -- The stream moves past the blocks of the frame ciphertext.
       { st with counter := advance (paddedSize size / BLOCK_SIZE) counter, mac := h2 })
 
-/-- The data of the frame at offset `pos` of `input`, the state after it, and the offset after it.
+/-- A frame read at an offset of a stream: its data, the state after it, and the offset after it.
 
 The offsets let a stream of frames be read without copying what is left of it. -/
+structure FrameReadAt where
+  /-- `frame-data`, the decrypted frame ciphertext before `frame-padding`. -/
+  data : ByteArray
+  /-- The state of the direction after the frame. -/
+  state : FrameState
+  /-- The offset just after the frame, where the next frame starts. -/
+  nextOffset : Nat
+
+/-- A frame read at the start of a stream: its data, the state after it, and the bytes after it. -/
+structure FrameRead where
+  /-- `frame-data`, the decrypted frame ciphertext before `frame-padding`. -/
+  data : ByteArray
+  /-- The state of the direction after the frame. -/
+  state : FrameState
+  /-- The bytes of the stream after the frame. -/
+  rest : ByteArray
+
+/-- The frame at offset `pos` of `input`, read with the state `st`. -/
 def readFrameAt (st : FrameState) (input : ByteArray) (pos : Nat) :
-    Except FrameError (ByteArray × FrameState × Nat) :=
+    Except FrameError FrameReadAt :=
   -- Each part is cut at its offset from `pos`, so a frame costs its own size, not the input's.
   let left := input.size - pos
   -- The header ciphertext and the header MAC take 16 bytes each.
@@ -201,15 +224,19 @@ def readFrameAt (st : FrameState) (input : ByteArray) (pos : Nat) :
           -- `frame-data || frame-padding`, then the padding is dropped.
           let data := (crypt st.aesKey counter frameCt).data.toList.take size
           -- The stream moves past the blocks of the frame ciphertext.
-          .ok (⟨data.toArray⟩, { st with counter := advance (n / BLOCK_SIZE) counter, mac := h2 },
-            pos + needed)
+          .ok {
+            data := ⟨data.toArray⟩
+            state := { st with counter := advance (n / BLOCK_SIZE) counter, mac := h2 }
+            nextOffset := pos + needed }
 
-/-- The data of the frame at the start of `input`, the state after it, and the bytes after it. -/
-def readFrame (st : FrameState) (input : ByteArray) :
-    Except FrameError (ByteArray × FrameState × ByteArray) := do
-  let (data, st, next) ← readFrameAt st input 0
+/-- The frame at the start of `input`, read with the state `st`. -/
+def readFrame (st : FrameState) (input : ByteArray) : Except FrameError FrameRead := do
+  let frame ← readFrameAt st input 0
   -- The bytes after the frame, from the offset where it ends.
-  return (data, st, input.extract next input.size)
+  return {
+    data := frame.data
+    state := frame.state
+    rest := input.extract frame.nextOffset input.size }
 
 /--
 The sending direction of a session, from its secrets.
@@ -223,16 +250,20 @@ Who knows the plaintext of one direction can then decrypt the other at the same 
 def Secrets.egress (s : Secrets) : FrameState :=
   -- The keys `aes-secret` and `mac-secret`, and `egress-mac`.
   --
-  -- `rlpx.md` does not fix the first counter block, and EthLib takes the zero block.
-  ⟨⟨s.aesSecret.toArray, by simp [Aes.KeySize.Nk]⟩, Vector.replicate 16 0,
-    ⟨s.macSecret.toArray, by simp [Aes.KeySize.Nk]⟩, s.egressMac⟩
+  -- The first counter block is the all-zero IV of `rlpx.md`.
+  { aesKey := ⟨s.aesSecret.toArray, by simp [Aes.KeySize.Nk]⟩
+    counter := Vector.replicate 16 0
+    macKey := ⟨s.macSecret.toArray, by simp [Aes.KeySize.Nk]⟩
+    mac := s.egressMac }
 
 /-- The receiving direction of a session, from its secrets. -/
 def Secrets.ingress (s : Secrets) : FrameState :=
   -- The keys `aes-secret` and `mac-secret`, and `ingress-mac`.
   --
-  -- `rlpx.md` does not fix the first counter block, and EthLib takes the zero block.
-  ⟨⟨s.aesSecret.toArray, by simp [Aes.KeySize.Nk]⟩, Vector.replicate 16 0,
-    ⟨s.macSecret.toArray, by simp [Aes.KeySize.Nk]⟩, s.ingressMac⟩
+  -- The first counter block is the all-zero IV of `rlpx.md`.
+  { aesKey := ⟨s.aesSecret.toArray, by simp [Aes.KeySize.Nk]⟩
+    counter := Vector.replicate 16 0
+    macKey := ⟨s.macSecret.toArray, by simp [Aes.KeySize.Nk]⟩
+    mac := s.ingressMac }
 
 end EthLib.Networking.Rlpx

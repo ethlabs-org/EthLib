@@ -5,11 +5,9 @@ public import EthLib.Consensus.Proofs.Transition.EpochUpdates
 /-!
 # Proofs: the rise of one effective balance from any point on an Izar balance path
 
-An update can lower the effective balance to the stored maximum and leave the balance intact.
+An update keeps the effective balance or sets it within the stored maximum, which never changes.
 
-A later threshold increase can then let the effective balance recover without a credit.
-
-The opening surplus therefore uses the smaller of the two values at the start of the path.
+The opening surplus uses the smaller of the two values at the start of the path.
 -/
 
 @[expose] public section
@@ -26,14 +24,11 @@ structure BalancePoint where
 
 /-- Changes at one position, indexed by the final amounts and the sum of all credits.
 
-Each payment or credit is a separate move. A request can lower the cap only to the balance or above.
--/
+Each payment or credit is a separate move. The cap stays. -/
 inductive BalancePath (p : Preset) (x : BalancePoint) : BalancePoint → Nat → Prop where
   | nil : BalancePath p x x 0
   | move {m : BalancePoint} {a : Nat} (pre : BalancePath p x m a) (balance : Nat) :
       BalancePath p x {m with balance} (a + (balance - m.balance))
-  | request {m : BalancePoint} {a : Nat} (pre : BalancePath p x m a) (cap : Nat)
-      (ok : m.balance ≤ cap) : BalancePath p x {m with cap} a
   | update {a : Nat} {balance effective cap result : Gwei}
       (pre : BalancePath p x ⟨balance.toNat, effective.toNat, cap.toNat⟩ a)
       (ok : updatedEffectiveBalance p cap balance effective = .ok result) :
@@ -51,7 +46,6 @@ theorem BalancePath.gap (bands : p.IncrementWithinUpwardBand) (pre : BalancePath
   induction pre with
   | nil => unfold surplus; omega
   | move _ _ ih => dsimp; omega
-  | request _ _ ok ih => dsimp; omega
   | update _ ok ih =>
     dsimp at ih ⊢
     rcases updatedEffectiveBalance_band bands ok with within | capped
@@ -65,7 +59,6 @@ theorem BalancePath.funded (tail : BalancePath p m u b) :
   induction tail with
   | nil => omega
   | move _ _ ih => dsimp; omega
-  | request _ _ _ ih => exact ih
   | update _ ok ih =>
     dsimp at ih ⊢
     have := updatedEffectiveBalance_le_max ok

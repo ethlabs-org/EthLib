@@ -202,17 +202,26 @@ def mostVoted (votes : List Eth1Data) (default : Eth1Data) : Eth1Data :=
 
 /-- Before Heze: the Eth1 data that an honest proposer votes for in its block.
 
-The Eth1 chain lists the blocks by increasing height.
+From Fulu it is the Eth1 data of the state, as the honest validator guide of Fulu says.
+
+Before Fulu it polls the Eth1 chain, whose blocks come by increasing height.
 
 Each block has a timestamp and the Eth1 data that the deposit contract held after it.
 
-It fails when the voting period has no slot, and when a 64-bit operation overflows. -/
+It fails when the voting period has no slot, and when a 64-bit operation overflows.
+
+[EIP-6110]: https://eips.ethereum.org/EIPS/eip-6110#eth1data-poll-deprecation -/
 def getEth1Vote {Block : Type} (config : Config) (state : BeaconState preset fork)
     (before : fork < .hegota) (timestamp : Block → UInt64) (getEth1Data : Block → Eth1Data)
     (eth1Chain : List Block) : Except ProposerError Eth1Data := do
+  -- From Fulu, the vote is the data of the state, and the proposer polls no chain.
+  if .fusaka ≤ fork then
+    return state.eth1Data before
   -- From Electra, the vote is the data of the state once the deposits of the contract are all in.
   --
   -- They are all in when the next deposit index is the start index of the requests.
+  --
+  -- That ends the poll of the chain ([EIP-6110]).
   if electra : .pectra ≤ fork then
     if state.eth1DepositIndex before = state.depositRequestsStartIndex ⟨electra, before⟩ then
       return state.eth1Data before
@@ -230,7 +239,9 @@ def getEth1Vote {Block : Type} (config : Config) (state : BeaconState preset for
 
 [EIP-6110] ends these deposits at the first deposit request, so only the deposits before it count.
 
-From Fulu a block holds no deposit of the contract, so the count is not defined there.
+From Fulu a block holds no deposit of the contract, so the count is zero there.
+
+This function takes a fork before Fulu.
 
 [EIP-6110]: https://eips.ethereum.org/EIPS/eip-6110#consensus-layer -/
 def getEth1PendingDepositCount (state : BeaconState preset fork)
@@ -313,7 +324,7 @@ def computeOnChainAggregate (electra : .pectra ≤ fork ∧ fork < .izar)
     -- The committees of the aggregates, in order.
     let committees := aggregates.map (·.1)
     return some {
-      aggregationBits := ⟨bits, bound⟩
+      aggregationBits := .ofBitlist ⟨bits, bound⟩
       data := first.2.data
       signature := .ofBls electra.2 signature
       -- Committee bit `i` is set when `i` is among them.
@@ -329,17 +340,42 @@ def slashingSignatureCount (attesterSlashings : List (AttesterSlashing preset fo
   (attesterSlashings.map fun slashing => slashing.attestation1.attestingIndices.data.size +
     slashing.attestation2.attestingIndices.data.size).sum
 
-/-- PQ `compute_block_attestations`. The caller supplies includable singles in priority order.
+/-- The data checks of `is_valid_single_attestation_for_block` (izar `validator.md:381`).
+
+A block on the state can include a single attestation with this data only if they pass.
+
+They are the conditions that attestation processing puts on the data. -/
+def singleDataIncludable (state : BeaconState preset .pq) (data : AttestationData) :
+    Except ProposerError Bool := do
+  -- The target is the previous or the current epoch, and it is the epoch of the slot.
+  if data.target.epoch < getPreviousEpoch state then return false
+  if data.target.epoch > getCurrentEpoch state then return false
+  if data.target.epoch ≠ computeEpochAtSlot preset data.slot then return false
+  -- The inclusion delay has passed; the `uint64` sum overflows only for a slot near `2^64`.
+  let earliest ← (addChecked data.slot preset.MIN_ATTESTATION_INCLUSION_DELAY).mapError .arith
+  if earliest > state.slot then return false
+  -- The data index is 0 or 1, and 0 for a vote for the block of its own slot.
+  if data.index ≥ 2 then return false
+  let sameSlot ← (isAttestationSameSlot state data).mapError .accessor
+  if sameSlot && data.index ≠ 0 then return false
+  -- The source is the justified checkpoint of the target's epoch.
+  if data.target.epoch = getCurrentEpoch state then
+    return decide (data.source = state.currentJustifiedCheckpoint)
+  return decide (data.source = state.previousJustifiedCheckpoint)
+
+/-- PQ `compute_block_attestations`. The caller supplies singles in priority order.
 
 It also takes the attester slashings of the block, whose signatures count toward the block's cap.
 
 It fails when those signatures alone exceed `MAX_ATTESTATION_SIGNATURES_PER_BLOCK`.
 
+A single that `is_valid_single_attestation_for_block` rejects is skipped and uses no budget.
+
 At most `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` of the signatures are of orbit validators.
 
 At that cap a further orbit single is skipped, so later core singles still fit.
 
-That is `validator.md:369–372` at pq-orbit f48ccf95a. -/
+See `group_single_attestations` in izar/validator.md. -/
 def computeBlockAttestations (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset .pq) (singles : List SingleAttestationPq)
     (attesterSlashings : List (AttesterSlashing preset .pq)) :
@@ -355,9 +391,12 @@ def computeBlockAttestations (config : Config) (checks : SignatureChecks)
   let mut orbitCount := 0
   for s in singles do
     if count == signatureBudget then break
+    -- A single whose data a block cannot include is skipped (izar `validator.md:381`).
+    if !(← singleDataIncludable state s.data) then continue
     let epoch := computeEpochAtSlot preset s.data.slot
-    if s.committeeIndex ≥ (← (getCommitteeCountPerSlotChecked state epoch).mapError .accessor) then
-      continue
+    -- The committee count is that of the target epoch.
+    let perSlot ← (getCommitteeCountPerSlotChecked state s.data.target.epoch).mapError .accessor
+    if s.committeeIndex ≥ perSlot then continue
     let committee ← (getBeaconCommittee state s.data.slot s.committeeIndex).mapError .accessor
     if !committee.contains s.attesterIndex then continue
     let domain ← (getDomain config state DOMAIN_BEACON_ATTESTER (some s.data.target.epoch)).mapError
@@ -395,8 +434,12 @@ def computeBlockAttestations (config : Config) (checks : SignatureChecks)
     if fits : bits.size ≤ maxAttesters preset .pq then
       if h : signatures.size ≤ preset.MAX_VALIDATORS_PER_COMMITTEE.toNat *
           preset.MAX_COMMITTEES_PER_SLOT.toNat then
-        return ⟨⟨bits, fits⟩, data, fun _ => (⟨signatures, h⟩ : XMSSSignatures preset),
-          fun _ => ⟨Vector.ofFn fun i => committees.contains i.val.toUInt64⟩⟩
+        return {
+          aggregationBits := { bits, bound := withinBound_forkLimit_same fits }
+          data
+          signature := fun _ => ({ data := signatures, bound := h } : XMSSSignatures preset)
+          committeeBits := fun _ =>
+            { bits := Vector.ofFn fun i => committees.contains i.val.toUInt64 } }
       else throw (.tooManyBits members.length (maxAttesters preset .pq))
     else throw (.tooManyBits bits.size (maxAttesters preset .pq))
 
@@ -444,18 +487,15 @@ def processSyncCommitteeContributions (contributions : List (SyncCommitteeContri
 
 /-! ## Execution requests -/
 
-/-- The request types in order: three at Electra, five at Gloas, seven at Heze and ten at Izar. -/
+/-- The request types in order: three at Electra, five at Gloas and seven from Heze. -/
 def requestTypes (fork : Fork) : List UInt8 :=
   -- The deposit, withdrawal and consolidation types, then from Gloas the two builder types.
   [DEPOSIT_REQUEST_TYPE[0], WITHDRAWAL_REQUEST_TYPE[0], CONSOLIDATION_REQUEST_TYPE[0]] ++
     (if .glamsterdam ≤ fork then [BUILDER_DEPOSIT_REQUEST_TYPE[0], BUILDER_EXIT_REQUEST_TYPE[0]]
     else []) ++
     -- From Heze the two types of PQ registrations follow.
-    (if .hegota ≤ fork then
+    if .hegota ≤ fork then
       [VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE[0], BUILDER_PQ_REGISTRATION_REQUEST_TYPE[0]]
-    else []) ++
-    if .izar ≤ fork then
-      [VOLUNTARY_EXIT_REQUEST_TYPE[0], SWEEP_THRESHOLD_REQUEST_TYPE[0]]
     else []
 
 /-- From Electra: the requests with the list of one type decoded from its SSZ bytes.
@@ -486,14 +526,6 @@ def setRequestList (requests : ExecutionRequests preset fork) (type : UInt8) (da
       else if type = BUILDER_PQ_REGISTRATION_REQUEST_TYPE[0] then
         let registrations ← (SszType.deserialize _ data).mapError .ssz
         return { requests with builderPqRegistrations := fun _ => registrations }
-      else if izar : .izar ≤ fork then
-        if type = VOLUNTARY_EXIT_REQUEST_TYPE[0] then
-          let exits ← (SszType.deserialize _ data).mapError .ssz
-          return { requests with voluntaryExits := fun _ => exits }
-        else if type = SWEEP_THRESHOLD_REQUEST_TYPE[0] then
-          let changes ← (SszType.deserialize _ data).mapError .ssz
-          return { requests with sweepThresholds := fun _ => changes }
-        else return requests
       else return requests
     else return requests
   else return requests
@@ -535,22 +567,30 @@ def getExecutionRequests (executionRequestsList : List ByteArray) :
 
 /-- The sum of the effective balances of some validators.
 
-It fails on an index outside the registry, and on a sum that overflows. -/
-def totalEffectiveBalance (state : BeaconState preset fork)
+An index outside the registry adds nothing, and a repeated index is counted again.
+
+It fails on a sum that overflows. -/
+def sumEffectiveBalances (state : BeaconState preset fork)
     (validatorIndices : List ValidatorIndex) :
     Except ProposerError Gwei :=
   -- The sum of the effective balances of the validators, below `2^64`.
-  validatorIndices.foldlM (fun total index => do
-    let validator ← (getValidator state index).mapError .accessor
-    (addChecked total validator.effectiveBalance).mapError .arith) 0
+  validatorIndices.foldlM (fun total index =>
+    -- An index not below the length of the registry names no validator, so it adds nothing.
+    --
+    -- For example, the finalized state may not yet include an attached validator's deposit.
+    match state.validators.data[index.toNat]? with
+    | none => pure total
+    | some validator => (addChecked total validator.effectiveBalance).mapError .arith) 0
 
 /-- From Fulu: the number of custody groups of a node, from the validators attached to it.
 
-It fails on an index outside the registry, on a sum that overflows, and on an increment of zero. -/
+An index outside the registry adds no balance.
+
+It fails on a sum that overflows, and on an increment of zero. -/
 def getValidatorsCustodyRequirement (config : Config) (state : BeaconState preset fork)
     (validatorIndices : List ValidatorIndex) : Except ProposerError UInt64 := do
   -- Let `B` be the sum of the effective balances of the validators of the node.
-  let totalNodeBalance ← totalEffectiveBalance state validatorIndices
+  let totalNodeBalance ← sumEffectiveBalances state validatorIndices
   -- One group for each increment: `c = floor(B / BALANCE_PER_ADDITIONAL_CUSTODY_GROUP)`.
   let count ←
     (divChecked totalNodeBalance config.BALANCE_PER_ADDITIONAL_CUSTODY_GROUP).mapError .arith

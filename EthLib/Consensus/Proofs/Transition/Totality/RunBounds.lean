@@ -9,7 +9,6 @@ import EthLib.Consensus.Proofs.Transition.ActiveTotal
 import EthLib.Consensus.Proofs.Transition.PendingConsolidations
 import EthLib.Consensus.Proofs.Transition.BlockRoots
 import EthLib.Consensus.Proofs.Transition.BuilderDebtBlock
-import EthLib.Consensus.Proofs.Transition.PqExitRequests
 
 /-!
 # Proofs: the bounds of a run of slots, with parameters that grow per epoch
@@ -102,6 +101,8 @@ structure RunBounded (config : Config) (start : RunStart) (budget elapsed : Nat)
     -- The ratio comes from the hysteresis constants.
     --
     -- It is 4/3 on mainnet.
+    --
+    -- Quotient 4, multiplier 1 on mainnet: Phase 0 beacon chain specification, §Presets, Misc.
     --
     -- The bound says nothing when the downward multiplier is at least the quotient.
     --
@@ -268,7 +269,7 @@ private theorem listsKept_initiateValidatorExit {config : Config} {index : Valid
   · exact .refl _
   refine ListsKept.trans ?_
     (listsKept_setValidatorAt (by rwa [← setValidator_eq_setValidatorAt]))
-  unfold exitQueue at queue
+  unfold exitEpochAndUpdateChurnAtFork at queue
   split at queue
   · obtain ⟨_, ⟨⟩⟩ := computeExitEpochAndUpdateChurn_steps queue
     exact .of_eq
@@ -281,16 +282,8 @@ private theorem listsKept_addValidatorToRegistry {pubkey withdrawalCredentials a
     (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
       = .ok after) :
     ListsKept state after := by
-  unfold addValidatorToRegistry at computed
-  split at computed
-  · simp only [addValidatorToRegistryAltair, liftAccessor_ok, bind_ok_iff, pure, Except.pure,
-      Except.ok.injEq] at computed
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := computed
-    exact .of_eq
-  split at computed
-  · cases computed
-    exact .of_eq
-  · cases computed
+  obtain ⟨_, rfl⟩ := addValidatorToRegistry_ok computed
+  exact .of_eq
 
 /-- The relation satisfies the laws of the epoch steps. -/
 private theorem listsEpochFrameLaws : EpochFrameLaws (@ListsKept preset fork) where
@@ -494,7 +487,7 @@ private theorem listsKept_slashValidator {config : Config} {slashedIndex : Valid
     ListsKept state after := by
   obtain ⟨run, rfl⟩ := slashValidator_ok computed
   have marked : ListsKept run.marked { run.marked with slashings := run.slashings } := .of_eq
-  have last : ListsKept run.last run.result := by
+  have last : ListsKept run.whistleblowerPaid run.result := by
     unfold SlashValidatorRun.result
     split
     · exact .of_eq
@@ -503,7 +496,7 @@ private theorem listsKept_slashValidator {config : Config} {slashedIndex : Valid
     (listsKept_setValidator run.markedOk).trans <| marked.trans <|
     (listsKept_decreaseBalance run.loweredOk).trans <|
     (listsKept_increaseBalance run.raisedOk).trans <|
-    (listsKept_increaseBalance run.lastOk).trans last
+    (listsKept_increaseBalance run.whistleblowerPaidOk).trans last
 
 private theorem listsKept_processAttestation {config : Config} {checks : SignatureChecks}
     {parentSlot : Slot} {attestation : Attestation preset fork} (altair : .altair ≤ fork)
@@ -721,16 +714,6 @@ private theorem listsRise_processBuilderDepositRequest {config : Config}
     exact (ListsRise.refl _).mono (le_refl _) (Nat.zero_le _)
   exact listsRise_applyBuilderDepositRequest computed
 
-private theorem size_appendWithinLimit {switch : Base.Fork} {α : Type} {limit : Nat}
-    {list after : Serialization.Ssz.ForkList switch fork α limit} {item : α}
-    (computed : appendWithinLimit list item = .ok after) :
-    after.data.size = list.data.size + 1 := by
-  unfold appendWithinLimit at computed
-  split at computed
-  · cases computed
-    simp
-  · cases computed
-
 /-- A partial withdrawal joins the queue, and changes nothing else of the three lists. -/
 private theorem requestPartialWithdrawal_lists {config : Config} {electra : .pectra ≤ fork}
     {index : ValidatorIndex} {validator : Validator} {amount owed : Gwei}
@@ -748,7 +731,7 @@ private theorem requestPartialWithdrawal_lists {config : Config} {electra : .pec
   · simp only [bind_ok_iff, liftAccessor_ok, Except.ok.injEq] at computed
     obtain ⟨⟨_, _⟩, churned, _, _, pending, appended, rfl⟩ := computed
     obtain ⟨_, ⟨⟩⟩ := computeExitEpochAndUpdateChurn_steps churned
-    exact .inr ⟨size_appendWithinLimit appended, rfl, rfl⟩
+    exact .inr ⟨by simp [appendWithinLimit_data appended], rfl, rfl⟩
   · cases computed
     exact .inl (.refl _)
 
@@ -825,19 +808,6 @@ private theorem listsRise_processConsolidationRequest {config : Config}
     | exact listsRise_queueConsolidation computed
     | (cases computed; exact .refl _)
 
-/-- A request that sets the sweep threshold of a validator writes only the registry. -/
-private theorem listsKept_processSetSweepThresholdRequest {izar : .izar ≤ fork}
-    {request : SetSweepThresholdRequest}
-    (computed : processSetSweepThresholdRequest state izar request = .ok after) :
-    ListsKept state after := by
-  unfold processSetSweepThresholdRequest at computed
-  simp only [bind, Except.bind, pure, Except.pure] at computed
-  repeat' split at computed
-  all_goals first
-    | (cases computed; done)
-    | (cases computed; exact .refl _)
-    | exact listsKept_setValidator (liftAccessor_ok.mp computed)
-
 /-- The requests of a full parent up to the builder exits add at most its builder deposits.
 
 They keep the other lists within their bounds. -/
@@ -881,26 +851,13 @@ private theorem listsRise_processParentExecutionPayload {config : Config}
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
     ListsRise 1 preset.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat state after := by
   rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
-    ⟨-, -, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, -, -, rfl⟩ | ⟨-, izar, applied⟩
+    ⟨-, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, -, -, rfl⟩
   · exact (ListsRise.refl _).mono (Nat.zero_le _) (Nat.zero_le _)
   · have tail := listsRise_parentRequests depositsOk withdrawalsOk consolidationsOk buildersOk
       exitsOk
     exact ((listsRise_settleParentPayment settledOk).trans
       (tail.trans (ListsRise.of_eq (state := _)))).mono (by omega) (by omega)
-  · obtain ⟨_, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, voluntaryOk, thresholdsOk, -, rfl⟩ :=
-      applyParentExecutionPayload_ok_of_pq izar applied
-    have tail := listsRise_parentRequests depositsOk withdrawalsOk consolidationsOk buildersOk
-      exitsOk
-    have voluntary := ListsRise.foldlM_zero (fun _ _ _ ok => by
-      rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, initiated⟩
-      · exact .refl _
-      · exact .of_kept (listsKept_initiateValidatorExit initiated)) voluntaryOk
-    have thresholds := ListsRise.foldlM_zero
-      (fun _ _ _ ok => .of_kept (listsKept_processSetSweepThresholdRequest ok)) thresholdsOk
-    exact ((listsRise_settleParentPayment settledOk).trans (tail.trans (voluntary.trans
-      (thresholds.trans (ListsRise.of_eq (state := _)))))).mono (by omega) (by omega)
 
 /-- From Gloas, a block adds at most one builder pending withdrawal and its parent's deposits.
 
@@ -959,42 +916,33 @@ theorem processBlock_lists {config : Config} {checks : SignatureChecks}
 
 In those bounds the supply of the start is raised by `extra`.
 
-That is what a PQ epoch may add beyond the issuance.
-
-The conditions of the bound on the supply must hold on the state before it. -/
+That is what a PQ epoch may add beyond the issuance. -/
 theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
     {start : RunStart} {budget elapsed extra : Nat}
+    -- The state before the epoch must keep the bounds of the run after `elapsed` epochs.
     (holds : RunBounded config start budget elapsed state)
-    -- The state before it must keep the invariant of the state transition.
-    --
+    -- The state before the epoch must keep the invariant of the state transition.
+    (invariant : Invariant state)
     -- The largest effective balances of the preset must be whole numbers of increments.
-    (invariant : Invariant state) (aligned : MaxEffectiveBalancesAligned preset)
+    (aligned : MaxEffectiveBalancesAligned preset)
     -- From Izar, Izar's largest effective balance must be a whole number of increments too.
     --
     -- The increment must be below `2^48`.
     (params : IzarAlignment preset fork)
+    -- The registry must be within its limit.
     (within : state.RegistryWithinLimit)
-    (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
-    (perIncrement :
-      preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
+    -- The sum of the effective balances must be below `2^64`.
     (summed : effectiveBalanceSum state < 2 ^ 64)
     -- The budget must cover one increment and the sum of the effective balances.
     (budgeted : max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum state) ≤ budget)
-    (sized : ParticipationMatches state) (resolved : PendingResolved state)
-    -- The signers of the previous epoch must hold at most the total active balance.
+    -- The epoch raises the supply by at most the issuance of the budget plus `extra`.
     --
-    -- No theorem derives that condition, which a run takes as an assumption.
+    -- Before PQ the signers or the active stake bound it (`processEpoch_supply_le_of_signers`).
     --
-    -- Only the supply step before PQ reads it.
-    (signers : fork < .pq → SignersWithinActive state)
-    -- From PQ the epoch raises the supply by at most the issuance of the budget plus `extra`.
-    --
-    -- Together, the budget's issuance and `extra` cover a sum (`PqIssuanceFits`).
+    -- From PQ, the budget's issuance and `extra` cover a sum (`PqIssuanceFits`).
     --
     -- That sum is the slack issuance plus the smaller orbit bound.
-    --
-    -- Before PQ the signers bound it by the issuance alone.
-    (pqSupply : .pq ≤ fork → balanceSum after + pendingDepositSum after ≤
+    (supplyLe : balanceSum after + pendingDepositSum after ≤
       balanceSum state + pendingDepositSum state + preset.epochIssuanceBeforeAltair budget +
         extra)
     -- The current epoch plus one plus the seed lookahead must be at most the exit ceiling.
@@ -1024,17 +972,12 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
     -- From Izar each stored maximum is within Izar's largest effective balance.
     (storedBound : .izar ≤ fork → ∀ v ∈ state.validators.data,
       v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    -- The epoch step succeeds with a state `after`.
     (computed : processEpoch config checks state = .ok after) :
+    -- The state `after` keeps the bounds of the run after one more epoch.
     RunBounded config { start with supply := start.supply + extra } budget (elapsed + 1) after := by
   have loadLe := processEpoch_registryLoad_le computed
   have effectiveLe := processEpoch_effectiveBalanceSum_le invariant aligned params computed
-  have supplyLe : balanceSum after + pendingDepositSum after ≤
-      balanceSum state + pendingDepositSum state + preset.epochIssuanceBeforeAltair budget +
-        extra := by
-    by_cases before : fork < .pq
-    · exact (processEpoch_supply_le_of_signers within before increment perIncrement summed
-        budgeted sized resolved (signers before) computed).trans (Nat.le_add_right _ _)
-    · exact pqSupply (Nat.le_of_not_lt before)
   have rootsLe := processEpoch_historicalRoots_size_le computed
   have slashedLe := processEpoch_slashedBalanceSum_le computed
   -- The weight of the registry load is at least one, so the registry size is within the bound.
@@ -1075,7 +1018,7 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
         omega
       have carriedLe := holds.exitChurn electra
       obtain ⟨bounded, churned⟩ := processEpoch_exits_of_electra electra computed within summed
-        increment minimum maximum (ceiling := start.ceilingAt preset budget elapsed + 1)
+        minimum maximum (ceiling := start.ceilingAt preset budget elapsed + 1)
         (by omega)
         ⟨holds.queue electra, fun validator member set => (holds.exits validator member set).trans
           (Nat.le_succ _)⟩ (by omega) (by omega) inRange (.of_processEpoch computed)

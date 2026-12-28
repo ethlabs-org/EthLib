@@ -8,20 +8,24 @@ public import EthLib.Consensus.Transition.BuilderRequests
 
 From Izar a validator holds an execution address in place of withdrawal credentials.
 
-The upgrade takes the address that `0x01` or `0x02` credentials name, and gives every other
-validator the zero address (izar/fork.md:95–100 at ethlabs-org/consensus-specs 1880af939).
-`upgradeExecutionAddress` in `Transition.IzarValidators` (e003496d) defines that conversion.
+The upgrade takes the address that `0x01` or `0x02` credentials name.
 
-A deposit for a new validator takes the last 20 bytes of its credentials (beacon-chain.md:3669).
-Before that, a new key with `0x00` credentials changes nothing (:2518).
+It gives every other validator the zero address (izar/fork.md).
 
-Withdrawals pay the execution address, and only a nonzero one (:1685–1730).
+`upgradeExecutionAddress` in `Transition.IzarValidators` defines that conversion.
 
-A request acts for a validator when its source is the validator's execution address
-(:4041, :4205, :4360).
+A deposit for a new validator takes the last 20 bytes of its credentials (izar/beacon-chain.md).
+Before that, a new key with `0x00` credentials changes nothing.
 
-So the balance of a validator with the zero address stays frozen, provided that no request
-has the zero address as its source; the specification does not exclude one.
+Withdrawals pay the execution address, and only a nonzero one.
+
+A withdrawal or consolidation request must name the validator's execution address as its source.
+
+So the balance of a validator with the zero address stays frozen.
+
+This needs that no request has the zero address as its source.
+
+The specification does not exclude one.
 -/
 
 @[expose] public section
@@ -30,7 +34,7 @@ namespace EthLib.Consensus
 
 open Base
 
-/-- Izar `get_validator_from_deposit` (beacon-chain.md:3669): the last 20 bytes of the credentials.
+/-- Izar `get_validator_from_deposit` (izar/beacon-chain.md): the last 20 bytes of the credentials.
 
 It reads them whatever their prefix. `apply_pending_deposit` drops a new `0x00` validator first. -/
 def depositExecutionAddress (credentials : Bytes32) : ExecutionAddress :=

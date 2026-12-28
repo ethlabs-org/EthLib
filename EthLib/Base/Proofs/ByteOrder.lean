@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Base.ByteOrder
+import Batteries.Data.UInt
 import EthLib.Base.Proofs.List
 
 /-!
@@ -176,6 +177,13 @@ theorem ofBE_cons (b : UInt8) (bytes : List UInt8) :
   rw [← List.singleton_append, ofBE_append]
   simp [ofBE_eq_foldl]
 
+/-- Zero bytes in front of big-endian bytes do not change their value. -/
+theorem ofBE_replicate_zero_append (k : Nat) (bytes : List UInt8) :
+    ofBE (List.replicate k 0 ++ bytes) = ofBE bytes := by
+  induction k with
+  | zero => simp
+  | succ k ih => simpa [List.replicate_succ, ofBE_cons] using ih
+
 /-- A last byte is the low digit of a big-endian number. -/
 @[simp] theorem ofBE_append_singleton (bytes : List UInt8) (b : UInt8) :
     ofBE (bytes ++ [b]) = 256 * ofBE bytes + b.toNat := by
@@ -269,6 +277,16 @@ theorem ofBE_inj {a b : List UInt8} (length : a.length = b.length) (same : ofBE 
     a = b := by
   rw [← toList_toBE_ofBE a, ← toList_toBE_ofBE b, length, same]
 
+/-- Bytes read big-endian as zero exactly when every byte is zero. -/
+theorem ofBE_eq_zero_iff {bytes : List UInt8} : ofBE bytes = 0 ↔ ∀ b ∈ bytes, b = 0 := by
+  induction bytes with
+  | nil => simp
+  | cons b bytes ih =>
+    -- A byte is zero exactly when its value is.
+    have first : b.toNat = 0 ↔ b = 0 := UInt8.toNat_inj (b := 0)
+    -- The first byte has a positive weight, so it and the rest must both read as zero.
+    simp [ofBE_cons, ih, Nat.add_eq_zero_iff, Nat.mul_eq_zero, first]
+
 /-! ## Big-endian bytes as a list
 
 Many encodings concatenate big-endian fields, so these lemmas state the bytes as a list.
@@ -326,6 +344,17 @@ theorem toList_toBE_zero_right (n : Nat) : (toBE n 0).toList = List.replicate n 
   | zero => rfl
   | succ n ih => rw [toList_toBE_succ, Nat.zero_div, ih, List.replicate_succ']; rfl
 
+/-- Zero on `n` bytes is `n` zero bytes. -/
+theorem toList_toLE_zero_right (n : Nat) : (toLE n 0).toList = List.replicate n 0 := by
+  induction n with
+  | zero => rfl
+  | succ n ih => rw [toList_toLE_succ, Nat.zero_div, ih, List.replicate_succ]; rfl
+
+/-- A number below `256 ^ n` on `n` bytes, then `k` zero bytes, is the number on `n + k` bytes. -/
+theorem toList_toLE_append_replicate (n k x : Nat) (fits : x < 256 ^ n) :
+    (toLE n x).toList ++ List.replicate k 0 = (toLE (n + k) x).toList := by
+  rw [toList_toLE_add, Nat.div_eq_of_lt fits, toList_toLE_zero_right]
+
 /-! ## Bytes with no leading zero -/
 
 /-- Zero has no bytes. -/
@@ -378,9 +407,7 @@ theorem byteLength_le_of_lt {x k : Nat} (h : x < 256 ^ k) : byteLength x ≤ k :
 /-- A number at least `256 ^ k` and below `256 ^ (k + 1)` has `k + 1` bytes. -/
 theorem byteLength_eq_of_bounds {x k : Nat} (low : 256 ^ k ≤ x) (high : x < 256 ^ (k + 1)) :
     byteLength x = k + 1 := by
-  have hx : x ≠ 0 := by have := Nat.one_le_pow k 256 (by omega); omega
   have h1 := byteLength_le_of_lt high
-  have h2 := pow_byteLength_sub_one_le hx
   have h3 := lt_byteLength x
   -- `256 ^ k ≤ x` is below 256 to the power of the byte count, so `k` is below the byte count.
   have h4 : k < byteLength x := (Nat.pow_lt_pow_iff_right (by omega)).mp (Nat.lt_of_le_of_lt low h3)
@@ -400,8 +427,7 @@ theorem head_toBE_byteLength_ne_zero (x : Nat) :
       ⟨byteLength x - 1, by have := byteLength_pos hx; omega⟩
     have low : 256 ^ k ≤ x := by simpa [hk] using pow_byteLength_sub_one_le hx
     have high : x < 256 ^ (k + 1) := hk ▸ lt_byteLength x
-    -- The first byte is the digit worth `256 ^ k`, which is between 1 and 255.
-    have hq : 1 ≤ x / 256 ^ k := (Nat.le_div_iff_mul_le (Nat.pow_pos (by omega))).mpr (by omega)
+    -- The first byte is the digit worth `256 ^ k`, which is at most 255.
     have hq' : x / 256 ^ k < 256 := by
       rw [Nat.div_lt_iff_lt_mul (Nat.pow_pos (by omega)), ← Nat.pow_succ']
       omega
@@ -416,6 +442,7 @@ theorem head_toBE_byteLength_ne_zero (x : Nat) :
     subst hb
     have := congrArg UInt8.toNat h0
     rw [UInt8.toNat_ofNat_of_lt' (by omega)] at this
+    -- The digit is at least 1, because `x` is at least `256 ^ k`.
     simp at this
     omega
 
@@ -429,10 +456,8 @@ theorem byteLength_ofBE {bytes : List UInt8} (h : ∀ b ∈ bytes.head?, b ≠ 0
     have hpos : 1 ≤ b.toNat := by
       have : b.toNat ≠ 0 := fun h0 => hb (UInt8.toNat_inj.mp h0)
       omega
-    have hlt := ofBE_lt rest
     have hcons := ofBE_cons b rest
     -- The first byte is worth at least `256 ^ rest.length`; the whole is below `256 ^ length`.
-    have hb256 : b.toNat < 256 := b.toNat_lt
     have low : 256 ^ rest.length ≤ ofBE (b :: rest) := by
       rw [hcons]
       have := Nat.mul_le_mul_right (256 ^ rest.length) hpos
@@ -440,11 +465,6 @@ theorem byteLength_ofBE {bytes : List UInt8} (h : ∀ b ∈ bytes.head?, b ≠ 0
     have high : ofBE (b :: rest) < 256 ^ (rest.length + 1) := by
       simpa using ofBE_lt (b :: rest)
     exact byteLength_eq_of_bounds low high
-
-/-- Two bytes compare as the numbers they hold. -/
-theorem _root_.UInt8.compare_eq_compare_toNat (a b : UInt8) :
-    compare a b = compare a.toNat b.toNat := by
-  simp only [compare, compareOfLessAndEq, UInt8.lt_iff_toNat_lt, ← UInt8.toNat_inj]
 
 /-- Two lists of bytes of one length compare, byte after byte, as their big-endian numbers. -/
 theorem compare_eq_compare_ofBE {a b : List UInt8} (h : a.length = b.length) :
@@ -461,7 +481,7 @@ theorem compare_eq_compare_ofBE {a b : List UInt8} (h : a.length = b.length) :
     have hb := ofBE_lt b
     rw [← hlen] at hb
     rw [List.compare_cons_cons, ih hlen, ofBE_cons, ofBE_cons, ← hlen,
-      UInt8.compare_eq_compare_toNat]
+      UInt8.compare_eq_toNat_compare_toNat]
     -- The first bytes decide, since each tail is worth less than one unit of the first byte.
     generalize 256 ^ a.length = unit at ha hb ⊢
     rcases Nat.lt_trichotomy x.toNat y.toNat with hxy | hxy | hxy
@@ -530,5 +550,40 @@ theorem flatMap_toBE_map_range_ofBE {w n : Nat} {bytes : List UInt8}
     have hfirst := toList_toBE_ofBE (bytes.take w)
     rw [htake] at hfirst
     rw [ih hdrop, hfirst, List.take_append_drop]
+
+/-! ## Big-endian vectors of bytes
+
+Hashes, roots, addresses and IDs hold a fixed number of bytes as a vector.
+
+Read big-endian, a vector of `n` bytes is a number below `256 ^ n` that determines the vector.
+
+Two such numbers compare as their vectors do, byte after byte.
+-/
+
+/-- A vector of `n` bytes reads big-endian as a number below `256 ^ n`. -/
+theorem ofBE_toList_lt {n : Nat} (v : Vector UInt8 n) : ofBE v.toList < 256 ^ n := by
+  simpa using ofBE_lt v.toList
+
+/-- Two vectors of `n` bytes that read as the same big-endian number are equal. -/
+theorem ofBE_toList_injective {n : Nat} :
+    Function.Injective fun v : Vector UInt8 n => ofBE v.toList :=
+  fun _ _ same => Vector.toList_inj.mp (ofBE_inj (by simp) same)
+
+/-- Two vectors of `n` bytes read as the same big-endian number exactly when they are equal. -/
+@[simp] theorem ofBE_toList_inj {n : Nat} {a b : Vector UInt8 n} :
+    ofBE a.toList = ofBE b.toList ↔ a = b :=
+  ofBE_toList_injective.eq_iff
+
+/-- Two vectors of `n` bytes compare, byte after byte, as their big-endian numbers. -/
+theorem compare_ofBE_toList {n : Nat} (a b : Vector UInt8 n) :
+    compare (ofBE a.toList) (ofBE b.toList) = compare a b := by
+  rw [Vector.compare_eq_compare_toList, compare_eq_compare_ofBE (by simp)]
+
+/-- A vector of `n` bytes reads as the smaller big-endian number exactly when it comes first. -/
+theorem ofBE_toList_lt_ofBE_toList {n : Nat} {a b : Vector UInt8 n} :
+    ofBE a.toList < ofBE b.toList ↔ a < b := by
+  -- Both orders are the byte-after-byte comparison.
+  rw [← Nat.compare_eq_lt, compare_ofBE_toList]
+  exact Std.compare_eq_lt
 
 end EthLib.Base.ByteOrder

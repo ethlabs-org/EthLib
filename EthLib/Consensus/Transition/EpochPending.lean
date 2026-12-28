@@ -25,7 +25,7 @@ A deposit to a withdrawn validator is credited outside the churn.
 A deposit to a validator that exits waits at the end of the queue.
 
 [EIP-7251]: https://eips.ethereum.org/EIPS/eip-7251#consensus-layer-1
-[EIP-8061]: https://eips.ethereum.org/EIPS/eip-8061#deposit-processing
+[EIP-8061]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8061.md#deposit-processing
 -/
 
 @[expose] public section
@@ -89,11 +89,12 @@ def passPendingDeposits (config : Config) (checks : SignatureChecks)
     Except TransitionError { pass : PendingDepositsPass preset fork //
       pass.rest.length + pass.postponed.size ≤ deposits.length + postponed.size } :=
   match deposits with
-  | [] => return ⟨⟨state, [], postponed, processed, false⟩, by simp⟩
+  | [] => return ⟨{ state, rest := [], postponed, processed, churnReached := false }, by simp⟩
   | deposit :: rest => do
     -- The pass stops at a deposit that waits, or once `MAX_PENDING_DEPOSITS_PER_EPOCH` are read.
     if stop deposit || preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat ≤ count then
-      return ⟨⟨state, deposit :: rest, postponed, processed, false⟩, Nat.le_refl _⟩
+      return ⟨{ state, rest := deposit :: rest, postponed, processed, churnReached := false },
+        Nat.le_refl _⟩
     let (exited, withdrawn) ← liftAccessor (depositTargetStatus state nextEpoch deposit.pubkey
       deposit.withdrawalCredentials)
     -- A deposit to a withdrawn validator never becomes active: it is credited outside the churn.
@@ -111,7 +112,8 @@ def passPendingDeposits (config : Config) (checks : SignatureChecks)
       -- Any other deposit that does not fit in the churn left stops the pass: the churn is reached.
       let total ← liftAccessor (liftArith (addChecked processed deposit.amount))
       if available < total then
-        return ⟨⟨state, deposit :: rest, postponed, processed, true⟩, Nat.le_refl _⟩
+        return ⟨{ state, rest := deposit :: rest, postponed, processed, churnReached := true },
+          Nat.le_refl _⟩
       -- Else it takes its amount of churn and is credited.
       let state ← applyOne state deposit
       let pass ← passPendingDeposits config checks (applyOne := applyOne) stop nextEpoch available
@@ -154,7 +156,7 @@ def processPendingDeposits (config : Config) (checks : SignatureChecks)
   -- The churn available is the churn left from the last epoch plus the churn of deposits.
   --
   -- From Gloas the churn of deposits is the churn of activations, as EIP-8061 specifies.
-  let churn ← liftAccessor (depositChurnLimit config state)
+  let churn ← liftAccessor (depositChurnLimitAtFork config state)
   let available ←
     liftAccessor (liftArith (addChecked (state.depositBalanceToConsume electra) churn))
   -- The first slot of the finalized epoch.
@@ -166,12 +168,11 @@ def processPendingDeposits (config : Config) (checks : SignatureChecks)
     available state 0 0 #[] queue.data.toList applyOne
   -- The queue keeps the deposits not reached, then the postponed ones.
   let pending : PendingDeposits preset fork :=
-    ⟨pass.1.rest.toArray ++ pass.1.postponed, fun before => by
+    ⟨pass.1.rest.toArray ++ pass.1.postponed, Serialization.Ssz.withinBound_of_le (by
       have fits : pass.1.rest.length + pass.1.postponed.size ≤ queue.data.size := by
         simpa using pass.2
-      have bound := queue.bound before
       rw [Array.size_append, List.size_toArray]
-      omega⟩
+      omega) queue.bound⟩
   -- If the pass stopped at the churn, the churn not used carries over, and else none does.
   let carried ← if pass.1.churnReached then
       liftAccessor (liftArith (subChecked available pass.1.processed))

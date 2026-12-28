@@ -24,7 +24,10 @@ export EthLib.Consensus (capAt)
 def pointAt (s : ForkedBeaconState preset) (i : Nat) : BalancePoint :=
   ⟨actualBalanceAt s i, effectiveAt s i, capAt s i⟩
 
-/-- From Izar a balance above the threshold can fund a fall if the effective balance exceeds it. -/
+/-- From Izar, the balance above the stored maximum, if the effective balance also exceeds it.
+
+With `CapOrder` it is zero on a run from genesis (`Run.effectiveBalance_le_maxEffectiveBalance`).
+-/
 def openingSweepExcessAt (s : ForkedBeaconState preset) (i : Nat) : Nat :=
   if .izar ≤ s.fork ∧ capAt s i < effectiveAt s i then actualBalanceAt s i - capAt s i else 0
 
@@ -34,10 +37,6 @@ theorem opening_floor {s : ForkedBeaconState preset} (izar : .izar ≤ s.fork) {
     effectiveAt s i ≤ min (actualBalanceAt s i) (capAt s i) + d + openingSweepExcessAt s i := by
   simp only [openingSweepExcessAt, izar, true_and]
   split <;> omega
-
-/-- The opening sweep excess summed over all positions, including inactive validators. -/
-noncomputable def registrySweepExcess (s : ForkedBeaconState preset) : Nat :=
-  ∑ i ∈ Finset.range s.state.validators.data.size, openingSweepExcessAt s i
 
 /-- Before Izar the cap-rise charge covers a position at its maximum.
 

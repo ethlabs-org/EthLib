@@ -1,5 +1,6 @@
 module
 
+public import EthLib.Cryptography.Hash.Collision
 public import EthLib.Execution.Proofs.Trie.Proof
 
 /-!
@@ -17,13 +18,10 @@ Instead, each theorem names a search that returns the collision.
 namespace EthLib.Execution.Trie
 
 open EthLib.Base
+open EthLib.Cryptography.Hash (IsCollision)
 open EthLib.Serialization.Rlp
 
 /-! ## The search -/
-
-/-- Two different byte strings with one hash, such as two node encodings or two keys. -/
-def IsCollision (hash : ByteArray → Hash32) (pair : ByteArray × ByteArray) : Prop :=
-  pair.1 ≠ pair.2 ∧ hash pair.1 = hash pair.2
 
 /-- The first place where two proofs hold different nodes with one hash. -/
 def findProofCollision (hash : ByteArray → Hash32) :
@@ -84,8 +82,8 @@ So when the search finds nothing, the two proofs are one proof, and give the key
 
 They use the same proof nodes to reach it. -/
 theorem resolve_binding (hash : ByteArray → Hash32) {reference : Item} {p q p' q' : List ByteArray}
-    {item item' : Item} (hp : resolve hash reference p = .ok (item, p'))
-    (hq : resolve hash reference q = .ok (item', q'))
+    {item item' : Item} {isRoot : Bool} (hp : resolve hash reference p isRoot = .ok (item, p'))
+    (hq : resolve hash reference q isRoot = .ok (item', q'))
     (hcollision : findProofCollision hash p q = none) :
     item = item' ∧ ∃ used, p = used ++ p' ∧ q = used ++ q' := by
   unfold resolve at hp hq
@@ -122,6 +120,13 @@ theorem resolve_binding (hash : ByteArray → Hash32) {reference : Item} {p q p'
               · rename_i hab
                 subst hab
                 simp only [ha, ↓reduceIte] at hp hq
+                -- The node passes the size check, or both proofs fail on it.
+                have hlong : (isRoot || decide (32 ≤ a.size)) = true := by
+                  cases hcheck : (isRoot || decide (32 ≤ a.size))
+                  · simp only [hcheck, Bool.false_eq_true, ↓reduceIte] at hp
+                    cases hp
+                  · rfl
+                simp only [hlong, ↓reduceIte] at hp hq
                 cases hdecode : decode a with
                 | error => simp [hdecode, Except.mapError, Bind.bind, Except.bind] at hp
                 | ok decoded =>
@@ -188,9 +193,27 @@ theorem walk_binding (hash : ByteArray → Hash32) :
       | extension keySegment subnode =>
         simp only [walk_decoded hash fuel hdecode] at hp hq
         split at hp
-        · rename_i hsegment
+        · -- Both proofs follow the child of the extension to one branch, and walk on from it.
+          rename_i hsegment
           rw [ite_eq_left hsegment] at hq
-          exact hfollow _ _ hp hq hcollision
+          simp only [followBranch] at hp hq
+          cases hp' : resolve hash subnode p with
+          | error => simp [hp', Except.bind] at hp
+          | ok next =>
+            cases hq' : resolve hash subnode q with
+            | error => simp [hq', Except.bind] at hq
+            | ok next' =>
+              obtain ⟨item, after⟩ := next
+              obtain ⟨item', after'⟩ := next'
+              simp only [hp', hq', Except.bind] at hp hq
+              obtain ⟨rfl, used, rfl, rfl⟩ := resolve_binding hash hp' hq' hcollision
+              split at hp
+              · rename_i hbranch
+                rw [ite_eq_left hbranch] at hq
+                rw [findProofCollision_append] at hcollision
+                obtain ⟨hvalue, used', rfl, rfl⟩ := walk_binding hash fuel _ _ hp hq hcollision
+                exact ⟨hvalue, used ++ used', by simp, by simp⟩
+              · cases hp
         · rename_i hsegment
           rw [ite_eq_right hsegment] at hq
           simp only [Except.ok.injEq, Prod.mk.injEq] at hp hq
@@ -207,22 +230,22 @@ theorem walk_binding (hash : ByteArray → Hash32) :
           exact ⟨rfl, [], rfl, rfl⟩
         | cons nibble rest => exact hfollow _ _ hp hq hcollision
 
-/-- Binding of a proof: two proofs that verify one key against one root read as the same nodes.
-
-So they give one value.
-
-Otherwise the search finds a collision in the nodes that the two proofs read as.
-
-A proof reads as itself, except the proof of no nodes against the root of the empty trie. -/
+/-- Binding of a proof: two proofs that verify one key against one root read as one, or collide. -/
 theorem verifyProof_binding (hash : ByteArray → Hash32) {root : Hash32} {secured : Bool}
+    -- The key, the two proofs and the values that they give.
     {key : ByteArray} {p q : List ByteArray} {v w : Option ByteArray}
+    -- The proof `p` verifies the key against the root, with the value `v`.
     (hp : verifyProof hash root secured key p = .ok v)
+    -- The proof `q` verifies the key against the root, with the value `w`.
     (hq : verifyProof hash root secured key q = .ok w) :
-    -- The empty trie has no node, so against its root the proof of no nodes reads as `0x80`.
-    (readNodes hash root p = readNodes hash root q ∧ v = w) ∨
-      -- The search reads each proof as the check reads it.
+    -- The two proofs read as the same nodes, the empty proof as `0x80` against the empty root.
+    (readNodes hash root p = readNodes hash root q ∧
+      -- So the two proofs give one value.
+      v = w) ∨
+      -- Otherwise the search, over the nodes that the two proofs read as, returns a pair.
       ∃ pair,
         findProofCollision hash (readNodes hash root p) (readNodes hash root q) = some pair ∧
+          -- That pair is a collision of the hash.
           IsCollision hash pair := by
   simp only [verifyProof, Bind.bind, Except.bind] at hp hq
   -- The check reads each proof as its nodes, so the rest is about those nodes.
@@ -233,10 +256,10 @@ theorem verifyProof_binding (hash : ByteArray → Hash32) {root : Hash32} {secur
   | none =>
     refine .inl ?_
     -- Both proofs resolve the root to one item, then walk the key's path from it.
-    cases hp' : resolve hash (.bytes ⟨root.toArray⟩) p with
+    cases hp' : resolve hash (.bytes ⟨root.toArray⟩) p true with
     | error => simp [hp'] at hp
     | ok next =>
-      cases hq' : resolve hash (.bytes ⟨root.toArray⟩) q with
+      cases hq' : resolve hash (.bytes ⟨root.toArray⟩) q true with
       | error => simp [hq'] at hq
       | ok next' =>
         obtain ⟨item, rest⟩ := next
@@ -389,25 +412,31 @@ theorem keyPath_nodup (hash : ByteArray → Hash32) {trie : Trie}
     simpa [keyPath_eq, List.map_map, Function.comp_def] using
       nodup_map_of_injective (fun _ _ h => bytesToNibbleList_injective h) hbytes
 
-/-- Soundness: a proof that verifies against the trie's root reads as the trie's own proof.
-
-So it gives the trie's value of the key.
-
-Otherwise a search finds a collision of the hash. -/
+/-- Soundness: a proof that verifies against the trie's root gives the trie's value, or collides. -/
 theorem verifyProof_sound (hash : ByteArray → Hash32) {trie : Trie} {key : ByteArray}
+    -- The root, the trie's own proof of the key, another proof and the value that it gives.
     {root' : Hash32}
     {honestProof proof : List ByteArray} {result : Option ByteArray}
-    (hroot : root hash trie = .ok root') (hhonest : getProof hash trie key = .ok honestProof)
+    -- The trie has the root `root'`.
+    (hroot : root hash trie = .ok root')
+    -- The trie builds the proof `honestProof` of the key.
+    (hhonest : getProof hash trie key = .ok honestProof)
     -- The keys of the trie must be distinct.
     (hkeys : (trie.data.map Prod.fst).Nodup)
+    -- The proof `proof` verifies the key against the root, with the value `result`.
     (hverify : verifyProof hash root' trie.secured key proof = .ok result) :
-    -- A proof reads as itself, except the proof of no nodes against the root of the empty trie.
-    (readNodes hash root' proof = honestProof ∧ result = valueAt hash trie key) ∨
-      -- Otherwise the search finds a collision between this proof, as read, and the honest one.
+    -- The proof reads as the trie's own, the empty proof as `0x80` against the empty root.
+    (readNodes hash root' proof = honestProof ∧
+      -- So the proof gives the trie's value of the key.
+      result = valueAt hash trie key) ∨
+      -- Otherwise the search finds a pair between this proof, as read, and the honest one.
       (∃ pair, findProofCollision hash (readNodes hash root' proof) honestProof = some pair ∧
+        -- That pair is a collision of the hash.
         IsCollision hash pair) ∨
-      -- Or a secured trie has two keys with one hash, which the key search finds.
-      ∃ pair, findPathCollision hash trie = some pair ∧ IsCollision hash pair := by
+      -- Or the trie is secured, and the key search finds two of its keys with one hash.
+      ∃ pair, findPathCollision hash trie = some pair ∧
+        -- That pair is a collision of the hash.
+        IsCollision hash pair := by
   cases hsearch : findPathCollision hash trie with
   | some pair => exact .inr (.inr ⟨pair, rfl, findPathCollision_valid hash hsearch⟩)
   | none =>
@@ -420,24 +449,33 @@ theorem verifyProof_sound (hash : ByteArray → Hash32) {trie : Trie} {key : Byt
     · exact .inl hhonest
     · exact .inr (.inl hfound)
 
-/-- Soundness for the map built by setting pairs in order, as in the trie root export.
-
-Later entries replace earlier values, and an empty value removes its key.
-
-Verification hashes the key exactly when the empty trie does.
-
-The construction gives distinct keys, which the trie of Yellow Paper Appendix D assumes. -/
+/-- Soundness for the map built by setting pairs in order, as in the trie root export. -/
 theorem verifyProof_sound_setPairs (hash : ByteArray → Hash32) (secured : Bool)
     (pairs : List (ByteArray × ByteArray)) :
-    let trie : Trie := ⟨secured, setPairs pairs⟩
+    -- The trie sets the pairs in order: a later value wins, and an empty value removes its key.
+    let trie : Trie := { secured, data := setPairs pairs }
+    -- The key, the root, the trie's own proof, another proof and the value that it gives.
     ∀ {key : ByteArray} {root' : Hash32} {honestProof proof : List ByteArray}
       {result : Option ByteArray},
-      root hash trie = .ok root' → getProof hash trie key = .ok honestProof →
+      -- The trie has the root `root'`.
+      root hash trie = .ok root' →
+      -- The trie builds the proof `honestProof` of the key.
+      getProof hash trie key = .ok honestProof →
+      -- The proof verifies against the root, hashing the key exactly when the trie does.
       verifyProof hash root' secured key proof = .ok result →
-      (readNodes hash root' proof = honestProof ∧ result = valueAt hash trie key) ∨
+      -- The proof reads as the trie's own, the empty proof as `0x80` against the empty root.
+      (readNodes hash root' proof = honestProof ∧
+        -- So the proof gives the trie's value of the key.
+        result = valueAt hash trie key) ∨
+        -- Otherwise the search finds a pair between this proof, as read, and the honest one.
         (∃ pair, findProofCollision hash (readNodes hash root' proof) honestProof = some pair ∧
+          -- That pair is a collision of the hash.
           IsCollision hash pair) ∨
-        ∃ pair, findPathCollision hash trie = some pair ∧ IsCollision hash pair :=
+        -- Or the trie is secured, and the key search finds two of its keys with one hash.
+        ∃ pair, findPathCollision hash trie = some pair ∧
+          -- That pair is a collision of the hash.
+          IsCollision hash pair :=
+  -- The construction gives distinct keys, which the trie of Yellow Paper Appendix D assumes.
   fun hroot hhonest hverify =>
     verifyProof_sound hash hroot hhonest (nodup_keys_setPairs pairs) hverify
 
@@ -470,22 +508,34 @@ theorem findCollision_self (hash : ByteArray → Hash32) (trie : Trie) (key : By
     exact findProofCollision_self hash p
   · rfl
 
-/-- Binding of the root: two tries with one root give every key one value.
-
-Otherwise the search finds a collision in the proofs of that key.
-
-Or one of two secured tries has two keys with one hash, which the key search finds.
-
-The two tries must hash their keys alike, and the keys of each must be distinct. -/
+/-- Binding of the root: two tries with one root give every key one value, or a search collides. -/
 theorem root_binding (hash : ByteArray → Hash32) {trie₁ trie₂ : Trie} {root' : Hash32}
+    -- The two tries must hash their keys alike.
     (hsecured : trie₁.secured = trie₂.secured)
-    (hroot₁ : root hash trie₁ = .ok root') (hroot₂ : root hash trie₂ = .ok root')
-    (hkeys₁ : (trie₁.data.map Prod.fst).Nodup) (hkeys₂ : (trie₂.data.map Prod.fst).Nodup)
+    -- The first trie has the root `root'`.
+    (hroot₁ : root hash trie₁ = .ok root')
+    -- The second trie has the same root.
+    (hroot₂ : root hash trie₂ = .ok root')
+    -- The keys of the first trie must be distinct.
+    (hkeys₁ : (trie₁.data.map Prod.fst).Nodup)
+    -- The keys of the second trie must be distinct.
+    (hkeys₂ : (trie₂.data.map Prod.fst).Nodup)
+    -- The key is any byte string.
     (key : ByteArray) :
+    -- The two tries give the key one value.
     valueAt hash trie₁ key = valueAt hash trie₂ key ∨
-      (∃ pair, findCollision hash trie₁ trie₂ key = some pair ∧ IsCollision hash pair) ∨
-      (∃ pair, findPathCollision hash trie₁ = some pair ∧ IsCollision hash pair) ∨
-      ∃ pair, findPathCollision hash trie₂ = some pair ∧ IsCollision hash pair := by
+      -- Otherwise the search of the proofs of that key in the two tries returns a pair.
+      (∃ pair, findCollision hash trie₁ trie₂ key = some pair ∧
+        -- That pair is a collision of the hash.
+        IsCollision hash pair) ∨
+      -- Or the first trie is secured, and the key search finds two of its keys with one hash.
+      (∃ pair, findPathCollision hash trie₁ = some pair ∧
+        -- That pair is a collision of the hash.
+        IsCollision hash pair) ∨
+      -- Or the second trie is secured, and the key search finds two of its keys with one hash.
+      ∃ pair, findPathCollision hash trie₂ = some pair ∧
+        -- That pair is a collision of the hash.
+        IsCollision hash pair := by
   -- A secured trie with two keys of one hash gives the collision outright.
   cases hsearch₁ : findPathCollision hash trie₁ with
   | some pair => exact .inr (.inr (.inl ⟨pair, rfl, findPathCollision_valid hash hsearch₁⟩))
@@ -508,24 +558,66 @@ theorem root_binding (hash : ByteArray → Hash32) {trie₁ trie₂ : Trie} {roo
     readNodes_of_ne_nil hash root' (getProof_ne_nil hq)] at hfind
   · exact .inr (.inl ⟨pair, by simp [findCollision, hp, hq, hfind], hvalid⟩)
 
-/-- Binding for maps built by setting pairs in order, as in the trie root export.
-
-The lists may repeat keys or remove them with empty values.
-
-Each construction gives distinct keys, which the trie of Yellow Paper Appendix D assumes. -/
+/-- Binding for maps built by setting pairs in order, as in the trie root export. -/
 theorem root_binding_setPairs (hash : ByteArray → Hash32) (secured : Bool)
+    -- The two lists may repeat keys or remove them with empty values.
     (pairs₁ pairs₂ : List (ByteArray × ByteArray)) :
-    let trie₁ : Trie := ⟨secured, setPairs pairs₁⟩
-    let trie₂ : Trie := ⟨secured, setPairs pairs₂⟩
-    ∀ {root' : Hash32}, root hash trie₁ = .ok root' → root hash trie₂ = .ok root' →
+    -- The first trie sets the first list in order.
+    let trie₁ : Trie := { secured, data := setPairs pairs₁ }
+    -- The second trie sets the second list in order, and hashes its keys alike.
+    let trie₂ : Trie := { secured, data := setPairs pairs₂ }
+    -- The first trie has the root `root'`.
+    ∀ {root' : Hash32}, root hash trie₁ = .ok root' →
+      -- The second trie has the same root.
+      root hash trie₂ = .ok root' →
+      -- Any key has one value in the two tries.
       ∀ key : ByteArray, valueAt hash trie₁ key = valueAt hash trie₂ key ∨
-        (∃ pair, findCollision hash trie₁ trie₂ key = some pair ∧ IsCollision hash pair) ∨
-        (∃ pair, findPathCollision hash trie₁ = some pair ∧ IsCollision hash pair) ∨
-        ∃ pair, findPathCollision hash trie₂ = some pair ∧ IsCollision hash pair :=
-  -- Both tries hash their keys alike, and each has distinct keys.
+        -- Otherwise the search of the proofs of that key in the two tries returns a pair.
+        (∃ pair, findCollision hash trie₁ trie₂ key = some pair ∧
+          -- That pair is a collision of the hash.
+          IsCollision hash pair) ∨
+        -- Or the first trie is secured, and the key search finds two of its keys with one hash.
+        (∃ pair, findPathCollision hash trie₁ = some pair ∧
+          -- That pair is a collision of the hash.
+          IsCollision hash pair) ∨
+        -- Or the second trie is secured, and the key search finds two of its keys with one hash.
+        ∃ pair, findPathCollision hash trie₂ = some pair ∧
+          -- That pair is a collision of the hash.
+          IsCollision hash pair :=
+  -- Both tries hash keys alike, and each has distinct keys, as Yellow Paper Appendix D assumes.
   fun hroot₁ hroot₂ key =>
     root_binding (trie₁ := ⟨secured, setPairs pairs₁⟩) (trie₂ := ⟨secured, setPairs pairs₂⟩)
       hash rfl hroot₁ hroot₂ (nodup_keys_setPairs pairs₁) (nodup_keys_setPairs pairs₂) key
+
+/-- Two tries that set pairs in order, hash keys alike and read alike at every key have one root.
+
+Otherwise the first trie is secured, and the search over its keys finds two with one hash. -/
+theorem root_setPairs_eq_of_trieGet_eq (hash : ByteArray → Hash32) (secured : Bool)
+    -- The two lists can set, remove and order their keys differently.
+    (pairs pairs' : List (ByteArray × ByteArray)) :
+    -- The first trie sets the first list in order.
+    let trie : Trie := { secured, data := setPairs pairs }
+    -- The second trie sets the second list in order, and hashes its keys alike.
+    let trie' : Trie := { secured, data := setPairs pairs' }
+    -- The two tries read the same value at every key.
+    (∀ key, trieGet trie key = trieGet trie' key) →
+      -- The two tries have the same root.
+      root hash trie = root hash trie' ∨
+        -- Or the key search of the first trie returns a pair.
+        ∃ pair, findPathCollision hash trie = some pair ∧
+          -- That pair is a collision of the hash.
+          IsCollision hash pair := by
+  intro trie trie' hget
+  cases hfind : findPathCollision hash trie with
+  | some pair => exact .inr ⟨pair, rfl, findPathCollision_valid hash hfind⟩
+  | none =>
+    -- Equal reads give equal entries, and distinct keys make them a permutation.
+    refine .inl (root_perm hash
+      ((List.perm_ext_iff_of_nodup (nodup_of_map _ (nodup_keys_setPairs pairs))
+        (nodup_of_map _ (nodup_keys_setPairs pairs'))).mpr fun entry => ?_)
+      (keyPath_nodup hash (trie := trie) (nodup_keys_setPairs pairs) hfind))
+    obtain ⟨key, value⟩ := entry
+    rw [mem_setPairs_iff secured, mem_setPairs_iff secured, hget key]
 
 /-- Order of a secured trie: any order of its entries gives one root.
 
@@ -534,7 +626,7 @@ Otherwise the search over its keys returns two keys with one hash.
 The keys must be distinct. -/
 theorem root_secured_perm (hash : ByteArray → Hash32) {data data' : List (ByteArray × ByteArray)}
     (hperm : data.Perm data') (hkeys : (data.map Prod.fst).Nodup) :
-    root hash ⟨true, data⟩ = root hash ⟨true, data'⟩ ∨
+    root hash { secured := true, data } = root hash { secured := true, data := data' } ∨
       ∃ pair, findKeyCollision hash (data.map Prod.fst) = some pair ∧ IsCollision hash pair := by
   cases hfind : findKeyCollision hash (data.map Prod.fst) with
   | some pair => exact .inr ⟨pair, rfl, findKeyCollision_valid hash _ hfind⟩
@@ -556,7 +648,8 @@ When the two entry lists differ, the search then checks that key and all keys of
 def findSecuredCollision (hash : ByteArray → Hash32)
     (entries₁ entries₂ : List (ByteArray × ByteArray)) (key : ByteArray) :
     Option (ByteArray × ByteArray) :=
-  (findCollision hash ⟨true, entries₁⟩ ⟨true, entries₂⟩ key).or
+  (findCollision hash
+      { secured := true, data := entries₁ } { secured := true, data := entries₂ } key).or
     (if entries₁ = entries₂ then none
      else findKeyCollision hash (key :: entries₁.map Prod.fst ++ entries₂.map Prod.fst))
 
@@ -579,20 +672,26 @@ theorem findSecuredCollision_self (hash : ByteArray → Hash32)
     findSecuredCollision hash entries entries key = none := by
   simp [findSecuredCollision, findCollision_self]
 
-/-- Binding of a secured root: two secured tries with one root give a key one value.
-
-Otherwise the secured-trie search returns a collision.
-
-The keys of each trie must be distinct. -/
+/-- Binding of a secured root: two secured tries with one root give a key one value, or collide. -/
 theorem root_binding_secured (hash : ByteArray → Hash32)
+    -- The entries of the two secured tries, and their common root.
     {entries₁ entries₂ : List (ByteArray × ByteArray)} {root' : Hash32}
-    (hroot₁ : root hash ⟨true, entries₁⟩ = .ok root')
-    (hroot₂ : root hash ⟨true, entries₂⟩ = .ok root')
-    (hkeys₁ : (entries₁.map Prod.fst).Nodup) (hkeys₂ : (entries₂.map Prod.fst).Nodup)
+    -- The first secured trie has the root `root'`.
+    (hroot₁ : root hash { secured := true, data := entries₁ } = .ok root')
+    -- The second secured trie has the same root.
+    (hroot₂ : root hash { secured := true, data := entries₂ } = .ok root')
+    -- The keys of the first trie must be distinct.
+    (hkeys₁ : (entries₁.map Prod.fst).Nodup)
+    -- The keys of the second trie must be distinct.
+    (hkeys₂ : (entries₂.map Prod.fst).Nodup)
+    -- The key is any byte string.
     (key : ByteArray) :
-    (entries₁.find? fun entry => sameBytes entry.1 key).map Prod.snd =
-        (entries₂.find? fun entry => sameBytes entry.1 key).map Prod.snd ∨
+    -- The first entry with the key's bytes holds the same value in both lists, or neither has one.
+    (entries₁.find? fun entry => entry.1 == key).map Prod.snd =
+        (entries₂.find? fun entry => entry.1 == key).map Prod.snd ∨
+      -- Otherwise the secured-trie search returns a pair.
       ∃ pair, findSecuredCollision hash entries₁ entries₂ key = some pair ∧
+        -- That pair is a collision of the hash.
         IsCollision hash pair := by
   cases hsearch : findSecuredCollision hash entries₁ entries₂ key with
   | some pair => exact .inr ⟨pair, rfl, findSecuredCollision_valid hash hsearch⟩

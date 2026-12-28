@@ -1,0 +1,8 @@
+topic: attester_slashing
+blocks:
+- {block: 
+    block_0x8f1ce20566d7878edda70edfc926aee9597d43b35cc355edd3cdf6b765d24cb5}
+messages:
+- {current_time_ms: 0, message: 
+    attester_slashing_0x695c40a586205ee3d14a5c27a244b45e8a7703fb8a6669bf0c282408c6c6d26a,
+  expected: reject, reason: too many attester slashing signatures}

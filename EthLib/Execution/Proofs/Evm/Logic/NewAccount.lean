@@ -20,7 +20,7 @@ Sources: EIP-150, EIP-684, EIP-1014, EIP-2929 and EIP-3860.
 namespace EthLib.Execution.Evm.Logic
 
 open EthLib.Base (Fork U256 Address Bytes32)
-open EthLib.Execution.State (TransactionState)
+open EthLib.Execution.State (MAX_NONCE TransactionState)
 open GasCosts
 
 variable {fork : Fork}
@@ -49,7 +49,7 @@ def CreateMessage (message : Message fork) (address : Address) (init : ByteArray
     (gas : Nat) (msg : Message fork) : Prop :=
   msg.gas = gas ∧ msg.caller = message.currentTarget ∧ msg.target = none ∧
     msg.currentTarget = address ∧ msg.codeAddress = none ∧ msg.code = init ∧
-    msg.data = .empty ∧ msg.value = value ∧ msg.depth = message.depth + 1 ∧
+    msg.calldata = .empty ∧ msg.value = value ∧ msg.depth = message.depth + 1 ∧
     msg.isStatic = false
 
 /-- A frame of a creation that paid `cost`, after its message, with a gas, its facts and a base.
@@ -59,7 +59,7 @@ The creator had the nonce `nonce` in the old base.
 Memory keeps every fact. -/
 def AfterCreate (code : ByteArray) (message : Message fork) (pc : Nat) (rest : List U256)
     (size : Nat) (facts : List (Nat × ByteArray)) (gas cost : Nat) (address : Address)
-    (failed : ByteArray → Prop) (nonce : Nat) (slots : List SlotFact) (refund : Int)
+    (failed : ByteArray → Prop) (nonce : UInt64) (slots : List SlotFact) (refund : Int)
     (base : TransactionState) (accessed : Std.ExtTreeMap Address (Std.ExtTreeSet Bytes32))
     (change : Change) (sure : Bool) (evm : Evm fork Nat) : Prop :=
   ∃ left base' accessed', left ≤ createMessageGas fork (gas - cost) ∧
@@ -99,16 +99,18 @@ variable {code : ByteArray} {message : Message fork} {pc : Nat} {size : Nat}
   {base : TransactionState} {accessed : Std.ExtTreeMap Address (Std.ExtTreeSet Bytes32)}
   {returnData : ByteArray} {failed : ByteArray → Prop}
 
-/-- Once the nonce of the creator grows, the state agrees with the one before outside the creator.
-
-The creator then has its account from before, with the grown nonce.
-
-The reads of the creator and of the new address change nothing that agreement sees. -/
+/-- Once the nonce of the creator grows, the state agrees with the old one outside the creator. -/
 private theorem agrees_incrementNonce {state caller : TransactionState} {address : Address}
+    -- Take the accessed keys, the same before and after.
     (keys : Std.ExtTreeMap Address (Std.ExtTreeSet Bytes32))
+    -- After reads of the creator and of the new address, the nonce of the creator grows.
     (hinc : ((state.recordAccountRead message.currentTarget).recordAccountRead
-      address).incrementNonce fork message.currentTarget = .ok caller) :
+      address).incrementNonce fork message.currentTarget = .ok caller)
+    -- The nonce of the creator is not the greatest nonce of EIP-2681.
+    (guard : (state.getAccount message.currentTarget).nonce ≠ MAX_NONCE) :
+    -- The state agrees with the one before outside the creator, as the reads change nothing seen.
     Agrees [] [] [message.currentTarget] state keys caller keys ∧
+      -- The creator has its account from before, with the grown nonce.
       caller.getAccountOptional message.currentTarget =
         some { state.getAccount message.currentTarget with
           nonce := (state.getAccount message.currentTarget).nonce + 1 } := by
@@ -119,30 +121,48 @@ private theorem agrees_incrementNonce {state caller : TransactionState} {address
   obtain ⟨h, hself, -⟩ := agrees_modifyState keys (account :=
       { state.getAccount message.currentTarget with
         nonce := (state.getAccount message.currentTarget).nonce + 1 })
-    rfl (fun ⟨hn, _⟩ => by simp at hn) hinc
+    rfl (fun ⟨hn, _⟩ => State.nonce_add_one_ne_zero guard hn) hinc
   exact ⟨(hread.trans h).mono (fun _ hs => by simp at hs) (fun _ hm => by simp at hm)
     fun _ hm => by simpa using hm, hself⟩
 
 /-- The frame after a creation, from the frame that it resumes with the effect of its callee. -/
 private theorem afterCreate_of_at {evm caller child final : Evm fork Nat} {rest : List U256}
+    -- Take the price, the new address, the change and whether it surely succeeds.
     {cost : Nat} {address : Address} {change : Change} {sure : Bool}
-    (hsize : evm.memory.size = size) (hmod : size % 32 = 0) (hall : HoldsAll evm.memory facts)
+    -- The memory of the frame `evm` before the creation has the size `size`.
+    (hsize : evm.memory.size = size)
+    -- That size is a multiple of 32.
+    (hmod : size % 32 = 0)
+    -- That memory holds every fact.
+    (hall : HoldsAll evm.memory facts)
+    -- The refund counter of `evm` is `refund`.
     (hrefund : evm.substate.refundCounter = refund)
+    -- The facts of the slots hold in the caller.
     (hslots : ∀ fact ∈ slots, fact.Holds caller.state caller.substate)
+    -- The caller agrees with the base outside the slots and the creator.
     (hagree : Agrees (slots.map SlotFact.slot) [] [message.currentTarget] base accessed
       caller.state caller.substate.accessedStorageKeys)
+    -- The creator has in the caller its account of the base, with the grown nonce.
     (hself : caller.state.getAccountOptional message.currentTarget =
       some { base.getAccount message.currentTarget with
         nonce := (base.getAccount message.currentTarget).nonce + 1 })
+    -- The caller has the refund counter of `evm`.
     (hcss : caller.substate.refundCounter = evm.substate.refundCounter)
+    -- The frame that ends the message holds at most the gas passed on.
     (hle : child.gas ≤ createMessageGas fork (gas - cost))
-    (heff : Effects change caller child) (hsure : sure = true → child.error = none)
+    -- That frame has the effect of the change, as its caller takes it in.
+    (heff : Effects change caller child)
+    -- When `sure` is true, it ends with no error.
+    (hsure : sure = true → child.error = none)
+    -- When it ends with an error, `failed` holds of its output.
     (hfail : child.error ≠ none → failed child.output)
+    -- The frame `final` is at `pc + 1`, with the address or 0 pushed and that frame taken in.
     (hat : At code message (pc + 1)
       ((if child.error.isNone then address.toU256 else 0) :: rest) evm.memory
       (gas - cost - createMessageGas fork (gas - cost) + child.gas)
       (incorporateChild fork caller child).state (incorporateChild fork caller child).substate
       (if child.error.isNone then .empty else child.output) final) :
+    -- The frame `final` is a frame of the creation after its message.
     AfterCreate code message pc rest size facts gas cost address failed
       (base.getAccount message.currentTarget).nonce slots refund base accessed change sure
       final := by
@@ -192,78 +212,87 @@ private theorem afterCreate_of_at {evm caller child final : Evm fork Nat} {rest 
       · rw [heff.refund, hok, hcss]
         simp [hrefund]
 
-/-- From Berlin to before Glamsterdam, CREATE, or CREATE2 with a salt, from a frame of slots.
-
-The byte at `pc` runs the creation, which sends a message.
-
-The frame after the creation is then a frame of a creation after its message.
-
-It has the gas that the callee leaves. -/
-theorem createKind_stored (hfork : .berlin ≤ fork) (hglam : fork < .glamsterdam)
-    {create2 : Bool} {byte : UInt8} {op : Op}
+/-- From Berlin to before Glamsterdam, CREATE, or CREATE2 with a salt, from a frame of slots. -/
+theorem createKind_stored
+    -- The fork is Berlin or later.
+    (hfork : .berlin ≤ fork)
+    -- The fork is before Glamsterdam.
+    (hglam : fork < .glamsterdam)
+    -- Take the scheme of the new address, the byte at `pc` and its opcode.
+    {scheme : CreateScheme} {byte : UInt8} {op : Op}
+    -- Take the assumption on the frames that end messages.
     {callee : Evm fork Nat → Message fork → Evm fork Nat → Prop}
-    {value start len salt : U256} {rest : List U256} {init : ByteArray} {address : Address}
+    -- Take the operands, the rest of the stack, the init code and the new address.
+    {value start len : U256} {rest : List U256} {init : ByteArray} {address : Address}
+    -- Take the change that the message makes, and whether it surely succeeds.
     {change : Change} {sure : Bool}
-    (hlt : pc < code.size) (hbyte : code[pc] = byte) (decoded : Op.ofByte fork byte = some op)
+    -- The counter is inside the code.
+    (hlt : pc < code.size)
+    -- The byte at `pc` is `byte`.
+    (hbyte : code[pc] = byte)
+    -- That byte decodes to `op` at this fork.
+    (decoded : Op.ofByte fork byte = some op)
+    -- The opcode has no instruction that sends no message.
     (hnone : instruction (Meter := Nat) fork op = none)
-    (hrun : messageInstruction (Meter := Nat) fork op = some (createStep create2))
+    -- The opcode runs the creation, which sends a message.
+    (hrun : messageInstruction (Meter := Nat) fork op = some (createStep scheme.kind))
     -- The frame may change the state.
     (hstatic : message.isStatic = false)
-    -- The init code is the bytes of a fact of memory, of the size on the stack.
-    --
-    -- So the creation grows no memory.
-    (hinput : (start.toNat, init) ∈ facts) (hlen : init.size = len.toNat)
-    -- From Shanghai, the init code is at most the greatest size, by EIP-3860.
-    (hinit : .shapella ≤ fork → len.toNat ≤ maxInitCodeSize fork)
+    -- The init code is the bytes of a fact of memory, so the creation grows no memory.
+    (hinput : (start.toNat, init) ∈ facts)
+    -- The init code has the size on the stack.
+    (hlen : init.size = len.toNat)
+    -- From Shapella, the init code is at most the greatest size, by EIP-3860.
+    (hinit : (maxInitCodeSize fork).all (len.toNat ≤ ·))
     -- The account of the frame holds the value in the base state.
     (hbal : value ≤ (base.getAccount message.currentTarget).balance)
-    -- Its nonce in the base state is not the greatest.
-    --
-    -- That nonce grows by one, whatever the creation does.
+    -- Its nonce in the base state is not the greatest, so it grows by one whatever happens.
     (hnonce : (base.getAccount message.currentTarget).nonce ≠ MAX_NONCE)
     -- The depth of the frame leaves room for one more frame.
     (hdepth : message.depth + 1 ≤ STACK_DEPTH_LIMIT)
     -- The new address is the one that the specification derives from the base state.
-    (haddr : creationAddress message.currentTarget (base.getAccount message.currentTarget).nonce
-      (if create2 then some salt else none) init = .ok address)
+    (haddr : scheme.address message.currentTarget
+      (base.getAccount message.currentTarget).nonce.toNat
+      init = .ok address)
     -- The new address holds no code and a nonce of 0 in the base state, as EIP-684 asks.
     (hdeploy : base.accountDeployable address = true)
     -- The frame needs the price of the creation, whose base is 32000 before Glamsterdam.
     (hgas : createBaseCost fork +
         -- CREATE2 also pays 6 gas per word to hash the init code, by EIP-1014.
-        (if create2 then OPCODE_KECCAK256_PER_WORD * wordCount len.toNat else 0) +
-        -- From Shanghai, the price adds 2 gas per word of init code, by EIP-3860.
+        (scheme.kind.hashCost len.toNat) +
+        -- From Shapella, the price adds 2 gas per word of init code, by EIP-3860.
         (if fork ≥ .shapella then initCodeCost len.toNat else 0) ≤ gas)
     -- The init code is arbitrary, so each frame that ends the message has an assumed effect.
-    --
-    -- That effect may remake accounts, such as the new one, and give facts of accounts.
     (heffect : ∀ caller msg child, callee caller msg child →
       -- The creation passes on all but one 64th of the gas left, by EIP-150.
       CreateMessage message address init value (createMessageGas fork (gas -
         (createBaseCost fork +
-          (if create2 then OPCODE_KECCAK256_PER_WORD * wordCount len.toNat else 0) +
+          (scheme.kind.hashCost len.toNat) +
           (if fork ≥ .shapella then initCodeCost len.toNat else 0)))) msg →
       -- The assumption may use the facts of the slots.
-      --
-      -- It may use the agreement of the creator with the base.
       (∀ fact ∈ slots, fact.Holds caller.state caller.substate) →
+      -- It may use the agreement of the creator with the base.
       Agrees (slots.map SlotFact.slot) [] [message.currentTarget] base accessed caller.state
         caller.substate.accessedStorageKeys →
       -- It may also use the account of the creator, which is that of the base with the grown nonce.
       caller.state.getAccountOptional message.currentTarget =
         some { base.getAccount message.currentTarget with
           nonce := (base.getAccount message.currentTarget).nonce + 1 } →
-      -- When `sure` is true, such a frame ends with no error.
-      --
-      -- When such a frame ends with an error, `failed` holds of its output.
-      Effects change caller child ∧ (sure = true → child.error = none) ∧
+      -- Such a frame has the effect of the change, which may remake accounts and give facts.
+      Effects change caller child ∧
+        -- When `sure` is true, such a frame ends with no error.
+        (sure = true → child.error = none) ∧
+        -- When such a frame ends with an error, `failed` holds of its output.
         (child.error ≠ none → failed child.output)) :
+    -- Under the assumption on the frames that end messages, the triple holds.
     HoareUnder fork callee
-      (Stored code message pc (value :: start :: len :: ((if create2 then [salt] else []) ++ rest))
+      -- It starts from a frame of slots whose stack holds value, start, size, CREATE2 salt, rest.
+      (Stored code message pc (value :: start :: len :: (scheme.words ++ rest))
         size facts gas slots refund base accessed returnData)
+      -- It reaches a frame of the creation after its message, with the gas the callee leaves.
       (AfterCreate code message pc rest size facts gas
         (createBaseCost fork +
-          (if create2 then OPCODE_KECCAK256_PER_WORD * wordCount len.toNat else 0) +
+          (scheme.kind.hashCost len.toNat) +
           (if fork ≥ .shapella then initCodeCost len.toNat else 0))
         address failed (base.getAccount message.currentTarget).nonce slots refund base accessed
         change sure) := by
@@ -283,8 +312,8 @@ theorem createKind_stored (hfork : .berlin ≤ fork) (hglam : fork < .glamsterda
   have hdeploy' : evm.state.accountDeployable address = true := by
     rw [TransactionState.accountDeployable_eq_true_iff] at hdeploy ⊢
     exact ⟨hget address ▸ hdeploy.1, hget address ▸ hdeploy.2⟩
-  have hcreate := createKindWith (callee := callee) (create2 := create2) (value := value)
-    (start := start) (size := len) (salt := salt) (rest := rest) (address := address)
+  have hcreate := createKindWith (callee := callee) (scheme := scheme) (value := value)
+    (start := start) (size := len) (rest := rest) (address := address)
     (memory := evm.memory) (gas := gas) (state := evm.state) (substate := evm.substate)
     (returnData := returnData) hfork hglam hlt hbyte decoded hnone hrun hstatic hinit
     (by rw [hget]; exact hbal)
@@ -297,6 +326,7 @@ theorem createKind_stored (hfork : .berlin ≤ fork) (hglam : fork < .glamsterda
     obtain ⟨caller, msg, child, hc, hle, hinc, hcss, hmg, hmc, hmt, hmtg, hmca, hmcode, hmd, hmv,
       hmdep, hmst, hat'⟩ := hq
     obtain ⟨hstate, hself⟩ := agrees_incrementNonce evm.substate.accessedStorageKeys hinc
+      (by rw [hget]; exact hnonce)
     rw [hget] at hself
     have hsame : Agrees [] [] [message.currentTarget] evm.state
         evm.substate.accessedStorageKeys caller.state caller.substate.accessedStorageKeys := by
@@ -314,93 +344,152 @@ theorem createKind_stored (hfork : .berlin ≤ fork) (hglam : fork < .glamsterda
       (by rw [hcss]) (le_of_le_of_eq hle hmg) heff hsure hfail hat'
   · exact ⟨final, hreach, .inr aborted⟩
 
-/-- From Berlin to before Glamsterdam, CREATE of the init code in a fact, from a frame of slots.
-
-The new address is the one that the specification derives from the creator and its nonce.
-
-The rest is as for every creation. -/
-theorem create_stored (hfork : .berlin ≤ fork) (hglam : fork < .glamsterdam)
+/-- From Berlin to before Glamsterdam, CREATE of the init code in a fact, from a frame of slots. -/
+theorem create_stored
+    -- The fork is Berlin or later.
+    (hfork : .berlin ≤ fork)
+    -- The fork is before Glamsterdam.
+    (hglam : fork < .glamsterdam)
+    -- Take the assumption on the frames that end messages.
     {callee : Evm fork Nat → Message fork → Evm fork Nat → Prop}
+    -- Take the operands, the rest of the stack, the init code and the new address.
     {value start len : U256} {rest : List U256} {init : ByteArray} {address : Address}
+    -- Take the change that the message makes, and whether it surely succeeds.
     {change : Change} {sure : Bool}
-    (hlt : pc < code.size) (hbyte : code[pc] = 0xf0)
+    -- The counter is inside the code.
+    (hlt : pc < code.size)
+    -- The byte at `pc` is CREATE.
+    (hbyte : code[pc] = 0xf0)
+    -- The frame may change the state.
     (hstatic : message.isStatic = false)
-    (hinput : (start.toNat, init) ∈ facts) (hlen : init.size = len.toNat)
-    (hinit : .shapella ≤ fork → len.toNat ≤ maxInitCodeSize fork)
+    -- The init code is the bytes of a fact of memory, so the creation grows no memory.
+    (hinput : (start.toNat, init) ∈ facts)
+    -- The init code has the size on the stack.
+    (hlen : init.size = len.toNat)
+    -- From Shapella, the init code is at most the greatest size, by EIP-3860.
+    (hinit : (maxInitCodeSize fork).all (len.toNat ≤ ·))
+    -- The account of the frame holds the value in the base state.
     (hbal : value ≤ (base.getAccount message.currentTarget).balance)
+    -- Its nonce in the base state is not the greatest, so it grows by one whatever happens.
     (hnonce : (base.getAccount message.currentTarget).nonce ≠ MAX_NONCE)
+    -- The depth of the frame leaves room for one more frame.
     (hdepth : message.depth + 1 ≤ STACK_DEPTH_LIMIT)
-    (haddr : creationAddress message.currentTarget (base.getAccount message.currentTarget).nonce
-      none init = .ok address)
+    -- The new address is the one that the specification derives from the creator and its nonce.
+    (haddr : CreateScheme.create.address message.currentTarget
+      (base.getAccount message.currentTarget).nonce.toNat
+      init = .ok address)
+    -- The new address holds no code and a nonce of 0 in the base state, as EIP-684 asks.
     (hdeploy : base.accountDeployable address = true)
+    -- The frame has the price of the creation, with the price of init code from Shapella.
     (hgas : createBaseCost fork + (if fork ≥ .shapella then initCodeCost len.toNat else 0) ≤ gas)
+    -- The init code is arbitrary, so each frame that ends the message has an assumed effect.
     (heffect : ∀ caller msg child, callee caller msg child →
+      -- The creation passes on all but one 64th of the gas left, by EIP-150.
       CreateMessage message address init value (createMessageGas fork (gas -
         (createBaseCost fork + (if fork ≥ .shapella then initCodeCost len.toNat else 0)))) msg →
+      -- The assumption may use the facts of the slots.
       (∀ fact ∈ slots, fact.Holds caller.state caller.substate) →
+      -- It may use the agreement of the creator with the base.
       Agrees (slots.map SlotFact.slot) [] [message.currentTarget] base accessed caller.state
         caller.substate.accessedStorageKeys →
+      -- It may also use the account of the creator, which is that of the base with the grown nonce.
       caller.state.getAccountOptional message.currentTarget =
         some { base.getAccount message.currentTarget with
           nonce := (base.getAccount message.currentTarget).nonce + 1 } →
-      Effects change caller child ∧ (sure = true → child.error = none) ∧
+      -- Such a frame has the effect of the change, which may remake accounts and give facts.
+      Effects change caller child ∧
+        -- When `sure` is true, such a frame ends with no error.
+        (sure = true → child.error = none) ∧
+        -- When such a frame ends with an error, `failed` holds of its output.
         (child.error ≠ none → failed child.output)) :
+    -- Under the assumption on the frames that end messages, the triple holds.
     HoareUnder fork callee
+      -- It starts from a frame of slots whose stack holds value, start and size of the init code.
       (Stored code message pc (value :: start :: len :: rest) size facts gas slots refund base
         accessed returnData)
+      -- It reaches a frame of the creation after its message, with the gas the callee leaves.
       (AfterCreate code message pc rest size facts gas
         (createBaseCost fork + (if fork ≥ .shapella then initCodeCost len.toNat else 0))
         address failed (base.getAccount message.currentTarget).nonce slots refund base accessed
         change sure) :=
-  createKind_stored (create2 := false) (salt := 0) hfork hglam hlt hbyte
+  createKind_stored (scheme := .create) hfork hglam hlt hbyte
     (ofByte_of_decode (op := .create) rfl (Fork.frontier_le _)) instruction_create
     messageInstruction_create hstatic hinput hlen hinit hbal hnonce hdepth haddr hdeploy hgas
     heffect
 
-/-- From Berlin to before Glamsterdam, CREATE2 with the salt `salt`, from a frame of slots.
-
-The init code is the bytes of a fact of memory.
-
-The new address is the one that the specification derives from the creator, the salt and the code.
-
-The rest is as for every creation. -/
-theorem create2_stored (hfork : .berlin ≤ fork) (hglam : fork < .glamsterdam)
+/-- From Berlin to before Glamsterdam, CREATE2 with the salt `salt`, from a frame of slots. -/
+theorem create2_stored
+    -- The fork is Berlin or later.
+    (hfork : .berlin ≤ fork)
+    -- The fork is before Glamsterdam.
+    (hglam : fork < .glamsterdam)
+    -- Take the assumption on the frames that end messages.
     {callee : Evm fork Nat → Message fork → Evm fork Nat → Prop}
+    -- Take the operands, the rest of the stack, the init code and the new address.
     {value start len salt : U256} {rest : List U256} {init : ByteArray} {address : Address}
+    -- Take the change that the message makes, and whether it surely succeeds.
     {change : Change} {sure : Bool}
-    (hlt : pc < code.size) (hbyte : code[pc] = 0xf5)
+    -- The counter is inside the code.
+    (hlt : pc < code.size)
+    -- The byte at `pc` is CREATE2.
+    (hbyte : code[pc] = 0xf5)
+    -- The frame may change the state.
     (hstatic : message.isStatic = false)
-    (hinput : (start.toNat, init) ∈ facts) (hlen : init.size = len.toNat)
-    (hinit : .shapella ≤ fork → len.toNat ≤ maxInitCodeSize fork)
+    -- The init code is the bytes of a fact of memory, so the creation grows no memory.
+    (hinput : (start.toNat, init) ∈ facts)
+    -- The init code has the size on the stack.
+    (hlen : init.size = len.toNat)
+    -- From Shapella, the init code is at most the greatest size, by EIP-3860.
+    (hinit : (maxInitCodeSize fork).all (len.toNat ≤ ·))
+    -- The account of the frame holds the value in the base state.
     (hbal : value ≤ (base.getAccount message.currentTarget).balance)
+    -- Its nonce in the base state is not the greatest, so it grows by one whatever happens.
     (hnonce : (base.getAccount message.currentTarget).nonce ≠ MAX_NONCE)
+    -- The depth of the frame leaves room for one more frame.
     (hdepth : message.depth + 1 ≤ STACK_DEPTH_LIMIT)
-    (haddr : creationAddress message.currentTarget (base.getAccount message.currentTarget).nonce
-      (some salt) init = .ok address)
+    -- The new address is the one that the specification derives from the creator, salt and code.
+    (haddr : (CreateScheme.create2 salt).address message.currentTarget
+      (base.getAccount message.currentTarget).nonce.toNat
+      init = .ok address)
+    -- The new address holds no code and a nonce of 0 in the base state, as EIP-684 asks.
     (hdeploy : base.accountDeployable address = true)
+    -- The frame has the price of the creation and of the hash of the init code, by EIP-1014.
     (hgas : createBaseCost fork + OPCODE_KECCAK256_PER_WORD * wordCount len.toNat +
+        -- From Shapella, the price adds 2 gas per word of init code, by EIP-3860.
         (if fork ≥ .shapella then initCodeCost len.toNat else 0) ≤ gas)
+    -- The init code is arbitrary, so each frame that ends the message has an assumed effect.
     (heffect : ∀ caller msg child, callee caller msg child →
+      -- The creation passes on all but one 64th of the gas left, by EIP-150.
       CreateMessage message address init value (createMessageGas fork (gas -
         (createBaseCost fork + OPCODE_KECCAK256_PER_WORD * wordCount len.toNat +
           (if fork ≥ .shapella then initCodeCost len.toNat else 0)))) msg →
+      -- The assumption may use the facts of the slots.
       (∀ fact ∈ slots, fact.Holds caller.state caller.substate) →
+      -- It may use the agreement of the creator with the base.
       Agrees (slots.map SlotFact.slot) [] [message.currentTarget] base accessed caller.state
         caller.substate.accessedStorageKeys →
+      -- It may also use the account of the creator, which is that of the base with the grown nonce.
       caller.state.getAccountOptional message.currentTarget =
         some { base.getAccount message.currentTarget with
           nonce := (base.getAccount message.currentTarget).nonce + 1 } →
-      Effects change caller child ∧ (sure = true → child.error = none) ∧
+      -- Such a frame has the effect of the change, which may remake accounts and give facts.
+      Effects change caller child ∧
+        -- When `sure` is true, such a frame ends with no error.
+        (sure = true → child.error = none) ∧
+        -- When such a frame ends with an error, `failed` holds of its output.
         (child.error ≠ none → failed child.output)) :
+    -- Under the assumption on the frames that end messages, the triple holds.
     HoareUnder fork callee
+      -- It starts from a frame of slots whose stack holds value, start, size of the code, salt.
       (Stored code message pc (value :: start :: len :: salt :: rest) size facts gas slots refund
         base accessed returnData)
+      -- It reaches a frame of the creation after its message, with the gas the callee leaves.
       (AfterCreate code message pc rest size facts gas
         (createBaseCost fork + OPCODE_KECCAK256_PER_WORD * wordCount len.toNat +
           (if fork ≥ .shapella then initCodeCost len.toNat else 0))
         address failed (base.getAccount message.currentTarget).nonce slots refund base accessed
         change sure) :=
-  createKind_stored (create2 := true) hfork hglam hlt hbyte
+  createKind_stored (scheme := .create2 salt) hfork hglam hlt hbyte
     (ofByte_of_decode (op := .create2) rfl (Nat.le_trans (by decide) hfork)) instruction_create2
     (messageInstruction_create2 (Nat.le_trans (by decide) hfork)) hstatic hinput hlen hinit hbal
     hnonce hdepth haddr hdeploy hgas heffect

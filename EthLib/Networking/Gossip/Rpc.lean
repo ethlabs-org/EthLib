@@ -16,13 +16,13 @@ The consensus layer applies the `StrictNoSign` [signature policy][policy].
 
 It also bounds the size of the whole RPC by the payload cap of the network.
 
-[rpc]: https://github.com/libp2p/specs/blob/dbb98ec63ed3e371e56151dfea694319ab65ed87/pubsub/README.md#the-rpc
-[policy]: https://github.com/libp2p/specs/blob/dbb98ec63ed3e371e56151dfea694319ab65ed87/pubsub/README.md#signature-policy-options
-[v10]: https://github.com/libp2p/specs/blob/dbb98ec63ed3e371e56151dfea694319ab65ed87/pubsub/gossipsub/gossipsub-v1.0.md#protobuf
-[v11]: https://github.com/libp2p/specs/blob/dbb98ec63ed3e371e56151dfea694319ab65ed87/pubsub/gossipsub/gossipsub-v1.1.md#protobuf
-[v12]: https://github.com/libp2p/specs/blob/dbb98ec63ed3e371e56151dfea694319ab65ed87/pubsub/gossipsub/gossipsub-v1.2.md#protobuf-extension
-[v13]: https://github.com/libp2p/specs/blob/dbb98ec63ed3e371e56151dfea694319ab65ed87/pubsub/gossipsub/gossipsub-v1.3.md#protobuf
-[partial]: https://github.com/libp2p/specs/blob/dbb98ec63ed3e371e56151dfea694319ab65ed87/pubsub/gossipsub/partial-messages.md#protobuf
+[rpc]: https://github.com/libp2p/specs/blob/5f432e114507f910297e3c1093c0b9e0eed9a1f6/pubsub/README.md#the-rpc
+[policy]: https://github.com/libp2p/specs/blob/5f432e114507f910297e3c1093c0b9e0eed9a1f6/pubsub/README.md#signature-policy-options
+[v10]: https://github.com/libp2p/specs/blob/5f432e114507f910297e3c1093c0b9e0eed9a1f6/pubsub/gossipsub/gossipsub-v1.0.md#protobuf
+[v11]: https://github.com/libp2p/specs/blob/5f432e114507f910297e3c1093c0b9e0eed9a1f6/pubsub/gossipsub/gossipsub-v1.1.md#protobuf
+[v12]: https://github.com/libp2p/specs/blob/5f432e114507f910297e3c1093c0b9e0eed9a1f6/pubsub/gossipsub/gossipsub-v1.2.md#protobuf-extension
+[v13]: https://github.com/libp2p/specs/blob/5f432e114507f910297e3c1093c0b9e0eed9a1f6/pubsub/gossipsub/gossipsub-v1.3.md#protobuf
+[partial]: https://github.com/libp2p/specs/blob/5f432e114507f910297e3c1093c0b9e0eed9a1f6/pubsub/gossipsub/partial-messages.md#protobuf
 -/
 
 @[expose] public section
@@ -159,7 +159,14 @@ def RpcError.code : RpcError → UInt32
 
 /-- The field numbers that `StrictNoSign` forbids in a message, even with an empty value.
 
-They are the fields `from`, `seqno`, `signature` and `key`. -/
+They are the fields `from`, `seqno`, `signature` and `key`.
+
+Their numbers 1, 3, 5 and 6 come from the protobuf of [§The Message][message].
+
+The rule is the `StrictNoSign` option of [§Signature Policy Options][policy].
+
+[message]: https://github.com/libp2p/specs/blob/5f432e114507f910297e3c1093c0b9e0eed9a1f6/pubsub/README.md#the-message
+[policy]: https://github.com/libp2p/specs/blob/5f432e114507f910297e3c1093c0b9e0eed9a1f6/pubsub/README.md#signature-policy-options -/
 def signedFields : List Nat := [1, 3, 5, 6]
 
 /-! ## Decoding -/
@@ -245,7 +252,7 @@ def decodeSubOpts (bytes : ByteArray) : Except RpcError SubOpts := do
 
 A message must hold a topic, since [the message schema][message] makes it required.
 
-[message]: https://github.com/libp2p/specs/blob/dbb98ec63ed3e371e56151dfea694319ab65ed87/pubsub/README.md#the-message
+[message]: https://github.com/libp2p/specs/blob/5f432e114507f910297e3c1093c0b9e0eed9a1f6/pubsub/README.md#the-message
 -/
 def decodeMessage (bytes : ByteArray) : Except RpcError Message := do
   let rs ← recordsOf bytes
@@ -318,8 +325,12 @@ The extensions of the second win, if it has some.
 
 So the extensions keep their last occurrence, across the occurrences of the control field. -/
 def Control.merge (a b : Control) : Control :=
-  ⟨a.ihave ++ b.ihave, a.iwant ++ b.iwant, a.graft ++ b.graft, a.prune ++ b.prune,
-    a.idontwant ++ b.idontwant, b.extensions.or a.extensions⟩
+  { ihave := a.ihave ++ b.ihave
+    iwant := a.iwant ++ b.iwant
+    graft := a.graft ++ b.graft
+    prune := a.prune ++ b.prune
+    idontwant := a.idontwant ++ b.idontwant
+    extensions := b.extensions.or a.extensions }
 
 /-- A partial message. -/
 def decodePartial (bytes : ByteArray) : Except RpcError PartialMessagesExtension := do
@@ -338,8 +349,12 @@ def decodePartial (bytes : ByteArray) : Except RpcError PartialMessagesExtension
 The control field is singular: each occurrence is decoded alone, then they merge. -/
 def decodeRpc (maxPayloadSize : UInt64) (bytes : ByteArray) : Except RpcError Rpc := do
   -- The largest message is the worst-case compression of the cap plus 1024 bytes, at least 1 MiB.
+  --
+  -- That is the bound of §Maximum message sizes of the Phase 0 networking specification.
   let bound ← (maxMessageSize maxPayloadSize).mapError .arith
   -- The bound counts the whole RPC, with its topics, control messages and protobuf framing.
+  --
+  -- That is §Gossipsub size limits of the Phase 0 networking specification.
   --
   -- Each RPC on a stream is prefixed with its length, an unsigned varint, not part of these bytes.
   --
@@ -369,9 +384,10 @@ So an RPC without extensions encodes as it did before them.
 /-- The bytes of a subscription change. -/
 def SubOpts.encode (s : SubOpts) : ByteArray :=
   -- The two flags of the partial message extension only when true.
-  serialize ([⟨1, .varint (if s.subscribe then 1 else 0)⟩, stringRecord 2 s.topicId] ++
-    (if s.requestsPartial then [⟨3, .varint 1⟩] else []) ++
-    if s.supportsSendingPartial then [⟨4, .varint 1⟩] else [])
+  serialize
+    ([{ field := 1, value := .varint (if s.subscribe then 1 else 0) }, stringRecord 2 s.topicId] ++
+      (if s.requestsPartial then [{ field := 3, value := .varint 1 }] else []) ++
+      if s.supportsSendingPartial then [{ field := 4, value := .varint 1 }] else [])
 
 /-- The bytes of a message: its data, then its topic. -/
 def Message.encode (m : Message) : ByteArray :=
@@ -397,7 +413,7 @@ def PeerInfo.encode (p : PeerInfo) : ByteArray :=
 /-- The bytes of a PRUNE message. -/
 def Prune.encode (m : Prune) : ByteArray :=
   serialize (stringRecord 1 m.topicId :: m.peers.map (lenRecord 2 ∘ PeerInfo.encode) ++
-    [⟨3, .varint m.backoff⟩])
+    [{ field := 3, value := .varint m.backoff }])
 
 /-- The bytes of an IDONTWANT message. -/
 def IDontWant.encode (m : IDontWant) : ByteArray :=
@@ -406,7 +422,7 @@ def IDontWant.encode (m : IDontWant) : ByteArray :=
 /-- The bytes of the extensions of a control message. -/
 def ControlExtensions.encode (e : ControlExtensions) : ByteArray :=
   -- The flag only when true.
-  serialize (if e.partialMessages then [⟨10, .varint 1⟩] else [])
+  serialize (if e.partialMessages then [{ field := 10, value := .varint 1 }] else [])
 
 /-- The bytes of the control messages of an RPC. -/
 def Control.encode (c : Control) : ByteArray :=
@@ -449,10 +465,16 @@ def SubOpts.sendsPartial (s : SubOpts) : Bool :=
   -- Partial messages: a node that requests partial messages must support sending them.
   s.subscribe && (s.supportsSendingPartial || s.requestsPartial)
 
+/-- The topic of a partial message, when its bytes are UTF-8. -/
+def PartialMessagesExtension.topic? (x : PartialMessagesExtension) : Option String :=
+  String.fromUTF8? x.topicId
+
 /-- Whether only the first RPC of a stream carries extensions, if any does.
 
-Two extensions within one RPC are not seen here, since the decoder keeps the last one. -/
+The proofs make this check the router's rule on the RPCs of one peer that it reads. -/
 def checkExtensionsOrder (rpcs : List Rpc) : Bool :=
+  -- Two extensions within one RPC are not seen here, since the decoder keeps the last one.
+  --
   -- v1.3: the Extensions control message is in the first message on the stream, and never again.
   rpcs.drop 1 |>.all (·.control.extensions.isNone)
 

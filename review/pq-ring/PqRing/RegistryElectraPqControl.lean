@@ -1,4 +1,4 @@
-import PqRing.RegistryElectraControl
+import PqRing.DrawSyncControl
 import EthLib.Consensus.Proofs.Transition.Totality.RegistryElectra
 
 /-!
@@ -23,18 +23,29 @@ Its stored attesting sets all carry epoch 7, so the attesting set of epoch 0 is 
 
 namespace EthLib.Consensus.RegistryElectraPqControl
 
-open Base RegistryElectraControl
+open Base DrawSyncControl
 
 /-- An active validator with 16 ETH, which the registry stage ejects. -/
 def ejected : Validator :=
-  ⟨⟨Vector.replicate 48 7⟩, Vector.replicate 32 2, 16 * 10 ^ 9, false, 0, 0, FAR_FUTURE_EPOCH,
-    FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey⟩
+  { pubkey := ⟨Vector.replicate 48 7⟩
+    withdrawalCredentials := Vector.replicate 32 2
+    effectiveBalance := 16 * 10 ^ 9
+    slashed := false
+    activationEligibilityEpoch := 0
+    activationEpoch := 0
+    exitEpoch := FAR_FUTURE_EPOCH
+    withdrawableEpoch := FAR_FUTURE_EPOCH
+    xmssPubkey := Validator.zeroKey
+    vrfRoot := Validator.zeroKey }
 
-/-- `s0` with the validator `ejected`, and attesting sets that all carry epoch 7. -/
-def ejecting : BeaconState Preset.mainnet .pq :=
-  { s0 with
-    validators := .ofData #[ejected] (fun h => absurd h (by decide))
-    balances := ⟨#[16 * 10 ^ 9], fun h => absurd h (by decide)⟩
+/-- A state at slot 0 with the validator `ejected`, and attesting sets that all carry epoch 7.
+
+Its other fields are empty or zero. -/
+noncomputable def ejecting : BeaconState Preset.mainnet .pq :=
+  { anyState Preset.mainnet .pq (by decide) with
+    slot := 0
+    validators := .ofData #[ejected] rfl
+    balances := ⟨#[16 * 10 ^ 9], rfl⟩
     attestingSets := fun _ => Vector.replicate _ (AttestingSet.empty 7) }
 
 /-- Under the mainnet configuration the registry stage at `ejecting` is an error. -/

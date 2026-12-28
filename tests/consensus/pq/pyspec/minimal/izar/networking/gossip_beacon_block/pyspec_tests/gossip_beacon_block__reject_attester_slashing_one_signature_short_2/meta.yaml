@@ -1,0 +1,9 @@
+topic: beacon_block
+blocks:
+- {block: 
+    block_0x8f1ce20566d7878edda70edfc926aee9597d43b35cc355edd3cdf6b765d24cb5}
+messages:
+- {current_time_ms: 6500, message: 
+    block_0xf04fe83ca4b4c0c2814ef070d6f3bea0c365ccfda5912fce942203a6099e3bc6, 
+    expected: reject, reason: attester slashing attestation 2 has the wrong 
+    number of signatures}

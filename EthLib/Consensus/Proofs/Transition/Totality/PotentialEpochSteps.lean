@@ -60,7 +60,7 @@ theorem readsSupply_shared (epoch : Nat) :
 theorem deltasRaise_shared (epoch : Nat) :
     DeltasRaise (preset := preset) (fork := fork) (sharedPotential · epoch) :=
   fun {rewards penalties index state _} computed => by
-    obtain ⟨_, inside, fits, rfl⟩ := applyDeltas_eq_ok_iff.mp computed
+    obtain ⟨_, _, _, inside, fits, rfl⟩ := applyDeltas_eq_ok_iff.mp computed
     have bound := supplyPotential_putBalance state inside
       (Uint64.saturatingSub (state.balances.data[index] + rewards.getD index 0)
         (penalties.getD index 0)) epoch
@@ -208,7 +208,7 @@ theorem shareSum_applyPendingDeposit {s t : BeaconState preset fork} {deposit : 
     have far : validator.exitEpoch = FAR_FUTURE_EPOCH := by
       have pushed := addValidatorToRegistry_validators_eq_push addedOk
       have last : added.validators.data[index.toNat]? =
-          some (getValidatorFromDeposit preset fork (validatorDepositRecordPubkey fork
+          some (validatorOfDeposit preset fork (validatorDepositRecordPubkey fork
               deposit.pubkey deposit.withdrawalCredentials)
             deposit.withdrawalCredentials deposit.amount (depositRecordKeys fork deposit).1
             (depositRecordKeys fork deposit).2) := by
@@ -267,19 +267,29 @@ theorem potentialShare_of_withdrawable {validator : Validator}
     potentialShare validator balance epoch = balance := by
   simp [potentialShare, unslashed, exiting, withdrawable]
 
-/-- One consolidation moves an amount from a source whose share is its balance to a target.
-
-So it does not raise the shares. -/
-theorem shareSum_consolidate {s lowered raised : BeaconState preset fork}
+/-- One consolidation moves an amount from a source whose share is its balance to a target. -/
+theorem shareSum_consolidate
+    -- A state, the state after the source is lowered, and the state after the target is raised.
+    {s lowered raised : BeaconState preset fork}
+    -- A consolidation, its source validator, the balance of the source and an epoch.
     {consolidation : PendingConsolidation} {source : Validator} {balance : Gwei} {epoch : Nat}
+    -- The source index reads `source` in `s`.
     (found : getValidator s consolidation.sourceIndex = .ok source)
-    (unslashed : source.slashed = false) (exiting : source.exitEpoch ≠ FAR_FUTURE_EPOCH)
+    -- The source is not slashed.
+    (unslashed : source.slashed = false)
+    -- The source has an exit epoch.
+    (exiting : source.exitEpoch ≠ FAR_FUTURE_EPOCH)
+    -- The withdrawable epoch of the source is at or before `epoch`.
     (withdrawable : source.withdrawableEpoch.toNat ≤ epoch)
+    -- The balance of the source is `balance`.
     (held : getBalance s consolidation.sourceIndex = .ok balance)
+    -- The source loses the lesser of its balance and its effective balance.
     (loweredOk : decreaseBalance s consolidation.sourceIndex
       (min balance source.effectiveBalance) = .ok lowered)
+    -- The target gains that same amount.
     (raisedOk : increaseBalance lowered consolidation.targetIndex
       (min balance source.effectiveBalance) = .ok raised) :
+    -- The sum of the shares at `epoch` does not rise.
     shareSum raised epoch ≤ shareSum s epoch := by
   obtain ⟨inside, stored⟩ := Array.getElem?_eq_some_iff.mp (getValidator_eq_ok_iff.mp found)
   have read : s.balances.data[consolidation.sourceIndex.toNat]? = some balance := by
@@ -328,64 +338,43 @@ theorem shareSum_consolidate {s lowered raised : BeaconState preset fork}
   unfold shareSum at bound ⊢
   omega
 
-/-- One pass over the pending consolidations does not raise the shares.
-
-Each source that moves a balance has an exit and can withdraw by the next epoch. -/
-theorem shareSum_passPendingConsolidations {nextEpoch : Epoch} {epoch : Nat}
+/-- One pass over the pending consolidations does not raise the shares. -/
+theorem shareSum_passPendingConsolidations
+    -- The next epoch, and an epoch at which the shares are read.
+    {nextEpoch : Epoch} {epoch : Nat}
+    -- The next epoch is at or before `epoch`.
     (late : nextEpoch.toNat ≤ epoch) :
+    -- For a list of consolidations, a state and the result of the pass.
     ∀ {consolidations : List PendingConsolidation} {s : BeaconState preset fork} {result},
+      -- The source of each consolidation is in the registry, and it has an exit epoch.
       (∀ c ∈ consolidations, ∃ validator,
         s.validators.data[c.sourceIndex.toNat]? = some validator ∧
           validator.exitEpoch ≠ FAR_FUTURE_EPOCH) →
+      -- The pass over the consolidations, from `s`, gives `result`.
       passPendingConsolidations nextEpoch s consolidations = .ok result →
+      -- The sum of the shares at `epoch` does not rise.
       shareSum result.1 epoch ≤ shareSum s epoch
   | [], _, _, _, computed => by
     simp only [passPendingConsolidations, pure, Except.pure, Except.ok.injEq] at computed
     subst computed
     exact Nat.le_refl _
   | consolidation :: rest, s, result, sources, computed => by
-    unfold passPendingConsolidations at computed
-    simp only [bind, Except.bind, pure, Except.pure] at computed
-    split at computed
-    · cases computed
-    rename_i source found
-    split at computed
-    · split at computed
-      · cases computed
-      rename_i recur
-      cases computed
-      have later := shareSum_passPendingConsolidations late
-        (fun c member => sources c (List.mem_cons_of_mem _ member)) recur
-      exact later
-    split at computed
-    · cases computed
-      exact Nat.le_refl _
-    split at computed
-    · cases computed
-    rename_i balance held
-    split at computed
-    · cases computed
-    rename_i lowered loweredOk
-    split at computed
-    · cases computed
-    rename_i raised raisedOk
-    split at computed
-    · cases computed
-    rename_i r recur
-    cases computed
+    obtain ⟨source, read, ⟨-, _, _, recur, rfl⟩ | ⟨-, -, rfl⟩ |
+      ⟨notSlashed, ready, _, _, raised, _, _, held, loweredEq, raisedEq, recur, rfl⟩⟩ :=
+      passPendingConsolidations_steps computed
+    · exact (shareSum_passPendingConsolidations late
+        (fun c member => sources c (List.mem_cons_of_mem _ member)) recur :)
+    · exact Nat.le_refl _
     -- The source is unslashed, has an exit and can withdraw by the next epoch.
-    have read := liftAccessor_ok.mp found
-    have unslashed : source.slashed = false := by simpa using ‹¬source.slashed = true›
+    have unslashed : source.slashed = false := by simpa using notSlashed
     have withdrawable : source.withdrawableEpoch.toNat ≤ epoch := by
-      have := UInt64.le_iff_toNat_le.mp (UInt64.not_lt.mp ‹¬nextEpoch < source.withdrawableEpoch›)
+      have := UInt64.le_iff_toNat_le.mp (UInt64.not_lt.mp ready)
       omega
     obtain ⟨validator, stored, exiting⟩ := sources consolidation List.mem_cons_self
     obtain ⟨inside, atIndex⟩ := Array.getElem?_eq_some_iff.mp (getValidator_eq_ok_iff.mp read)
     have same : validator = source := by
       rw [Array.getElem?_eq_getElem inside, atIndex] at stored
       exact (Option.some.inj stored).symm
-    have loweredEq := liftAccessor_ok.mp loweredOk
-    have raisedEq := liftAccessor_ok.mp raisedOk
     have kept : raised.validators = s.validators :=
       (increaseBalance_validators raisedEq).trans (decreaseBalance_validators loweredEq)
     -- The credit keeps every exit, and the target takes at most what the source gave up.
@@ -397,7 +386,7 @@ theorem shareSum_passPendingConsolidations {nextEpoch : Epoch} {epoch : Nat}
       exact sources c (List.mem_cons_of_mem _ member)
     have bound : shareSum raised epoch ≤ shareSum s epoch :=
       shareSum_consolidate read unslashed (same ▸ exiting) withdrawable
-        (liftAccessor_ok.mp held) loweredEq raisedEq
+        held loweredEq raisedEq
     have later := shareSum_passPendingConsolidations late exits recur
     exact later.trans bound
 
@@ -410,43 +399,19 @@ theorem sharedPotential_processPendingConsolidations {a b : BeaconState preset f
     (late : (getCurrentEpoch a).toNat + 1 ≤ epoch)
     (computed : processPendingConsolidations a electra = .ok b) :
     sharedPotential b epoch ≤ sharedPotential a epoch := by
-  obtain ⟨result, passed, balances, -⟩ := processPendingConsolidations_pass computed
   have pending := (processPendingConsolidations_effectiveSupply_eq computed).2
-  -- The step keeps the registry that its pass leaves.
-  have validators : b.validators = result.1.validators := by
-    obtain ⟨other, passedOther, same⟩ : ∃ other, passPendingConsolidations
-        (getCurrentEpoch a + 1) a (a.pendingConsolidations electra).data.toList = .ok other ∧
-        b.validators = other.1.validators := by
-      simp only [processPendingConsolidations, bind, Except.bind, pure, Except.pure] at computed
-      split at computed
-      · cases computed
-      rename_i nextEpoch next
-      split at computed
-      · cases computed
-      rename_i passedNext
-      cases computed
-      have added := liftAccessor_ok.mp next
-      rw [liftArith, mapError_ok_iff, EthLib.Base.Uint64.addChecked_ok_iff] at added
-      have eq := UInt64.toNat_inj.mp
-        (added.2.trans (EthLib.Base.Uint64.toNat_add_of_lt added.1).symm)
-      rw [eq] at passedNext
-      exact ⟨_, passedNext, rfl⟩
-    obtain rfl := Except.ok.inj (passed.symm.trans passedOther)
-    exact same
-  -- The next epoch that the pass reads wraps at most down.
+  obtain ⟨fits, _, _, _, passed, -, rfl⟩ := processPendingConsolidations_eq computed
+  -- The next epoch that the pass reads is the sum, since it fits in 64 bits.
   have next : (getCurrentEpoch a + 1).toNat ≤ epoch := by
-    rw [UInt64.toNat_add]
-    exact (Nat.mod_le _ _).trans late
+    rw [Uint64.toNat_add_of_lt (by simpa using fits)]
+    simpa using late
   -- Each source has an exit in the registry.
   have shares := shareSum_passPendingConsolidations next (fun consolidation member =>
     let ⟨validator, found, _, _, exited⟩ := (consolidations electra).2 consolidation member
     ⟨validator, found, exited⟩) passed
-  have same : shareSum b epoch = shareSum result.1 epoch := by
-    unfold shareSum potentialShareAt
-    rw [balances, validators]
   unfold sharedPotential
-  rw [pending, same]
-  omega
+  rw [pending]
+  exact Nat.add_le_add_left shares _
 
 /-! ## The epoch -/
 

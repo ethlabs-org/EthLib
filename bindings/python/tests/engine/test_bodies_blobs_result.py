@@ -1,7 +1,7 @@
 """The decoders of engine_getPayloadBodies and engine_getBlobs results, on the OpenRPC examples."""
 
 # Rules: ethereum/execution-apis, src/engine/{shanghai,cancun,osaka,amsterdam}.md.
-# Commit: 32fae20be73cdecc8881559682f533ec371e17d3.
+# Commit: 074c220c6a19b89f5c75642c23a44e036c35a60c.
 
 import copy
 import json
@@ -76,11 +76,11 @@ def test_blobs_v4_example_nulls() -> None:
 
 
 def test_blobs_uppercase_hex() -> None:
-    """A proof in uppercase hex is not data, whose digits are lowercase."""
+    """A blob and a proof in uppercase hex decode as in lowercase."""
     result = _blobs("engine_getBlobsV1")
+    result[0]["blob"] = "0x" + result[0]["blob"][2:].upper()
     result[0]["proof"] = "0x" + result[0]["proof"][2:].upper()
-    with raises(engine.EngineError, _invalid("proof: not a hex digit")):
-        engine.read_get_blobs_result("engine_getBlobsV1", result)
+    assert engine.read_get_blobs_result("engine_getBlobsV1", result) == BLOBS["engine_getBlobsV1"]
 
 
 def test_bodies_null_entry() -> None:

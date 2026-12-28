@@ -34,16 +34,24 @@ def nfkd (args : PyValue) : Result PyValue :=
 def password (args : PyValue) : Result PyValue :=
   pyExport (fun text : String => pure (passwordBytes text)) args
 
-/-- The deepest nesting of arrays and objects accepted; a keystore nests four levels. -/
+/-- The deepest nesting of arrays and objects accepted.
+
+It is EthLib's choice, not ERC-2335's.
+
+A keystore nests four levels, and the bound keeps the stack of the parser small. -/
 def maxDepth : Nat := 64
 
 /-- The longest run of digits accepted, enough for any 256-bit integer.
+
+It is EthLib's choice, not ERC-2335's.
 
 The parser takes time quadratic in the length of a run.
 -/
 def maxDigits : Nat := 80
 
 /-- The largest sum of the positive exponents of all numbers in the text.
+
+It is EthLib's choice, not ERC-2335's.
 
 The parser multiplies by ten to each such exponent, so the sum bounds the digits it creates.
 -/
@@ -130,7 +138,7 @@ The arguments are the text, the password, and the memory and work limits of key 
 def decryptOf (args : String × String × Nat × Nat) : Result ByteArray := do
   let (text, password, memory, work) := args
   let value ← jsonOf text
-  toResult none (Keystore.decrypt ⟨memory, work⟩ value password)
+  toResult none (Keystore.decrypt { memory, work } value password)
 
 /-- Decrypt an ERC-2335 JSON keystore and return its secret octets. -/
 @[export eth_keystore_decrypt]
@@ -148,7 +156,7 @@ def encryptOf (args : String × String × ByteArray × String × ByteArray) : Re
   let metadata ← toResult none (readMetadata (← jsonOf metadata))
   let iv ← toResult none (Base.exactBytes 16 iv fun _ => KeystoreError.invalidField "cipher.iv"
     "expected 16 bytes")
-  return (← toResult none (Keystore.encrypt kdf iv metadata password secret)).compress
+  return Base.Json.toText (← toResult none (Keystore.encrypt kdf iv metadata password secret))
 
 /-- Write an ERC-2335 JSON keystore of a secret, from its key derivation and metadata.
 

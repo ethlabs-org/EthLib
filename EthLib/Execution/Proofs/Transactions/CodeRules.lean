@@ -3,6 +3,7 @@ module
 public import EthLib.Execution.Proofs.Evm.Call.CodeRules
 public import EthLib.Execution.Proofs.Evm.Call.Delegation
 public import EthLib.Execution.Proofs.Transactions.Authorization
+public import EthLib.Execution.Proofs.Transactions.CodeOrigin
 public import EthLib.Execution.Proofs.Transactions.Process
 public import EthLib.Execution.Proofs.Transactions.Replay
 public import EthLib.Execution.Proofs.Transactions.Unfold
@@ -92,34 +93,6 @@ private theorem keepsCodeRules_foldlM_applyAuthorization {chainId : Nat} :
 
 /-! ## The message -/
 
-/-- Preparing the first frame of a message keeps the rules. -/
-private theorem keepsCodeRules_prepareFirstFrame {chainId : Nat} {message : Message fork}
-    {state : TransactionState} {substate : Substate} {auths : List Authorization}
-    {paid : Std.ExtTreeSet Address} {first : FirstFrame fork Meter}
-    (hauth : auths = [] ∨ .pectra ≤ fork)
-    (h : prepareFirstFrame (Meter := Meter) chainId message state substate auths paid =
-      .ok first) :
-    KeepsCodeRules (TxCodeRules fork) state first.state := by
-  cases htarget : message.target with
-  | none =>
-    obtain ⟨-, -, -, rfl⟩ := prepareFirstFrame_create_eq_ok htarget h
-    exact .of_codeWrites rfl
-  | some target =>
-    obtain ⟨done, hdone, s1, _, _, hs1, -, -, hframe⟩ := prepareFirstFrame_call_eq_ok htarget h
-    have vdone : KeepsCodeRules (TxCodeRules fork) state done.state :=
-      keepsCodeRules_foldlM_applyAuthorization hauth hdone
-    -- Every later step only records reads, which keep the written codes.
-    have v1 : KeepsCodeRules (TxCodeRules fork) state s1 := by
-      rw [hs1]
-      split
-      · exact vdone.trans (.of_codeWrites rfl)
-      · exact vdone
-    have v2 : KeepsCodeRules (TxCodeRules fork) state (s1.recordAccountRead target) :=
-      v1.trans (.of_codeWrites rfl)
-    rcases hframe with ⟨-, rfl⟩ | ⟨_, _, _, -, -, -, rfl⟩
-    · exact v2
-    · exact v2.trans (.of_codeWrites rfl)
-
 /-- The message of a transaction keeps the rules.
 
 It deploys code, which meets the rules of a deployed code at its fork. -/
@@ -131,33 +104,18 @@ theorem keepsCodeRules_processMessageCall [LawfulGasMeter Meter] {chainId : Nat}
       .ok output) :
     KeepsCodeRules (TxCodeRules fork) state output.state := by
   have hmono : ∀ code, CodeRules fork code → TxCodeRules fork code := fun _ => .inl
-  rw [processMessageCall_unfold] at h
-  rcases hprep : prepareFirstFrame (Meter := Meter) chainId message state substate auths paid
-    with ⟨e, read⟩ | first
-  · rw [hprep] at h
-    dsimp only at h
-    split at h
-    · cases h
-    · cases h
-      exact .of_codeWrites rfl
-  · rw [hprep] at h
-    dsimp only at h
-    have vfirst := keepsCodeRules_prepareFirstFrame hauth hprep
-    have hframe : ∀ {evm : Evm fork Meter} {r : Nat} {t : Std.ExtTreeSet Address},
-        (CallOutput.ofFrame evm r t).state = evm.state := by
-      intro evm r t
-      unfold CallOutput.ofFrame
-      dsimp only
-      split <;> rfl
-    split at h
-    · obtain ⟨⟨evm, used⟩, hrun, h⟩ := Base.bind_ok_iff.mp h
-      cases h
-      rw [hframe]
-      exact vfirst.trans ((keepsCodeRules_processCreateMessage hrun).mono hmono)
-    · obtain ⟨⟨evm, used⟩, hrun, h⟩ := Base.bind_ok_iff.mp h
-      cases h
-      rw [hframe]
-      exact vfirst.trans ((keepsCodeRules_processMessage hrun).mono hmono)
+  rcases processMessageCall_ok_cases h with
+    ⟨_, _, _, _, hs⟩ | ⟨first, hprep, hcase⟩
+  · rw [hs]
+    exact .of_codeWrites rfl
+  have vfirst := prepareFirstFrame_state_of (P := KeepsCodeRules (TxCodeRules fork) state)
+    (.refl _) (fun _ hdone => keepsCodeRules_foldlM_applyAuthorization hauth hdone)
+    (fun _ _ v => v.trans (.of_codeWrites rfl)) hprep
+  rcases hcase with ⟨_, evm, _, hrun, hs⟩ | ⟨_, _, evm, _, hrun, hs⟩
+  · rw [hs, state_ofFrame]
+    exact vfirst.trans ((keepsCodeRules_processCreateMessage hrun).mono hmono)
+  · rw [hs, state_ofFrame]
+    exact vfirst.trans ((keepsCodeRules_processMessage hrun).mono hmono)
 
 /-! ## The transaction -/
 
@@ -174,10 +132,7 @@ theorem codeWrites_buyGas {env : BlockEnvironment fork}
 theorem codeWrites_creditEther {tx tx' : TransactionState} {address : Address}
     {amount : Nat} (h : creditEther fork tx address amount = .ok tx') :
     tx'.codeWrites = tx.codeWrites := by
-  unfold creditEther at h
-  split at h
-  · exact codeWrites_modifyState h
-  · cases h
+  exact codeWrites_modifyState (creditEther_eq_ok h).2
 
 /-- Settling gas keeps the written codes. -/
 theorem codeWrites_settleGas {env : BlockEnvironment fork}
@@ -185,15 +140,10 @@ theorem codeWrites_settleGas {env : BlockEnvironment fork}
     {gasLeft refundCounter used : Nat} {lifted : LiftedRules}
     (h : settleGas env state sender tx gasLeft refundCounter lifted = .ok (state', used)) :
     state'.codeWrites = state.codeWrites := by
-  unfold settleGas at h
-  obtain ⟨mid, h1, h⟩ := Base.bind_ok_iff.mp h
-  obtain ⟨paid, h2, h⟩ := Base.bind_ok_iff.mp h
-  cases h
+  obtain ⟨mid, h1, h2, rfl⟩ := settleGas_eq_ok_iff.mp h
   refine Eq.trans ?_ (codeWrites_creditEther h1)
-  unfold payBeneficiary at h2
-  split at h2
-  · cases h2
-    split <;> rfl
+  rcases payBeneficiary_eq_ok_iff.mp h2 with ⟨-, -, -, rfl⟩ | ⟨-, h2⟩
+  · split <;> rfl
   · exact codeWrites_creditEther h2
 
 /-- The deletion of empty touched accounts keeps the written codes. -/
@@ -207,41 +157,6 @@ theorem codeWrites_foldl_destroy :
     refine (codeWrites_foldl_destroy rest _).trans ?_
     dsimp only
     split <;> rfl
-
-/-- The deletions at the end of a transaction keep the written codes. -/
-theorem codeWrites_deleteAccounts {state state' : TransactionState} {output : CallOutput}
-    (h : deleteAccounts fork state output = .ok state') :
-    state'.codeWrites = state.codeWrites := by
-  have fold : ∀ (l : List Address) (init final : TransactionState),
-      l.foldlM (fun state address =>
-        if fork ≥ .glamsterdam then state.clearAccountPreservingBalance fork address
-        else pure (state.destroyAccount address)) init = .ok final →
-      final.codeWrites = init.codeWrites := by
-    intro l
-    induction l with
-    | nil =>
-      intro init final h
-      cases h
-      rfl
-    | cons address rest ih =>
-      intro init final h
-      obtain ⟨mid, hmid, h⟩ := Base.bind_ok_iff.mp h
-      refine (ih mid final h).trans ?_
-      split at hmid
-      · dsimp only [TransactionState.clearAccountPreservingBalance] at hmid
-        have hw := codeWrites_modifyState hmid
-        exact hw
-      · cases hmid
-        rfl
-  unfold deleteAccounts at h
-  obtain ⟨deleted, hdeleted, h⟩ := Base.bind_ok_iff.mp h
-  cases h
-  rw [Std.ExtTreeSet.foldlM_eq_foldlM_toList] at hdeleted
-  refine Eq.trans ?_ (fold _ _ _ hdeleted)
-  unfold TransactionState.destroyTouchedEmptyAccounts
-  split
-  · rfl
-  · exact codeWrites_foldl_destroy _ _
 
 /-- A run of a transaction keeps the rules from the state of its block. -/
 private theorem keepsCodeRules_runTransaction [LawfulGasMeter Meter]
@@ -277,7 +192,7 @@ The type of the transaction must exist at that fork, as the block checks. -/
 theorem codeRules_processTransaction {fork : Fork} {env : BlockEnvironment fork}
     {block : BlockState} {included : Included} {tx : Transaction}
     {precompiles : Address → Option Address} {lifted : LiftedRules}
-    {output : TransactionOutput} (hfork : tx.fork ≤ fork)
+    {output : TransactionOutput} (hfork : tx.type.since ≤ fork)
     (h : processTransaction env block included tx precompiles lifted = .ok output) :
     ∀ (codeHash : Hash32) (code : ByteArray), output.state.codeWrites[codeHash]? = some code →
       TxCodeRules fork code := by

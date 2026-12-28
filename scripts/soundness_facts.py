@@ -201,6 +201,11 @@ def strip_c(text: str) -> str:
     return "".join(out)
 
 
+def c_without_declarations(source: str) -> str:
+    """Blank out comments and literals and remove the external function declarations."""
+    return re.sub(r"\bextern\b[^;{]*;", " ", strip_c(source))
+
+
 def c_calls(root: Path, symbols: set[str]) -> set[str]:
     """
     The members of `symbols` that the C sources call, not merely declare.
@@ -213,7 +218,7 @@ def c_calls(root: Path, symbols: set[str]) -> set[str]:
     """
     called = set()
     for path in sorted((root / "bindings" / "python").glob("*.c")):
-        text = re.sub(r"\bextern\b[^;{]*;", " ", strip_c(path.read_text()))
+        text = c_without_declarations(path.read_text())
         called |= set(re.findall(r"\b(eth_\w+)\b", text)) & symbols
     return called
 
@@ -240,11 +245,11 @@ def exports(root: Path) -> str:
 def c_lines(root: Path) -> str:
     """The line count of each hand-written C file of the bindings, and their total."""
     bindings = root / "bindings" / "python"
-    # `docstrings.h` is written by `lake exe gen-bindings`, so it is not hand-written C.
+    # The binding generator writes these headers.
     files = sorted(
         p
         for p in list(bindings.glob("*.c")) + list(bindings.glob("*.h"))
-        if p.name != "docstrings.h"
+        if p.name not in {"docstrings.h", "constructor_tags.h"}
     )
     counts = [(p.name, len(p.read_text().splitlines())) for p in files]
     total = sum(n for _, n in counts)

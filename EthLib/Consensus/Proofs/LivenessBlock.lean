@@ -53,7 +53,7 @@ structure ProposalConditions (config : Config) (honest : Finset ValidatorIndex)
   registered : ∀ index ∈ honest, ∃ validator, getValidator state index = .ok validator ∧
     (fork < .pq → validator.pubkey = Signatures.skToPk (key index)) ∧
     ∀ pq : .pq ≤ fork, ∃ (leaves : Cryptography.Xmss.SingleTree.KeyLeaves) (privkey : Bytes32),
-      packBytes (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq) index) =
+      bytesOfVector (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq) index) =
         Cryptography.Xmss.SingleTree.encodePublicKey
           (Cryptography.Xmss.SingleTree.publicKey privkey leaves)
   /-- The proposer is not slashed. -/
@@ -103,7 +103,9 @@ structure ProposalConditions (config : Config) (honest : Finset ValidatorIndex)
       preset.SLOTS_PER_EPOCH.toNat) < 2 ^ 64
   /-- Each committee of the current epoch has at most the largest size of a committee.
 
-  This is an assumption. -/
+  This is an assumption.
+
+  A bound on the active count gives it, for a preset whose committee sizes fit. -/
   committeeSizes : ∀ (slot : Slot) (index : CommitteeIndex) committee,
     computeEpochAtSlot preset slot = getCurrentEpoch state →
     index < getCommitteeCountPerSlot state (getCurrentEpoch state) →
@@ -124,7 +126,7 @@ structure ProposalConditions (config : Config) (honest : Finset ValidatorIndex)
     index < getCommitteeCountPerSlot state (getCurrentEpoch state) →
     getBeaconCommittee state slot index = .ok committee → honestSigners honest committee ≠ [] →
     ∀ root, IsVoteRoot config payloadVote state slot index root →
-      Signatures.Apart ((honestSigners honest committee).map key) (packBytes root)
+      Signatures.Apart ((honestSigners honest committee).map key) (bytesOfVector root)
   /-- From Electra to before PQ, the honest signatures of a slot vote of the gap do not cancel.
 
   This is an assumption. -/
@@ -135,7 +137,7 @@ structure ProposalConditions (config : Config) (honest : Finset ValidatorIndex)
       (fun position => getBeaconCommittee state slot position.toUInt64) = .ok committees →
     committees.flatMap (honestSigners honest) ≠ [] →
     ∀ root, IsVoteRoot config payloadVote state slot 0 root →
-      Signatures.Apart ((committees.flatMap (honestSigners honest)).map key) (packBytes root)
+      Signatures.Apart ((committees.flatMap (honestSigners honest)).map key) (bytesOfVector root)
   /-- Any list of attestations that fits in a block completes to an honest block of the proposer.
 
   That is an assumption, on the execution layer and on the deposit data.
@@ -208,7 +210,6 @@ private theorem exists_window (state : BeaconState preset fork) (gap : Nat)
     rw [getCurrentEpoch, computeEpochAtSlot, computeEpochAtSlot, ← UInt64.toNat_inj,
       UInt64.toNat_div, UInt64.toNat_div]
   rw [epochIff, UInt64.lt_iff_toNat_lt, List.mem_map]
-  have lowLe : S / P * P ≤ S := Nat.div_mul_le_self S P
   constructor
   · rintro ⟨a, member, rfl⟩
     rw [List.mem_range'_1] at member
@@ -224,20 +225,25 @@ private theorem exists_window (state : BeaconState preset fork) (gap : Nat)
 
 /-! ## The committees of a slot -/
 
-/-- The committees of a slot all have values, when one of them has a member.
-
-The active validators times the committees of the epoch of the slot must fit in 64 bits. -/
+/-- The committees of a slot all have values, when one of them has a member. -/
 private theorem committees_exists_ok {state : BeaconState preset fork} {slot : Slot}
     {index : CommitteeIndex} {members : Array ValidatorIndex} {member : ValidatorIndex}
-    (committeeOk : getBeaconCommittee state slot index = .ok members) (seated : member ∈ members)
+    -- The committee at `index` of the slot is `members`.
+    (committeeOk : getBeaconCommittee state slot index = .ok members)
+    -- The committee has the member `member`.
+    (seated : member ∈ members)
+    -- An epoch has a slot at least.
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
+    -- The active count times the committee count of the epoch of the slot fits in 64 bits.
     (room : (getActiveValidatorIndices state (computeEpochAtSlot preset slot)).length *
       ((getCommitteeCountPerSlot state (computeEpochAtSlot preset slot)).toNat *
         preset.SLOTS_PER_EPOCH.toNat) < 2 ^ 64) :
+    -- The committee of each position below the count of committees per slot has a value.
     ∃ committees, (List.range
         (getCommitteeCountPerSlot state (computeEpochAtSlot preset slot)).toNat).mapM
       (fun position => getBeaconCommittee state slot position.toUInt64) = .ok committees := by
-  obtain ⟨active, shuffled, shuffleOk⟩ := attesterShuffle_ok_of_getBeaconCommittee committeeOk
+  obtain ⟨active, shuffled, shuffleOk⟩ :=
+    attesterShuffle_ok_of_getBeaconCommittee committeeOk (Array.size_pos_of_mem seated)
   obtain ⟨seed, -, activeEq⟩ := attesterShuffle_ok shuffleOk
   -- The member is active, so the count of committees alone fits in 64 bits.
   have nonempty : 0 < (getActiveValidatorIndices state (computeEpochAtSlot preset slot)).length :=
@@ -252,26 +258,25 @@ private theorem committees_exists_ok {state : BeaconState preset fork} {slot : S
     exact room
   refine mapM_exists_ok fun position listed => ?_
   have below := Uint64.toUInt64_lt_of_lt (List.mem_range.mp listed)
-  simp only [getBeaconCommittee, shuffleOk, bind, Except.bind,
-    getCommitteeCountPerSlotChecked_of_getBeaconCommittee committeeOk]
+  rw [getBeaconCommittee_eq_of_attesterShuffle shuffleOk]
   exact beaconCommitteeOf_ok_of_lt positive countFits activeFits below
+    (inBounds_of_attesterShuffle shuffleOk)
 
 /-! ## The signed block -/
 
 /-- A block of an honest proposer whose steps pass is signed into an honest step of a run.
 
-Before PQ the proposer signs it with its BLS key.
-
-From PQ its leanXMSS signature is assumed to verify, as `HonestXmssBlockSignature` states.
-
-Each vote that it carries must be an honest vote, and it must gather the votes of the gap. -/
+From Izar its leanXMSS signature is assumed to verify, as `HonestXmssBlockSignature` states. -/
 private theorem exists_signed_of_processBlock [LawfulSszProjection (BeaconState preset fork)]
     {state after : BeaconState preset fork} {honest : Finset ValidatorIndex}
     {payloadVote : Slot → UInt64}
     {key : ValidatorIndex → Signatures.SecretKey} {block : BeaconBlock preset fork}
     {engine : ExecutionEngine preset fork} {gathered : BeaconState preset fork → Prop}
+    -- The proposer of the block is honest.
     (honestProposer : block.proposerIndex ∈ honest)
+    -- The block is one that an honest proposer builds with its secret key.
     (honestBlock : HonestBlock config state (key block.proposerIndex) block)
+    -- Before Izar, the registry holds the proposer with the public key of its secret key.
     (owned : fork < .izar → ∃ validator, getValidator state block.proposerIndex = .ok validator ∧
       validator.pubkey = Signatures.skToPk (key block.proposerIndex))
     -- From Izar the proposer holds the seed of the key that the state registers for it.
@@ -281,22 +286,30 @@ private theorem exists_signed_of_processBlock [LawfulSszProjection (BeaconState 
     -- Its leanXMSS signature of the block, with any state root, is found.
     (xmssSigns : ∀ izar : .izar ≤ fork, ∃ (leaves : Cryptography.Xmss.SingleTree.KeyLeaves)
       (privkey : Bytes32) (leafIndex : UInt64),
-      packBytes (getValidatorXmssPubkey state (Nat.le_trans (by decide) izar)
+      bytesOfVector (getValidatorXmssPubkey state (Nat.le_trans (by decide) izar)
         block.proposerIndex) =
           Cryptography.Xmss.SingleTree.encodePublicKey
             (Cryptography.Xmss.SingleTree.publicKey privkey leaves) ∧
       ∀ root, ∃ signature, getBlockXmssSignature config state izar
         { block with stateRoot := root } leaves privkey leafIndex = .ok signature)
+    -- No fork upgrade is due at the state.
     (notDue : upgradeDue config ⟨fork, state⟩ = false)
+    -- The steps of the block, with BLS signatures checked, take the state to `after`.
     (processed : processBlock config .bls engine state block = .ok after)
+    -- From Gloas, every count of `after` fits the 256-bit word mixed into its root.
     (sized : .glamsterdam ≤ fork → Sized after)
+    -- Each vote that the block carries is an honest vote.
     (votes : ∀ vote ∈ blockVotes state block, HonestVote honest payloadVote state vote)
+    -- The block gathers the votes of the gap.
     (gathers : gathered after) :
+    -- A signed block applies with its signature and state-root checks, to a state `after`.
     ∃ (after : BeaconState preset fork) (engine : ExecutionEngine preset fork)
       (signed : SignedBeaconBlock preset fork) (due : upgradeDue config ⟨fork, state⟩ = false)
       (ok : applySignedBlock config .bls engine state signed true = .ok after),
+      -- The step of the signed block is a step of an honest continuation.
       (Step.block engine signed due ok).Honest config honest payloadVote key ∧
-        gathered after := by
+        -- The step gathers the votes of the gap.
+    gathered after := by
   -- The block steps read no state root, so the block with any state root is honest too.
   have signedHonest : ∀ root, HonestBlock config state (key block.proposerIndex)
       { block with stateRoot := root } := by
@@ -322,66 +335,59 @@ private theorem exists_signed_of_processBlock [LawfulSszProjection (BeaconState 
     exact ⟨after, engine, _, notDue, applied, ⟨honestProposer, signedHonest root, votes⟩,
       gathers⟩
 
-/-- From Altair to before Izar, an honest proposer gathers the votes of the gap before its slot.
+/-- From Altair to Heze, an honest proposer gathers the votes of the gap before its slot.
 
-From Izar no honest vote is aggregated, so it stays before Izar.
-
-The proposer of the slot of the state is honest, and the slot is after the latest block header.
-
-No upgrade is due at the state, and it meets the conditions of a proposal.
-
-The ring of mixes spans more than the seed lookahead plus two epochs.
-
-The voting period on the deposit contract fits in 64 bits.
-
-An epoch has two slots at least, and the buffer of roots reaches the previous epoch.
-
-The balance increment is nonzero and at most the largest effective balance.
-
-The increment times the base reward factor fits in 64 bits, and the sync committee is not empty.
-
-The least inclusion delay is at most one slot.
-
-The largest number of committees per slot is positive.
-
-The encodings of a block body and of a state are lawful.
-
-From Gloas it also needs these conditions.
-
-- The buffer of roots holds two epochs, as the honest block of Gloas asks.
-- The conditions of a proposal bound the payments of the builders, which the votes weigh.
-- They keep each payload vote of the gap below 2, and 0 on a block of its slot, as the step asks.
-- They complete the block with a sized body and state, so that both have roots.
-
-Then a block of the proposer passes the step of a run, with the signature and state-root checks.
-
-It is a step of an honest continuation, and it gathers the votes of the gap. -/
-theorem exists_honestBlock_gathersVotes [LawfulSszType (BeaconBlockBody preset fork)]
-    [LawfulSszProjection (BeaconState preset fork)] [NeZero preset.SYNC_COMMITTEE_SIZE.toNat]
+From Izar no honest vote is aggregated, so it stays before Izar. -/
+theorem exists_honestBlock_gathersVotes
+    -- The encoding of a block body is lawful.
+    [LawfulSszType (BeaconBlockBody preset fork)]
+    -- The encoding of a state is lawful.
+    [LawfulSszProjection (BeaconState preset fork)]
+    -- The sync committee is not empty.
+    [NeZero preset.SYNC_COMMITTEE_SIZE.toNat]
     {budget scoreBound gap : Nat}
+    -- The fork is from Altair to Heze.
     (altair : .altair ≤ fork) (beforeIzar : fork < .izar)
+    -- The ring of mixes spans more than the seed lookahead plus two epochs.
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    -- The voting period on the deposit contract, in slots, fits in 64 bits.
     (periodFits :
       preset.EPOCHS_PER_ETH1_VOTING_PERIOD.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
+    -- An epoch has two slots at least, and the buffer of roots reaches the previous epoch.
     (roots : preset.RootsReachPreviousEpoch)
+    -- From Gloas, the buffer of roots holds two epochs.
     (gloasRoots : .glamsterdam ≤ fork →
       2 * preset.SLOTS_PER_EPOCH.toNat ≤ preset.SLOTS_PER_HISTORICAL_ROOT.toNat)
+    -- The balance increment is nonzero.
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
+    -- The increment times the base reward factor fits in 64 bits.
     (scaled : preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
+    -- The increment is at most the largest effective balance.
     (incrementLe : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ preset.largestEffectiveBalance)
+    -- The least inclusion delay is at most one slot.
     (inclusion : preset.MIN_ATTESTATION_INCLUSION_DELAY.toNat ≤ 1)
+    -- The largest number of committees per slot is positive.
     (committeesPositive : 0 < preset.MAX_COMMITTEES_PER_SLOT)
     {state : BeaconState preset fork} {honest : Finset ValidatorIndex} {payloadVote : Slot → UInt64}
     {key : ValidatorIndex → Signatures.SecretKey} {proposer : ValidatorIndex}
-    (proposed : getBeaconProposerIndex state = .ok proposer) (honestProposer : proposer ∈ honest)
+    -- The proposer of the slot of the state is `proposer`.
+    (proposed : getBeaconProposerIndex state = .ok proposer)
+    -- That proposer is honest.
+    (honestProposer : proposer ∈ honest)
+    -- The slot of the state is after the slot of the latest block header.
     (fresh : state.latestBlockHeader.slot < state.slot)
+    -- No fork upgrade is due at the state.
     (notDue : upgradeDue config ⟨fork, state⟩ = false)
+    -- The state meets the conditions of a proposal, with more of them from Gloas.
     (conditions : ProposalConditions config honest payloadVote key
         budget scoreBound gap state proposer) :
+    -- A signed block applies with its signature and state-root checks, to a state `after`.
     ∃ (after : BeaconState preset fork) (engine : ExecutionEngine preset fork)
       (signed : SignedBeaconBlock preset fork) (due : upgradeDue config ⟨fork, state⟩ = false)
       (ok : applySignedBlock config .bls engine state signed true = .ok after),
+      -- The step of the signed block is a step of an honest continuation.
       (Step.block engine signed due ok).Honest config honest payloadVote key ∧
+        -- The step gathers the votes of the gap.
         GathersVotes honest gap state after := by
   classical
   have positive : 0 < preset.SLOTS_PER_EPOCH.toNat := by
@@ -615,22 +621,18 @@ theorem exists_honestBlock_gathersVotes [LawfulSszType (BeaconBlockBody preset f
     have room := conditions.room
     have scaledLe := Nat.mul_le_mul_right
       (state.validators.data.size * (64 * preset.baseRewardCeiling) / 448) lengthFits
-    -- From Gloas the aggregates still fit in a block, and each names the committees of its slot.
-    have counted := lengthFits
     obtain ⟨after, processed, flagged⟩ := processBlock_honestBlock_honestSlotAggregate
       (datas := datas) (sized := bodySized) (withdraws := withdraws) (gloasRoots := gloasRoots)
-      (paymentRoom := conditions.paymentRoom) (counted := fun _ => counted)
-      (bounded := fun _ data listed committees listedOk => by
-        obtain ⟨slot, member, -, rfl⟩ := (datasMem data).mp listed
-        rw [voteDataEq] at listedOk
-        exact boundedSlot slot member committees listedOk)
+      (paymentRoom := conditions.paymentRoom)
       electra apart honestBlock'
       (by rw [proposerIs]; exact registered)
       (by rw [proposerIs]; exact conditions.unslashed) fresh
       (fun pq => absurd pq (Nat.not_le_of_lt beforeIzar)) conditions.votesRoom periodFits proven
       registryRoom (fun before => pendingRoom electra before) conditions.scores executes
       conditions.syncKeys roots conditions.slotRoom increment scaled incrementLe
-      conditions.holds conditions.participation (by omega)
+      conditions.holds conditions.participation
+      (fun izar => absurd izar (Nat.not_le_of_lt beforeIzar))
+      (by rw [preset.baseRewardCeilingAt_of_lt_izar beforeIzar]; omega)
       (fun data listed => by
         obtain ⟨slot, -, -, rfl⟩ := (datasMem data).mp listed
         rw [voteDataEq]
@@ -794,15 +796,14 @@ theorem exists_honestBlock_gathersVotes [LawfulSszType (BeaconBlockBody preset f
       (withdraws := fun gloas => absurd gloas beforeGloas)
       (gloasRoots := fun gloas => absurd gloas beforeGloas)
       (paymentRoom := fun gloas => absurd gloas beforeGloas)
-      (counted := fun gloas => absurd gloas beforeGloas)
-      (bounded := fun gloas => absurd gloas beforeGloas)
       altair apart honestBlock' (by rw [proposerIs]; exact registered)
       (by rw [proposerIs]; exact conditions.unslashed) fresh
       (fun pq => absurd pq (Nat.not_le_of_lt beforeIzar)) conditions.votesRoom periodFits proven
       registryRoom pendingRoom conditions.scores executes conditions.syncKeys
       roots
       conditions.slotRoom increment scaled incrementLe conditions.holds conditions.participation
-      (by omega)
+      (fun izar => absurd izar (Nat.not_le_of_lt beforeIzar))
+      (by rw [preset.baseRewardCeilingAt_of_lt_izar beforeIzar]; omega)
       (fun lt before => by have := depositRoom lt before; omega)
       (fun vote listed => by
         obtain ⟨slot, -, committeeIndex, -, -, -, -, rfl⟩ := (votesMem vote).mp listed
@@ -907,6 +908,64 @@ def IsVoteData (payloadVote : Slot → UInt64) (state : BeaconState preset fork)
     data.source = state.currentJustifiedCheckpoint ∧ data.target.epoch = getCurrentEpoch state ∧
     getBlockRoot state (getCurrentEpoch state) = .ok data.target.root
 
+/-- From PQ, each honest voter of the gap has a signature of its vote that verifies.
+
+It does not say who made the signature.
+
+It is the premise `xmssVotes` of `exists_honestBlock_gathersVotesPq`. -/
+def HonestVotesVerify (config : Config) (honest : Finset ValidatorIndex)
+    (payloadVote : Slot → UInt64) (gap : Nat) (state : BeaconState preset .pq) : Prop :=
+  ∀ (slot : Slot) (index : CommitteeIndex) (members : Array ValidatorIndex)
+    (member : ValidatorIndex),
+    computeEpochAtSlot preset slot = getCurrentEpoch state → slot < state.slot →
+    state.slot.toNat ≤ slot.toNat + gap →
+    index < getCommitteeCountPerSlot state (getCurrentEpoch state) →
+    getBeaconCommittee state slot index = .ok members → member ∈ members → member ∈ honest →
+    ∀ root, IsVoteRoot config payloadVote state slot 0 root → ∃ signature,
+      leanXmssVerify (getValidatorXmssPubkey state (by decide) member)
+        (pqSigningMessage root) signature = true
+
+/-- From PQ, each honest voter of the gap signs its vote with its registered key.
+
+It holds the seed of the key, and its signer returns a signature of the vote at some leaf. -/
+def HonestVotersSign (config : Config) (honest : Finset ValidatorIndex)
+    (payloadVote : Slot → UInt64) (gap : Nat) (state : BeaconState preset .pq) : Prop :=
+  ∀ (slot : Slot) (index : CommitteeIndex) (members : Array ValidatorIndex)
+    (member : ValidatorIndex),
+    computeEpochAtSlot preset slot = getCurrentEpoch state → slot < state.slot →
+    state.slot.toNat ≤ slot.toNat + gap →
+    index < getCommitteeCountPerSlot state (getCurrentEpoch state) →
+    getBeaconCommittee state slot index = .ok members → member ∈ members → member ∈ honest →
+    ∃ (leaves : Cryptography.Xmss.SingleTree.KeyLeaves) (privkey : Bytes32),
+      bytesOfVector (getValidatorXmssPubkey state (by decide) member) =
+          Cryptography.Xmss.SingleTree.encodePublicKey
+            (Cryptography.Xmss.SingleTree.publicKey privkey leaves) ∧
+        -- The signer reads only the signing domain from the state.
+        ∀ data, IsVoteData payloadVote state slot data → ∃ (leafIndex : UInt64) (signature : _),
+          getAttestationXmssSignature config state (by decide) data leaves privkey leafIndex =
+            .ok signature
+
+/-- When the honest voters of the gap sign with their registered keys, their votes verify. -/
+theorem HonestVotersSign.votesVerify {honest : Finset ValidatorIndex}
+    {payloadVote : Slot → UInt64} {gap : Nat} {state : BeaconState preset .pq}
+    (signs : HonestVotersSign config honest payloadVote gap state) :
+    HonestVotesVerify config honest payloadVote gap state := by
+  intro slot index members member epoch before within below committeeOk seat isHonest root voteRoot
+  obtain ⟨leaves, privkey, registered, signer⟩ :=
+    signs slot index members member epoch before within below committeeOk seat isHonest
+  obtain ⟨data, domain, atSlot, payload, head, source, target, targetRoot, domained, rooted⟩ :=
+    voteRoot
+  simp only [show Fork.glamsterdam ≤ Fork.pq from by decide, ↓reduceIte] at payload
+  obtain ⟨leafIndex, signature, signed⟩ :=
+    signer data ⟨atSlot, payload, head, source, target, targetRoot⟩
+  obtain ⟨root', rootOf, verifies⟩ :=
+    getAttestationXmssSignature_verifies (by decide) rfl rfl registered signed
+  -- The signature verifies on the signing root of the data, which is the root of the vote.
+  have same : root' = root := by
+    simpa [signingRootAtEpoch, domained, rooted, bind, Except.bind, Except.mapError] using
+      rootOf.symm
+  exact ⟨signature, same ▸ verifies⟩
+
 /-- From PQ, the collector admits a single whose attester signed its data with the registered key.
 
 Its committee position is below the count of its slot, and that committee holds the attester.
@@ -914,7 +973,8 @@ Its committee position is below the count of its slot, and that committee holds 
 The data has a root, which the collector returns. -/
 private theorem collectCheck_of_xmssVerify {state : BeaconState preset .pq}
     {s : SingleAttestationPq} {committee : Array ValidatorIndex} {domain : Domain} {root : Root}
-    {dataRoot : Root}
+    {dataRoot : Root} (inRange : AttestingSetsInRange state)
+    (includable : singleDataIncludable state s.data = .ok true)
     (below : s.committeeIndex <
       getCommitteeCountPerSlot state (computeEpochAtSlot preset s.data.slot))
     (committeeOk : getBeaconCommittee state s.data.slot s.committeeIndex = .ok committee)
@@ -926,19 +986,32 @@ private theorem collectCheck_of_xmssVerify {state : BeaconState preset .pq}
       (pqSigningMessage root) s.signature = true)
     (rooted : hashTreeRoot s.data = .ok dataRoot) :
     collectCheck config .bls state s = .ok (some dataRoot) := by
-  have notAbove : ¬s.committeeIndex ≥ getCommitteeCountPerSlot state
-      (computeEpochAtSlot preset s.data.slot) := UInt64.not_le.mpr below
+  -- The collector reads the count at the target epoch, which is the epoch of the slot.
+  have slotEpoch := (singleDataIncludable_eq_true includable).slotEpoch
+  have counted := getCommitteeCountPerSlotChecked_of_getBeaconCommittee committeeOk
+  rw [← slotEpoch] at counted below
+  have notAbove : ¬s.committeeIndex ≥ getCommitteeCountPerSlot state s.data.target.epoch :=
+    UInt64.not_le.mpr below
   have contains : (!committee.contains s.attesterIndex) = false := by simpa using seat
+  -- A member of a committee is active, so the registry holds its record and its key.
+  have inside := lt_size_of_mem_getActiveValidatorIndices inRange
+    (mem_getActiveValidatorIndices_of_getBeaconCommittee committeeOk seat)
+  have found : getValidator state s.attesterIndex =
+      .ok state.validators.data[s.attesterIndex.toNat] :=
+    getValidator_eq_ok_iff.mpr (Array.getElem?_eq_getElem inside)
+  have key : getValidatorXmssPubkey state (by decide) s.attesterIndex =
+      state.validators.data[s.attesterIndex.toNat].xmssPubkey := by
+    rw [getValidatorXmssPubkey, Array.getElem?_eq_getElem inside]
   have passes : (!SignatureChecks.bls.xmssVerify
-      (getValidatorXmssPubkey state (by decide) s.attesterIndex)
+      state.validators.data[s.attesterIndex.toNat].xmssPubkey
       (pqSigningMessage root) s.signature) = false := by
     show (!leanXmssVerify _ (pqSigningMessage root) s.signature) = false
-    rw [verified]
+    rw [← key, verified]
     rfl
   unfold collectCheck
-  simp only [getCommitteeCountPerSlotChecked_of_getBeaconCommittee committeeOk, notAbove,
-    ↓reduceIte, committeeOk, Except.mapError, bind, Except.bind, contains, Bool.false_eq_true,
-    domainOk, rootOk, passes, rooted, pure, Except.pure]
+  simp only [includable, Bool.not_true, counted, notAbove, ↓reduceIte, committeeOk,
+    Except.mapError, bind, Except.bind, contains, Bool.false_eq_true, domainOk, found, rootOk,
+    passes, rooted, pure, Except.pure]
 
 /-- From PQ, an honest proposer gathers the votes of a gap of at most 16 slots, up to the cap.
 
@@ -959,18 +1032,30 @@ The conditions are those of `exists_honestBlock_gathersVotes`, with these for PQ
 - The slot is a leaf of the VRF tree, and the base reward curve has room.
 - The attesting sets are well formed, and the committees of an epoch fit in 64 bits.
 - The recent attesting sets are held and meet `OrbitScaleFitAt` for `scale`.
-  `B * 2^26` fits for `B = baseRewardCeiling`.
+  `B * 2^26` fits for `B = baseRewardCeilingAt .pq`.
+  Each stored maximum is at most the Izar cap.
   The budget has room for the rewards of a block of the most signatures.
   It counts `B * max 1 scale` for each signature.
 - The signature cap is within the attesters of one slot.
 - The proposer holds its registered leanXMSS key, and the honest signer finds its signature.
 - The leanXMSS signature of each honest voter of the gap on its vote verifies, an assumption.
+  It follows when the voters sign with their registered keys (`HonestVotersSign.votesVerify`).
 
 Then a block of the proposer passes the step of a run, with the signature and state-root checks.
 
 It is a step of an honest continuation, and it gathers the votes of the gap up to the caps.
 
 Or the honest vote data of two slots of the epoch before it differ but have one `hash_tree_root`.
+
+On mainnet, with 1,024 signatures, the room holds for an orbit scale of at most 16,939.
+
+That is with no budget; at a budget of `2^57` it is 16,806 (`signerRoom_mainnet`).
+
+At 32 ETH per candidate and a budget of `2^57` Gwei, funding binds before signer room does.
+
+The first pool that fails has about 17.2 million candidates outside the core.
+
+That is about 551M ETH at 32 ETH each, and the `2^57` budget already fails at that stake.
 -/
 theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset .pq)]
     [LawfulSszProjection (BeaconState preset .pq)] [NeZero preset.SYNC_COMMITTEE_SIZE.toNat]
@@ -997,15 +1082,18 @@ theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset
         budget scoreBound gap state proposer)
     (inTree : state.slot.toNat < 2 ^ VRF_TREE_DEPTH.toNat)
     (pqRoom : BaseRewardRoom state)
+    -- Each stored maximum is at most the largest one that a request can set.
+    (storedBound : ∀ v ∈ state.validators.data,
+      v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (sets : AttestingSetsWellFormed state) (held : AttestingSetHeld state (getCurrentEpoch state))
     (previousHeld : AttestingSetHeld state (getPreviousEpoch state))
     (fitPrevious : OrbitScaleFitAt state (by decide) (getPreviousEpoch state) scale)
     (fitCurrent : OrbitScaleFitAt state (by decide) (getCurrentEpoch state) scale)
-    (wide : preset.baseRewardCeiling * 2 ^ 26 < 2 ^ 64)
+    (wide : preset.baseRewardCeilingAt .pq * 2 ^ 26 < 2 ^ 64)
     (signerRoom : budget + preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat *
-      (64 * (preset.baseRewardCeiling * max 1 scale)) / 448 +
+      (64 * (preset.baseRewardCeilingAt .pq * max 1 scale)) / 448 +
         preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat *
-          (64 * (preset.baseRewardCeiling * max 1 scale)) < 2 ^ 64)
+          (64 * (preset.baseRewardCeilingAt .pq * max 1 scale)) < 2 ^ 64)
     (committeeRoom : state.validators.data.size * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) *
       preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
     -- The proposer holds the seed of the key that the state registers for it.
@@ -1015,7 +1103,7 @@ theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset
     -- Its leanXMSS signature of each honest block, with any state root, is found.
     (xmssSigns : ∃ (leaves : Cryptography.Xmss.SingleTree.KeyLeaves) (privkey : Bytes32)
       (leafIndex : UInt64),
-      packBytes (getValidatorXmssPubkey state (by decide) proposer) =
+      bytesOfVector (getValidatorXmssPubkey state (by decide) proposer) =
           Cryptography.Xmss.SingleTree.encodePublicKey
             (Cryptography.Xmss.SingleTree.publicKey privkey leaves) ∧
       ∀ block : BeaconBlock preset .pq, HonestBlock config state (key proposer) block →
@@ -1216,8 +1304,21 @@ theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset
     intro v voter
     obtain ⟨member, below, committeeOk, seat⟩ := seatOf v voter
     have sameEpoch := ((windowMem _).mp member).1
-    rw [singleEq]
-    refine collectCheck_of_xmssVerify (committee := membersOf v) ?_ ?_ seat (domainOk _)
+    -- The vote data of the slot meets the conditions of attestation processing.
+    have includable : singleDataIncludable state (single v).data = .ok true := by
+      obtain ⟨sameEpoch', before, within⟩ := (windowMem (slotOf v)).mp member
+      obtain ⟨small, sameSlot⟩ :=
+        conditions.payloadVotes (by decide) (slotOf v) sameEpoch' before within
+      rw [singleEq, voteDataEq]
+      refine singleDataIncludable_of_conditions (by have := roots.twoSlots; omega) gloasRoots
+        conditions.slotRoom (.inr rfl) sameEpoch'.symm before ?_ (by simp)
+        ⟨small, sameSlot _ rfl (headOk (slotOf v) member)⟩
+      have := UInt64.lt_iff_toNat_lt.mp before
+      dsimp only
+      omega
+    rw [singleEq] at includable ⊢
+    refine collectCheck_of_xmssVerify (committee := membersOf v) sets.inRange includable ?_ ?_
+      seat (domainOk _)
       (signingOk _) (signatureOk v voter) (dataRootOk _)
     · show indexOf v < getCommitteeCountPerSlot state
         (computeEpochAtSlot preset (voteData (slotOf v)).slot)
@@ -1420,15 +1521,15 @@ theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset
   rw [← carriedArray] at collected
   obtain ⟨validator, found, -⟩ := conditions.registered proposer honestProposer
   -- The groups hold at most the signature cap of members.
-  have signers := Nat.mul_le_mul_right (64 * (preset.baseRewardCeiling * max 1 scale))
+  have signers := Nat.mul_le_mul_right (64 * (preset.baseRewardCeilingAt .pq * max 1 scale))
     (Nat.le_of_add_right_le collected.2.1)
   have shares := Nat.div_le_div_right (c := 448) signers
   obtain ⟨after, processed, flagged⟩ := processBlock_honestBlock_collected apart honestBlock
     ⟨validator, by rw [proposerIs]; exact found, conditions.unslashed _ found⟩
     fresh inTree periodFits conditions.scores (bodySized (by decide))
     (withdraws (by decide)) roots gloasRoots conditions.slotRoom increment scaled incrementLe
-    conditions.holds conditions.participation (conditions.paymentRoom (by decide)) pqRoom
-    positions signatureBudget collected sets held previousHeld fitPrevious fitCurrent wide
+    conditions.holds conditions.participation storedBound (conditions.paymentRoom (by decide))
+    pqRoom positions collected sets held previousHeld fitPrevious fitCurrent wide
     (Nat.lt_of_le_of_lt (Nat.add_le_add (Nat.add_le_add_left shares _) signers) signerRoom)
     (fun g gIn => by
       obtain ⟨slot, -, eq⟩ := groupSlot g gIn
@@ -1480,9 +1581,7 @@ theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset
     have payload : g.1.index < 2 := by
       rw [eq, voteDataEq]
       exact (conditions.payloadVotes (by decide) slot sameEpoch before within).1
-    obtain ⟨-, attestingOk, -⟩ := CollectedGroup.reads group conditions.holds.within positions
-      signatureBudget
-      (collected.length_le g gIn) slotEpoch payload
+    obtain ⟨-, attestingOk, -⟩ := CollectedGroup.reads group positions slotEpoch payload
     rw [attestingOk, Except.ok.injEq] at indicesOk
     subst indicesOk
     obtain ⟨m, mIn, rfl⟩ := List.mem_map.mp attesting

@@ -53,7 +53,7 @@ noncomputable def Step.pinInflow {u w : ForkedBeaconState preset}
             consolidationGain u.state (getCurrentEpoch u.state + 1) e else 0).sum
       else 0
     else 0
-  | .block _ _ _ _ => 0
+  | .block (fork := _fork) _ _ _ _ => 0
 
 /-- The inflow reads of a run's steps into a key `T`. -/
 noncomputable def Run.pinInflow {x y : ForkedBeaconState preset} :
@@ -83,7 +83,7 @@ theorem Run.pinInflow_le_share {g fin y : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g)
     (history : Run config checks g fin) (run : Run config checks fin y) (pq : .pq ≤ fin.fork)
     (call : BeaconState preset fin.fork)
-    (delays : config.UpgradeDelayFits) (caps : CapOrder preset)
+    (delays : config.UpgradeDelayFits)
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (depth : pinDepth call fin.state - 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -184,10 +184,6 @@ theorem Run.pinInflow_le_share {g fin y : ForkedBeaconState preset}
     have orderedM := histM.pendingConsolidationsOrdered genesis delayPos (fun _ => delays.delay)
     have orderedL := histL.pendingConsolidationsOrdered genesis delayPos (fun _ => delays.delay)
     have invM := histM.invariant genesis.invariant
-    have cappedM : ∀ v ∈ middle.state.validators.data,
-        v.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset middle.fork v :=
-      fun v member => capBoundAt_eq_withdrawalMaxEffectiveBalance (preset := preset) v ▸
-        histM.effectiveBalance_le_capBoundAt genesis caps v member
     have wellFormedM : AttestingSetsWellFormed middle.state :=
       Run.attestingSetsWellFormed lookahead histM (.of_lt (by rw [genesis.phase0]; decide) _)
     have activeM : LookaheadActive middle.state := Run.lookaheadActive lookahead genesis histM
@@ -232,7 +228,7 @@ theorem Run.pinInflow_le_share {g fin y : ForkedBeaconState preset}
             (sRun.epoched.pendingConsolidations electraM).data.toList := by
         simp only [inflowPotentialAt, electraM, ↓reduceDIte]
         rfl
-      rcases epochIfLast_cases sRun.epochedOk with ⟨boundary, epochOk⟩ | ⟨inside, same⟩
+      rcases processEpochIfLastSlot_cases sRun.epochedOk with ⟨boundary, epochOk⟩ | ⟨inside, same⟩
       · rw [cachedEq] at epochOk
         -- The epoch ends no later than the call's epoch.
         have epochNext :
@@ -294,7 +290,7 @@ theorem Run.pinInflow_le_share {g fin y : ForkedBeaconState preset}
           notCounted (orderedM.1 electraM).1
           (fun e member => by
             obtain ⟨v, read, -, -, assigned⟩ := (orderedM.1 electraM).2 e member
-            exact ⟨v, read, assigned, cappedM v (Array.mem_of_getElem? read)⟩)
+            exact ⟨v, read, assigned⟩)
           ((orderedM.2 electraM).2.2).1 closed
           (fun e member counts v read clear => by
             refine ⟨?_, ((orderedM.2 electraM).2.1 e member v read).2.2⟩

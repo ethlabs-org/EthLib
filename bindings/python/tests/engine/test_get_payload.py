@@ -1,7 +1,7 @@
 """The versions, fork checks and KZG bundle checks of engine_getPayload."""
 
 # Rules: ethereum/execution-apis, src/engine/{paris,shanghai,cancun,prague,osaka,amsterdam}.md.
-# Commit: 32fae20be73cdecc8881559682f533ec371e17d3.
+# Commit: 074c220c6a19b89f5c75642c23a44e036c35a60c.
 # Builds: the first block of the pinned blockchain test of each network, as test_build_payload.
 # Blob inputs: the pinned KZG fixtures of verify_blob_kzg_proof; no expected value calls EthLib.
 # Access list: the pinned Amsterdam payload of tests/engine/new_payload.json.

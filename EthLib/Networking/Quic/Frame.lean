@@ -277,7 +277,7 @@ def ranges : Nat → Reader (List AckRange)
     return (gap, length) :: rest
 
 /-- Read the ACK fields, including congestion counters only for type 3 (§19.3). -/
-def ack (ecnPresent : Bool) : Reader Ack := do
+def ackFields (ecnPresent : Bool) : Reader Ack := do
   -- §19.3: Largest Acknowledged (i), ACK Delay (i), ACK Range Count (i), First ACK Range (i).
   let largest ← varint
   let delay ← varint
@@ -292,7 +292,7 @@ def ack (ecnPresent : Bool) : Reader Ack := do
       let ce ← varint
       pure (some (ect0, ect1, ce))
     else pure none
-  return ⟨largest, delay, firstRange, rs, ecn⟩
+  return { largest, delay, firstRange, ranges := rs, ecn }
 
 /-- Read a frame's fields after its shortest one-byte type (§19). -/
 def decodeBody (kind : Nat) : Reader Frame := do
@@ -301,7 +301,7 @@ def decodeBody (kind : Nat) : Reader Frame := do
   | 0 => return .padding
   | 1 => return .ping
   -- §19.3: types 0x02 and 0x03.
-  | 2 | 3 => return .ack (← ack (kind = 3))
+  | 2 | 3 => return .ack (← ackFields (kind = 3))
   -- §19.4: Stream ID (i), Application Protocol Error Code (i), Final Size (i).
   | 4 =>
     let id ← varint

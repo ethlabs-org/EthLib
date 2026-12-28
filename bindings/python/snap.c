@@ -27,6 +27,16 @@ eth_snap_access_lists_answer(
 );
 
 extern lean_object*
+eth_snap_catch_up(
+  lean_object* args
+);
+
+extern lean_object*
+eth_snap_entries_to_fetch(
+  lean_object* args
+);
+
+extern lean_object*
 eth_snap_trie_nodes_answer(
   lean_object* request,
   lean_object* response
@@ -48,21 +58,6 @@ eth_snap_verify_storage_ranges(
 );
 
 /* ---- Wrappers --------------------------------------------------------- */
-
-/* Copy the Python `bytes` object `obj` into a Lean `ByteArray`, or set a TypeError naming it. */
-static int
-parse_bytes(
-  PyObject* obj,
-  const char* name,
-  lean_object** out
-) {
-  if (!PyBytes_Check(obj)) {
-    PyErr_Format(PyExc_TypeError, "%s must be bytes", name);
-    return 1;
-  }
-  *out = mk_bytearray((const uint8_t*) PyBytes_AS_STRING(obj), (size_t) PyBytes_GET_SIZE(obj));
-  return 0;
-}
 
 PyObject*
 py_snap_message_decode(
@@ -115,6 +110,22 @@ py_snap_access_lists_answer(
   PyMem_Free(hashes);
   return except_into_pybool(
     eth_snap_access_lists_answer(request, response, expected), SNAP_ERROR);
+}
+
+PyObject*
+py_snap_catch_up(
+  PyObject* self,
+  PyObject* args
+) {
+  return call_pyvalue_export(eth_snap_catch_up, args, 3, SNAP_ERROR);
+}
+
+PyObject*
+py_snap_entries_to_fetch(
+  PyObject* self,
+  PyObject* args
+) {
+  return call_pyvalue_export(eth_snap_entries_to_fetch, args, 2, SNAP_ERROR);
 }
 
 PyObject*

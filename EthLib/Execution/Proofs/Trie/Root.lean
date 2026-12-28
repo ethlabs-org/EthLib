@@ -28,6 +28,28 @@ The definitions take a hash that may answer in a monad.
 With a plain hash they run in the identity monad, and each step reads as a plain computation.
 -/
 
+/-- Holding a child and keeping the encoding of a child held by hash, with a plain hash. -/
+theorem encodeChild_eq
+    -- The hash and the node.
+    (hash : ByteArray → Hash32) (node : Option InternalNode) :
+    -- With a plain hash, holding a child runs as the computation below.
+    (encodeChildM (m := Id) hash node).run = (do
+      -- The node is first encoded in RLP.
+      let encoded ← encode (unencoded node)
+      -- An encoding of less than 32 bytes is held as the node itself, and no encoding is kept.
+      if encoded.size < 32 then
+        return (unencoded node, none)
+      -- A longer encoding is held by its hash, and the encoding is kept.
+      else
+        return (.bytes ⟨(hash encoded).toArray⟩, some encoded) :
+        Except RlpError (Item × Option ByteArray)) := by
+  unfold encodeChildM
+  simp only [ExceptT.run, exceptT_id_bind, exceptT_id_pure, exceptT_id_monadLift]
+  cases encode (unencoded node) with
+  | error => rfl
+  | ok encoded =>
+    by_cases h : encoded.size < 32 <;> simp only [h, Except.bind, Bind.bind, ↓reduceIte] <;> rfl
+
 /-- Holding a node, with a plain hash. -/
 theorem encodeInternalNode_eq (hash : ByteArray → Hash32) (node : Option InternalNode) :
     encodeInternalNode hash node = do
@@ -36,8 +58,11 @@ theorem encodeInternalNode_eq (hash : ByteArray → Hash32) (node : Option Inter
         return unencoded node
       else
         return .bytes ⟨(hash encoded).toArray⟩ := by
-  unfold encodeInternalNode encodeInternalNodeM
-  cases encode (unencoded node) <;> rfl
+  unfold encodeInternalNode encodeInternalNodeM encodeChildM
+  simp only [ExceptT.run, exceptT_id_bind, exceptT_id_pure, exceptT_id_monadLift, except_bind_eq]
+  cases encode (unencoded node) with
+  | error => rfl
+  | ok encoded => by_cases h : encoded.size < 32 <;> simp [h, Except.bind] <;> rfl
 
 /-- The vector map in the identity monad with errors is the vector map with errors. -/
 theorem mapMVector_run {α β ε : Type} (f : α → Except ε β) :
@@ -52,46 +77,180 @@ theorem mapMVector_run {α β ε : Type} (f : α → Except ε β) :
     generalize mapMVector f rest = r
     cases r <;> rfl
 
+/-- Projecting each result of a vector map is the vector map of the projected results. -/
+theorem mapMVector_map {α γ δ ε : Type} (f : α → Except ε γ) (h : α → Except ε δ) (p : γ → δ)
+    (hp : ∀ x, (f x).map p = h x) (xs : List α) :
+    (mapMVector f xs).map (Vector.map p) = mapMVector h xs := by
+  induction xs with
+  | nil => simp [mapMVector, pure, Except.pure, Except.map, Vector.map]
+  | cons x xs ih =>
+    simp only [mapMVector, ← hp x, ← ih, Bind.bind, Except.bind]
+    cases f x <;> cases mapMVector f xs <;>
+      simp [Except.map, Vector.map, Vector.toList, pure, Except.pure]
+
+/-- Binding the result of a bind binds each result of the first computation. -/
+private theorem except_bind_assoc {ε α β γ : Type} (x : Except ε α) (f : α → Except ε β)
+    (g : β → Except ε γ) : (x.bind f).bind g = x.bind fun a => (f a).bind g := by
+  cases x <;> rfl
+
+/-- Binding a success applies the continuation. -/
+private theorem except_ok_bind {ε α β : Type} (a : α) (f : α → Except ε β) :
+    (Except.ok a : Except ε α).bind f = f a := rfl
+
+/-- The node of a branch step depends only on the references of its children. -/
+private theorem branch_ref {α β R : Type} (f : α → Except RlpError (Item × Option ByteArray × β))
+    (h : α → Except RlpError Item) (hp : ∀ x, (f x).map Prod.fst = h x) (xs : List α)
+    (hlen : xs.length = 16) (k : Vector Item 16 → R) :
+    ((mapMVector f xs).bind fun children => Except.ok (k ((children.cast hlen).map (·.1)))) =
+      (mapMVector h xs).bind fun subnodes => pure (k (subnodes.cast hlen)) := by
+  rw [← mapMVector_map f h Prod.fst hp xs]
+  cases mapMVector f xs <;> rfl
+
+/-- Two branch steps whose children have the same references give the same node. -/
+private theorem branch_fst
+    -- The types, and two ways to build a child, each with a reference first.
+    {α β γ δ R : Type}
+    (f : α → Except RlpError (Item × Option ByteArray × β))
+    (g : α → Except RlpError (Item × Option ByteArray × γ))
+    -- The two ways give the same reference, or the same error.
+    (hfg : ∀ x, (f x).map Prod.fst = (g x).map Prod.fst)
+    -- The inputs of the children.
+    (xs : List α)
+    -- There are 16 inputs, one per child of a branch.
+    (hlen : xs.length = 16)
+    -- The node built from the references, and a value built from the full children.
+    (k : Vector Item 16 → R)
+    (b : Vector (Item × Option ByteArray × β) 16 → δ) :
+    -- The first way builds the node and the value, then keeps the node.
+    ((mapMVector f xs).bind fun children =>
+      Except.ok (k ((children.cast hlen).map (·.1)), b (children.cast hlen))).map Prod.fst =
+      -- That equals the node built alone with the second way.
+      (mapMVector g xs).bind fun children => Except.ok (k ((children.cast hlen).map (·.1))) := by
+  have hmap := mapMVector_map f (fun x => (g x).map Prod.fst) Prod.fst hfg xs
+  rw [← mapMVector_map g (fun x => (g x).map Prod.fst) Prod.fst (fun _ => rfl) xs] at hmap
+  revert hmap
+  cases mapMVector f xs <;> cases mapMVector g xs <;> intro hmap
+  · cases hmap
+    rfl
+  · cases hmap
+  · cases hmap
+  · rename_i a b
+    have hab : a.map Prod.fst = b.map Prod.fst := Except.ok.inj hmap
+    exact congrArg (fun v => Except.ok (k (v.cast hlen))) hab
+
 /-- No key gives no node. -/
 theorem patricializeStep_nil (hash : ByteArray → Hash32)
-    (recurse : List (List Nibble × ByteArray) → Nat → Except RlpError (Option InternalNode))
+    (recurse : (obj : List (List Nibble × ByteArray)) → (level : Nat) →
+      Except RlpError (Option InternalNode))
     (level : Nat) : patricializeStep hash recurse [] level = .ok none := rfl
 
 /-- One key gives a leaf with the rest of its path. -/
 theorem patricializeStep_singleton (hash : ByteArray → Hash32)
-    (recurse : List (List Nibble × ByteArray) → Nat → Except RlpError (Option InternalNode))
+    (recurse : (obj : List (List Nibble × ByteArray)) → (level : Nat) →
+      Except RlpError (Option InternalNode))
     (key : List Nibble) (value : ByteArray) (level : Nat) :
     patricializeStep hash recurse [(key, value)] level
       = .ok (some (.leaf (key.drop level) value)) :=
   rfl
 
 /-- Two keys or more give an extension over their shared run, or else a branch. -/
-theorem patricializeStep_cons_cons (hash : ByteArray → Hash32)
-    (recurse : List (List Nibble × ByteArray) → Nat → Except RlpError (Option InternalNode))
+theorem patricializeStep_cons_cons
+    -- The hash, the nested call, two keys or more with their values, and the level.
+    (hash : ByteArray → Hash32)
+    (recurse : (obj : List (List Nibble × ByteArray)) → (level : Nat) →
+      Except RlpError (Option InternalNode))
     (first second : List Nibble × ByteArray) (rest : List (List Nibble × ByteArray)) (level : Nat) :
+    -- With a plain hash, the step on these keys runs as the computation below.
     patricializeStep hash recurse (first :: second :: rest) level = (do
+      -- The keys with their values.
       let obj := first :: second :: rest
+      -- The rest of the first path after `level`.
       let substring := first.1.drop level
+      -- The length of the longest run after `level` that every path shares.
       let prefixLength :=
         obj.foldl
           (fun length (key, _) => min length (commonPrefixLength substring (key.drop level)))
           substring.length
+      -- A shared run of at least one nibble gives an extension over the run.
       if 0 < prefixLength then
+        -- The node of the keys after the run is encoded as `subnode`.
         let subnode ← encodeInternalNode hash (← recurse obj (level + prefixLength))
+        -- The extension holds the run and that encoded node.
         return some (.extension (substring.take prefixLength) subnode)
       else
+        -- Otherwise the value is that of the last key that ends at `level`, or empty.
         let value :=
           obj.foldl (fun value (key, keyValue) => if key.length = level then keyValue else value)
             .empty
+        -- Each of the 16 children holds the node of the keys whose next nibble is its index.
         let subnodes ← mapMVector (fun nibble => do
             encodeInternalNode hash
               (← recurse (obj.filter fun (key, _) => key[level]? = some nibble) (level + 1)))
           (List.finRange 16)
+        -- The step gives a branch with those children and that value.
         return some (.branch (subnodes.cast (by simp)) value) : Except RlpError _) := by
   obtain ⟨key, value⟩ := first
-  simp only [patricializeStep, patricializeStepM, ExceptT.run, exceptT_id_bind, exceptT_id_pure,
-    mapMVector_run, except_bind_eq]
-  split <;> rfl
+  simp only [patricializeStep, patricializeStepM, composeStepM, ExceptT.run, exceptT_id_bind,
+    exceptT_id_pure, mapMVector_run, except_bind_eq, except_bind_assoc, except_ok_bind]
+  split
+  · generalize recurse _ _ = child
+    cases child with
+    | error => rfl
+    | ok child =>
+      unfold encodeInternalNode encodeInternalNodeM
+      simp only [ExceptT.run, exceptT_id_bind, exceptT_id_pure, Except.bind]
+      cases encodeChildM (m := Id) hash child <;> rfl
+  · rw [except_bind_assoc]
+    simp only [except_ok_bind]
+    refine branch_ref _ _ (fun nibble => ?_) _ _
+      (fun subnodes => some (InternalNode.branch subnodes _))
+    generalize recurse _ _ = child
+    cases child with
+    | error => rfl
+    | ok child =>
+      unfold encodeInternalNode encodeInternalNodeM
+      simp only [ExceptT.run, exceptT_id_bind, exceptT_id_pure, Except.bind]
+      cases encodeChildM (m := Id) hash child <;> rfl
+
+/-- A step that builds a value beside each node gives the node of the plain step. -/
+theorem composeStep_fst
+    -- The hash, the default value, the two builders of values, the nested call, keys and level.
+    {β : Type} (hash : ByteArray → Hash32) (empty : β)
+    (extension : (segment : List Nibble) → (hashedEncoding : Option ByteArray) →
+      (childValue : β) → β)
+    (branch : (children : Vector (Option ByteArray × β) 16) → β)
+    (recurse : (obj : List (List Nibble × ByteArray)) → (level : Nat) →
+      ExceptT RlpError Id (Option InternalNode × β))
+    (obj : List (List Nibble × ByteArray)) (level : Nat) :
+    -- The node of the step that builds values is that of the plain step on the nested nodes.
+    (composeStepM hash empty extension branch recurse obj level).run.map Prod.fst =
+      patricializeStep hash (fun sub deeper => (recurse sub deeper).run.map Prod.fst) obj
+        level := by
+  match obj with
+  | [] | [_] => rfl
+  | (key, value) :: second :: rest =>
+    simp only [patricializeStep, patricializeStepM, composeStepM, ExceptT.run, exceptT_id_bind,
+      exceptT_id_pure, mapMVector_run]
+    split
+    · generalize recurse _ _ = child
+      cases child with
+      | error => rfl
+      | ok child =>
+        simp only [Except.map, Except.bind]
+        cases encodeChildM (m := Id) hash child.1 <;> rfl
+    · rw [except_bind_assoc]
+      simp only [except_ok_bind]
+      refine branch_fst _ _ (fun nibble => ?_) _ _
+        (fun subnodes => some (InternalNode.branch subnodes
+          (((key, value) :: second :: rest).foldl
+            (fun value (key, keyValue) => if key.length = level then keyValue else value) .empty)))
+        (fun children => branch (children.map (·.2)))
+      generalize recurse _ _ = child
+      cases child with
+      | error => rfl
+      | ok child =>
+        simp only [Except.map, Except.bind]
+        cases encodeChildM (m := Id) hash child.1 <;> rfl
 
 /-- A budget of zero makes every nested call give no node. -/
 theorem patricializeAux_zero (hash : ByteArray → Hash32) (obj : List (List Nibble × ByteArray))
@@ -196,17 +355,20 @@ theorem foldl_min_le (obj : List (List Nibble × ByteArray)) (f : List Nibble ×
   | nil => exact Nat.le_refl _
   | cons entry rest ih => exact Nat.le_trans (ih _) (Nat.min_le_left _ _)
 
-/-- One step gives the same node for two ways of making the nested calls, when they agree on the calls the step makes.
-
-- An extension calls on the same keys, at a level above `level` and at most the longest path.
-- A branch calls on the keys of each next nibble, one level down. -/
-theorem patricializeStep_congr (hash : ByteArray → Hash32)
-    {recurse₁ recurse₂ : List (List Nibble × ByteArray) → Nat → Except RlpError (Option InternalNode)}
+/-- One step gives the same node for two nested calls that agree on the calls the step makes. -/
+theorem patricializeStep_congr
+    -- The hash, the two nested calls, the keys and the level.
+    (hash : ByteArray → Hash32)
+    {recurse₁ recurse₂ : (obj : List (List Nibble × ByteArray)) → (level : Nat) →
+      Except RlpError (Option InternalNode)}
     {obj : List (List Nibble × ByteArray)} {level : Nat}
+    -- The calls agree on the same keys at each level above `level` and at most the longest path.
     (hextension : ∀ deeper, level < deeper → deeper ≤ longestPath obj → recurse₁ obj deeper = recurse₂ obj deeper)
+    -- The calls agree on the keys of each next nibble, one level down.
     (hbranch : ∀ nibble : Nibble,
       recurse₁ (obj.filter fun (key, _) => key[level]? = some nibble) (level + 1)
         = recurse₂ (obj.filter fun (key, _) => key[level]? = some nibble) (level + 1)) :
+    -- The step gives the same result with either nested call.
     patricializeStep hash recurse₁ obj level = patricializeStep hash recurse₂ obj level := by
   match obj, hextension, hbranch with
   | [], _, _ => rfl
@@ -231,7 +393,8 @@ theorem patricializeStep_congr (hash : ByteArray → Hash32)
 
 /-- With fewer than two keys, a step makes no nested call. -/
 theorem patricializeStep_of_length_lt (hash : ByteArray → Hash32)
-    (recurse₁ recurse₂ : List (List Nibble × ByteArray) → Nat → Except RlpError (Option InternalNode))
+    (recurse₁ recurse₂ : (obj : List (List Nibble × ByteArray)) → (level : Nat) →
+      Except RlpError (Option InternalNode))
     {obj : List (List Nibble × ByteArray)} (hlength : obj.length < 2) (level : Nat) :
     patricializeStep hash recurse₁ obj level = patricializeStep hash recurse₂ obj level := by
   match obj, hlength with
@@ -339,11 +502,6 @@ theorem prepareData_ok (hash : ByteArray → Hash32) (secured : Bool) :
     rfl
 
 /-! ## Getting and setting a key -/
-
-/-- The trie compares two keys by their bytes, so it finds them equal exactly when they are. -/
-theorem sameBytes_iff (a b : ByteArray) : sameBytes a b = true ↔ a = b := by
-  cases a; cases b
-  simp [sameBytes]
 
 /-- The keys of a trie that sets pairs in order are distinct, as Yellow Paper Appendix D assumes.
 -/
@@ -486,17 +644,17 @@ private theorem mem_logEntries {log : Array ByteArray}
 private theorem trieGet_logEntries (log : Array ByteArray)
     (table : Std.TreeMap ByteArray (Nat × ByteArray))
     (hb : PlacesKeys (log, table)) (key : ByteArray) :
-    ((logEntries log table).find? fun (k, _) => sameBytes k key).map Prod.snd =
+    ((logEntries log table).find? fun (k, _) => k == key).map Prod.snd =
       (table[key]?).map Prod.snd := by
   -- An entry of the log is a key of the table with the value that the table gives it.
   have hmem := fun e => @mem_logEntries log table e
   cases hk : table[key]? with
   | none =>
     -- No entry has the key.
-    have : ((logEntries log table).find? fun (k, _) => sameBytes k key) = none := by
+    have : ((logEntries log table).find? fun (k, _) => k == key) = none := by
       rw [List.find?_eq_none]
       rintro ⟨k, v⟩ he hsame
-      have := sameBytes_iff _ _ |>.1 hsame
+      have := beq_iff_eq.1 hsame
       obtain ⟨_, h2⟩ := hmem _ he
       simp only at h2 this
       rw [this, hk] at h2
@@ -510,14 +668,14 @@ private theorem trieGet_logEntries (log : Array ByteArray)
       refine List.mem_filterMap.2 ⟨(key, p), ?_, by simp [hk]⟩
       rw [List.mem_zipIdx_iff_getElem?]
       simp [hp, hlog]
-    have hsome : ((logEntries log table).find? fun (k, _) => sameBytes k key).isSome := by
+    have hsome : ((logEntries log table).find? fun (k, _) => k == key).isSome := by
       rw [List.find?_isSome]
-      exact ⟨(key, v), hin, by simp [sameBytes_iff]⟩
+      exact ⟨(key, v), hin, by simp⟩
     obtain ⟨⟨k, v'⟩, hfind⟩ := Option.isSome_iff_exists.1 hsome
     have hmem' := List.mem_of_find?_eq_some hfind
     have hsame := List.find?_some hfind
     obtain ⟨_, h2⟩ := hmem _ hmem'
-    have h3 := sameBytes_iff _ _ |>.1 hsame
+    have h3 := beq_iff_eq.1 hsame
     simp only at h2 h3
     rw [h3, hk] at h2
     cases h2
@@ -550,9 +708,6 @@ theorem trieGet_setPairs (secured : Bool) (pairs : List (ByteArray × ByteArray)
       simp [this]
     · simp [h0]
 
-/-! ## Error codes -/
-
-
 /-- A trie that sets pairs in order holds no empty value, which its root would reject. -/
 theorem size_ne_zero_of_mem_setPairs {pairs : List (ByteArray × ByteArray)}
     {entry : ByteArray × ByteArray} (h : entry ∈ setPairs pairs) : entry.2.size ≠ 0 := by
@@ -567,6 +722,58 @@ theorem size_ne_zero_of_mem_setPairs {pairs : List (ByteArray × ByteArray)}
   intro h0
   rcases hf : (pairs.reverse.find? fun pair => pair.1 == entry.1) with _ | pair <;>
     simp_all [Option.filter_some]
+
+/-- Setting one more pair last gives its key that value and leaves each other key as it was.
+
+An empty value removes the key, and an unset key reads the empty value. -/
+theorem trieGet_setPairs_append (secured : Bool) (pairs : List (ByteArray × ByteArray))
+    (key value query : ByteArray) :
+    trieGet { secured, data := setPairs (pairs ++ [(key, value)]) } query =
+      if key = query then value else trieGet { secured, data := setPairs pairs } query := by
+  rw [trieGet_setPairs, trieGet_setPairs]
+  by_cases h : key = query
+  · simp [h]
+  · have hf : (key == query) = false := by simpa using h
+    simp [hf, h]
+
+/-- A pair is an entry of a trie that sets pairs in order exactly when two facts hold.
+
+Its value is not empty, and its key reads that value from the trie. -/
+theorem mem_setPairs_iff (secured : Bool) (pairs : List (ByteArray × ByteArray))
+    (key value : ByteArray) :
+    (key, value) ∈ setPairs pairs ↔
+      value.size ≠ 0 ∧ trieGet { secured, data := setPairs pairs } key = value := by
+  constructor
+  · intro h
+    refine ⟨size_ne_zero_of_mem_setPairs h, ?_⟩
+    obtain ⟨hplaces, -⟩ := foldl_setPairStep pairs
+    unfold setPairs at h
+    unfold setPairs trieGet
+    generalize pairs.foldl setPairStep (#[], ∅) = st at h hplaces
+    obtain ⟨log, table⟩ := st
+    -- The table holds the entry, and a search of the entries returns the value in the table.
+    obtain ⟨p, hp⟩ := mem_logEntries h
+    simp only at hp ⊢
+    rw [trieGet_logEntries log table hplaces key, hp]
+    rfl
+  · rintro ⟨h0, h⟩
+    unfold trieGet at h
+    cases hf : (setPairs pairs).find? fun (k, _) => k == key with
+    | none =>
+      -- An unset key reads the empty value, whose size is zero.
+      simp only [hf, Option.map_none, Option.getD_none] at h
+      subst h
+      simp at h0
+    | some entry =>
+      obtain ⟨k, v⟩ := entry
+      simp only [hf, Option.map_some, Option.getD_some] at h
+      subst h
+      have hs := List.find?_some hf
+      have hk := beq_iff_eq.1 hs
+      subst hk
+      exact List.mem_of_find?_eq_some hf
+
+/-! ## Error codes -/
 
 /-- Two errors with one code come from one constructor. -/
 theorem TrieError.code_injective (e₁ e₂ : TrieError) (h : e₁.code = e₂.code) :

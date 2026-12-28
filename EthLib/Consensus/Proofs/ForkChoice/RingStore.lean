@@ -72,7 +72,7 @@ theorem RingHolds.of_stateTransition (window : RingWindow preset)
     (hold : RingHolds state (getCurrentEpoch state).toNat) :
     RingHolds after (getCurrentEpoch after).toNat := by
   obtain ⟨run, rfl⟩ := stateTransition_steps computed
-  exact (hold.of_processSlots window run.advancedOk).of_processBlock run.processedOk
+  exact (hold.of_processSlots window run.advancedOk).of_processBlock run.block.processedOk
 
 /-- Each block state of a store holds the window of its current epoch.
 

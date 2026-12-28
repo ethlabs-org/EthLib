@@ -147,7 +147,7 @@ private theorem bits_fits (data : Array Bool) (limit : Option Nat) (mixin : Opti
   intro capacity named
   have bound := bounded capacity named
   simp only [packBits, Base.byteArray_size_mk, Array.size_ofFn, chunksForBytes, chunksForBits,
-    bytesPerChunk] at *
+    bytesPerChunk, Nat.ceilDiv] at *
   omega
 
 /-- A well-formed type and an admissible value whose counts fit supply a valid layout. -/
@@ -293,13 +293,20 @@ private theorem root_slots (budget : Nat) : ∀ slots : List (Option (Desc × Va
     · simp only [List.mapM_cons, first, rooted, Bind.bind, Except.bind, pure, Except.pure]
     · exact List.forall_mem_cons.mpr ⟨sized, widths⟩
 
-private theorem materialize_layout (budget : Nat) (layout : MerkleLayout)
+private theorem materialize_layout
+    -- `budget` is a recursion budget, and `layout` is a layout.
+    (budget : Nat) (layout : MerkleLayout)
+    -- Leaves are 32-byte nodes or admitted, sized values of well-formed types, within any capacity.
     (fitted : LayoutFits layout)
+    -- If the leaves are nested, each occupied position has a 32-byte root at the budget.
     (each : ∀ slots, layout.leaves = .nested slots → ∀ shape value,
       some (shape, value) ∈ slots →
       ∃ root, hashTreeRootAt budget shape value = .ok root ∧ root.size = bytesPerChunk) :
+    -- Turning every leaf of the layout into a node at the budget gives some `chunks`.
     ∃ chunks, layoutChunksAt budget layout = .ok chunks ∧
+      -- Each of those nodes is 32 bytes wide.
       (∀ chunk ∈ chunks, chunk.size = bytesPerChunk) ∧
+      -- A bounded tree holds at most its capacity of those nodes.
       ∀ capacity, layout.limit = some capacity → chunks.size ≤ capacity := by
   -- Materialization preserves the leaf count and the width of every node.
   rcases layout with ⟨leaves, limit, mixin⟩
@@ -374,41 +381,6 @@ private theorem commitmentSized_of_basic {shape : Desc} {value : Value}
   · exact .bool _
   · exact .uint _ _
 
-/-- Every child that a successful materialization reads has a root. -/
-private theorem layoutChunksAt_children {budget : Nat} {layout : MerkleLayout}
-    {chunks : Array Bytes} (made : layoutChunksAt budget layout = .ok chunks)
-    {slots : List (Option (Desc × Value))} (nested : layout.leaves = .nested slots)
-    {child : Desc} {inner : Value} (member : some (child, inner) ∈ slots) :
-    ∃ root, hashTreeRootAt budget child inner = .ok root := by
-  rw [layoutChunksAt_eq, nested] at made
-  simp only [Option.getD_none, Leaves.count, List.drop_zero, Nat.sub_zero, List.take_length,
-    bind, Except.bind] at made
-  split at made
-  · cases made
-  rename_i roots mapped
-  exact Base.mapM_ok_of_mem mapped _ member
-
-mutual
-
-/-- Whether a declared limit below 2^256 bounds every count that a value of the type mixes in. -/
-def Desc.countsBounded : Desc → Bool
-  | .byteList limit | .bitList limit => decide (limit < 2 ^ 256)
-  | .progressiveBitList limit => limit.any (· < 2 ^ 256)
-  | .vector element _ => element.countsBounded
-  | .list element limit => decide (limit < 2 ^ 256) && element.countsBounded
-  | .progressiveList element limit => limit.any (· < 2 ^ 256) && element.countsBounded
-  | .container _ fields | .progressiveContainer _ _ fields => Desc.allCountsBounded fields
-  | .compatibleUnion _ options => Desc.allCountsBounded options
-  -- A boolean, an integer and a fixed byte or bit count mix in no count.
-  | _ => true
-
-/-- Whether every type in a list has its counts bounded. -/
-def Desc.allCountsBounded : List Desc → Bool
-  | [] => true
-  | shape :: rest => shape.countsBounded && Desc.allCountsBounded rest
-
-end
-
 /-- Every type of a list whose counts are bounded has its counts bounded. -/
 theorem Desc.countsBounded_of_mem : ∀ {shapes : List Desc} {shape : Desc},
     Desc.allCountsBounded shapes = true → shape ∈ shapes → shape.countsBounded = true
@@ -480,7 +452,8 @@ theorem commitmentSized_of_hashTreeRootAt : ∀ {budget : Nat} {shape : Desc} {v
     have descend : ∀ {slots : List (Option (Desc × Value))}, layout.leaves = .nested slots →
         ∀ {child inner}, some (child, inner) ∈ slots → Fits child inner →
         CommitmentSized child inner := fun nested _ _ member childFits => by
-      obtain ⟨_, childRooted⟩ := layoutChunksAt_children made nested member
+      obtain ⟨_, childRooted⟩ :=
+        layoutChunksAt_child_root budget layout chunks made _ nested _ _ member
       exact commitmentSized_of_hashTreeRootAt childFits childRooted
     cases fitted with
     | bool => exact .bool _

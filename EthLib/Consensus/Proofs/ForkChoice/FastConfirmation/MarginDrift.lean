@@ -138,7 +138,8 @@ Before PQ it is the balance of a validator active in the state's epoch.
 From PQ it is the balance of a voter of fork choice that the store reads in the state.
 
 From PQ it is zero when that read fails. -/
-def windowBalanceAt {config : Config} (_store : Store preset fork) (state : BeaconState preset fork) (i : ℕ) : ℕ :=
+def windowBalanceAt {config : Config} (_store : Store preset fork)
+    (state : BeaconState preset fork) (i : ℕ) : ℕ :=
   if pq : .pq ≤ fork then
     if ((getForkChoiceIndices state pq).toOption.getD []).any (·.toNat == i) then
       balanceAt state i
@@ -492,6 +493,16 @@ def RunDriftReserve (source : BeaconState preset fork) (shift : ℕ) : Prop :=
         windowRiseOn (config := config) store source state W +
           (score.toNat - sourceScore.toNat) ≤ shift)
 
+/-- A larger reserve covers the same drift. -/
+theorem RunDriftReserve.mono {source : BeaconState preset fork} {small large : ℕ}
+    (reserve : RunDriftReserve (config := config) (checks := checks) (J := J) source small)
+    (le : small ≤ large) :
+    RunDriftReserve (config := config) (checks := checks) (J := J) source large := by
+  intro store state score sourceScore read run gap clean scoreOk sourceScoreOk p honest
+  obtain ⟨alone, joint⟩ :=
+    reserve store state score sourceScore read run gap clean scoreOk sourceScoreOk p honest
+  exact ⟨alone.trans le, fun W window sourceRead => (joint W window sourceRead).trans le⟩
+
 /-- A set's stake falls by at most the fall over any larger set. -/
 private theorem stake_le_add_fall (before after : ValidatorIndex → ℕ)
     {s t : Finset ValidatorIndex} (sub : s ⊆ t) :
@@ -507,7 +518,7 @@ private theorem stake_le_add_fall (before after : ValidatorIndex → ℕ)
 Before PQ that read always succeeds.
 
 From PQ the score binds `getForkChoiceIndices`, the read that `forkChoiceBalances` binds. -/
-private theorem forkChoiceBalances_exists_of_computeProposerScore
+theorem forkChoiceBalances_exists_of_computeProposerScore
     {state : BeaconState preset fork} {score : Gwei}
     (scoreOk : computeProposerScore config state = .ok score) :
     ∃ balances, Store.forkChoiceBalances state = .ok balances := by
@@ -521,28 +532,48 @@ private theorem forkChoiceBalances_exists_of_computeProposerScore
       Except.pure]
   · exact Store.forkChoiceBalances_exists_of_lt (Nat.lt_of_not_le pq) state
 
-/-- A reserve over the runs from a call's source gives the drift bound, or two stores collide.
-
-The horizon bounds every honest store's epoch through the deadline, and precedes the next fork. -/
+/-- A reserve over the runs from a call's source gives the drift bound, or two stores collide. -/
 theorem Execution.windowMarginDriftNear_of_runDriftReserve {anchor : Store preset fork}
+    -- The fork-choice store built from the anchor state and block is `anchor`.
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
-    (start : ∀ w ∈ J, e.start w = anchor) (anchorSlot : anchorBlock.slot = anchorState.slot)
-    (sound : Invariant anchorState) (slots : 0 < config.SLOT_DURATION_MS)
+    -- Every honest store starts as the same store `anchor`.
+    (start : ∀ w ∈ J, e.start w = anchor)
+    -- The anchor block is at the slot of the anchor state.
+    (anchorSlot : anchorBlock.slot = anchorState.slot)
+    -- The anchor state has the properties that each valid block keeps.
+    (sound : Invariant anchorState)
+    -- A slot has a positive duration.
+    (slots : 0 < config.SLOT_DURATION_MS)
+    -- An epoch has at least one slot.
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
+    -- The buffer of historical roots covers two epochs.
     (window : 2 * preset.SLOTS_PER_EPOCH.toNat ≤ preset.SLOTS_PER_HISTORICAL_ROOT.toNat)
-    {last : ℕ} (nonzero : HeldBlockStateRootsNonzero (e := e) last)
+    {last : ℕ}
+    -- Up to `last`, honest stores hold only blocks with nonzero state roots.
+    (nonzero : HeldBlockStateRootsNonzero (e := e) last)
+    -- Up to `last`, no honest validator is slashed in a counted state.
     (unslashed : HonestCountedStatesUnslashed (e := e) last) {horizon : Epoch}
+    -- Up to `last`, the current epoch of each honest store is at most the horizon.
     (bounded : HonestStoreEpochsBounded (e := e) horizon last)
-    (forkWindow : ∀ next ∈ config.nextFork fork, horizon.toNat < next.2.toNat)
-    {u : ValidatorIndex} (caller : u ∈ J) {n : ℕ} (callTime : (e.world n).time ≤ last)
-    -- The call's source is a checkpoint on the parent's chain, recent for the parent.
+    -- The horizon is before the first epoch of the next consensus fork, if there is one.
+    (forkWindow : ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat)
+    {u : ValidatorIndex}
+    -- The caller `u` is honest.
+    (caller : u ∈ J) {n : ℕ}
+    -- The call happens after `n` events, by the time `last`.
+    (callTime : (e.world n).time ≤ last)
     {checkpoint : Checkpoint} {source : BeaconState preset fork} {parentRoot : Root}
     {parent : BeaconBlock preset fork}
+    -- The caller's store holds `source` as the state of the checkpoint.
     (sourceOk : ((e.world n).state u).checkpointState checkpoint = .ok source)
+    -- The call's source is a checkpoint on the parent's chain, recent for the parent.
     (onChain : SourceOnParentChain ((e.world n).state u) checkpoint parentRoot parent)
     {shift : ℕ}
+    -- A reserve, with the shift `shift`, covers the drift of the runs from the source.
     (reserve : RunDriftReserve (config := config) (checks := checks) (J := J) source shift) :
+    -- The drift bound holds for the windows after the parent, up to `last`.
     WindowMarginDriftNear (e := e) parentRoot parent n last checkpoint source shift ∨
+      -- Or two honest stores collide on a root by `last`.
       HonestCollision (e := e) last := by
   by_cases collision : HonestCollision (e := e) last
   · exact .inr collision
@@ -687,7 +718,7 @@ Before PQ it rises by at most the active rise.
 A validator unslashed in the later state was unslashed in the earlier one, if it was active. -/
 private theorem scoreStake_le_add_activeRise (before : fork < .pq)
     {earlier later : BeaconState preset fork}
-    (withinBefore : earlier.RegistryWithinLimit) (withinAfter : later.RegistryWithinLimit)
+    (indexableBefore : earlier.RegistryIndexable) (indexableAfter : later.RegistryIndexable)
     (kept : SlashedPersistence earlier later) :
     scoreStake later ≤ scoreStake earlier + activeRise earlier later := by
   have notPq : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt before
@@ -701,12 +732,12 @@ private theorem scoreStake_le_add_activeRise (before : fork < .pq)
       (attestingBalanceAt later v.toNat - attestingBalanceAt earlier v.toNat) := by
     intro v member
     obtain ⟨w, found, active, clean⟩ :=
-      (mem_unslashedActiveBalances_iff withinAfter).mp (List.mem_toFinset.mp member)
+      (mem_unslashedActiveBalances_iff indexableAfter).mp (List.mem_toFinset.mp member)
     have now : attestingBalanceAt later v.toNat = balanceAt later v.toNat := by
       simp [attestingBalanceAt_index, found, active]
     by_cases was : v ∈ ((unslashedActiveList earlier).map (·.1)).toFinset
     · obtain ⟨a, foundA, activeA, -⟩ :=
-        (mem_unslashedActiveBalances_iff withinBefore).mp (List.mem_toFinset.mp was)
+        (mem_unslashedActiveBalances_iff indexableBefore).mp (List.mem_toFinset.mp was)
       have then' : attestingBalanceAt earlier v.toNat = balanceAt earlier v.toNat := by
         simp [attestingBalanceAt_index, foundA, activeA]
       simp only [old, was, ↓reduceIte]
@@ -748,7 +779,7 @@ private theorem scoreStake_le_add_activeRise (before : fork < .pq)
     refine Finset.sum_le_sum_of_subset fun i member => ?_
     obtain ⟨v, inU, rfl⟩ := Finset.mem_image.mp member
     obtain ⟨w, found, -, -⟩ :=
-      (mem_unslashedActiveBalances_iff withinAfter).mp (List.mem_toFinset.mp inU)
+      (mem_unslashedActiveBalances_iff indexableAfter).mp (List.mem_toFinset.mp inU)
     exact Finset.mem_range.mpr (Array.getElem?_eq_some_iff.mp found).1
   omega
 
@@ -775,7 +806,8 @@ private theorem score_total {state : BeaconState preset fork} {score : Gwei}
     simp only [bind_ok_iff, mapError_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
     obtain ⟨total, totalOk, weight, weightOk, product, productOk, rfl⟩ := ok
     obtain ⟨-, -, eq⟩ := getTotalBalance_ok_iff_stake.mp totalOk
-    exact ⟨total, weight, product, by simpa only [same, scoreStake] using eq, weightOk, productOk, rfl⟩
+    exact ⟨total, weight, product, by simpa only [same, scoreStake] using eq, weightOk,
+      productOk, rfl⟩
   dsimp only at scoreOk
   split at scoreOk
   · rename_i pq
@@ -784,12 +816,14 @@ private theorem score_total {state : BeaconState preset fork} {score : Gwei}
       (by simp [scoreBalances, pq, read]) rest
   · rename_i notPq
     obtain ⟨balances, read, rest⟩ := bind_ok_iff.mp scoreOk
-    have listOk := unslashedActiveBalances_ok (AttestingSetHeld.of_lt (Nat.lt_of_not_le notPq) state _)
+    have listOk := unslashedActiveBalances_ok
+      (AttestingSetHeld.of_lt (Nat.lt_of_not_le notPq) state _)
     exact tail (balances := balances)
-      (by simpa [scoreBalances, notPq] using Except.ok.inj ((mapError_ok_iff.mp read).symm.trans listOk)) rest
+      (by simpa [scoreBalances, notPq] using
+        Except.ok.inj ((mapError_ok_iff.mp read).symm.trans listOk)) rest
 
 /-- The proposer score rises by at most the bound that its stake's rise allows. -/
-private theorem score_sub_le {before after : BeaconState preset fork} {score sourceScore : Gwei}
+theorem score_sub_le {before after : BeaconState preset fork} {score sourceScore : Gwei}
     {rise : ℕ} (scoreOk : computeProposerScore config after = .ok score)
     (sourceScoreOk : computeProposerScore config before = .ok sourceScore)
     (stakeLe : scoreStake after ≤ scoreStake before + rise) :
@@ -839,15 +873,15 @@ theorem runDriftReserve_of_within {source : BeaconState preset fork} {fall rise 
   have riseLe := rises store state run gap clean W windowSet sourceRead
   omega
 
-/-- Before PQ the score's stake rises by at most a bound on the active rise.
-
-Each state that the runs reach within four epochs keeps its registry within the preset's limit. -/
+/-- Before PQ the score's stake rises by at most a bound on the active rise. -/
 theorem runScoreRiseWithin_of_lt (before : fork < .pq) {source : BeaconState preset fork}
     {rise : ℕ}
-    (within : ∀ state : BeaconState preset fork,
+    -- Each position of each registry that the runs reach within four epochs fits a 64-bit index.
+    (indexable : ∀ state : BeaconState preset fork,
       Nonempty (Run config checks ⟨fork, source⟩ ⟨fork, state⟩) →
       (getCurrentEpoch state).toNat ≤ (getCurrentEpoch source).toNat + 4 →
-      state.RegistryWithinLimit)
+      state.RegistryIndexable)
+    -- Within four epochs, the active stake rises by at most `rise`.
     (rises : ∀ state : BeaconState preset fork,
       Nonempty (Run config checks ⟨fork, source⟩ ⟨fork, state⟩) →
       (getCurrentEpoch state).toNat ≤ (getCurrentEpoch source).toNat + 4 →
@@ -856,7 +890,7 @@ theorem runScoreRiseWithin_of_lt (before : fork < .pq) {source : BeaconState pre
     RunScoreRiseWithin (config := config) (checks := checks) (J := J) source rise := by
   intro state run gap clean
   have stakeLe := scoreStake_le_add_activeRise before
-    (within source ⟨.nil⟩ (Nat.le_add_right _ _)) (within state run gap)
+    (indexable source ⟨.nil⟩ (Nat.le_add_right _ _)) (indexable state run gap)
     run.some.slashedPersistence
   have riseLe := rises state run gap clean
   omega
@@ -920,36 +954,45 @@ def RunBalanceFallWithin (source : BeaconState preset fork) (fall : ℕ) : Prop 
     stake (fun v => if isActiveAt state (getCurrentEpoch state) v.toNat then
       unslashedActiveBalanceAt source v - balanceAt state v.toNat else 0) p ≤ fall
 
-/-- An assumption on the runs from a source, before PQ: active positions rise by at most `rise`.
+/-- An assumption on the runs from a source, before PQ.
+
+By it, unslashed active positions rise by at most `rise`.
 
 It asks of the same states as the drift reserve.
 
-Each position active in the later state counts the rise of its effective balance over the source.
--/
+Each position active and unslashed in the later state counts the rise of its effective balance.
+
+The rise is over the effective balance at the source, active or not.
+
+A position absent from the source rises from zero. -/
 def RunBalanceRiseWithin (source : BeaconState preset fork) (rise : ℕ) : Prop :=
   ∀ state : BeaconState preset fork,
     Nonempty (Run config checks ⟨fork, source⟩ ⟨fork, state⟩) →
     (getCurrentEpoch state).toNat ≤ (getCurrentEpoch source).toNat + 4 →
     (∀ v ∈ J, (slashedFlagAt state v.toNat).getD false = false) →
     ∑ i ∈ Finset.range state.validators.data.size,
-      (attestingBalanceAt state i - balanceAt source i) ≤ rise
+      (if (state.validators.data[i]?).any (!·.slashed) then
+        attestingBalanceAt state i - balanceAt source i else 0) ≤ rise
 
-/-- A run between two states of one fork is a run step. -/
-private theorem runKept_of_chainSteps {s t : BeaconState preset fork}
-    (steps : Relation.ReflTransGen (ChainStep config checks) ⟨fork, s⟩ ⟨fork, t⟩) :
-    RunKept s t := by
-  generalize last : (⟨fork, t⟩ : ForkedBeaconState preset) = y at steps
-  induction steps generalizing t with
-  | refl =>
-    simp only [ForkedBeaconState.mk.injEq, heq_eq_eq, true_and] at last
-    subst last
-    exact .refl _
-  | tail rest step ih =>
-    subst last
-    obtain ⟨m, rfl⟩ := fork_eq_of_chainSteps rest step
-    rcases ChainStep.slot_or_block step with slot | ⟨_, _, block⟩
-    · exact (ih rfl).trans (runKept_advanceSlot slot)
-    · exact (ih rfl).trans (runKept_processBlock block)
+/-- An assumption on the runs from a source: slashed active positions rise by at most `rise`.
+
+It asks of the same states as the drift reserve.
+
+Each position active and slashed in the later state counts the rise of its effective balance.
+
+It may be slashed at the source already; honest validators are unslashed in the later state.
+
+The rise is over the effective balance at the source, as in the unslashed rise.
+
+The window weights count these positions, but the unslashed stake does not. -/
+def RunSlashedRiseWithin (source : BeaconState preset fork) (rise : ℕ) : Prop :=
+  ∀ state : BeaconState preset fork,
+    Nonempty (Run config checks ⟨fork, source⟩ ⟨fork, state⟩) →
+    (getCurrentEpoch state).toNat ≤ (getCurrentEpoch source).toNat + 4 →
+    (∀ v ∈ J, (slashedFlagAt state v.toNat).getD false = false) →
+    ∑ i ∈ Finset.range state.validators.data.size,
+      (if (state.validators.data[i]?).any (·.slashed) then
+        attestingBalanceAt state i - balanceAt source i else 0) ≤ rise
 
 /-- Before PQ, a position attests at an epoch when its validator is active. -/
 private theorem any_attestingAtPosition_lt (early : fork < .pq) (state : BeaconState preset fork)
@@ -984,12 +1027,12 @@ private theorem activeKept_four (early : fork < .pq) {source state : BeaconState
 
 Before PQ it bounds the honest fall by exits plus the effective fall.
 
-The source's registry must stay within the preset's limit.
+Each position of the source's registry must fit a 64-bit index.
 
 The window's epochs must stay below `FAR_FUTURE_EPOCH`, so that a scheduled exit is a set one. -/
 theorem runFallWithin_of_balanceFall (early : fork < .pq) {source : BeaconState preset fork}
     {fall : ℕ} (lookahead : 4 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
-    (within : source.RegistryWithinLimit)
+    (indexable : source.RegistryIndexable)
     (room : (getCurrentEpoch source).toNat + 4 < 2 ^ 64 - 1)
     (falls : RunBalanceFallWithin (config := config) (checks := checks) (J := J) source fall) :
     RunFallWithin (config := config) (checks := checks) (J := J) source
@@ -1015,7 +1058,7 @@ theorem runFallWithin_of_balanceFall (early : fork < .pq) {source : BeaconState 
     swap
     · simp [unslashedActiveBalanceAt, counted]
     obtain ⟨a, found, active, -⟩ :=
-      (mem_unslashedActiveBalances_iff within).mp (List.mem_toFinset.mp counted)
+      (mem_unslashedActiveBalances_iff indexable).mp (List.mem_toFinset.mp counted)
     cases now : (state.validators.data[v.toNat]?).any
         (attestingAtPosition state (getCurrentEpoch state) v.toNat)
     · -- Inactive later: the source already scheduled its exit, within the window.
@@ -1065,18 +1108,40 @@ theorem runFallWithin_of_balanceFall (early : fork < .pq) {source : BeaconState 
       exact ite_eq_left member
   omega
 
+/-- The rise of a position over the source splits by its slashed flag in the later state. -/
+private theorem rise_le_split (source state : BeaconState preset fork) (i : ℕ) :
+    attestingBalanceAt state i - balanceAt source i ≤
+      (if (state.validators.data[i]?).any (!·.slashed) then
+        attestingBalanceAt state i - balanceAt source i else 0) +
+      (if (state.validators.data[i]?).any (·.slashed) then
+        attestingBalanceAt state i - balanceAt source i else 0) := by
+  cases found : state.validators.data[i]? with
+  | none => simp [attestingBalanceAt, found]
+  | some v => cases flag : v.slashed <;> simp [flag]
+
 /-- Take a seed lookahead of at least four.
 
-Before PQ it bounds the active rise by joins plus the effective rise. -/
+Before PQ it bounds the active rise by joins plus the effective rises.
+
+The effective rises are those of the positions unslashed and slashed in the later state. -/
 private theorem activeRise_le_of_balanceRise (early : fork < .pq)
-    {source : BeaconState preset fork} {rise : ℕ}
+    {source : BeaconState preset fork} {rise slashedRise : ℕ}
+    -- The seed lookahead is at least four epochs.
     (lookahead : 4 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- Within four epochs, the positions unslashed later rise by at most `rise`.
     (rises : RunBalanceRiseWithin (config := config) (checks := checks) (J := J) source rise)
+    -- Within four epochs, the positions slashed later rise by at most `slashedRise`.
+    (slashedRises : RunSlashedRiseWithin (config := config) (checks := checks) (J := J) source
+      slashedRise)
     {state : BeaconState preset fork}
+    -- A run leads from the source to the state.
     (run : Nonempty (Run config checks ⟨fork, source⟩ ⟨fork, state⟩))
+    -- The state is at most four epochs after the source.
     (gap : (getCurrentEpoch state).toNat ≤ (getCurrentEpoch source).toNat + 4)
+    -- No honest validator is slashed in the state.
     (clean : ∀ v ∈ J, (slashedFlagAt state v.toNat).getD false = false) :
-    activeRise source state ≤ activationReserveWithin source 4 + rise := by
+    -- The active stake rises by at most the scheduled activations plus the two bounds.
+    activeRise source state ≤ activationReserveWithin source 4 + (rise + slashedRise) := by
   have off : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt early
   obtain ⟨later, kept⟩ := activeKept_four early lookahead run gap
   rw [UInt64.le_iff_toNat_le] at later
@@ -1130,54 +1195,73 @@ private theorem activeRise_le_of_balanceRise (early : fork < .pq)
     have none : source.validators.data[i]? = none := Array.getElem?_eq_none (Nat.le_of_not_lt out)
     have zero : balanceAt source i = 0 := by simp [balanceAt, none]
     exact ne (by simp only [joiningEq, zero, ite_self])
-  have rose := rises state run gap clean
+  -- The effective rise of each position is its unslashed part plus its slashed part.
+  have parts : ∑ i ∈ Finset.range state.validators.data.size,
+      (attestingBalanceAt state i - balanceAt source i) ≤ rise + slashedRise := by
+    refine (Finset.sum_le_sum fun i _ => rise_le_split source state i).trans ?_
+    rw [Finset.sum_add_distrib]
+    exact Nat.add_le_add (rises state run gap clean) (slashedRises state run gap clean)
   omega
 
 /-- Take a seed lookahead of at least four.
 
-Before PQ it bounds the window rise by joins plus the effective rise. -/
+Before PQ it bounds the window rise by joins plus the effective rises.
+
+The effective rises are those of the positions unslashed and slashed in the later state. -/
 theorem runRiseWithin_of_balanceRise (early : fork < .pq) {source : BeaconState preset fork}
-    {rise : ℕ} (lookahead : 4 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
-    (rises : RunBalanceRiseWithin (config := config) (checks := checks) (J := J) source rise) :
+    {rise slashedRise : ℕ} (lookahead : 4 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (rises : RunBalanceRiseWithin (config := config) (checks := checks) (J := J) source rise)
+    (slashedRises : RunSlashedRiseWithin (config := config) (checks := checks) (J := J) source
+      slashedRise) :
     RunRiseWithin (config := config) (checks := checks) (J := J) source
-      (activationReserveWithin source 4 + rise) := by
+      (activationReserveWithin source 4 + (rise + slashedRise)) := by
   intro store state run gap clean W _ _
   refine (windowRiseOn_le_windowRise store source state W).trans ?_
   rw [windowRise_of_lt early]
-  exact activeRise_le_of_balanceRise early lookahead rises run gap clean
+  exact activeRise_le_of_balanceRise early lookahead rises slashedRises run gap clean
 
-/-- Take a seed lookahead of at least four.
+/-- With a seed lookahead of at least four, bounds on the effective balances give the reserve.
 
-Before PQ, bounds on the effective balances then give the reserve.
-
-From PQ, `runDriftReserve_of_pq` gives it.
-
-The scheduled exits and activations are read from the source.
-
-Each state that the runs reach within four epochs keeps its registry within the preset's limit. -/
-theorem runDriftReserve_of_balances (early : fork < .pq) {source : BeaconState preset fork}
-    {fall rise : ℕ} (lookahead : 4 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
-    (within : ∀ state : BeaconState preset fork,
+This holds before PQ; from PQ, `runDriftReserve_of_pq` gives the reserve. -/
+theorem runDriftReserve_of_balances
+    -- The fork is before PQ.
+    (early : fork < .pq) {source : BeaconState preset fork}
+    -- The bounds on the fall, on the unslashed rise and on the slashed rise.
+    {fall rise slashedRise : ℕ}
+    -- The seed lookahead is at least four epochs.
+    (lookahead : 4 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- Each position of each registry that the runs reach within four epochs fits a 64-bit index.
+    (indexable : ∀ state : BeaconState preset fork,
       Nonempty (Run config checks ⟨fork, source⟩ ⟨fork, state⟩) →
       (getCurrentEpoch state).toNat ≤ (getCurrentEpoch source).toNat + 4 →
-      state.RegistryWithinLimit)
+      state.RegistryIndexable)
     (room : (getCurrentEpoch source).toNat + 4 < 2 ^ 64 - 1)
+    -- Within four epochs, the honest validators active later lose at most `fall`.
     (falls : RunBalanceFallWithin (config := config) (checks := checks) (J := J) source fall)
-    (rises : RunBalanceRiseWithin (config := config) (checks := checks) (J := J) source rise) :
+    -- Within four epochs, the positions unslashed later rise by at most `rise`.
+    (rises : RunBalanceRiseWithin (config := config) (checks := checks) (J := J) source rise)
+    -- Within four epochs, the positions slashed later rise by at most `slashedRise`.
+    (slashedRises : RunSlashedRiseWithin (config := config) (checks := checks) (J := J) source
+      slashedRise) :
+    -- The runs keep a drift reserve made of three parts.
     RunDriftReserve (config := config) (checks := checks) (J := J) source
-      (3 * (exitReserveWithin source 4 + fall) + (activationReserveWithin source 4 + rise) +
-        scoreRiseBound preset config (activationReserveWithin source 4 + rise)) :=
+      -- Three times the sum of the source's active stake due to exit in four epochs and the fall.
+      (3 * (exitReserveWithin source 4 + fall) +
+        -- The stake of the source's activations due within four epochs, plus both rises.
+        (activationReserveWithin source 4 + (rise + slashedRise)) +
+        -- The rise of the proposer score that this rise allows.
+        scoreRiseBound preset config (activationReserveWithin source 4 + (rise + slashedRise))) :=
   runDriftReserve_of_within
-    (runFallWithin_of_balanceFall early lookahead (within source ⟨.nil⟩ (Nat.le_add_right _ _))
+    (runFallWithin_of_balanceFall early lookahead (indexable source ⟨.nil⟩ (Nat.le_add_right _ _))
       room falls)
-    (runRiseWithin_of_balanceRise early lookahead rises)
-    (runScoreRiseWithin_of_lt early within fun _ run gap clean =>
-      activeRise_le_of_balanceRise early lookahead rises run gap clean)
+    (runRiseWithin_of_balanceRise early lookahead rises slashedRises)
+    (runScoreRiseWithin_of_lt early indexable fun _ run gap clean =>
+      activeRise_le_of_balanceRise early lookahead rises slashedRises run gap clean)
 
 /-! ## The fall of the voters from PQ -/
 
 /-- A member of a voter list whose validator is in the registry and unslashed is counted. -/
-private theorem mem_unslashedBalancesOf_of_mem {state : BeaconState preset fork}
+theorem mem_unslashedBalancesOf_of_mem {state : BeaconState preset fork}
     {indices : List ValidatorIndex} {v : ValidatorIndex} {validator : Validator}
     (found : state.validators.data[v.toNat]? = some validator) (clean : validator.slashed = false)
     (member : v ∈ indices) :
@@ -1195,22 +1279,27 @@ private theorem mem_unslashedBalancesOf_of_mem {state : BeaconState preset fork}
 
 /-- Take an unslashed voter that a store counts in the source and not in a later state of a run.
 
-From PQ it is omitted there from the sets of the state's epoch and the next.
-
-Or the store is more than one epoch past both states, and it is omitted from the state's core. -/
+From PQ the fork choice counts the core alone, so the state's core omits it. -/
 private theorem omitted_of_dropped (pq : .pq ≤ fork)
+    -- The state can follow the source by slots and blocks.
     {source state : BeaconState preset fork} (kept : RunKept source state)
     {balances : List (ValidatorIndex × Gwei)}
+    -- The voters of fork choice in the state, with their balances, are `balances`.
     (stateRead : Store.forkChoiceBalances state = .ok balances)
-    (sourceWithin : source.RegistryWithinLimit) {v : ValidatorIndex}
+    -- Each registry position of the source fits a 64-bit index.
+    (sourceIndexable : source.RegistryIndexable) {v : ValidatorIndex}
+    -- The validator `v` is a voter of fork choice in the source.
     (counted : v ∈ ((Store.forkChoiceBalances source).toOption.getD []).map (·.1))
+    -- It is not slashed in the state.
     (unslashed : (slashedFlagAt state v.toNat).getD false = false)
+    -- It is not a voter of fork choice in the state.
     (dropped : v ∉ balances.map (·.1)) :
-    (v ∈ windowVoters source ∧ v ∉ getActiveValidatorIndices state (getCurrentEpoch state) ∧
-        v ∉ getActiveValidatorIndices state (getCurrentEpoch state + 1)) ∨
-      ∃ now final, getAttestingSet source pq (getCurrentEpoch source) = .ok now ∧
-        getAttestingSet state pq (getCurrentEpoch state) = .ok final ∧
-        v ∈ now.core.data.toList ∧ v ∉ final.core.data.toList := by
+    -- The attesting set of the source at its epoch is `now`.
+    ∃ now final, getAttestingSet source pq (getCurrentEpoch source) = .ok now ∧
+      -- The attesting set of the state at its epoch is `final`.
+      getAttestingSet state pq (getCurrentEpoch state) = .ok final ∧
+      -- The validator `v` is in the core of `now`, and not in that of `final`.
+      v ∈ now.core.data.toList ∧ v ∉ final.core.data.toList := by
   -- The source counts the voter, so its read succeeded and names it.
   cases sourceRead : Store.forkChoiceBalances source with
   | error => simp [Except.toOption, sourceRead] at counted
@@ -1220,7 +1309,7 @@ private theorem omitted_of_dropped (pq : .pq ≤ fork)
     ⟨_, sourceIndices, sourceIndicesOk, rfl⟩
   · exact absurd pq notPq
   obtain ⟨sourceValidator, sourceFound, -, sourceMember⟩ :=
-    EthLib.Consensus.Store.mem_unslashedBalancesOf sourceWithin counted
+    EthLib.Consensus.Store.mem_unslashedBalancesOf sourceIndexable counted
   rcases EthLib.Consensus.Store.forkChoiceBalances_ok_cases stateRead with ⟨notPq, -⟩ |
     ⟨_, stateIndices, stateIndicesOk, rfl⟩
   · exact absurd pq notPq
@@ -1236,7 +1325,7 @@ private theorem omitted_of_dropped (pq : .pq ≤ fork)
   -- From PQ both reads are cores of the current epoch.
   obtain ⟨now, nowOk, rfl⟩ := getForkChoiceIndices_cases pq sourceIndicesOk
   obtain ⟨final, finalOk, rfl⟩ := getForkChoiceIndices_cases pq stateIndicesOk
-  exact .inr ⟨now, final, nowOk, finalOk, sourceMember, notIn⟩
+  exact ⟨now, final, nowOk, finalOk, sourceMember, notIn⟩
 
 /-- An assumption on the runs from a source:
 
@@ -1263,42 +1352,49 @@ private def coreOmittedSet (pq : .pq ≤ fork) (source state : BeaconState prese
 
 Take an honest voter that a store counts in the source.
 
-It either keeps its count, and falls by its effective balance, or is omitted:
+It either keeps its count, and falls by its effective balance, or the later state's core omits it.
 
-from the later state's sets (group 1's window bound).
-
-Or, behind the store, it is omitted from its core (group 1's core bound).
+`Run.coreOmitted_le` bounds those omissions.
 
 The ring holds three epochs written one ahead, and the source holds its set of the next epoch.
 
-The window's epochs fit 64 bits, and the run reserves of the window bound the updates. -/
+The run reserves of the window bound its updates. -/
 theorem runFallWithin_of_pq (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     (three : preset.ATTESTING_SET_EPOCHS = 3) {source : BeaconState preset fork}
+    -- The source's registry is within its limit.
     (sourceWithin : source.RegistryWithinLimit)
+    -- The source holds its attesting set of the next epoch.
     (nextHeld : ∃ next, getAttestingSet source pq (getCurrentEpoch source + 1) = .ok next)
+    -- The seed lookahead is at least four epochs.
+    --
+    -- So a run adds no exit within the window for a validator active at the source.
+    (seed : 4 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- The window's epochs fit 64 bits.
     (room : (getCurrentEpoch source).toNat + 4 < 2 ^ 64)
-    {opening churn departed updateFall fall : ℕ}
+    {opening churn updateFall fall : ℕ}
+    -- Each core update in the source's epoch or the two after it opens with at most `opening`.
     (openings : RunCoreOpeningWithin config checks source opening)
+    -- Each of those updates has a churn of at most `churn`.
     (churns : RunCoreChurnWithin config checks source churn)
-    (departs : RunCoreDepartedWithin config checks source departed)
-    (updateFalls : RunUpdateFallWithin config checks source updateFall)
+    -- At each of them, the source's core has lost at most `updateFall`.
+    (updateFalls : RunUpdateFallWithin config checks J source updateFall)
+    -- Within four epochs, any set of honest validators loses at most `fall` of effective balance.
     (falls : RunHonestBalanceFallWithin (config := config) (checks := checks) (J := J) source
       fall)
-    (sized : AttestingSetsSized config source) (nodup : AttestingSetsNodup source) :
+    -- The source's attesting sets name validators active at their epochs.
+    (sets : AttestingSetsWellFormed source) :
+    -- The honest fall is at most the core's turnover and exits, three update shares and `fall`.
     RunFallWithin (config := config) (checks := checks) (J := J) source
-      (nonExitOmittedFour source opening churn departed updateFall +
-        (coreTurnoverNext source + 3 * (opening + churn + 2 * departed + updateFall)) + fall) := by
+      (coreTurnoverNext source + coreExitsWithin source 4 +
+        3 * ((opening + churn) / 2 + updateFall) + fall) := by
   intro store state ⟨balances, read⟩ run gap clean p honest
   have kept := runKept_of_chainSteps run.some.chainSteps
   have low := UInt64.le_iff_toNat_le.mp kept.later
-  set O := {v ∈ windowVoters source | v ∉ getActiveValidatorIndices state (getCurrentEpoch state) ∧
-    v ∉ getActiveValidatorIndices state (getCurrentEpoch state + 1)}
   set C := coreOmittedSet pq source state
   -- Each honest voter falls by its effective balance, or is omitted.
   have pointwise : ∀ v ∈ p, voterBalanceAt (config := config) store source v -
       voterBalanceAt (config := config) store state v ≤
-      (if v ∈ O then balanceAt source v.toNat else 0) +
-        (if v ∈ C then balanceAt source v.toNat else 0) +
+      (if v ∈ C then balanceAt source v.toNat else 0) +
         (balanceAt source v.toNat - balanceAt state v.toNat) := by
     intro v member
     unfold voterBalanceAt
@@ -1310,42 +1406,33 @@ theorem runFallWithin_of_pq (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_LOO
       · omega
       · rename_i dropped
         have dropped' : v ∉ balances.map (·.1) := fun mem => dropped (List.mem_toFinset.mpr mem)
-        rcases omitted_of_dropped pq kept read sourceWithin counted' (clean v (honest v member))
-          dropped' with ⟨inWindow, now, next⟩ | ⟨nowSet, final, nowOk, finalOk, inNow, notFinal⟩
-        · have : v ∈ O := Finset.mem_filter.mpr ⟨inWindow, now, next⟩
-          simp only [this, ↓reduceIte]
-          omega
-        · have : v ∈ C := by
-            simp only [C, coreOmittedSet, nowOk, finalOk, Finset.mem_filter, List.mem_toFinset]
-            exact ⟨inNow, notFinal⟩
-          simp only [this, ↓reduceIte]
-          omega
+        obtain ⟨nowSet, final, nowOk, finalOk, inNow, notFinal⟩ := omitted_of_dropped pq kept read
+          sourceWithin.indexable counted' (clean v (honest v member)) dropped'
+        have : v ∈ C := by
+          simp only [C, coreOmittedSet, nowOk, finalOk, Finset.mem_filter, List.mem_toFinset]
+          exact ⟨inNow, notFinal⟩
+        simp only [this, ↓reduceIte]
+        omega
     · omega
   have summed : stake (fun v => voterBalanceAt (config := config) store source v -
       voterBalanceAt (config := config) store state v) p ≤
-      stake (fun v => balanceAt source v.toNat) O + stake (fun v => balanceAt source v.toNat) C +
+      stake (fun v => balanceAt source v.toNat) C +
         stake (fun v => balanceAt source v.toNat - balanceAt state v.toNat) p := by
     refine (Finset.sum_le_sum pointwise).trans ?_
-    rw [Finset.sum_add_distrib, Finset.sum_add_distrib]
-    refine Nat.add_le_add_right (Nat.add_le_add ?_ ?_) _
-    · rw [← Finset.sum_filter]
-      exact Finset.sum_le_sum_of_subset fun v mem => (Finset.mem_filter.mp mem).2
-    · rw [← Finset.sum_filter]
-      exact Finset.sum_le_sum_of_subset fun v mem => (Finset.mem_filter.mp mem).2
-  -- Group 1's window bound pays for the omitted window voters.
-  have window : stake (fun v => balanceAt source v.toNat) O ≤
-      nonExitOmittedFour source opening churn departed updateFall :=
-    Run.windowOmitted_le_nonExitOmittedFour lookahead three pq run.some nextHeld rfl low
-      (by omega) room openings churns departs updateFalls sized nodup
-  -- Group 1's core bound pays for the omitted core voters, when both cores read.
+    rw [Finset.sum_add_distrib]
+    refine Nat.add_le_add_right ?_ _
+    rw [← Finset.sum_filter]
+    exact Finset.sum_le_sum_of_subset fun v mem => (Finset.mem_filter.mp mem).2
+  -- The core bound pays for the omitted core voters, when both cores read.
   have core : stake (fun v => balanceAt source v.toNat) C ≤
-      coreTurnoverNext source + 3 * (opening + churn + 2 * departed + updateFall) := by
+      coreTurnoverNext source + coreExitsWithin source 4 +
+        3 * ((opening + churn) / 2 + updateFall) := by
     simp only [C, coreOmittedSet]
     split
     · rename_i now final nowOk finalOk
       obtain ⟨next, nextOk⟩ := nextHeld
-      exact Run.coreOmitted_le_four lookahead three pq run.some nowOk nextOk finalOk low
-        (by omega) room openings churns departs updateFalls sized nodup
+      exact Run.coreOmitted_le lookahead three pq run.some nowOk nextOk finalOk (updates := 3)
+        le_rfl low gap seed room openings churns updateFalls clean sets
     · simp [stake]
   have effective := falls state run gap clean p honest
   omega
@@ -1392,8 +1479,8 @@ set_option linter.unusedVariables false in
 /-- From PQ, whether a store reads a position as a voter of fork choice in a state:
 
 raw `getForkChoiceIndices`, as the window weight reads it. -/
-def readsVoterAt {config : Config} (pq : .pq ≤ fork) (_store : Store preset fork) (state : BeaconState preset fork)
-    (i : ℕ) : Bool :=
+def readsVoterAt {config : Config} (pq : .pq ≤ fork) (_store : Store preset fork)
+    (state : BeaconState preset fork) (i : ℕ) : Bool :=
   ((getForkChoiceIndices state pq).toOption.getD []).any (·.toNat == i)
 
 /-- An assumption on the runs from a source:
@@ -1569,7 +1656,8 @@ private theorem sum_uncounted_le_staleCharge (pq : .pq ≤ fork) {store : Store 
 theorem runStaleWithin_of_staleCharge {source : BeaconState preset fork} :
     RunStaleWithin (config := config) (checks := checks) (J := J) source (staleCharge source) := by
   intro pq store state W _ _ _ _ ⟨indices, sourceOk⟩
-  refine (Finset.sum_le_sum fun i _ => ?_).trans (sum_uncounted_le_staleCharge (config := config) (store := store) pq sourceOk W)
+  refine (Finset.sum_le_sum fun i _ => ?_).trans
+    (sum_uncounted_le_staleCharge (config := config) (store := store) pq sourceOk W)
   split
   · rename_i chosen
     simp [chosen.2.1, chosen.2.2]
@@ -1641,29 +1729,45 @@ The honest fall, the window rise and the score's stake rise give the reserve.
 Before PQ, `runDriftReserve_of_balances` gives it. -/
 theorem runDriftReserve_of_pq (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     (three : preset.ATTESTING_SET_EPOCHS = 3) {source : BeaconState preset fork}
+    -- The source's registry is within its limit.
     (sourceWithin : source.RegistryWithinLimit)
+    -- The source holds its attesting set of the next epoch.
     (nextHeld : ∃ next, getAttestingSet source pq (getCurrentEpoch source + 1) = .ok next)
+    -- The seed lookahead is at least four epochs.
+    --
+    -- So a run adds no exit within the window for a validator active at the source.
+    (seed : 4 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- The window's epochs fit 64 bits.
     (room : (getCurrentEpoch source).toNat + 4 < 2 ^ 64)
-    {opening churn departed updateFall fall arrive stale rise scoreRise : ℕ}
+    {opening churn updateFall fall arrive stale rise scoreRise : ℕ}
+    -- Each core update in the source's epoch or the two after it opens with at most `opening`.
     (openings : RunCoreOpeningWithin config checks source opening)
+    -- Each of those updates has a churn of at most `churn`.
     (churns : RunCoreChurnWithin config checks source churn)
-    (departs : RunCoreDepartedWithin config checks source departed)
-    (updateFalls : RunUpdateFallWithin config checks source updateFall)
+    -- At each of them, the source's core has lost at most `updateFall`.
+    (updateFalls : RunUpdateFallWithin config checks J source updateFall)
+    -- Within four epochs, any set of honest validators loses at most `fall` of effective balance.
     (falls : RunHonestBalanceFallWithin (config := config) (checks := checks) (J := J) source
       fall)
-    (sized : AttestingSetsSized config source) (nodup : AttestingSetsNodup source)
+    -- The source's attesting sets name validators active at their epochs.
+    (sets : AttestingSetsWellFormed source)
+    -- At a reached state, a window's voters outside the source's weigh at most `arrive` there.
     (arrivals : RunArrivalsWithin (config := config) (checks := checks) (J := J) source arrive)
+    -- Window voters that only the reached state counts weighed at most `stale` at the source.
     (stales : RunStaleWithin (config := config) (checks := checks) (J := J) source stale)
+    -- The window voters that a reached state counts rise by at most `rise`.
     (rises : RunVoterRiseWithin (config := config) (checks := checks) (J := J) source rise)
+    -- The stake that the proposer score totals rises by at most `scoreRise`.
     (scoreRises : RunScoreRiseWithin (config := config) (checks := checks) (J := J) source
       scoreRise) :
+    -- The reserve is three times the honest fall, plus the window rise and the score's rise.
     RunDriftReserve (config := config) (checks := checks) (J := J) source
-      (3 * (nonExitOmittedFour source opening churn departed updateFall +
-          (coreTurnoverNext source + 3 * (opening + churn + 2 * departed + updateFall)) + fall) +
+      (3 * (coreTurnoverNext source + coreExitsWithin source 4 +
+          3 * ((opening + churn) / 2 + updateFall) + fall) +
         (arrive + stale + rise) + scoreRiseBound preset config scoreRise) :=
   runDriftReserve_of_within
-    (runFallWithin_of_pq pq lookahead three sourceWithin nextHeld room openings churns departs
-      updateFalls falls sized nodup)
+    (runFallWithin_of_pq pq lookahead three sourceWithin nextHeld seed room openings churns
+      updateFalls falls sets)
     (runRiseWithin_of_pq pq arrivals stales rises) scoreRises
 
 end EthLib.Consensus.Models.Network

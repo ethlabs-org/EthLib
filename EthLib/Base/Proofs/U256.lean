@@ -13,6 +13,8 @@ On `[-2^255, 2^255)`, that reading inverts the encoding of an integer.
 A word and its 32 big-endian bytes determine each other.
 
 A natural number converts to a word exactly below 2^256, and the word keeps its value.
+
+A word written on 32 little-endian bytes reads back as itself.
 -/
 
 @[expose] public section
@@ -36,22 +38,17 @@ theorem toSigned_fromSigned {v : Int} (hlo : -2 ^ 255 ≤ v) (hhi : v < 2 ^ 255)
 
 /-- The word of 32 bytes is their big-endian value, with no reduction modulo 2^256. -/
 theorem toNat_fromBeBytes (bytes : Vector UInt8 32) :
-    (fromBeBytes bytes).toNat = ByteOrder.ofBE bytes.toList := by
-  have h := ByteOrder.ofBE_lt bytes.toList
-  rw [Vector.length_toList] at h
-  exact Nat.mod_eq_of_lt h
+    (fromBeBytes bytes).toNat = ByteOrder.ofBE bytes.toList :=
+  Nat.mod_eq_of_lt (ByteOrder.ofBE_toList_lt bytes)
 
 /-- The 32 big-endian bytes of the word are the bytes it was read from. -/
 theorem toBE_toNat_fromBeBytes (bytes : Vector UInt8 32) :
     (ByteOrder.toBE 32 (fromBeBytes bytes).toNat).toList = bytes.toList := by
-  have h := ByteOrder.toList_toBE_ofBE bytes.toList
-  rwa [Vector.length_toList, ← toNat_fromBeBytes] at h
+  rw [toNat_fromBeBytes, ByteOrder.toBE_ofBE]
 
 /-- Two buffers of 32 bytes read as the same word only if they are equal. -/
-theorem fromBeBytes_injective : Function.Injective fromBeBytes := by
-  intro a b h
-  apply Vector.toList_inj.mp
-  rw [← toBE_toNat_fromBeBytes a, ← toBE_toNat_fromBeBytes b, h]
+theorem fromBeBytes_injective : Function.Injective fromBeBytes := fun a b same =>
+  ByteOrder.ofBE_toList_inj.mp (by rw [← toNat_fromBeBytes, ← toNat_fromBeBytes, same])
 
 /-- The 32 bytes of a word are its big-endian value. -/
 theorem toList_toBeBytes (w : U256) : (toBeBytes w).toList
@@ -105,5 +102,11 @@ theorem ofNat?_eq_none_iff {n : Nat} : ofNat? n = none ↔ 2 ^ 256 ≤ n := by
 /-- The conversion of the value of a word returns that word. -/
 theorem ofNat?_toNat (w : U256) : ofNat? w.toNat = some w :=
   ofNat?_eq_some_iff.mpr rfl
+
+/-- A word written on 32 little-endian bytes reads back as that word. -/
+theorem ofNat_ofLE_toLE (w : U256) :
+    BitVec.ofNat 256 (ByteOrder.ofLE (ByteOrder.toLE 32 w.toNat)) = w := by
+  rw [ByteOrder.ofLE_toLE, (by decide : 256 ^ 32 = 2 ^ 256), Nat.mod_eq_of_lt w.isLt]
+  simp
 
 end EthLib.Base.U256

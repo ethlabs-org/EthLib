@@ -15,6 +15,8 @@ A change to an execution address writes `0x01` credentials over `0x00` ones.
 
 Neither is compounding, so the cap stays.
 
+From Izar the cap is the stored maximum, which no step of a block changes.
+
 `pinConsolidationInflow` charges a queued source at its cap (pq-orbit-swarm task 349).
 -/
 
@@ -34,7 +36,7 @@ def ExitedCapSame (preset : Preset) (fork : Fork) (old new : Validator) : Prop :
   (old.slashed = true → new.slashed = true) ∧
     (old.exitEpoch ≠ FAR_FUTURE_EPOCH → new.exitEpoch = old.exitEpoch ∧
       new.effectiveBalance = old.effectiveBalance ∧
-      withdrawalMaxEffectiveBalance preset fork new = withdrawalMaxEffectiveBalance preset fork old)
+      maxEffectiveBalanceAtFork preset fork new = maxEffectiveBalanceAtFork preset fork old)
 
 theorem ExitedCapSame.refl (v : Validator) : ExitedCapSame preset fork v v :=
   ⟨id, fun _ => ⟨rfl, rfl, rfl⟩⟩
@@ -51,13 +53,15 @@ theorem ExitedCapSame.of_far {old new : Validator} (far : old.exitEpoch = FAR_FU
     (flag : old.slashed = true → new.slashed = true) : ExitedCapSame preset fork old new :=
   ⟨flag, fun exited => absurd far exited⟩
 
-/-- A write that keeps the exit, the effective balance and the credentials. -/
+/-- A write that keeps the exit, the effective balance, the credentials and the stored maximum. -/
 theorem ExitedCapSame.of_fields {old new : Validator}
     (flag : old.slashed = true → new.slashed = true) (exit : new.exitEpoch = old.exitEpoch)
     (effective : new.effectiveBalance = old.effectiveBalance)
-    (credentials : new.withdrawalCredentials = old.withdrawalCredentials) :
+    (credentials : new.withdrawalCredentials = old.withdrawalCredentials)
+    (stored : new.maxEffectiveBalance = old.maxEffectiveBalance) :
     ExitedCapSame preset fork old new :=
-  ⟨flag, fun _ => ⟨exit, effective, withdrawalMaxEffectiveBalance_of_credentials credentials⟩⟩
+  ⟨flag, fun _ => ⟨exit, effective,
+    maxEffectiveBalanceAtFork_of_credentials credentials fun _ => stored⟩⟩
 
 /-- Each validator of a state stays at its index, and its later record relates to it.
 
@@ -144,7 +148,7 @@ private theorem exitedCapKept_initiateValidatorExit {index : ValidatorIndex}
   obtain ⟨validator, found, ⟨_, rfl⟩ | ⟨far, queued, _, _, queue, _, set⟩⟩ :=
     initiateValidatorExit_ok computed
   · exact .refl _
-  · have same := (exitQueue_validators_removed queue).1
+  · have same := (exitEpochAndUpdateChurnAtFork_validators queue).1
     exact (ExitedCapKept.of_data (by rw [same])).trans <|
       .setValidator ((getValidator_of_validators_eq same index).trans found) set (.of_far far id)
 
@@ -153,14 +157,14 @@ private theorem exitedCapKept_slashValidator {slashedIndex : ValidatorIndex}
     (computed : slashValidator config state slashedIndex whistleblowerIndex = .ok after) :
     ExitedCapKept state after := by
   obtain ⟨run, done⟩ := slashValidator_ok computed
-  have cancelled : after.validators = run.last.validators := by
+  have cancelled : after.validators = run.whistleblowerPaid.validators := by
     rw [done, run.validators_result]
   exact (exitedCapKept_initiateValidatorExit run.exitedOk).trans <|
     ((ExitedCapKept.setValidator run.validatorOk run.markedOk
-      (.of_fields (fun _ => rfl) rfl rfl rfl)).trans (by exact .of_data rfl)).trans <|
+      (.of_fields (fun _ => rfl) rfl rfl rfl rfl)).trans (by exact .of_data rfl)).trans <|
     (ExitedCapKept.decreaseBalance run.loweredOk).trans <|
     (ExitedCapKept.increaseBalance run.raisedOk).trans <|
-    (ExitedCapKept.increaseBalance run.lastOk).trans (.of_data (by rw [cancelled]))
+    (ExitedCapKept.increaseBalance run.whistleblowerPaidOk).trans (.of_data (by rw [cancelled]))
 
 /-! ## The steps of a block -/
 
@@ -228,17 +232,17 @@ private theorem exitedCapKept_processDeposit {before : fork < .hegota} {deposit 
 theorem exitedCapSame_executionCredentials {old : Validator} {address : ExecutionAddress}
     (bls : old.withdrawalCredentials[0] = BLS_WITHDRAWAL_PREFIX[0]) :
     ExitedCapSame preset fork old
-      { old with withdrawalCredentials := executionCredentials address } := by
+      { old with withdrawalCredentials := eth1WithdrawalCredentials address } := by
   refine ⟨id, fun _ => ⟨rfl, rfl, ?_⟩⟩
   have oldNot : hasCompoundingWithdrawalCredential old = false := by
     simp only [hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential, bls]
     decide
   have newNot : hasCompoundingWithdrawalCredential
-      { old with withdrawalCredentials := executionCredentials address } = false := by
+      { old with withdrawalCredentials := eth1WithdrawalCredentials address } = false := by
     simp only [hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential,
-      executionCredentials_prefix]
+      eth1WithdrawalCredentials_prefix]
     decide
-  unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance
+  unfold maxEffectiveBalanceAtFork getMaxEffectiveBalance
   simp [oldNot, newNot]
 
 /-! ## Requests of the execution layer -/
@@ -310,11 +314,7 @@ private theorem exitedCapKept_processParentExecutionPayload {gloas : .glamsterda
   processParentExecutionPayload_step_of ExitedCapKept .refl (fun one two => one.trans two)
     (fun _ same => .of_data (by rw [same]))
     (fun ok => exitedCapKept_processWithdrawalRequest ok)
-    (fun ok => exitedCapKept_processConsolidationRequest ok)
-    (fun ok => by
-      rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩
-      · exact .refl _
-      · exact exitedCapKept_initiateValidatorExit exited) computed
+    (fun ok => exitedCapKept_processConsolidationRequest ok) computed
 
 private theorem exitedCapKept_processExecutionRequests {body : BeaconBlockBody preset fork}
     {electra : .pectra ≤ fork ∧ fork < .glamsterdam}

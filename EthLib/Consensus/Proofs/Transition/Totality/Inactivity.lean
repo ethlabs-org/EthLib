@@ -87,18 +87,25 @@ private theorem nextInactivityScore_exists_ok (config : Config) (hit leaking : B
     exact ⟨_, _, rfl, leaking, rfl, rfl⟩
 
 /-- A score update at an index with room succeeds, and touches only its own entry. -/
-private theorem updateInactivityScore_exists_ok (config : Config) {hit : Array Bool}
+private theorem updateInactivityScore_exists_ok
+    -- The marks of the validators that hit the target, the leak test, the scores and an index.
+    (config : Config) {hit : Array Bool}
     {leaking : Bool} (scores : InactivityScores preset fork) (index : ValidatorIndex)
+    -- The index is within the scores.
     (inside : index.toNat < scores.data.size)
+    -- Its score plus `INACTIVITY_SCORE_BIAS` is below `2^64`.
     (fits : scores.data[index.toNat].toNat + config.INACTIVITY_SCORE_BIAS.toNat < 2 ^ 64) :
+    -- The update of the score at that index succeeds with some `next`.
     ∃ next, updateInactivityScore config (.ok hit) (.ok leaking) scores index = .ok next ∧
+      -- The number of scores stays.
       next.data.size = scores.data.size ∧
+        -- Each other score stays.
         ∀ j (h : j < scores.data.size) (h' : j < next.data.size), j ≠ index.toNat →
           next.data[j] = scores.data[j] := by
   obtain ⟨score, scored⟩ := nextInactivityScore_exists_ok config (hit.getD index.toNat false)
     leaking _ fits
   refine ⟨⟨scores.data.set index.toNat score inside,
-    fun before => by simpa using scores.bound before⟩, ?_, by simp,
+    by simpa using scores.bound⟩, ?_, by simp,
     fun j h h' ne => by simp [Array.getElem_set, Ne.symm ne]⟩
   simp only [updateInactivityScore, bind_ok_iff]
   refine ⟨_, rfl, ?_⟩
@@ -106,12 +113,18 @@ private theorem updateInactivityScore_exists_ok (config : Config) {hit : Array B
   simp only [pure, Except.pure, bind, Except.bind, scored]
 
 /-- A fold of score updates over distinct indices with room succeeds. -/
-private theorem foldlM_updateInactivityScore_exists_ok (config : Config) {hit : Array Bool}
+private theorem foldlM_updateInactivityScore_exists_ok
+    -- The marks of the validators that hit the target, and the leak test.
+    (config : Config) {hit : Array Bool}
     {leaking : Bool} :
+    -- For a list of indices and the scores.
     ∀ (indices : List ValidatorIndex) (scores : InactivityScores preset fork),
+      -- The indices are distinct.
       (indices.map UInt64.toNat).Nodup →
+      -- Each index is within the scores, and its score plus the bias is below `2^64`.
       (∀ index ∈ indices, ∃ inside : index.toNat < scores.data.size,
         scores.data[index.toNat].toNat + config.INACTIVITY_SCORE_BIAS.toNat < 2 ^ 64) →
+      -- The updates of the scores at those indices, in order, succeed.
       ∃ out, indices.foldlM (updateInactivityScore config (.ok hit) (.ok leaking)) scores =
         .ok out
   | [], scores, _, _ => ⟨scores, rfl⟩
@@ -170,7 +183,8 @@ theorem processJustificationAndFinalization_finalizedSettled {after : BeaconStat
   have second := UInt64.le_trans ordered.2 settled
   obtain rfl | ⟨_, _, _, weighed⟩ := processJustificationAndFinalization_ok computed
   · exact first
-  · obtain ⟨_, _, finalized, rest⟩ := weighJustificationAndFinalization_checkpoints weighed
+  · obtain ⟨_, _, finalized, -⟩ := weighJustificationAndFinalization_checkpoints weighed
+    have rest := weighJustificationAndFinalization_frame weighed
     have slot : after.slot = state.slot := by rw [← rest]
     unfold FinalizedSettled getPreviousEpoch getCurrentEpoch at *
     rw [slot]
@@ -188,7 +202,7 @@ theorem processJustificationAndFinalization_inactivityScores {after : BeaconStat
     after.inactivityScores = state.inactivityScores := by
   obtain rfl | ⟨_, _, _, weighed⟩ := processJustificationAndFinalization_ok computed
   · rfl
-  · obtain ⟨_, _, _, rest⟩ := weighJustificationAndFinalization_checkpoints weighed
+  · have rest := weighJustificationAndFinalization_frame weighed
     rw [← rest]
 
 /-- The delay of finality is the previous epoch less the finalized one, without an error.
@@ -237,7 +251,7 @@ theorem processInactivityUpdates_total (config : Config) (altair : .altair ≤ f
   obtain ⟨eligible, eligibleOk⟩ := getEligibleValidatorIndices_exists_ok within heldPrevious
   -- It lists those that hit the target of the previous epoch.
   obtain ⟨hits, hitsOk, _⟩ := getUnslashedParticipatingIndices_exists_ok within altair
-    TIMELY_TARGET_FLAG_INDEX (Or.inl rfl) sized inRange heldPrevious
+    TIMELY_TARGET_FLAG_INDEX (by decide) (Or.inl rfl) sized inRange heldPrevious
   -- It tests for a leak, which subtracts the finalized epoch from the previous epoch.
   --
   -- The finalized epoch at most the previous epoch makes that subtraction succeed.

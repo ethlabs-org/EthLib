@@ -16,9 +16,9 @@ from .test_typed import ENV
 SENDER = address(KEY)
 
 
-def _legacy(gas: int) -> bytes:
-    """A signed legacy call of no value to the other account, at 10 wei per gas, before EIP-155."""
-    fields = [b"", _int(10), _int(gas), OTHER, b"", b""]
+def _legacy(gas: int, to: bytes = OTHER, value: int = 0, data: bytes = b"") -> bytes:
+    """A legacy transaction at 10 wei per gas, signed without a chain ID."""
+    fields = [b"", _int(10), _int(gas), to, _int(value), data]
     signature = sign(KEY, keccak256(rlp.encode(fields)))
     r, s, v = signature[:32], signature[32:64], signature[64]
     return rlp.encode(fields + [_int(27 + v), r.lstrip(b"\0"), s.lstrip(b"\0")])
@@ -70,7 +70,7 @@ def test_create2_prefunded_reverted_then_repeated(fork: str) -> None:
     state = _state((OTHER, 1, CREATOR), (CREATED, 5, b""))
     tx = _legacy(1_000_000)
     run = transactions.run(fork, 1, tx, state, ENV)
-    assert run.succeeded
+    assert run.succeeded is True
     # The first init code writes slot 0, then reverts, in the frame at depth 2.
     steps = [json.loads(line) for line in transactions.trace_eip3155(fork, 1, tx, state, ENV)[:-1]]
     ops = [step["op"] for step in steps if step["depth"] == 2 and "error" not in step]

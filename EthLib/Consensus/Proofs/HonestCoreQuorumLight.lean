@@ -237,35 +237,57 @@ At the update slot the first weigh at most `top_x + R`, and the second at most c
 
 One more rise `R` to `t` covers all of them. -/
 theorem quorum_two_epochs_top (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
-    (three : preset.ATTESTING_SET_EPOCHS = 3) (seedLookahead : 2 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- The ring of attesting sets holds three epochs.
+    (three : preset.ATTESTING_SET_EPOCHS = 3)
+    -- An exit takes effect at least two epochs later.
+    (seedLookahead : 2 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- A run leads from `x` to `t`.
     {x t : BeaconState preset .pq} (run : Run config .bls ⟨.pq, x⟩ ⟨.pq, t⟩)
-    (sized : AttestingSetsSized config x) (nodup : AttestingSetsNodup x)
+    -- The attesting sets of `x` are within their sizes.
+    (sized : AttestingSetsSized config x)
+    -- They hold each validator once.
+    (nodup : AttestingSetsNodup x)
+    -- `t` is two epochs after `x`.
     (two : (getCurrentEpoch t).toNat = (getCurrentEpoch x).toNat + 2)
     {attestingSet : AttestingSet preset}
+    -- `t` reads this attesting set for its epoch.
     (read : getAttestingSet t (by decide) (getCurrentEpoch t) = .ok attestingSet)
+    -- These are the honest validators.
     {committees : List (Array ValidatorIndex)} (honest : Finset ValidatorIndex) {R F N C : Nat}
+    -- No honest validator is slashed in the last state.
+    (clean : HonestUnslashed honest t)
+    -- Between two states of a run from `x`, each part of the core rises by at most `R`.
+    --
+    -- It asks only of a later state where no honest validator is slashed.
     (subsetRises : ∀ (s u : BeaconState preset .pq),
       Nonempty (Run config .bls ⟨.pq, x⟩ ⟨.pq, s⟩) →
       Nonempty (Run config .bls ⟨.pq, s⟩ ⟨.pq, u⟩) →
       (getCurrentEpoch u).toNat ≤ (getCurrentEpoch x).toNat + 2 →
+      HonestUnslashed honest u →
       ∀ attestingSet : AttestingSet preset,
         getAttestingSet u (by decide) (getCurrentEpoch u) = .ok attestingSet →
       ∀ S ⊆ attestingSet.core.data.toList.toFinset,
         stake (fun v => balanceAt u v.toNat) S ≤ stake (fun v => balanceAt s v.toNat) S + R)
+    -- Between the same states, the honest members of the core fall by at most `F`.
     (falls : ∀ (s u : BeaconState preset .pq), Nonempty (Run config .bls ⟨.pq, x⟩ ⟨.pq, s⟩) →
       Nonempty (Run config .bls ⟨.pq, s⟩ ⟨.pq, u⟩) →
       (getCurrentEpoch u).toNat ≤ (getCurrentEpoch x).toNat + 2 →
+      HonestUnslashed honest u →
       ∀ attestingSet : AttestingSet preset,
         getAttestingSet u (by decide) (getCurrentEpoch u) = .ok attestingSet →
         stake (fun v => balanceAt s v.toNat) (honest.filter (· ∈ attestingSet.core.data)) ≤
           stake (fun v => balanceAt u v.toNat) (honest.filter (· ∈ attestingSet.core.data)) + F)
+    -- The committees of a slot hold at most `N` validators.
     (count : (committees.flatMap Array.toList).toFinset.card ≤ N)
+    -- An update of the run in the epoch of `x` admits at most `C` by churn.
     (churns : ∀ mid update : BeaconState preset .pq, Models.Network.Run.UpdateAt run mid update →
       getCurrentEpoch update = getCurrentEpoch x →
       ∀ churn, getCoreEntryChurnLimit config update = .ok churn → churn.toNat ≤ C)
+    -- The honest members of that core are active two epochs after `x`.
     (active : ∀ v ∈ honest.filter
       (· ∈ Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)),
       isActiveAt x (getCurrentEpoch x + 2) v.toNat = true)
+    -- This is the margin at `x`.
     (margin : 2 * stake (fun v => balanceAt x v.toNat)
           (Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)) +
         2 * ((x.coreEntryBalance (by decide)).toNat + C) + (2 * R + 3 * F) +
@@ -274,6 +296,7 @@ theorem quorum_two_epochs_top (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
             (x.coreEntryBalance (by decide)).toNat + C)) ≤
       3 * stake (fun v => balanceAt x v.toNat)
         (honest.filter (· ∈ Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)))) :
+    -- Then the honest members outside the committees hold two thirds of the core at `t`.
     2 * stake (fun index => balanceAt t index.toNat) attestingSet.core.data.toList.toFinset ≤
       3 * stake (fun index => balanceAt t index.toNat)
         (honest.filter (· ∈ attestingSet.core.data) \ (committees.flatMap Array.toList).toFinset)
@@ -287,13 +310,14 @@ theorem quorum_two_epochs_top (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
   have netRises : ∀ (s u : BeaconState preset .pq), Nonempty (Run config .bls ⟨.pq, x⟩ ⟨.pq, s⟩) →
       Nonempty (Run config .bls ⟨.pq, s⟩ ⟨.pq, u⟩) →
       (getCurrentEpoch u).toNat ≤ (getCurrentEpoch x).toNat + 2 →
+      HonestUnslashed honest u →
       ∀ attestingSet : AttestingSet preset,
         getAttestingSet u (by decide) (getCurrentEpoch u) = .ok attestingSet →
         stake (fun v => balanceAt u v.toNat) attestingSet.core.data.toList.toFinset ≤
           stake (fun v => balanceAt s v.toNat) attestingSet.core.data.toList.toFinset + R :=
-    fun s u first second early set readU =>
-      rise_of_subsetRise (subsetRises s u first second early set readU)
-  have atUpdate := updateMargin_of_x lookahead three input updateEpoch readEq honest
+    fun s u first second early cleanU set readU =>
+      rise_of_subsetRise (subsetRises s u first second early cleanU set readU)
+  have atUpdate := updateMargin_of_x lookahead three input updateEpoch readEq honest clean
     (S := 2 * ((x.coreEntryBalance (by decide)).toNat + C) + (2 * R + 3 * F + 3 * (
       topStake (fun v => balanceAt x v.toNat)
         (Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)) N +
@@ -333,7 +357,7 @@ theorem quorum_two_epochs_top (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
       (topStake (fun v => balanceAt x v.toNat)
         (Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)) N +
         2 * R + (x.coreEntryBalance (by decide)).toNat + C) := by
-    have rise := subsetRises after t ⟨toAfter⟩ ⟨post⟩ tEarly attestingSet read
+    have rise := subsetRises after t ⟨toAfter⟩ ⟨post⟩ tEarly clean attestingSet read
       (attestingSet.core.data.toList.toFinset ∩ (committees.flatMap Array.toList).toFinset)
       Finset.inter_subset_left
     have cover :
@@ -350,7 +374,8 @@ theorem quorum_two_epochs_top (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     have split := (stake_mono (w := fun v => balanceAt after v.toNat) cover).trans
       (stake_union_le _ _)
     have readPart := stake_read_inter_le lookahead three toAfter moved
-      (fun set readAfter => subsetRises x after ⟨.nil⟩ ⟨toAfter⟩ afterEarly set readAfter)
+      (fun set readAfter =>
+        subsetRises x after ⟨.nil⟩ ⟨toAfter⟩ afterEarly (clean.of_run post) set readAfter)
       (committees.flatMap Array.toList).toFinset count
     omega
   have sub : honest.filter (· ∈ attestingSet.core.data) ⊆
@@ -365,14 +390,14 @@ theorem quorum_two_epochs_top (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     exact ⟨member.1.1, member.2⟩
   have moreStake := stake_mono (w := fun v => balanceAt after v.toNat) more
   exact quorum_of_margin_excluded sub
-    (netRises after t ⟨toAfter⟩ ⟨post⟩ tEarly attestingSet read)
-    (falls after t ⟨toAfter⟩ ⟨post⟩ tEarly attestingSet read) excluded (by omega)
+    (netRises after t ⟨toAfter⟩ ⟨post⟩ tEarly clean attestingSet read)
+    (falls after t ⟨toAfter⟩ ⟨post⟩ tEarly clean attestingSet read) excluded (by omega)
 
 /-- **The honest core quorum of `plausible_liveness_pq` for light cores, from genesis.**
 
 This is `quorum_of_genesis` with the excluded stake read from the source weights.
 
-In place of `N · MAX_EFFECTIVE_BALANCE_ELECTRA` the margin charges `L`.
+In place of `N · MAX_EFFECTIVE_BALANCE_IZAR` the margin charges `L`.
 
 `L` is the largest stake of `N` members of `x`'s core of `e + 1`, read at `x`.
 
@@ -383,7 +408,10 @@ It adds two subset rises `R`, the carry at `x` and `coreEntryChurnCap`.
 `subsetRises` bounds the rise of each subset of a core; `rise_of_subsetRise` gives the net form.
 
 `quorum_of_genesis` stays as it is. -/
-theorem quorum_of_genesis_top (caps : CapOrder preset) (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
+theorem quorum_of_genesis_top (caps : CapOrder preset)
+    -- Balances at `x` are within Izar's maximum only if that is at least Electra's.
+    (raised : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     (three : preset.ATTESTING_SET_EPOCHS = 3) (seedLookahead : 2 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     {g : ForkedBeaconState preset} (genesis : Genesis config .bls g)
     {x : BeaconState preset .pq} (shared : Run config .bls g ⟨.pq, x⟩)
@@ -392,6 +420,7 @@ theorem quorum_of_genesis_top (caps : CapOrder preset) (lookahead : preset.MIN_S
       Nonempty (Run config .bls ⟨.pq, x⟩ ⟨.pq, s⟩) →
       Nonempty (Run config .bls ⟨.pq, s⟩ ⟨.pq, u⟩) →
       (getCurrentEpoch u).toNat ≤ (getCurrentEpoch x).toNat + 2 →
+      HonestUnslashed honest u →
       ∀ attestingSet : AttestingSet preset,
         getAttestingSet u (by decide) (getCurrentEpoch u) = .ok attestingSet →
       ∀ S ⊆ attestingSet.core.data.toList.toFinset,
@@ -399,6 +428,7 @@ theorem quorum_of_genesis_top (caps : CapOrder preset) (lookahead : preset.MIN_S
     (falls : ∀ (s u : BeaconState preset .pq), Nonempty (Run config .bls ⟨.pq, x⟩ ⟨.pq, s⟩) →
       Nonempty (Run config .bls ⟨.pq, s⟩ ⟨.pq, u⟩) →
       (getCurrentEpoch u).toNat ≤ (getCurrentEpoch x).toNat + 2 →
+      HonestUnslashed honest u →
       ∀ attestingSet : AttestingSet preset,
         getAttestingSet u (by decide) (getCurrentEpoch u) = .ok attestingSet →
         stake (fun v => balanceAt s v.toNat) (honest.filter (· ∈ attestingSet.core.data)) ≤
@@ -421,6 +451,7 @@ theorem quorum_of_genesis_top (caps : CapOrder preset) (lookahead : preset.MIN_S
     ∀ (t : BeaconState preset .pq) (_ : Run config .bls ⟨.pq, x⟩ ⟨.pq, t⟩),
       (getCurrentEpoch x).toNat < (getCurrentEpoch t).toNat →
       (getCurrentEpoch t).toNat ≤ (getCurrentEpoch x).toNat + 2 →
+      HonestUnslashed honest t →
       ∀ (attestingSet : AttestingSet preset),
         getAttestingSet t (by decide) (getCurrentEpoch t) = .ok attestingSet →
       ∀ committees : List (Array ValidatorIndex), (List.range
@@ -430,7 +461,7 @@ theorem quorum_of_genesis_top (caps : CapOrder preset) (lookahead : preset.MIN_S
         3 * stake (fun index => balanceAt t index.toNat)
           (honest.filter (· ∈ attestingSet.core.data) \
             (committees.flatMap Array.toList).toFinset) := by
-  intro t run after within attestingSet read committees committeesOk
+  intro t run after within clean attestingSet read committees committeesOk
   have early : g.fork < .pq := by rw [genesis.phase0]; decide
   have sized : AttestingSetsSized config x := shared.attestingSetsSized_of_lt early
   have count := count_of_run sized t ⟨run⟩ committees committeesOk
@@ -441,14 +472,14 @@ theorem quorum_of_genesis_top (caps : CapOrder preset) (lookahead : preset.MIN_S
       omega)
     rw [epochT] at margin
     exact quorum_next_epoch_top lookahead three run next read honest
-      (subsetRises x t ⟨.nil⟩ ⟨run⟩ within attestingSet read)
-      (falls x t ⟨.nil⟩ ⟨run⟩ within attestingSet read) count (by omega)
+      (subsetRises x t ⟨.nil⟩ ⟨run⟩ within clean attestingSet read)
+      (falls x t ⟨.nil⟩ ⟨run⟩ within clean attestingSet read) count (by omega)
   · have two : (getCurrentEpoch t).toNat = (getCurrentEpoch x).toNat + 2 := by omega
     exact quorum_two_epochs_top lookahead three seedLookahead run sized
-      (shared.attestingSetsNodup_of_lt early) two read honest subsetRises falls count
+      (shared.attestingSetsNodup_of_lt early) two read honest clean subsetRises falls count
       (fun mid update input updateEpoch limit computed =>
-        Models.Network.runCoreChurnWithin_of_run caps (Nat.le_refl _) genesis shared update
-          (input.within (Nat.le_refl _) updateEpoch) limit computed)
+        Models.Network.runCoreChurnWithin_of_run caps (Nat.le_refl _) genesis (fun _ => raised)
+          shared update (input.within (Nat.le_refl _) updateEpoch) limit computed)
       active margin
 
 end EthLib.Consensus

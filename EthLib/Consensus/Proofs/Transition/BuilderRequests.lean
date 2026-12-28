@@ -19,6 +19,8 @@ From Izar a legacy deposit to a builder with another address changes nothing.
 
 A new builder of a legacy deposit starts its exit at once.
 
+A deposit to a known key also gives a swept builder a withdrawable epoch after the delay.
+
 An exit request either changes nothing, or starts the exit of one builder.
 
 It starts the exit only when that builder is active, the address is its own and it owes nothing.
@@ -36,6 +38,16 @@ variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : Signat
 /-- The sum of the balances of the builders, on natural numbers. -/
 def builderBalanceSum (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork) : Nat :=
   ((state.builders gloas).data.toList.map (·.balance.toNat)).sum
+
+/-- The keys of the builders, in the order of the registry. -/
+def builderKeys (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork) :
+    List BLSPubkey :=
+  (state.builders gloas).data.toList.map (·.pubkey)
+
+/-- The search for a key finds no builder exactly when no builder of the registry has the key. -/
+theorem findBuilderByPubkey_eq_none_iff {pubkey : BLSPubkey} :
+    findBuilderByPubkey state gloas pubkey = none ↔ pubkey ∉ builderKeys state gloas := by
+  simp [findBuilderByPubkey, builderKeys, Array.findFinIdx?_eq_none_iff]
 
 /-- A deposit without the builder prefix changes nothing. -/
 theorem processBuilderDepositRequest_of_not_builder {request : BuilderDepositRequest}
@@ -132,6 +144,57 @@ theorem builderBalanceSum_processBuilderDepositRequest_known {request : BuilderD
   exact (builderBalanceSum_applyBuilderDepositRequest_known
     (by simpa only [prePq, ↓reduceIte] using found) computed).resolve_right
     fun ignored => prePq ignored.2.1
+
+/-- Before Izar, a builder deposit to a known key adds its amount to that builder only.
+
+A swept builder, one that has exited with no balance, gets a new withdrawable epoch. -/
+theorem processBuilderDepositRequest_known_eq {request : BuilderDepositRequest}
+    {index : Fin (state.builders gloas).data.size}
+    -- From Izar the lookup reads the key record, and a legacy top-up can be ignored.
+    (early : fork < .izar)
+    -- The credentials carry the builder prefix.
+    (credential : isBuilderWithdrawalCredential request.withdrawalCredentials = true)
+    -- The key of the deposit is the key of the builder at the index.
+    (found : findBuilderByPubkey state gloas request.pubkey = some index)
+    -- The deposit succeeds.
+    (computed : processBuilderDepositRequest config checks state gloas request = .ok after) :
+    -- Only the builder at the index changes.
+    --
+    -- The sums cannot wrap: a deposit that succeeds has no overflow.
+    after = state.putBuilder gloas index index.isLt
+      { (state.builders gloas).data[index] with
+        -- A swept builder is withdrawable after the delay, and any other keeps its epoch.
+        withdrawableEpoch :=
+          if (state.builders gloas).data[index].withdrawableEpoch ≠ FAR_FUTURE_EPOCH ∧
+              (state.builders gloas).data[index].balance = 0 then
+            getCurrentEpoch state + config.MIN_BUILDER_WITHDRAWABILITY_DELAY
+          else (state.builders gloas).data[index].withdrawableEpoch
+        -- The balance grows by the amount.
+        balance := (state.builders gloas).data[index].balance + request.amount } := by
+  have prePq : ¬ .izar ≤ fork := Nat.not_le_of_lt early
+  simp only [processBuilderDepositRequest, applyBuilderDepositRequest, credential, prePq,
+    Bool.true_eq_false, decide_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
+    found] at computed
+  obtain ⟨_, _, computed⟩ := bind_ok_iff.mp computed
+  have fits : ∀ {a b c : UInt64}, a.toNat + b.toNat < 2 ^ 64 → c.toNat = a.toNat + b.toNat →
+      c = a + b := fun fits value =>
+    UInt64.toNat_inj.mp (by rw [value, Uint64.toNat_add_of_lt fits])
+  split at computed
+  all_goals
+    rename_i swept
+    obtain ⟨withdrawableEpoch, epoch, rest⟩ := bind_ok_iff.mp computed
+    obtain ⟨balance, summed, kept⟩ := bind_ok_iff.mp rest
+    rw [liftAccessor_ok, liftArith, mapError_ok_iff, addChecked_ok_iff] at summed
+    rw [← Except.ok.inj kept, fits summed.1 summed.2]
+  · rw [liftAccessor_ok, liftArith, mapError_ok_iff, addChecked_ok_iff] at epoch
+    rw [fits epoch.1 epoch.2]
+    split
+    · rfl
+    · exact absurd swept ‹_›
+  · rw [← Except.ok.inj epoch]
+    split
+    · exact absurd ‹_› swept
+    · rfl
 
 /-- Registering a builder adds its amount to the sum of the builder balances.
 
@@ -234,6 +297,23 @@ theorem processBuilderDepositRequest_of_address_mismatch {request : BuilderDepos
     simp [processBuilderDepositRequest, credential, applyBuilderDepositRequest, pq, found,
       liftAccessor, liftArith, ofNatChecked, ofNat?, small, Except.mapError, bind, Except.bind]
 
+/-- Registering a builder keeps or grows the registry of builders by at most one.
+
+The builder takes a reusable position or is appended. -/
+theorem builders_size_addBuilderToRegistry {pubkey : BLSPubkey} {version : UInt8}
+    {executionAddress : ExecutionAddress} {amount : Gwei} {slot : Slot}
+    {xmssPubkey : XMSSPubkey}
+    (computed : addBuilderToRegistry state gloas pubkey version executionAddress amount slot
+      xmssPubkey = .ok after) :
+    (state.builders gloas).data.size ≤ (after.builders gloas).data.size ∧
+      (after.builders gloas).data.size ≤ (state.builders gloas).data.size + 1 := by
+  simp only [addBuilderToRegistry, bind_ok_iff] at computed
+  obtain ⟨_, _, computed⟩ := computed
+  split at computed
+  all_goals
+    cases computed
+    simp [BeaconState.putBuilder]
+
 /-- A deposit to a new key with a valid signature adds its amount to the sum of the balances. -/
 theorem builderBalanceSum_processBuilderDepositRequest_new {request : BuilderDepositRequest}
     (before : fork < .izar)
@@ -310,22 +390,29 @@ theorem processBuilderExitRequest_cases {request : BuilderExitRequest}
 private theorem addBuilderToRegistry_registry {pubkey : BLSPubkey} {version : UInt8}
     {executionAddress : ExecutionAddress} {amount : Gwei} {slot : Slot}
     {xmssPubkey : XMSSPubkey}
+    -- Adding the builder to the registry of `state` succeeds with `after`.
     (computed : addBuilderToRegistry state gloas pubkey version executionAddress amount slot
       xmssPubkey = .ok after) :
+    -- Only the builder registry changes.
     (∃ builders, after = { state with builders }) ∧
-      (state.builders gloas).data.size ≤ (after.builders gloas).data.size := by
+      -- The builder registry does not get shorter.
+      (state.builders gloas).data.size ≤ (after.builders gloas).data.size ∧
+      -- It gets longer by at most one entry.
+      (after.builders gloas).data.size ≤ (state.builders gloas).data.size + 1 := by
+  refine ⟨?_, builders_size_addBuilderToRegistry computed⟩
   simp only [addBuilderToRegistry, bind_ok_iff] at computed
   obtain ⟨_, _, computed⟩ := computed
-  split at computed <;> cases computed <;> exact ⟨⟨_, rfl⟩, by simp [BeaconState.putBuilder]⟩
+  split at computed <;> cases computed <;> exact ⟨_, rfl⟩
 
 private theorem processBuilderDepositRequest_registry {request : BuilderDepositRequest}
     (computed : processBuilderDepositRequest config checks state gloas request = .ok after) :
     (∃ builders, after = { state with builders }) ∧
-      (state.builders gloas).data.size ≤ (after.builders gloas).data.size := by
+      (state.builders gloas).data.size ≤ (after.builders gloas).data.size ∧
+      (after.builders gloas).data.size ≤ (state.builders gloas).data.size + 1 := by
   unfold processBuilderDepositRequest at computed
   split at computed
   · cases computed
-    exact ⟨⟨_, rfl⟩, Nat.le_refl _⟩
+    exact ⟨⟨_, rfl⟩, Nat.le_refl _, Nat.le_succ _⟩
   unfold applyBuilderDepositRequest at computed
   dsimp only at computed
   split at computed
@@ -343,7 +430,7 @@ private theorem processBuilderDepositRequest_registry {request : BuilderDepositR
       split at computed
       · exact addBuilderToRegistry_registry computed
       · cases computed
-        exact ⟨⟨_, rfl⟩, Nat.le_refl _⟩
+        exact ⟨⟨_, rfl⟩, Nat.le_refl _, Nat.le_succ _⟩
   · simp only [bind, Except.bind, pure, Except.pure] at computed
     repeat' split at computed
     all_goals cases computed <;> exact ⟨⟨_, rfl⟩, by simp [BeaconState.putBuilder]⟩
@@ -363,22 +450,171 @@ theorem processBuilderExitRequest_builders {request : BuilderExitRequest}
   · obtain ⟨_, _, rfl⟩ := initiateBuilderExit_pq_putBuilder exited
     exact ⟨_, rfl⟩
 
+/-- A builder deposit keeps or grows the registry of builders by at most one.
+
+A new key takes a reusable position or is appended, and a known key changes its builder in place.
+-/
+private theorem builders_size_processBuilderDepositRequest {request : BuilderDepositRequest}
+    (computed : processBuilderDepositRequest config checks state gloas request = .ok after) :
+    (state.builders gloas).data.size ≤ (after.builders gloas).data.size ∧
+      (after.builders gloas).data.size ≤ (state.builders gloas).data.size + 1 :=
+  (processBuilderDepositRequest_registry computed).2
+
 /-- A builder deposit never shrinks the registry of builders. -/
 theorem processBuilderDepositRequest_buildersGrow {request : BuilderDepositRequest}
     (computed : processBuilderDepositRequest config checks state gloas request = .ok after) :
     (state.builders gloas).data.size ≤ (after.builders gloas).data.size :=
-  (processBuilderDepositRequest_registry computed).2
+  (builders_size_processBuilderDepositRequest computed).1
+
+/-- The registration of a builder: all of it but its balance and its withdrawable epoch. -/
+def Builder.registration (builder : Builder) : Builder :=
+  { builder with balance := 0, withdrawableEpoch := 0 }
+
+/-- The checks and the registry position of a deposit that replaces a builder. -/
+structure ReplacesBuilder (config : Config) (checks : SignatureChecks)
+    (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)
+    (request : BuilderDepositRequest) (n : Nat) : Prop where
+  /-- The credentials carry the builder prefix. -/
+  credential : isBuilderWithdrawalCredential request.withdrawalCredentials = true
+  /-- The registry lacks the key just before the request. -/
+  fresh : findBuilderByPubkey state gloas request.pubkey = none
+  /-- The signature check accepts this request under the builder deposit domain. -/
+  accepted : isValidBuilderDepositSignature config checks request = .ok true
+  /-- The search for a reusable position selects this index. -/
+  selected : getIndexForNewBuilder state gloas = n
+  /-- The position already holds a builder. -/
+  inside : n < (state.builders gloas).data.size
+
+/-- A change of registration at an existing position can only come from a new key. -/
+private theorem replacesBuilder_of_processBuilderDepositRequest
+    {request : BuilderDepositRequest} {n : Nat} {new : Builder}
+    -- From Izar a new builder needs no signature, and a legacy one starts to exit at once.
+    (early : fork < .izar)
+    -- The request succeeds.
+    (computed : processBuilderDepositRequest config checks state gloas request = .ok after)
+    -- The position already held a builder.
+    (inside : n < (state.builders gloas).data.size)
+    -- The old registration differs from that of `new`.
+    (changed : (state.builders gloas).data[n]?.map Builder.registration ≠ some new.registration)
+    -- The new registration is present after processing the deposit.
+    (found : (after.builders gloas).data[n]?.map Builder.registration = some new.registration) :
+    -- The request replaces the builder here.
+    ReplacesBuilder config checks state gloas request n ∧
+      -- It supplies the key and the payout address.
+      new.pubkey = request.pubkey ∧
+      new.executionAddress = credentialAddress request.withdrawalCredentials := by
+  have notIzar : ¬ .izar ≤ fork := Nat.not_le_of_lt early
+  simp only [processBuilderDepositRequest, applyBuilderDepositRequest, notIzar, ↓reduceIte,
+    decide_false, Bool.false_and, Bool.false_eq_true] at computed
+  split at computed
+  · cases computed
+    exact absurd found changed
+  rename_i credential
+  split at computed
+  · rename_i fresh
+    obtain ⟨accepted, checked, computed⟩ := bind_ok_iff.mp computed
+    split at computed
+    · rename_i valid
+      subst valid
+      simp only [addBuilderToRegistry, bind_ok_iff] at computed
+      obtain ⟨_, -, computed⟩ := computed
+      split at computed
+      · rename_i reused
+        cases computed
+        simp only [BeaconState.putBuilder, Array.getElem?_set reused] at found
+        split at found
+        · rename_i here
+          simp only [Option.map_some, Option.some.injEq, Builder.registration,
+            Builder.mk.injEq] at found
+          exact ⟨⟨Bool.eq_true_of_ne_false credential, fresh, checked, here, inside⟩,
+            found.1.symm, found.2.2.1.symm⟩
+        · exact absurd found changed
+      · -- An append leaves every existing position alone.
+        cases computed
+        simp only [Array.getElem?_push, Nat.ne_of_lt inside, ↓reduceIte] at found
+        exact absurd found changed
+    · cases computed
+      exact absurd found changed
+  · -- A top-up changes only the balance and possibly the withdrawable epoch.
+    rename_i index _
+    obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
+    split at computed
+    all_goals
+      obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
+      obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
+      cases computed
+      refine False.elim <| changed ?_
+      simp only [BeaconState.putBuilder, Array.getElem?_set index.isLt] at found
+      split at found
+      · rename_i here
+        subst n
+        rw [Array.getElem?_eq_getElem index.isLt]
+        exact found
+      · exact found
+
+/-- Before Izar, a changed registration comes from a request in the original deposit list. -/
+theorem replacesBuilder_of_foldlM_processBuilderDepositRequest
+    {requests : List BuilderDepositRequest} {n : Nat} {new : Builder}
+    -- From Izar a new builder needs no signature, and a legacy one starts to exit at once.
+    (early : fork < .izar)
+    -- All deposits succeed, including any that the transition ignores.
+    (computed : requests.foldlM (processBuilderDepositRequest config checks · gloas ·) state =
+      .ok after)
+    -- The position already existed.
+    (inside : n < (state.builders gloas).data.size)
+    -- The previous registration differs from the one after the deposits.
+    (changed : (state.builders gloas).data[n]?.map Builder.registration ≠ some new.registration)
+    -- The final registration is that of `new`.
+    (found : (after.builders gloas).data[n]?.map Builder.registration = some new.registration) :
+    -- The deposit at position `i` runs after exactly the first `i` deposits.
+    ∃ i request before next, requests[i]? = some request ∧
+      (requests.take i).foldlM (processBuilderDepositRequest config checks · gloas ·) state =
+        .ok before ∧
+      -- The request succeeds and takes the registry position `n`.
+      processBuilderDepositRequest config checks before gloas request = .ok next ∧
+      ReplacesBuilder config checks before gloas request n ∧
+      -- The final builder has this request's key and payout address.
+      new.pubkey = request.pubkey ∧
+      new.executionAddress = credentialAddress request.withdrawalCredentials := by
+  induction requests generalizing state with
+  | nil =>
+    cases computed
+    exact absurd found changed
+  | cons request rest ih =>
+    rw [List.foldlM_cons, bind_ok_iff] at computed
+    obtain ⟨middle, first, tail⟩ := computed
+    by_cases same : (middle.builders gloas).data[n]?.map Builder.registration =
+        some new.registration
+    · exact ⟨0, request, state, middle, rfl, rfl, first,
+        replacesBuilder_of_processBuilderDepositRequest early first inside changed same⟩
+    -- Keep the original offset even when the first request did nothing.
+    have grown := processBuilderDepositRequest_buildersGrow first
+    obtain ⟨i, req, before, next, read, earlier, step⟩ :=
+      ih tail (Nat.lt_of_lt_of_le inside grown) same
+    refine ⟨i + 1, req, before, next, read, ?_, step⟩
+    rw [List.take_succ_cons, List.foldlM_cons, first]
+    exact earlier
+
+/-- A builder deposit adds at most one builder to the registry. -/
+theorem processBuilderDepositRequest_builders_le {request : BuilderDepositRequest}
+    (computed : processBuilderDepositRequest config checks state gloas request = .ok after) :
+    (after.builders gloas).data.size ≤ (state.builders gloas).data.size + 1 :=
+  (builders_size_processBuilderDepositRequest computed).2
+
+/-- A builder exit request keeps the number of builders. -/
+theorem processBuilderExitRequest_builders_size {request : BuilderExitRequest}
+    (computed : processBuilderExitRequest config state gloas request = .ok after) :
+    (after.builders gloas).data.size = (state.builders gloas).data.size := by
+  rcases processBuilderExitRequest_cases computed with rfl | ⟨_, _, _, _, _, exited⟩
+  · rfl
+  obtain ⟨_, _, rfl⟩ := initiateBuilderExit_pq_putBuilder exited
+  simp [BeaconState.putBuilder]
 
 /-- A builder exit request never shrinks the registry of builders. -/
 theorem processBuilderExitRequest_buildersGrow {request : BuilderExitRequest}
     (computed : processBuilderExitRequest config state gloas request = .ok after) :
-    (state.builders gloas).data.size ≤ (after.builders gloas).data.size := by
-  rcases processBuilderExitRequest_cases computed with rfl | ⟨_, _, _, _, _, exited⟩
-  · exact Nat.le_refl _
-  simp only [initiateBuilderExit, bind_ok_iff] at exited
-  obtain ⟨_, _, _, _, set⟩ := exited
-  obtain ⟨_, rfl⟩ := setBuilder_ok set
-  simp [BeaconState.putBuilder]
+    (state.builders gloas).data.size ≤ (after.builders gloas).data.size :=
+  Nat.le_of_eq (processBuilderExitRequest_builders_size computed).symm
 
 /-- Registering a builder rejects its chosen position when it is at least `2^64`. -/
 theorem addBuilderToRegistry_error_of_le {pubkey : BLSPubkey} {version : UInt8}

@@ -1,0 +1,91 @@
+- {tick: 0}
+- {tick: 6}
+- checks:
+    time: 6
+    head:
+      slot: 0
+      root: '0x5536ba186a42db1944fae1c3d2558dccda57ad015c67b6b7d44c42a64a1943d1'
+      payload_status: 0
+    justified_checkpoint:
+      epoch: 0
+      root: '0x5536ba186a42db1944fae1c3d2558dccda57ad015c67b6b7d44c42a64a1943d1'
+    finalized_checkpoint:
+      epoch: 0
+      root: '0x5536ba186a42db1944fae1c3d2558dccda57ad015c67b6b7d44c42a64a1943d1'
+    proposer_boost_root: '0x0000000000000000000000000000000000000000000000000000000000000000'
+    previous_epoch_observed_justified_checkpoint:
+      epoch: 0
+      root: '0x5536ba186a42db1944fae1c3d2558dccda57ad015c67b6b7d44c42a64a1943d1'
+    current_epoch_observed_justified_checkpoint:
+      epoch: 0
+      root: '0x5536ba186a42db1944fae1c3d2558dccda57ad015c67b6b7d44c42a64a1943d1'
+    previous_epoch_greatest_unrealized_checkpoint:
+      epoch: 0
+      root: '0x5536ba186a42db1944fae1c3d2558dccda57ad015c67b6b7d44c42a64a1943d1'
+    previous_slot_head: '0x5536ba186a42db1944fae1c3d2558dccda57ad015c67b6b7d44c42a64a1943d1'
+    current_slot_head: '0x5536ba186a42db1944fae1c3d2558dccda57ad015c67b6b7d44c42a64a1943d1'
+    confirmed_root: '0x5536ba186a42db1944fae1c3d2558dccda57ad015c67b6b7d44c42a64a1943d1'
+    safe_execution_block_hash: '0x74e5323ecda27ff1e0f17f8656b9775b5cc3eef19b69bda9f6dde0e3233654bc'
+- {block: 
+    block_0xc400a27faf63b2afbc57b5bcf977a2edfc87632a5261882fc652820925037fc6, 
+    valid: true}
+- checks:
+    time: 6
+    head:
+      slot: 1
+      root: '0xc400a27faf63b2afbc57b5bcf977a2edfc87632a5261882fc652820925037fc6'
+      payload_status: 0
+    justified_checkpoint:
+      epoch: 0
+      root: '0x5536ba186a42db1944fae1c3d2558dccda57ad015c67b6b7d44c42a64a1943d1'
+    finalized_checkpoint:
+      epoch: 0
+      root: '0x5536ba186a42db1944fae1c3d2558dccda57ad015c67b6b7d44c42a64a1943d1'
+    proposer_boost_root: '0xc400a27faf63b2afbc57b5bcf977a2edfc87632a5261882fc652820925037fc6'
+- {execution_payload: 
+    execution_payload_envelope_0x1b29208c9879295a5c2f4e4738a987da187d5a9abffb9a5aa2a06d5342a6bb12,
+  valid: true}
+- checks:
+    time: 6
+    head:
+      slot: 1
+      root: '0xc400a27faf63b2afbc57b5bcf977a2edfc87632a5261882fc652820925037fc6'
+      payload_status: 1
+    justified_checkpoint:
+      epoch: 0
+      root: '0x5536ba186a42db1944fae1c3d2558dccda57ad015c67b6b7d44c42a64a1943d1'
+    finalized_checkpoint:
+      epoch: 0
+      root: '0x5536ba186a42db1944fae1c3d2558dccda57ad015c67b6b7d44c42a64a1943d1'
+    proposer_boost_root: '0xc400a27faf63b2afbc57b5bcf977a2edfc87632a5261882fc652820925037fc6'
+- {attester_slashing: 
+    attester_slashing_0xb6cea29a4d8c312205caebe7552629e7a880add1c612be21686829b964aec7a7}
+- {tick: 12}
+- {attestation: 
+    attestation_0x1215e415fe3b2950b9cf835cbcad72b1b1839f2f0cfb8001f275929f2afccddc}
+- checks:
+    time: 12
+    head:
+      slot: 1
+      root: '0xc400a27faf63b2afbc57b5bcf977a2edfc87632a5261882fc652820925037fc6'
+      payload_status: 1
+    justified_checkpoint:
+      epoch: 0
+      root: '0x5536ba186a42db1944fae1c3d2558dccda57ad015c67b6b7d44c42a64a1943d1'
+    finalized_checkpoint:
+      epoch: 0
+      root: '0x5536ba186a42db1944fae1c3d2558dccda57ad015c67b6b7d44c42a64a1943d1'
+    proposer_boost_root: '0x0000000000000000000000000000000000000000000000000000000000000000'
+    previous_epoch_observed_justified_checkpoint:
+      epoch: 0
+      root: '0x5536ba186a42db1944fae1c3d2558dccda57ad015c67b6b7d44c42a64a1943d1'
+    current_epoch_observed_justified_checkpoint:
+      epoch: 0
+      root: '0x5536ba186a42db1944fae1c3d2558dccda57ad015c67b6b7d44c42a64a1943d1'
+    previous_epoch_greatest_unrealized_checkpoint:
+      epoch: 0
+      root: '0x5536ba186a42db1944fae1c3d2558dccda57ad015c67b6b7d44c42a64a1943d1'
+    previous_slot_head: '0x5536ba186a42db1944fae1c3d2558dccda57ad015c67b6b7d44c42a64a1943d1'
+    current_slot_head: '0xc400a27faf63b2afbc57b5bcf977a2edfc87632a5261882fc652820925037fc6'
+    confirmed_root: '0x5536ba186a42db1944fae1c3d2558dccda57ad015c67b6b7d44c42a64a1943d1'
+    safe_execution_block_hash: '0x74e5323ecda27ff1e0f17f8656b9775b5cc3eef19b69bda9f6dde0e3233654bc'

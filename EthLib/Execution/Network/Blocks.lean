@@ -8,9 +8,9 @@ public import EthLib.Serialization.Rlp.Decode
 /-!
 # `Execution.Network.Blocks`
 
-The block exchange of the eth capability, from Protocol Messages in [`caps/eth.md`][eth].
+The block exchange of the eth capability, from Protocol Messages in [`execution/eth.md`][eth].
 
-[eth]: https://github.com/ethereum/devp2p/blob/277ceb399c15df86efb17d51eb58200c26879784/caps/eth.md#protocol-messages
+[eth]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/eth.md#protocol-messages
 
 - GetBlockHeaders (0x03) asks for headers from a start block, with a fixed gap between them.
 - BlockHeaders (0x04) answers with the headers it has, at most as many as asked.
@@ -37,22 +37,34 @@ namespace EthLib.Execution.Network
 open EthLib.Base
 open EthLib.Serialization.Rlp
 
-/-- The message ID of NewBlockHashes. -/
+/-- The message ID of NewBlockHashes, from the heading [§NewBlockHashes (0x01)][message].
+
+[message]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/eth.md#newblockhashes-0x01 -/
 def NEW_BLOCK_HASHES_ID : Nat := 0x01
 
-/-- The message ID of GetBlockHeaders. -/
+/-- The message ID of GetBlockHeaders, from the heading [§GetBlockHeaders (0x03)][message].
+
+[message]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/eth.md#getblockheaders-0x03 -/
 def GET_BLOCK_HEADERS_ID : Nat := 0x03
 
-/-- The message ID of BlockHeaders. -/
+/-- The message ID of BlockHeaders, from the heading [§BlockHeaders (0x04)][message].
+
+[message]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/eth.md#blockheaders-0x04 -/
 def BLOCK_HEADERS_ID : Nat := 0x04
 
-/-- The message ID of GetBlockBodies. -/
+/-- The message ID of GetBlockBodies, from the heading [§GetBlockBodies (0x05)][message].
+
+[message]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/eth.md#getblockbodies-0x05 -/
 def GET_BLOCK_BODIES_ID : Nat := 0x05
 
-/-- The message ID of BlockBodies. -/
+/-- The message ID of BlockBodies, from the heading [§BlockBodies (0x06)][message].
+
+[message]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/eth.md#blockbodies-0x06 -/
 def BLOCK_BODIES_ID : Nat := 0x06
 
-/-- The message ID of NewBlock. -/
+/-- The message ID of NewBlock, from the heading [§NewBlock (0x07)][message].
+
+[message]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/eth.md#newblock-0x07 -/
 def NEW_BLOCK_ID : Nat := 0x07
 
 /-- The block that a request of headers starts from: its number or its hash. -/
@@ -110,7 +122,11 @@ def HeaderRequest.toItem (r : HeaderRequest) : Item :=
 def HeaderRequest.ofItem (item : Item) : Except RlpError HeaderRequest := do
   -- `[startblock: {P, B_32}, limit: P, skip: P, reverse: {0, 1}]`.
   match ← item.fields 4 with
-  | [s, l, k, r] => return ⟨← s.field 0, ← l.field 1, ← k.field 2, ← r.field 3⟩
+  | [s, l, k, r] =>
+    return { start := ← s.field 0
+             limit := ← l.field 1
+             skip := ← k.field 2
+             reverse := ← r.field 3 }
   | items => throw (.wrongFieldCount 4 items.length)
 
 instance : Codec HeaderRequest := ⟨HeaderRequest.toItem, HeaderRequest.ofItem⟩
@@ -131,14 +147,18 @@ def BlockAnnouncement.toItem (a : BlockAnnouncement) : Item :=
 def BlockAnnouncement.ofItem (item : Item) : Except RlpError BlockAnnouncement := do
   -- `[blockhash: B_32, number: P]`.
   match ← item.fields 2 with
-  | [h, n] => return ⟨← h.field 0, ← n.field 1⟩
+  | [h, n] => return { hash := ← h.field 0, number := ← n.field 1 }
   | items => throw (.wrongFieldCount 2 items.length)
 
 instance : Codec BlockAnnouncement := ⟨BlockAnnouncement.toItem, BlockAnnouncement.ofItem⟩
 
 /-! ## The headers that answer a request -/
 
-/-- The index of the number in a header, the ninth field at every fork. -/
+/-- The index of the number in a header, the ninth field at every fork.
+
+It is the place of `number: P` in the header of [§Block Encoding and Validity][header].
+
+[header]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/eth.md#block-encoding-and-validity -/
 def HEADER_NUMBER_INDEX : Nat := 8
 
 /-- The hash of a header: the Keccak-256 hash of the bytes of its RLP encoding.
@@ -156,7 +176,11 @@ def headerNumber (header : Item) : Except RlpError Nat := do
   | some n => Codec.ofItem n
   | none => throw (.wrongFieldCount (HEADER_NUMBER_INDEX + 1) fields.length)
 
-/-- The index of the difficulty in a header, the eighth field at every fork. -/
+/-- The index of the difficulty in a header, the eighth field at every fork.
+
+It is the place of `difficulty: P` in the header of [§Block Encoding and Validity][header].
+
+[header]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/eth.md#block-encoding-and-validity -/
 def HEADER_DIFFICULTY_INDEX : Nat := 7
 
 /-- The difficulty of a header, its eighth field. -/
@@ -166,6 +190,21 @@ def headerDifficulty (header : Item) : Except RlpError Nat := do
   match fields[HEADER_DIFFICULTY_INDEX]? with
   | some d => Codec.ofItem d
   | none => throw (.wrongFieldCount (HEADER_DIFFICULTY_INDEX + 1) fields.length)
+
+/-- The index of the timestamp in a header, the twelfth field at every fork.
+
+It is the place of `time: P` in the header of [§Block Encoding and Validity][header].
+
+[header]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/eth.md#block-encoding-and-validity -/
+def HEADER_TIMESTAMP_INDEX : Nat := 11
+
+/-- The timestamp of a header, its twelfth field. -/
+def headerTimestamp (header : Item) : Except RlpError Nat := do
+  -- `timestamp: P`, the twelfth field.
+  let fields ← header.toItems
+  match fields[HEADER_TIMESTAMP_INDEX]? with
+  | some t => Codec.ofItem t
+  | none => throw (.wrongFieldCount (HEADER_TIMESTAMP_INDEX + 1) fields.length)
 
 /-- The parent hash of a header, its first field. -/
 def headerParent (header : Item) : Except RlpError Hash32 := do
@@ -209,8 +248,8 @@ def HeadersError.code : HeadersError → UInt32
 /-- The number that follows `n` in an answer: `skip + 1` blocks later, or earlier if reversed.
 
 A falling answer stops at block 0, so a number below the step has no next number. -/
-def HeaderRequest.next (r : HeaderRequest) (n : Nat) : Option Nat :=
-  -- `skip` blocks apart, read as `skip` blocks between: a step of `skip + 1`.
+def HeaderRequest.nextNumber (r : HeaderRequest) (n : Nat) : Option Nat :=
+  -- `skip` blocks are left out between consecutive headers: a step of `skip + 1`.
   --
   -- Falling when `reverse` is 1, down to block 0.
   if r.reverse then (if r.skip + 1 ≤ n then some (n - (r.skip + 1)) else none)
@@ -224,7 +263,7 @@ def followsIn (r : HeaderRequest) (a b : Encoded) : Except HeadersError Unit := 
   let na ← (headerNumber a.item).mapError .rlp
   let nb ← (headerNumber b.item).mapError .rlp
   -- GetBlockHeaders: the next number is the one `skip + 1` blocks on, in the order of `reverse`.
-  match r.next na with
+  match r.nextNumber na with
   -- Block numbers start at 0, so a falling answer ends at a header numbered below `skip + 1`.
   | none => throw (.pastGenesis na nb)
   | some expected => if expected ≠ nb then throw (.wrongNumber expected nb)

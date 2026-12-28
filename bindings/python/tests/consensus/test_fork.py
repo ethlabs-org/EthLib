@@ -16,14 +16,13 @@ from .test_data_column import replacements
 
 FILES = Path(__file__).resolve().parents[4] / "tests" / "consensus" / "fork"
 
-# The forks whose upgrade cases EthLib runs, each from the fork before it.
-# EthLib holds the upgrade to Heze too, but the Heze cases of the release hold EIP-7805.
-UPGRADES = ("altair", "bellatrix", "capella", "deneb", "electra", "fulu", "gloas")
+# The forks whose upgrade EthLib holds, each from the fork before it.
+UPGRADES = ("altair", "bellatrix", "capella", "deneb", "electra", "fulu", "gloas", "heze")
 
 # The release archives that hold the cases.
 ARCHIVES = {
-    "minimal": "consensus-specs/v1.7.0-beta.5/minimal",
-    "mainnet": "consensus-specs/v1.7.0-beta.5/mainnet",
+    "minimal": "consensus-specs/v1.7.3/minimal",
+    "mainnet": "consensus-specs/v1.7.3/mainnet",
 }
 
 
@@ -47,6 +46,24 @@ def run_case(preset: str, fork: str, case) -> None:
     )
     got = consensus.upgrade_state(preset, FORKS[fork], pre, verify, config)
     assert got == snappy.decompress((case / "post.ssz_snappy").read_bytes())
+
+
+# The specification's own cases of the upgrade from Heze to Izar, which EthLib names `pq`.
+IZAR = FILES.parent / "pq" / "pyspec" / "minimal" / "izar" / "fork" / "fork" / "pyspec_tests"
+
+
+@pytest.mark.parametrize("case", sorted(IZAR.iterdir()), ids=lambda case: case.name)
+def test_izar_upgrade(case: Path) -> None:
+    pre = snappy.decompress((case / "pre.ssz_snappy").read_bytes())
+    post = snappy.decompress((case / "post.ssz_snappy").read_bytes())
+    assert consensus.upgrade_state("minimal", "pq", pre) == post
+
+
+def test_izar_upgrade_by_its_old_name() -> None:
+    message = "fork izar not yet specified: Izar is a draft, and its upgrade runs as fork pq"
+    with raises(consensus.TransitionError, message) as info:
+        consensus.upgrade_state("minimal", "izar", b"")
+    assert info.value.code == 0
 
 
 def _cases() -> list[pytest.ParameterSet]:

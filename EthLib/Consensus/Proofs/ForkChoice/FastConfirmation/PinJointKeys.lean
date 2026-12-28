@@ -14,11 +14,9 @@ This file splits it into one term per key, as the drift already splits (`drift_e
 
 A key's term holds one entry per event: the pin's price less the event's.
 
-A credit's entry is the reverse.
-
 A union of sets prices a key at most once, so the split is an upper bound.
 
-A branch credits a key at most once, so the removed set pays each credit.
+`creditedAt` and `credits_le` serve the bridge past depth 4, which still has departure credits.
 -/
 
 @[expose] public section
@@ -76,6 +74,21 @@ theorem coreDisplacedSet_eq_unionOf (pq : .pq ≤ fork) (updates : List (BeaconS
   induction updates with
   | nil => rfl
   | cons u rest ih => simp only [coreDisplacedSet, unionOf, ih]
+
+/-- The popped set is the union of what each update pops. -/
+theorem corePoppedSet_eq_unionOf (pq : .pq ≤ fork) (updates : List (BeaconState preset fork)) :
+    corePoppedSet config pq updates = unionOf (updatePopped config pq) updates := by
+  induction updates with
+  | nil => rfl
+  | cons u rest ih => simp only [corePoppedSet, unionOf, ih]
+
+/-- An update pops the members it reads and does not write that are still active two epochs on. -/
+theorem mem_updatePopped {pq : .pq ≤ fork} {x : BeaconState preset fork} {v : ValidatorIndex} :
+    v ∈ updatePopped config pq x ↔
+      (v ∈ updateRead pq x ∧ v ∉ updateWritten config pq x) ∧
+        isActiveAt x (getCurrentEpoch x + 2) v.toNat = true := by
+  unfold updatePopped
+  rw [Finset.mem_filter, Finset.mem_sdiff, isActiveAt_eq_true_iff]
 
 /-- One key's events of one kind on a branch: an amount for each update whose set holds the key. -/
 def eventSum (S : BeaconState preset fork → Finset ValidatorIndex)
@@ -278,45 +291,31 @@ theorem branch_eq {x y : ForkedBeaconState preset} {config : Config} {checks : S
 
 /-- **The ledger bridge is at most the sum over keys of their events on both branches.**
 
-Branch A's admissions and credits weigh `2`, B's admissions `1`, displacements `2` and credits `3`.
-
-Each credited key is removed, and each branch credits a key at most once. -/
+Branch A's admissions weigh `2`, B's admissions `1` and the members B popped `2`. -/
 theorem pinLedgerBridge_le (pq : .pq ≤ fork) (price : ValidatorIndex → ℕ)
-    (updatesA updatesB : List (BeaconState preset fork))
-    (removedA removedB U : Finset ValidatorIndex)
+    (updatesA updatesB : List (BeaconState preset fork)) (U : Finset ValidatorIndex)
     (admA : ∀ x ∈ updatesA, updateWritten config pq x \ updateRead pq x ⊆ U)
     (admB : ∀ x ∈ updatesB, updateWritten config pq x \ updateRead pq x ⊆ U)
-    (dispB : ∀ x ∈ updatesB, updateDisplaced config pq x ⊆ U)
-    (credA : ∀ x ∈ updatesA, creditedAt pq x ⊆ U) (credB : ∀ x ∈ updatesB, creditedAt pq x ⊆ U)
-    (paidA : ∀ x ∈ updatesA, creditedAt pq x ⊆ removedA)
-    (paidB : ∀ x ∈ updatesB, creditedAt pq x ⊆ removedB)
-    (onceA : ∀ v ∈ U, (updatesA.map fun x => if v ∈ creditedAt pq x then 1 else 0).sum ≤ 1)
-    (onceB : ∀ v ∈ U, (updatesB.map fun x => if v ∈ creditedAt pq x then 1 else 0).sum ≤ 1) :
-    pinLedgerBridge config pq price updatesA updatesB removedA removedB ≤
+    (popB : ∀ x ∈ updatesB, updatePopped config pq x ⊆ U) :
+    pinLedgerBridge config pq price updatesA updatesB ≤
       ∑ v ∈ U, (eventSum (fun x => updateWritten config pq x \ updateRead pq x)
           (fun x v => (price v : ℤ) - effectiveBalanceNat x v) updatesB v +
         2 * eventSum (fun x => updateWritten config pq x \ updateRead pq x)
           (fun x v => (price v : ℤ) - effectiveBalanceNat x v) updatesA v +
-        2 * eventSum (updateDisplaced config pq)
-          (fun x v => (price v : ℤ) - effectiveBalanceNat x v) updatesB v +
-        2 * eventSum (creditedAt pq) (fun x v => (effectiveBalanceNat x v : ℤ) - price v)
-          updatesA v +
-        3 * eventSum (creditedAt pq) (fun x v => (effectiveBalanceNat x v : ℤ) - price v)
-          updatesB v) := by
+        2 * eventSum (updatePopped config pq)
+          (fun x v => (price v : ℤ) - effectiveBalanceNat x v) updatesB v) := by
   have sA := spend_le (fun x => updateWritten config pq x \ updateRead pq x) price updatesA U admA
   have sB := spend_le (fun x => updateWritten config pq x \ updateRead pq x) price updatesB U admB
-  have dB := spend_le (updateDisplaced config pq) price updatesB U dispB
-  have cA := credits_le (creditedAt pq) price updatesA U removedA credA paidA onceA
-  have cB := credits_le (creditedAt pq) price updatesB U removedB credB paidB onceB
+  have pB := spend_le (updatePopped config pq) price updatesB U popB
   have admSum : ∀ us : List (BeaconState preset fork), coreAdmittedSum config pq us =
       (us.map fun x => stake (effectiveBalanceNat x)
         (updateWritten config pq x \ updateRead pq x)).sum := fun _ => rfl
-  have dispSum : ∀ us : List (BeaconState preset fork), coreDisplacedSum config pq us =
-      (us.map fun x => stake (effectiveBalanceNat x) (updateDisplaced config pq x)).sum :=
+  have popSum : ∀ us : List (BeaconState preset fork), corePoppedSum config pq us =
+      (us.map fun x => stake (effectiveBalanceNat x) (updatePopped config pq x)).sum :=
     fun _ => rfl
   unfold pinLedgerBridge
-  rw [coreAdmittedSet_eq_unionOf, coreAdmittedSet_eq_unionOf, coreDisplacedSet_eq_unionOf,
-    admSum, admSum, dispSum, coreDepartedSum_eq, coreDepartedSum_eq]
+  rw [coreAdmittedSet_eq_unionOf, coreAdmittedSet_eq_unionOf, corePoppedSet_eq_unionOf,
+    admSum, admSum, popSum]
   simp only [Finset.sum_add_distrib, ← Finset.mul_sum]
   linarith
 

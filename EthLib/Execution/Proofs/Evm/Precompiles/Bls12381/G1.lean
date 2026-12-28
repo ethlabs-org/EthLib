@@ -13,7 +13,7 @@ Each output of the three has 128 bytes.
 
 Each one rejects a wrong input length before it charges gas.
 
-The discount of G1MSM never raises the price above that of `k` separate products.
+A G1MSM call on `k` pairs costs at most `k` products, and on two batches at most two calls.
 -/
 
 @[expose] public section
@@ -42,19 +42,25 @@ theorem bls12G1Add_outOfGas {data : ByteArray} (hsize : data.size = 256) {gas : 
     bls12G1Add data gas = .error (.outOfGas GAS_G1ADD gas) := by
   simp [bls12G1Add, hsize, hgas, bind, Except.bind, throw, throwThe, MonadExceptOf.throw]
 
-/-- G1ADD succeeds exactly on 256 bytes, with at least its price in gas.
-
-Each 128-byte half must decode to a point, without the subgroup check.
-
-The output is the padded encoding of the sum of the two points. -/
+/-- G1ADD succeeds exactly on 256 bytes, with at least its price in gas. -/
 theorem bls12G1Add_eq_ok_iff (data : ByteArray) (gas : Nat) (out : ByteArray) :
+    -- G1ADD returns the output `out`.
     bls12G1Add data gas = .ok out ↔
-      data.size = 256 ∧ GAS_G1ADD ≤ gas ∧
+      -- The input is 256 bytes long.
+      data.size = 256 ∧
+      -- The gas is at least the price.
+      GAS_G1ADD ≤ gas ∧
+        -- There are raw bytes `raw0`, `raw1` and points `p0`, `p1` for the two halves.
         ∃ raw0 raw1 p0 p1,
+          -- The first 128-byte half has zero padding, and its raw bytes are `raw0`.
           unpadG1 (data.data.toList.take 128) = .ok raw0 ∧
+          -- The second half has zero padding, and its raw bytes are `raw1`.
           unpadG1 (data.data.toList.drop 128) = .ok raw1 ∧
+          -- The bytes `raw0` decode to a point `p0`, without the subgroup check.
           bytesToG1 raw0 false = .ok p0 ∧
+          -- The bytes `raw1` decode to a point `p1`, without the subgroup check.
           bytesToG1 raw1 false = .ok p1 ∧
+          -- The output is the padded encoding of the sum of the two points.
           out = ⟨(padG1 (g1ToBytes (G1.add p0 p1))).toArray⟩ := by
   by_cases hsize : data.size ≠ 256
   · simp [bls12G1Add_invalidInputLength hsize gas, hsize]
@@ -96,19 +102,23 @@ theorem bls12G1Msm_outOfGas {data : ByteArray} (hsize : ¬(data.size = 0 ∨ dat
   rw [ite_eq_left_of_eq_true _ _ (eq_true hgas)]
   rfl
 
-/-- G1MSM succeeds exactly on a whole, nonzero number `k` of 160-byte pairs, with its price in gas.
-
-The padding of every point must be zero, and the sum of the pairs must succeed.
-
-The output is the padded encoding of that sum. -/
+/-- G1MSM succeeds exactly on a nonzero whole number of 160-byte pairs, with its price in gas. -/
 theorem bls12G1Msm_eq_ok_iff (data : ByteArray) (gas : Nat) (out : ByteArray) :
+    -- G1MSM returns the output `out`.
     bls12G1Msm data gas = .ok out ↔
+      -- The input is not empty, and its length is a multiple of the 160-byte pair length.
       ¬(data.size = 0 ∨ data.size % LENGTH_PER_PAIR_G1 ≠ 0) ∧
+        -- The gas is at least the price for that number of pairs.
         bls12G1MsmGas (data.size / LENGTH_PER_PAIR_G1) ≤ gas ∧
+        -- There are raw pairs `pairs` and a sum `q`.
         ∃ pairs q,
+          -- Each point has zero padding, and `pairs` keeps its raw bytes with the 32-byte scalar.
           (chunks LENGTH_PER_PAIR_G1 (data.size / LENGTH_PER_PAIR_G1) data.data.toList).mapM
               (fun pair => do return (← unpadG1 (pair.take 128), pair.drop 128)) = .ok pairs ∧
-            g1Msm pairs = .ok q ∧ out = ⟨(padG1 (g1ToBytes q)).toArray⟩ := by
+            -- The multi-scalar multiplication of `pairs` succeeds with the point `q`.
+            g1Msm pairs = .ok q ∧
+            -- The output is the padded encoding of `q`.
+            out = ⟨(padG1 (g1ToBytes q)).toArray⟩ := by
   by_cases hsize : data.size = 0 ∨ data.size % LENGTH_PER_PAIR_G1 ≠ 0
   · rw [bls12G1Msm_invalidInputLength hsize gas]
     exact iff_of_false (by simp) fun h => h.1 hsize
@@ -119,37 +129,17 @@ theorem bls12G1Msm_eq_ok_iff (data : ByteArray) (gas : Nat) (out : ByteArray) :
       rw [ite_eq_right_of_eq_false _ _ (eq_false hsize)]
       dsimp only
       rw [ite_eq_right_of_eq_false _ _ (eq_false hgas)]
-      simp only [hsize, not_false_eq_true, Nat.not_lt.mp hgas, true_and, bind, Except.bind]
-      split
-      · rename_i hm
-        simp [hm]
-      · rename_i pairs hm
-        split
-        · rename_i hq
-          simp [hm, hq]
-        · rename_i q hq
-          simp only [pure, Except.pure, Except.ok.injEq] at hm ⊢
-          constructor
-          · rintro rfl
-            exact ⟨pairs, q, hm, hq, rfl⟩
-          · rintro ⟨pairs', q', hm', hq', rfl⟩
-            rw [hm] at hm'
-            cases hm'
-            rw [hq] at hq'
-            cases hq'
-            rfl
+      -- Each step of the `do` block must succeed, and the output is built from the last result.
+      simp only [hsize, not_false_eq_true, Nat.not_lt.mp hgas, true_and, bind_ok_iff, pure,
+        Except.pure, Except.ok.injEq]
+      -- Move both witnesses to the front and turn the output equation around.
+      exact ⟨fun ⟨pairs, hm, q, hq, h⟩ => ⟨pairs, q, hm, hq, h.symm⟩,
+        fun ⟨pairs, q, hm, hq, h⟩ => ⟨pairs, hm, q, hq, h.symm⟩⟩
 
 /-- Every output of G1MSM has 128 bytes. -/
 theorem bls12G1Msm_size {data : ByteArray} {gas : Nat} {out : ByteArray} (h : bls12G1Msm data gas = .ok out) :
     out.size = 128 := by
-  simp only [bls12G1Msm, bind, throw, throwThe, MonadExceptOf.throw] at h
-  split at h
-  · cases h
-  split at h
-  · cases h
-  obtain ⟨_, _, h⟩ := bind_ok_iff.mp h
-  obtain ⟨_, _, h⟩ := bind_ok_iff.mp h
-  cases h
+  obtain ⟨-, -, _, _, -, -, rfl⟩ := (bls12G1Msm_eq_ok_iff data gas out).mp h
   simp [ByteArray.size, length_padG1_g1ToBytes]
 
 /-- Every entry of the discount table is at most 1000 thousandths. -/
@@ -166,6 +156,115 @@ theorem bls12G1MsmGas_le (k : Nat) : bls12G1MsmGas k ≤ k * GAS_G1MUL :=
 /-- Past 128 pairs, the discount stays at 519 thousandths. -/
 theorem discountG1_of_lt {k : Nat} (hk : 128 < k) : discountG1 k = 519 :=
   msmDiscount_of_lt G1_K_DISCOUNT G1_MAX_DISCOUNT hk
+
+/-- No entry of the discount table exceeds the entry before it. -/
+private theorem G1_K_DISCOUNT_succ_le :
+    ∀ i : Fin 127, G1_K_DISCOUNT[i.val + 1] ≤ G1_K_DISCOUNT[i.val] := by
+  decide
+
+/-- From 1 pair on, more pairs never raise the discount. -/
+theorem discountG1_le_of_le {a b : Nat} (ha : 1 ≤ a) (hab : a ≤ b) :
+    discountG1 b ≤ discountG1 a :=
+  msmDiscount_le_of_le G1_K_DISCOUNT_succ_le (by decide) ha hab
+
+/-- Inside the table, two more pairs lower the discount strictly. -/
+private theorem discountG1_add_two_lt : ∀ k : Fin 127,
+    1 ≤ k.val → discountG1 (k.val + 2) < discountG1 k.val := by
+  decide
+
+/-- From 128 pairs on, the discount is the cap of 519 thousandths. -/
+theorem discountG1_of_le {k : Nat} (hk : 128 ≤ k) : discountG1 k = 519 := by
+  by_cases h : k = 128
+  · subst h
+    rfl
+  · exact discountG1_of_lt (by omega)
+
+/-- Below 128 pairs on the left, adding a positive count lowers one of the two discounts. -/
+private theorem discountG1_add_lt_left {a b : Nat} (ha : 1 ≤ a) (hb : 1 ≤ b) (ha128 : a < 128) :
+    discountG1 (a + b) < discountG1 a ∨ discountG1 (a + b) < discountG1 b := by
+  by_cases hb1 : b = 1
+  · -- One pair has the full price: 1000 thousandths, and 2 pairs already have 949.
+    subst hb1
+    right
+    have h1 : discountG1 (a + 1) ≤ discountG1 2 := discountG1_le_of_le (by omega) (by omega)
+    have h2 : discountG1 2 = 949 := rfl
+    have h3 : discountG1 1 = 1000 := rfl
+    omega
+  · left
+    by_cases ha126 : a ≤ 126
+    · have h1 : discountG1 (a + b) ≤ discountG1 (a + 2) :=
+        discountG1_le_of_le (by omega) (by omega)
+      have h2 : discountG1 (a + 2) < discountG1 a := discountG1_add_two_lt ⟨a, by omega⟩ ha
+      omega
+    · -- The last step of the table: 127 pairs have 520 thousandths, and the tail has 519.
+      have ha127 : a = 127 := by omega
+      subst ha127
+      have h1 : discountG1 (127 + b) = 519 := discountG1_of_le (by omega)
+      have h2 : discountG1 127 = 520 := rfl
+      omega
+
+/-- Unless both counts reach 128 pairs, combining them lowers one of the two discounts. -/
+private theorem discountG1_add_lt {a b : Nat} (ha : 1 ≤ a) (hb : 1 ≤ b)
+    (h : ¬(128 ≤ a ∧ 128 ≤ b)) :
+    discountG1 (a + b) < discountG1 a ∨ discountG1 (a + b) < discountG1 b := by
+  by_cases ha128 : a < 128
+  · exact discountG1_add_lt_left ha hb ha128
+  · have h' := discountG1_add_lt_left hb ha (by omega)
+    rw [Nat.add_comm b a] at h'
+    exact h'.symm
+
+/-- The G1 price has no rounding: 12000 is a multiple of 1000. -/
+private theorem bls12G1MsmGas_eq (k : Nat) : bls12G1MsmGas k = 12 * k * discountG1 k := by
+  have h : bls12G1MsmGas k = k * 12000 * discountG1 k / 1000 := rfl
+  rw [h, Nat.mul_comm k 12000, Nat.mul_assoc, Nat.mul_assoc 12 k (discountG1 k)]
+  omega
+
+/-- Unless a count is zero or both reach 128 pairs, one G1MSM call costs strictly less. -/
+private theorem bls12G1MsmGas_add_lt {a b : Nat} (ha : 1 ≤ a) (hb : 1 ≤ b)
+    (htail : ¬(128 ≤ a ∧ 128 ≤ b)) :
+    bls12G1MsmGas (a + b) < bls12G1MsmGas a + bls12G1MsmGas b := by
+  rw [bls12G1MsmGas_eq, bls12G1MsmGas_eq, bls12G1MsmGas_eq]
+  have hp1 : a * discountG1 (a + b) ≤ a * discountG1 a :=
+    Nat.mul_le_mul_left a (discountG1_le_of_le ha (by omega))
+  have hp2 : b * discountG1 (a + b) ≤ b * discountG1 b :=
+    Nat.mul_le_mul_left b (discountG1_le_of_le hb (by omega))
+  have e1 : 12 * (a + b) * discountG1 (a + b) =
+      12 * (a * discountG1 (a + b)) + 12 * (b * discountG1 (a + b)) := by
+    rw [Nat.left_distrib, Nat.add_mul, Nat.mul_assoc, Nat.mul_assoc]
+  rw [e1, Nat.mul_assoc 12 a, Nat.mul_assoc 12 b]
+  rcases discountG1_add_lt ha hb htail with hd | hd
+  · have hs : a * discountG1 (a + b) < a * discountG1 a := (Nat.mul_lt_mul_left (by omega)).mpr hd
+    omega
+  · have hs : b * discountG1 (a + b) < b * discountG1 b := (Nat.mul_lt_mul_left (by omega)).mpr hd
+    omega
+
+/-- Two G1MSM batches cost the same in one call exactly when one is empty or both reach 128. -/
+theorem bls12G1MsmGas_add_eq_iff (a b : Nat) :
+    -- The price of `a + b` pairs equals the sum of the prices of `a` and of `b` pairs.
+    bls12G1MsmGas (a + b) = bls12G1MsmGas a + bls12G1MsmGas b ↔
+      -- A count is zero, which the precompile rejects, or both reach the flat tail of the discount.
+      a = 0 ∨ b = 0 ∨ (128 ≤ a ∧ 128 ≤ b) := by
+  by_cases ha : a = 0
+  · subst ha
+    simp [bls12G1MsmGas_eq]
+  by_cases hb : b = 0
+  · subst hb
+    simp [bls12G1MsmGas_eq]
+  by_cases htail : 128 ≤ a ∧ 128 ≤ b
+  · simp only [htail, and_self, or_true, iff_true]
+    rw [bls12G1MsmGas_eq, bls12G1MsmGas_eq, bls12G1MsmGas_eq, discountG1_of_le (by omega),
+      discountG1_of_le htail.1, discountG1_of_le htail.2, Nat.mul_add, Nat.add_mul]
+  · have hlt := bls12G1MsmGas_add_lt (by omega) (by omega) htail
+    simp only [ha, hb, htail, or_self, iff_false]
+    omega
+
+/-- One G1MSM call on two batches never costs more than one call on each batch. -/
+theorem bls12G1MsmGas_add_le (a b : Nat) :
+    -- The price of `a + b` pairs is at most the sum of the prices of `a` and of `b` pairs.
+    bls12G1MsmGas (a + b) ≤ bls12G1MsmGas a + bls12G1MsmGas b := by
+  by_cases h : a = 0 ∨ b = 0 ∨ (128 ≤ a ∧ 128 ≤ b)
+  · exact Nat.le_of_eq ((bls12G1MsmGas_add_eq_iff a b).mpr h)
+  · exact Nat.le_of_lt (bls12G1MsmGas_add_lt (by omega) (by omega) (by omega))
 
 /-! ## MAP_FP_TO_G1 -/
 
@@ -217,13 +316,7 @@ theorem bls12MapFpToG1_eq_ok_iff (data : ByteArray) (gas : Nat) (out : ByteArray
 /-- Every output of MAP_FP_TO_G1 has 128 bytes. -/
 theorem bls12MapFpToG1_size {data : ByteArray} {gas : Nat} {out : ByteArray} (h : bls12MapFpToG1 data gas = .ok out) :
     out.size = 128 := by
-  simp only [bls12MapFpToG1, bind, throw, throwThe, MonadExceptOf.throw] at h
-  split at h
-  · cases h
-  split at h
-  · cases h
-  repeat obtain ⟨_, _, h⟩ := bind_ok_iff.mp h
-  cases h
+  obtain ⟨-, -, _, _, _, -, -, -, rfl⟩ := (bls12MapFpToG1_eq_ok_iff data gas out).mp h
   simp [ByteArray.size, length_padG1_g1ToBytes]
 
 end EthLib.Execution.Evm.Precompiles.Bls12381

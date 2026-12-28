@@ -37,19 +37,19 @@
 
 # The Python specification of the consensus layer and the test vectors of its releases.
 
-[generators."pyspec v1.7.0-beta.5"]
+[generators."pyspec v1.7.3"]
 computes = "the consensus-specs Python specification, run by its reference-test plugin, with SSZ in eth-ssz-specs, BLS in py_arkworks_bls12381, KZG in ckzg and Snappy in python-snappy"
-version = "consensus-specs v1.7.0-beta.5 (36888ee8), eth-ssz-specs 0.1.0, py_arkworks_bls12381 0.5.0, ckzg 2.1.8, python-snappy 0.7.3 on cramjam 2.11.0"
-source = "https://github.com/ethereum/consensus-specs/blob/36888ee87b0faa6ad7804b017a0184e8e6e6a1c6/pyproject.toml, and .github/workflows/release.yml:77"
+version = "consensus-specs v1.7.3 (f6c55716), eth-ssz-specs 0.2.0, py_arkworks_bls12381 0.5.0, ckzg 2.1.8, python-snappy 0.7.3 on cramjam 2.11.0"
+source = "https://github.com/ethereum/consensus-specs/blob/f6c5571616b2e22b1975a7da6757a026f909c49b/pyproject.toml, and .github/workflows/release.yml:78"
 
-[generators."pyspec v1.7.0-beta.5 compliance generator"]
+[generators."pyspec v1.7.3 compliance generator"]
 computes = "the fork choice compliance generator of consensus-specs, with its small configuration: block trees from MiniZinc models, then the steps and checks from the consensus-specs Python specification"
-version = "consensus-specs v1.7.0-beta.5 (36888ee8); the archive also holds the generator and the specification that it ran"
-source = "https://github.com/ethereum/consensus-specs/blob/36888ee87b0faa6ad7804b017a0184e8e6e6a1c6/tests/generators/compliance_runners/fork_choice/README.md, and .github/workflows/comptests.yml"
+version = "consensus-specs v1.7.3 (f6c55716); the archive also holds the generator and the specification that it ran"
+source = "https://github.com/ethereum/consensus-specs/blob/f6c5571616b2e22b1975a7da6757a026f909c49b/tests/generators/compliance_runners/fork_choice/README.md, and .github/workflows/comptests.yml"
 
-[generators."pyspec v1.7.0-beta.5, EthLib scenarios"]
+[generators."pyspec v1.7.3, EthLib scenarios"]
 computes = "the consensus-specs Python specification, unchanged, run by its reference-test plugin on test functions that EthLib wrote"
-version = "consensus-specs v1.7.0-beta.5 (36888ee8), with the libraries of its uv.lock"
+version = "consensus-specs v1.7.3 (f6c55716), with the libraries of its uv.lock"
 source = "tests/consensus/large_amounts/README.md"
 imports = ["eth_consensus_specs"]
 
@@ -61,9 +61,43 @@ imports = ["py_lean_pq"]
 
 [generators."izar pyspec, EthLib scenarios"]
 computes = "the Izar Python specification of ethlabs-org/consensus-specs, unchanged, called by three scripts that EthLib wrote; each case records what one of its functions returns, or that it raises, with XMSS in py-lean-pq"
-version = "ethlabs-org/consensus-specs 1880af939, package eth-consensus-specs 1.7.1, py-lean-pq 0.26.0, with the libraries of its uv.lock"
+version = "ethlabs-org/consensus-specs 8a27297a9, package eth-consensus-specs 1.7.2, py-lean-pq 0.26.0, with the libraries of its uv.lock"
 source = "tests/consensus/pq/README.md, and the izar_*.py scripts of tests/consensus/pq/generator"
 imports = ["eth_consensus_specs", "snappy", "ssz"]
+
+[generators."pq pyspec Izar transitions"]
+computes = "the Heze and Izar Python specifications of ethlabs-org/consensus-specs, unchanged, run by pytest with --reftests on the two transition tests of consensus-specs PR 6080, with BLS and XMSS signatures checked"
+version = "ethlabs-org/consensus-specs 6490624da (consensus-specs PR 6080), package eth-consensus-specs 1.7.3, py-lean-pq 0.26.0, with the libraries of its uv.lock"
+source = "tests/consensus/pq/README.md"
+
+[generators."izar pyspec reference tests"]
+computes = "the Python specifications of ethereum/consensus-specs, unchanged, run by pytest with --reftests on their own tests, with XMSS in py-lean-pq"
+version = "ethereum/consensus-specs df787fc2e, package eth-consensus-specs 1.7.4, py-lean-pq 0.26.0, with the libraries of its uv.lock"
+source = "tests/consensus/pq/README.md"
+
+[generators."izar pyspec unit tests, recorded"]
+computes = "the Izar Python specification of ethereum/consensus-specs, unchanged, run by pytest on its own unit tests, while two plugins that EthLib wrote record the inputs and the results"
+version = "ethereum/consensus-specs df787fc2e, package eth-consensus-specs 1.7.4, py-lean-pq 0.26.0, with the libraries of its uv.lock"
+source = "tests/consensus/pq/README.md, and tests/consensus/pq/generator/izar_unittest_vectors.py and izar_unittest_inputs.py"
+imports = ["eth_consensus_specs", "pytest", "snappy"]
+
+[generators."izar pyspec, EthLib test functions"]
+computes = "the Python specifications of ethereum/consensus-specs, with only the data columns that the node holds and the answer of the execution engine replaced, run by pytest with --reftests on test functions that EthLib wrote, with the verification of BLS and XMSS signatures on, except in the cases of proposer_head, whose meta.yaml has bls_setting 2"
+version = "ethereum/consensus-specs df787fc2e, package eth-consensus-specs 1.7.4, py-lean-pq 0.26.0, with the libraries of its uv.lock"
+source = "tests/consensus/pq/README.md, and tests/consensus/pq/generator/scenarios"
+imports = ["eth_consensus_specs", "eth_utils"]
+
+[generators."pyspec, EthLib attester slashing case"]
+computes = "the Gloas and Heze Python specifications of ethereum/consensus-specs, unchanged, run by pytest with --reftests on one test function that EthLib wrote"
+version = "ethereum/consensus-specs df787fc2e, package eth-consensus-specs 1.7.4, with the libraries of its uv.lock"
+source = "tests/consensus/pq/README.md, and tests/consensus/pq/generator/fork_choice/on_attester_slashing.py"
+imports = ["eth_consensus_specs"]
+
+[generators."izar pyspec VRF trees"]
+computes = "the Izar Python specification of ethereum/consensus-specs, called by a script that EthLib wrote, which puts a label of the height and index in place of each tree node from height 8 up"
+version = "ethereum/consensus-specs df787fc2e, package eth-consensus-specs 1.7.4, with the libraries of its uv.lock"
+source = "tests/consensus/pq/README.md, and tests/consensus/pq/generator/izar_vrf_vectors.py"
+imports = ["eth_consensus_specs"]
 
 [generators."pq pyspec Heze registrations"]
 computes = "the Heze Python specification of ethlabs-org/consensus-specs, unchanged, run by pytest with --reftests on its tests of the two PQ registration requests"
@@ -92,8 +126,8 @@ source = "for the version, https://github.com/ethereum/consensus-specs/blob/e262
 
 [generators."consensus-specs config files"]
 computes = "nothing: the configuration and preset files of consensus-specs, written by its authors"
-version = "consensus-specs v1.7.0-beta.5 (36888ee8)"
-source = "https://github.com/ethereum/consensus-specs/tree/36888ee87b0faa6ad7804b017a0184e8e6e6a1c6/configs"
+version = "consensus-specs v1.7.3 (f6c55716)"
+source = "https://github.com/ethereum/consensus-specs/tree/f6c5571616b2e22b1975a7da6757a026f909c49b/configs"
 
 [generators."pyspec 63aa303c KZG"]
 computes = "the KZG test generator of the consensus-specs Python specification, with the group arithmetic in py_arkworks_bls12381"
@@ -115,6 +149,12 @@ computes = "a script of EthLib that computes the values with eth-ssz-specs and n
 version = "eth-ssz-specs 0.2.0"
 source = "the README.md and generate.py of the directory"
 imports = ["ssz"]
+
+[generators."EthLib script on py-ecc 8.0.0"]
+computes = "a script of EthLib that writes RLP and Keccak-256 itself, signs with py-ecc and never calls EthLib"
+version = "py-ecc 8.0.0"
+source = "the README.md and generate.py of the directory"
+imports = ["py_ecc"]
 
 # BLS and the other cryptographic suites.
 
@@ -195,7 +235,7 @@ source = "bindings/python/tests/keccak/kat/README.md"
 
 [generators."NIST CAVS"]
 computes = "the Cryptographic Algorithm Validation System of NIST"
-version = "the version in each file header: SHA-256 and SHA-512 short and long messages 11.0, SHA-256 and SHA-512 Monte Carlo 11.1, AES ECB 11.1, AES-GCM 14.0"
+version = "the version in each file header: SHA-256 and SHA-512 short and long messages 11.0, SHA-256 and SHA-512 Monte Carlo 11.1, SHAKE256 19.0, AES ECB 11.1, AES-GCM 14.0"
 source = "the header of each .rsp file"
 
 [generators."python-mnemonic"]
@@ -272,19 +312,24 @@ source = "_info.filledwith of each fixture"
 
 [generators."rpctestgen on go-ethereum"]
 computes = "rpctestgen of execution-apis, recording the replies of a go-ethereum node"
-version = "last regenerated at execution-apis 1a1f8e12 with go-ethereum 2b7829ea6aed, and CI requires no change at the pin"
-source = "https://github.com/ethereum/execution-apis/blob/32fae20be73cdecc8881559682f533ec371e17d3/tools/README.md"
+version = "go-ethereum c76d4bb6f04a, the version in tools/go.mod at the pin, set by execution-apis ae0e320; CI fills every fixture with it and requires no change, but in two eth_createAccessList files"
+source = "https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/tools/README.md"
 
 [generators."Engine API OpenRPC examples"]
 computes = "nothing: request examples written by the authors of the Engine API specification in its OpenRPC method files"
-version = "execution-apis 32fae20b, read with PyYAML 6.0.2"
-source = "https://github.com/ethereum/execution-apis/tree/32fae20be73cdecc8881559682f533ec371e17d3/src/engine/openrpc/methods"
+version = "execution-apis 074c220c, read with PyYAML 6.0.2"
+source = "https://github.com/ethereum/execution-apis/tree/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/openrpc/methods"
 imports = ["yaml"]
 
 [generators."execution-apis error groups"]
 computes = "nothing: the error groups of execution-apis, written by its authors"
-version = "execution-apis 32fae20be73cdecc8881559682f533ec371e17d3"
-source = "https://github.com/ethereum/execution-apis/tree/32fae20be73cdecc8881559682f533ec371e17d3/src/error-groups"
+version = "execution-apis 074c220c6a19b89f5c75642c23a44e036c35a60c"
+source = "https://github.com/ethereum/execution-apis/tree/074c220c6a19b89f5c75642c23a44e036c35a60c/src/error-groups"
+
+[generators."EIP-7643 text"]
+computes = "nothing: the accumulator root and the epoch roots in the text of EIP-7643, copied by its authors"
+version = "EIP-7643 at EIPs edba685d"
+source = "bindings/python/tests/history/eip7643/eip-7643.md.txt"
 
 [generators."EIP-779 text"]
 computes = "nothing: the list of accounts in the text of EIP-779, copied by its author"
@@ -295,63 +340,104 @@ source = "bindings/python/tests/state/dao/eip-779.md.txt"
 
 [[directories."tests/consensus/data_columns"]]
 cases = ["**"]
-generator = "pyspec v1.7.0-beta.5"
+generator = "pyspec v1.7.3"
 
 [[directories."tests/consensus/epoch_processing"]]
 cases = ["**"]
-generator = "pyspec v1.7.0-beta.5"
+generator = "pyspec v1.7.3"
 
 [[directories."tests/consensus/fork"]]
 cases = ["**"]
-generator = "pyspec v1.7.0-beta.5"
+generator = "pyspec v1.7.3"
 
 [[directories."tests/consensus/fork_choice"]]
 cases = ["minimal/*/fork_choice/**", "minimal/*/sync/**", "minimal/*/fast_confirmation/**"]
-generator = "pyspec v1.7.0-beta.5"
+generator = "pyspec v1.7.3"
 
 [[directories."tests/consensus/fork_choice"]]
 cases = ["minimal/*/fork_choice_compliance/**"]
-generator = "pyspec v1.7.0-beta.5 compliance generator"
+generator = "pyspec v1.7.3 compliance generator"
 
 [[directories."tests/consensus/genesis"]]
 cases = ["**"]
-generator = "pyspec v1.7.0-beta.5"
+generator = "pyspec v1.7.3"
 
 [[directories."tests/consensus/gossip"]]
 cases = ["**"]
-generator = "pyspec v1.7.0-beta.5"
+generator = "pyspec v1.7.3"
+
+[[directories."tests/consensus/hoodi"]]
+cases = ["config.yaml"]
+generator = "not established"
+checked = "the consensus configuration of Hoodi, written by its maintainers; the tests compare each of its values with the Hoodi configuration in Lean, and the files record no generating tool"
 
 [[directories."tests/consensus/large_amounts"]]
 cases = ["minimal/**"]
-generator = "pyspec v1.7.0-beta.5, EthLib scenarios"
+generator = "pyspec v1.7.3, EthLib scenarios"
 
 [[directories."tests/consensus/pq"]]
 cases = ["general/izar/xmss/**"]
 generator = "py-lean-pq 0.26.0"
 
 [[directories."tests/consensus/pq"]]
+cases = ["general/izar/vrf/**"]
+generator = "izar pyspec VRF trees"
+
+[[directories."tests/consensus/pq"]]
 cases = ["minimal/heze/**"]
 generator = "pq pyspec Heze registrations"
 
 [[directories."tests/consensus/pq"]]
-cases = ["minimal/izar/**", "mainnet/izar/**"]
+cases = [
+  "minimal/izar/epoch_processing/**",
+  "minimal/izar/fork/**",
+  "minimal/izar/fork_choice/**",
+  "minimal/izar/gossip/**",
+  "minimal/izar/operations/**",
+  "minimal/izar/sanity/**",
+  "minimal/izar/signatures/**",
+  "minimal/izar/signing/**",
+  "minimal/izar/ssz_static/**",
+  "minimal/izar/validator/**",
+  "mainnet/izar/**",
+]
 generator = "izar pyspec, EthLib scenarios"
+
+[[directories."tests/consensus/pq"]]
+cases = ["minimal/izar/transition/**"]
+generator = "pq pyspec Izar transitions"
+
+[[directories."tests/consensus/pq"]]
+cases = ["pyspec/*/*/*/*/pyspec_tests/**", "pyspec/*/*/ssz_static/**", "data_columns/**"]
+generator = "izar pyspec reference tests"
+
+[[directories."tests/consensus/pq"]]
+cases = ["pyspec/*/*/fork_choice/on_attester_slashing/ethlib_tests/**"]
+generator = "pyspec, EthLib attester slashing case"
+
+[[directories."tests/consensus/pq"]]
+cases = ["pyspec/*/*/*/*/unittests/**", "unittests/**"]
+generator = "izar pyspec unit tests, recorded"
+
+[[directories."tests/consensus/pq"]]
+cases = ["scenarios/**"]
+generator = "izar pyspec, EthLib test functions"
 
 [[directories."tests/consensus/light_client"]]
 cases = ["**"]
-generator = "pyspec v1.7.0-beta.5"
+generator = "pyspec v1.7.3"
 
 [[directories."tests/consensus/merkle_proof"]]
 cases = ["**"]
-generator = "pyspec v1.7.0-beta.5"
+generator = "pyspec v1.7.3"
 
 [[directories."tests/consensus/networking"]]
 cases = ["**"]
-generator = "pyspec v1.7.0-beta.5"
+generator = "pyspec v1.7.3"
 
 [[directories."tests/consensus/operations"]]
 cases = ["**"]
-generator = "pyspec v1.7.0-beta.5"
+generator = "pyspec v1.7.3"
 
 [[directories."tests/consensus/parameters"]]
 cases = ["**"]
@@ -359,16 +445,16 @@ generator = "consensus-specs config files"
 
 [[directories."tests/consensus/rewards"]]
 cases = ["**"]
-generator = "pyspec v1.7.0-beta.5"
+generator = "pyspec v1.7.3"
 
 [[directories."tests/consensus/shuffling"]]
 cases = ["**"]
-generator = "pyspec v1.7.0-beta.5"
+generator = "pyspec v1.7.3"
 
 [[directories."tests/consensus/snappy"]]
 cases = ["**"]
 subset = "the compressed bytes, and the SSZ data inside them"
-generator = "pyspec v1.7.0-beta.5"
+generator = "pyspec v1.7.3"
 
 [[directories."tests/consensus/snappy"]]
 cases = ["**"]
@@ -377,16 +463,16 @@ generator = "cramjam 2.11.0, run once"
 
 [[directories."tests/consensus/ssz_static"]]
 cases = ["**"]
-generator = "pyspec v1.7.0-beta.5"
+generator = "pyspec v1.7.3"
 
 [[directories."tests/consensus/transition"]]
 cases = ["**"]
-generator = "pyspec v1.7.0-beta.5"
+generator = "pyspec v1.7.3"
 
 [[directories."tests/consensus/builder_api"]]
 cases = ["**"]
 generator = "not established"
-checked = "builder-specs at 4dc458e holds no generator code, and the commits that added the examples (#128, #138, #165) name no tool"
+checked = "builder-specs at fdd16ac holds no generator code, and the commits that added the examples (#128, #138, #165) name no tool"
 
 [[directories."tests/consensus/relay_api"]]
 cases = ["**"]
@@ -406,10 +492,10 @@ checked = "remote-signing-api at 514525c holds no generator code, its workflows 
 [[directories."tests/consensus/beacon_api"]]
 cases = ["**"]
 generator = "not established"
-checked = "beacon-APIs at 2178c84 holds no program that writes the OpenAPI document or the types files, and the README names none"
+checked = "beacon-APIs at 0145e00 holds no program that writes the OpenAPI document or the types files, and the README names none"
 
 [[directories."tests/cryptography/bls"]]
-cases = ["sign/**", "verify/**", "aggregate/**", "fast_aggregate_verify/**", "aggregate_verify/**"]
+cases = ["sign/**", "verify/**", "aggregate/**", "fast_aggregate_verify/**", "aggregate_verify/**", "batch_verify/**"]
 generator = "bls12-381-tests v0.1.2"
 
 [[directories."tests/cryptography/bls"]]
@@ -422,7 +508,7 @@ generator = "bls12-381-tests hand-written"
 
 [[directories."tests/cryptography/bls"]]
 cases = ["eth_aggregate_pubkeys/**", "eth_fast_aggregate_verify/**"]
-generator = "pyspec v1.7.0-beta.5"
+generator = "pyspec v1.7.3"
 
 [[directories."tests/cryptography/kzg"]]
 cases = ["**"]
@@ -444,6 +530,10 @@ generator = "EthLib script on eth-ssz-specs 0.2.0"
 cases = ["cases.json"]
 generator = "EthLib script on eth-ssz-specs 0.2.0"
 
+[[directories."tests/networking/enr"]]
+cases = ["cases.json"]
+generator = "EthLib script on py-ecc 8.0.0"
+
 # The cryptographic suites.
 
 [[directories."bindings/python/tests/aes/cavp"]]
@@ -451,6 +541,10 @@ cases = ["**"]
 generator = "NIST CAVS"
 
 [[directories."bindings/python/tests/aes/wycheproof"]]
+cases = ["**"]
+generator = "Wycheproof"
+
+[[directories."bindings/python/tests/chacha20_poly1305/wycheproof"]]
 cases = ["**"]
 generator = "Wycheproof"
 
@@ -462,6 +556,10 @@ generator = "Wycheproof"
 cases = ["**"]
 generator = "Wycheproof, blsvecgen"
 
+[[directories."bindings/python/tests/x25519/wycheproof"]]
+cases = ["**"]
+generator = "Wycheproof"
+
 [[directories."bindings/python/tests/keccak/kat"]]
 cases = ["**"]
 generator = "Keccak team KAT"
@@ -471,6 +569,10 @@ cases = ["**"]
 generator = "NIST CAVS"
 
 [[directories."bindings/python/tests/sha512/cavp"]]
+cases = ["**"]
+generator = "NIST CAVS"
+
+[[directories."bindings/python/tests/shake256/cavp"]]
 cases = ["**"]
 generator = "NIST CAVS"
 
@@ -606,10 +708,15 @@ checked = "the file holds the header, body and receipts of mainnet block 1942658
 cases = ["**"]
 generator = "go-ethereum default genesis"
 
+[[directories."tests/execution/hoodi"]]
+cases = ["genesis.json"]
+generator = "not established"
+checked = "the genesis file of Hoodi, written by its maintainers; the tests check that the genesis block it gives has the genesis hash that the network publishes, and the file records no generating tool"
+
 [[directories."tests/execution/sepolia"]]
 cases = ["genesis.json", "config.yaml"]
 generator = "not established"
-checked = "the configuration files of Sepolia, written by its maintainers; the tests compare the fork times of genesis.json with the meta EIPs, and the fork hashes they give with EIP-7607, and the files record no generating tool"
+checked = "the configuration files of Sepolia, written by its maintainers; the tests compare the fork times of genesis.json with the meta EIPs, the fork hashes they give with EIP-7607, and each value of config.yaml with the Sepolia configuration in Lean, and the files record no generating tool"
 
 [[directories."tests/execution/sepolia"]]
 cases = ["terminal_header.rlp"]
@@ -645,11 +752,23 @@ cases = ["Constantinople/**"]
 generator = "aleth testeth"
 
 [[directories."tests/execution/legacytests"]]
-cases = ["Cancun/BlockchainTests/InvalidBlocks/**", "Cancun/BlockchainTests/TransitionTests/bcBerlinToLondon/**"]
+cases = [
+    "Cancun/BlockchainTests/InvalidBlocks/**",
+    "Cancun/BlockchainTests/TransitionTests/bcBerlinToLondon/**",
+    "Cancun/BlockchainTests/TransitionTests/bcMergeToShanghai/shanghaiBeforeTransition.json",
+]
 generator = "evmone-t8n under retesteth"
 
 [[directories."tests/execution/legacytests"]]
-cases = ["Cancun/BlockchainTests/TransitionTests/bcHomesteadToDao/**"]
+cases = [
+    "Cancun/BlockchainTests/GeneralStateTests/Cancun/stEIP4844-blobtransactions/createBlobhashTx.json",
+    "Cancun/BlockchainTests/GeneralStateTests/Pyspecs/cancun/eip4788_beacon_root/no_beacon_root_contract_at_transition.json",
+    "Cancun/BlockchainTests/GeneralStateTests/Pyspecs/cancun/eip4844_blobs/blob_type_tx_pre_fork.json",
+    "Cancun/BlockchainTests/GeneralStateTests/Pyspecs/cancun/eip7516_blobgasfee/blobbasefee_during_fork.json",
+    "Cancun/BlockchainTests/GeneralStateTests/Shanghai/stEIP3855-push0/push0Gas.json",
+    "Cancun/BlockchainTests/GeneralStateTests/stExtCodeHash/codeCopyZero_Paris.json",
+    "Cancun/BlockchainTests/TransitionTests/bcHomesteadToDao/**",
+]
 generator = "go-ethereum evm under retesteth"
 
 [[directories."tests/execution/ethereum_tests"]]
@@ -697,11 +816,16 @@ generator = "rpctestgen on go-ethereum"
 [[directories."bindings/python/tests/rpc/fixtures"]]
 cases = ["bal/*.json"]
 generator = "not established"
-checked = "tools/chain/bal/block-00057.json through block-00060.json at execution-apis 32fae20b name no generator or version"
+checked = "tools/chain/bal/block-00057.json through block-00060.json at execution-apis 074c220c name no generator or version"
 
 [[directories."bindings/python/tests/rpc/fixtures"]]
 cases = ["error-groups/*.yaml"]
 generator = "execution-apis error groups"
+
+[[directories."bindings/python/tests/rpc/fixtures"]]
+cases = ["eth/sign.yaml"]
+generator = "not established"
+checked = "src/eth/sign.yaml at execution-apis 074c220c names no tool for the signature of its example"
 
 [[directories."bindings/python/tests/consensus/deposit_tree"]]
 cases = ["**"]
@@ -722,6 +846,15 @@ cases = ["eip7951_cases.json"]
 subset = "the three cases whose Name has no wycheproof/ prefix: two invalid public keys and the reference point"
 generator = "not established"
 checked = "the Name of each case, and ethereum/EIPs#9833, which adds the asset with no description"
+
+[[directories."bindings/python/tests/history/eip7643"]]
+cases = ["**"]
+generator = "EIP-7643 text"
+
+[[directories."bindings/python/tests/history/header_proofs"]]
+cases = ["**"]
+generator = "not established"
+checked = "the headers with proofs of mainnet and the beacon data they reach; portal-spec-tests names no exporting tool"
 
 [[directories."bindings/python/tests/state/dao"]]
 cases = ["**"]
@@ -748,17 +881,17 @@ cases = ["tests/general/deneb/kzg/compute_challenge/**", "tests/general/fulu/kzg
 subset = "the handlers compute_challenge and compute_verify_cell_kzg_proof_batch_challenge"
 generator = "pyspec v1.7.0-alpha.12"
 
-[[archives."consensus-specs/v1.7.0-beta.5/minimal"]]
+[[archives."consensus-specs/v1.7.3/minimal"]]
 cases = ["**"]
-generator = "pyspec v1.7.0-beta.5"
+generator = "pyspec v1.7.3"
 
-[[archives."consensus-specs/v1.7.0-beta.5/mainnet"]]
+[[archives."consensus-specs/v1.7.3/mainnet"]]
 cases = ["**"]
-generator = "pyspec v1.7.0-beta.5"
+generator = "pyspec v1.7.3"
 
-[[archives."consensus-specs/v1.7.0-beta.5/comptests"]]
+[[archives."consensus-specs/v1.7.3/comptests"]]
 cases = ["tests/minimal/*/fork_choice_compliance/**"]
-generator = "pyspec v1.7.0-beta.5 compliance generator"
+generator = "pyspec v1.7.3 compliance generator"
 
 [[archives."bls12-381-tests/v0.1.2/bls_tests_yaml"]]
 cases = ["sign/**", "verify/**", "aggregate/**", "fast_aggregate_verify/**", "aggregate_verify/**", "batch_verify/**"]
@@ -837,7 +970,7 @@ cases = ["**"]
 generator = "not established"
 checked = "the file holds mainnet blocks 0 to 8191, each header with its proof, and records no exporting tool"
 
-[[archives."eth-clients/mainnet@8cad4805/genesis.ssz"]]
+[[archives."eth-clients/mainnet@3a84741f/genesis.ssz"]]
 cases = ["**"]
 generator = "not established"
 checked = "the file is the SSZ genesis state of mainnet; the tests read only its genesis validators root, and it records no generating tool"
@@ -863,7 +996,7 @@ computes = "BLS12-381 signatures and points, alt_bn128 points and pairings, secp
 
 [runtime.oracles.hashlib]
 package = "python"
-computes = "SHA-256 and BLAKE2b digests, PBKDF2 and scrypt"
+computes = "SHA-256 and BLAKE2b digests, SHAKE256 outputs, PBKDF2 and scrypt"
 
 [runtime.oracles.hmac]
 package = "python"

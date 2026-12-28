@@ -1,5 +1,6 @@
 module
 
+public import EthLib.Base.ChainConfig.Networks
 public import EthLib.Base.Proofs.MapM
 public import EthLib.Execution.Blocks.DaoFork
 public import EthLib.Execution.Proofs.State.Tracker
@@ -32,7 +33,7 @@ theorem length_daoAccounts : DAO_ACCOUNTS.length = 116 := rfl
 /-- No account appears twice in the list. -/
 theorem daoAccounts_nodup : DAO_ACCOUNTS.Nodup := by
   -- Read each address as a number, so the kernel compares naturals instead of byte vectors.
-  have hnodup : (DAO_ACCOUNTS.map fun a => ByteOrder.ofBE a.toList).Nodup := by decide +kernel
+  have hnodup : (DAO_ACCOUNTS.map Address.toNat).Nodup := by decide +kernel
   exact List.Pairwise.of_map _ (fun _ _ hne heq => hne (heq ▸ rfl)) hnodup
 
 /-- The recovery contract is not in the list, so no account sends ether to itself. -/
@@ -43,12 +44,19 @@ def balanceSum (tx : TransactionState) (addresses : List Address) : Nat :=
   (addresses.map fun a => (tx.getAccount a).balance.toNat).sum
 
 /-- Moving a whole balance empties the sender and credits the recipient with it. -/
-theorem moveEther_whole {fork : Fork} {tx tx' : TransactionState} {sender recipient : Address}
+theorem moveEther_whole
+    -- The fork, the states before and after, the sender and the recipient.
+    {fork : Fork} {tx tx' : TransactionState} {sender recipient : Address}
+    -- The sender and the recipient are different accounts.
     (hne : sender ≠ recipient)
+    -- Moving the whole balance of the sender to the recipient gives `tx'`.
     (h : tx.moveEther fork sender recipient (tx.getAccount sender).balance = .ok tx') :
+    -- The sender then holds no ether.
     (tx'.getAccount sender).balance = 0 ∧
+      -- The recipient holds its balance before plus the balance of the sender before.
       (tx'.getAccount recipient).balance.toNat =
         (tx.getAccount recipient).balance.toNat + (tx.getAccount sender).balance.toNat ∧
+      -- Every other account is unchanged.
       ∀ other, other ≠ sender → other ≠ recipient →
         tx'.getAccount other = tx.getAccount other := by
   obtain ⟨-, hfit, hsender, hrecipient, hrest⟩ := moveEther_eq_ok hne h

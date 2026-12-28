@@ -161,7 +161,7 @@ private theorem initiateValidatorExit {index : ValidatorIndex}
     UpgradeIndicesInside after := by
   obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, _, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok computed
   · exact held
-  · obtain ⟨_, _, rfl⟩ := exitQueue_eq queue
+  · obtain ⟨_, _, rfl⟩ := exitEpochAndUpdateChurnAtFork_eq queue
     exact (held.of_kept (after := { state with
       exitBalanceToConsume := _, earliestExitEpoch := _ })).setValidator set
 
@@ -173,7 +173,8 @@ private theorem slashValidator {index : ValidatorIndex}
   obtain ⟨run, rfl⟩ := slashValidator_ok computed
   have marked := (held.initiateValidatorExit run.exitedOk).setValidator run.markedOk
   have last := ((marked.of_kept (after := { run.marked with slashings := run.slashings
-    })).decreaseBalance run.loweredOk).increaseBalance run.raisedOk |>.increaseBalance run.lastOk
+    })).decreaseBalance run.loweredOk).increaseBalance run.raisedOk |>.increaseBalance
+      run.whistleblowerPaidOk
   unfold SlashValidatorRun.result
   split
   · refine last.of_payments fun gloas payment member nonzero => ?_
@@ -488,8 +489,7 @@ private theorem processParentExecutionPayload (early : fork < .izar)
   obtain ⟨_, requested, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
   cases computed
-  simp only [processParentRequests, bind_ok_iff,
-    show ¬ Fork.izar ≤ fork from Nat.not_le_of_lt early, ↓reduceDIte] at requested
+  simp only [processParentRequests, bind_ok_iff] at requested
   obtain ⟨_, deposits, _, withdrawals, _, consolidations, _, builders, _, exits, registered⟩ :=
     requested
   exact (held.settleParentPayment settled
@@ -743,7 +743,7 @@ private theorem addValidatorToRegistry (altair : .altair ≤ fork)
     UpgradeIndicesInside after := by
   simp only [Consensus.addValidatorToRegistry, altair, ↓reduceDIte, addValidatorToRegistryAltair,
     liftAccessor, mapError_ok_iff, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
-  obtain ⟨_, -, _, appended, _, -, _, -, _, -, _, -, rfl⟩ := computed
+  obtain ⟨_, -, _, -, _, appended, _, -, _, -, _, -, _, -, rfl⟩ := computed
   refine held.of_kept (validators := ?_)
   unfold setOrAppendRooted at appended
   repeat' split at appended
@@ -930,7 +930,9 @@ private theorem processRewardsAndPenalties (altair : .altair ≤ fork) (early : 
   refine foldlM_ok_invariant UpgradeIndicesInside (fun _ _ _ h ok => ?_) held computed
   refine foldlM_ok_invariant UpgradeIndicesInside (fun _ _ _ h ok => ?_) h ok
   obtain ⟨_, -, ok⟩ := bind_ok_iff.mp (mapError_ok_iff.mp ok)
-  obtain ⟨_, raised, lowered⟩ := bind_ok_iff.mp ok
+  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨_, raised, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨_, -, lowered⟩ := bind_ok_iff.mp ok
   exact (h.increaseBalance raised).decreaseBalance lowered
 
 private theorem processRegistryUpdates (electra : .pectra ≤ fork)
@@ -1200,7 +1202,7 @@ theorem advanceSlot (early : fork < .izar) (held : UpgradeIndicesInside state)
     · cases cachedOk
       exact held.of_kept
   suffices UpgradeIndicesInside epoched from this.of_kept
-  unfold epochIfLast at epochedOk
+  unfold processEpochIfLastSlot at epochedOk
   split at epochedOk
   · exact one.processEpoch electra early epochedOk
   · cases epochedOk
@@ -1276,12 +1278,12 @@ private theorem upgradeToGloas {pre : BeaconState preset .fusaka}
       fun late => absurd late.1 (by decide), fun _ entry member => ?_,
       fun _ index => held.locked (by decide) index⟩
     · have inside := held.partials (by decide) entry member
-      simpa [upgradeFields, carryRooted] using inside
-    · have empty : payment = .empty := (by simpa [upgradeFields] using member : _ ∧ _).2
+      simpa [upgradeGloasFields, carryRooted] using inside
+    · have empty : payment = .empty := (by simpa [upgradeGloasFields] using member : _ ∧ _).2
       rw [empty] at nonzero
       exact absurd rfl nonzero
     · have inside := held.consolidations (by decide) entry member
-      simpa [upgradeFields, carryRooted] using inside
+      simpa [upgradeGloasFields, carryRooted] using inside
 
 /-- The upgrade to Fulu carries the registry and the two queues. -/
 private theorem upgradeToFulu {pre : BeaconState preset .pectra} {post : BeaconState preset .fusaka}

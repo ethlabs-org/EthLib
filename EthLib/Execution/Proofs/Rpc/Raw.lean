@@ -129,31 +129,6 @@ theorem Valid.hash_blockByNumber_rawHeader {v : ChainView} {checkSeal : Bool}
   simp only [blockByNumber, hr, bind, Except.bind] at hb
   rw [Rpc.getObjVal_blockJson hb (by simp [headerNames]), getObjVal_hash_headerObject, hk]
 
-/-- The roots of an output hold the receipts root of its receipts. -/
-private theorem outputRoots_receipts {fork : Fork} {transactions : List Transaction}
-    {withdrawals : Since .shapella fork (List Withdrawal)} {output : BlockOutput fork}
-    {post : State.State} {roots : OutputRoots}
-    (h : outputRoots transactions withdrawals output post = .ok roots) :
-    receiptsRoot output.receipts = .ok roots.receipts := by
-  rw [outputRoots_unfold] at h
-  obtain ⟨_, _, h⟩ := bind_ok_iff.mp h
-  obtain ⟨_, _, h⟩ := bind_ok_iff.mp h
-  obtain ⟨_, hr, h⟩ := bind_ok_iff.mp h
-  obtain ⟨_, _, h⟩ := bind_ok_iff.mp h
-  cases h
-  exact mapError_ok_iff.mp hr
-
-/-- A block that passes its output checks has the receipts root of its body. -/
-private theorem outputChecks_receipts {fork : Fork} {header : Header fork}
-    {output : BlockOutput fork} {roots : OutputRoots}
-    (h : firstFailure (outputChecks header output roots) = .ok ()) :
-    roots.receipts = header.receiptRoot := by
-  have all := (firstFailure_eq_ok_iff _).mp h
-  have := all (decide (roots.receipts = header.receiptRoot),
-    .wrongReceiptRoot header.receiptRoot roots.receipts)
-    (by simp [outputChecks])
-  simpa using this
-
 /-- In a valid view, the raw receipts of a canonical block after the lowest have its receipts root.
 
 The root is that of the trie that keys each receipt by its index.
@@ -166,18 +141,16 @@ theorem Valid.rawReceipts_root {v : ChainView} {checkSeal : Bool} (hv : v.Valid 
     ∃ raws, v.canonical[i + 1].rawReceipts = .ok raws ∧
       indexedRoot raws = .ok v.canonical[i + 1].block.header.receiptRoot := by
   obtain ⟨hst, result, hbody, hreceipts, -⟩ := hv.follows i hi
-  obtain ⟨-, -, -, hashes, output, roots, hh, hout, hroots, hchecks, -⟩ :=
-    stateTransition_eq_ok hst
-  obtain ⟨hashes', hh', hout', -⟩ := runBody_eq_ok.mp hbody
-  obtain rfl : hashes = hashes' := Except.ok.inj (hh.symm.trans hh')
-  obtain rfl : output = result.output := Except.ok.inj (hout.symm.trans hout')
-  have hroot := outputRoots_receipts hroots
-  rw [outputChecks_receipts hchecks, hreceipts] at hroot
+  obtain ⟨run, -⟩ := stateTransition_steps hst
+  -- The transition and the record ran the same body.
+  obtain rfl : run.body = result := Except.ok.inj (run.bodyOk.symm.trans hbody)
+  have hroot := receiptsRoot_of_runBody hbody run.outputChecksOk
+  rw [hreceipts] at hroot
   obtain ⟨raws, hraws, hindexed⟩ := receiptsRoot_eq_ok_iff.mp hroot
   refine ⟨raws, ?_, hindexed⟩
   unfold BlockRecord.rawReceipts
   -- Each receipt encodes as the root saw it, so the getter reads the same bytes.
-  have key : ∀ (l : List (UInt8 × Receipt v.canonical[i + 1].fork)) (out : List ByteArray),
+  have key : ∀ (l : List (TxType × Receipt v.canonical[i + 1].fork)) (out : List ByteArray),
       l.mapM (fun (type, r) => encodeReceipt type r) = .ok out →
       l.mapM (fun (type, receipt) => (encodeReceipt type receipt).mapError
         fun _ => BlockRecord.encodingError "receipt") = .ok out := by

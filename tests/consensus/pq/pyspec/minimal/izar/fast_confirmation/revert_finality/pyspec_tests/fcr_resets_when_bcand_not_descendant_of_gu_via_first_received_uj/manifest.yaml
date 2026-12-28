@@ -1,0 +1,6 @@
+preset: minimal
+fork: izar
+runner: fast_confirmation
+handler: revert_finality
+suite: pyspec_tests
+case: fcr_resets_when_bcand_not_descendant_of_gu_via_first_received_uj

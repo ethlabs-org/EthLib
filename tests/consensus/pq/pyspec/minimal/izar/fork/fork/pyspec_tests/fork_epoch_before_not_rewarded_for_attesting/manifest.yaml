@@ -1,0 +1,6 @@
+preset: minimal
+fork: izar
+runner: fork
+handler: fork
+suite: pyspec_tests
+case: fork_epoch_before_not_rewarded_for_attesting

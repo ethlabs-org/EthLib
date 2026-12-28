@@ -26,9 +26,10 @@ macro "fill0" : tactic => `(tactic| first
     | exact .ofVector (Vector.replicate _ default)
     | exact ⟨Vector.replicate _ default⟩
     | exact Vector.replicate _ default
+    -- The empty list is within the limit of every fork, if there is one.
+    | exact ⟨#[], Serialization.Ssz.withinBound_zero _⟩
+    | exact .ofData #[] (Serialization.Ssz.withinBound_zero _)
     | exact ⟨#[], by simp⟩
-    | exact ⟨#[], fun _ => by simp⟩
-    | exact .ofData #[] fun _ => by simp
     | exact ⟨#[]⟩
     | exact .ofVector (Vector.replicate _ ⟨default, ⟨default, default, default⟩, default⟩)
     | exact fun h => absurd h.2 (by decide)
@@ -51,24 +52,25 @@ noncomputable def anyState (preset : Preset) (fork : Fork) (late : .glamsterdam 
     | exact fun h => absurd (Nat.lt_of_lt_of_le h.2 late) (Nat.lt_irrefl _)
 
 /-- An active, unslashed validator with an effective balance `balance`. -/
-def activeAt (balance : Gwei) : Validator where
-  pubkey := ⟨Vector.replicate 48 7⟩
-  withdrawalCredentials := Vector.replicate 32 2
-  effectiveBalance := balance
-  slashed := false
-  activationEligibilityEpoch := 0
-  activationEpoch := 0
-  exitEpoch := FAR_FUTURE_EPOCH
-  withdrawableEpoch := FAR_FUTURE_EPOCH
-  xmssPubkey := Validator.zeroKey
-  vrfRoot := Validator.zeroKey
+def activeAt (balance : Gwei) : Validator :=
+  { pubkey := ⟨Vector.replicate 48 7⟩
+    withdrawalCredentials := Vector.replicate 32 2
+    effectiveBalance := balance
+    slashed := false
+    activationEligibilityEpoch := 0
+    activationEpoch := 0
+    exitEpoch := FAR_FUTURE_EPOCH
+    withdrawableEpoch := FAR_FUTURE_EPOCH
+    xmssPubkey := Validator.zeroKey
+    vrfRoot := Validator.zeroKey }
 
 /-- A mainnet state with the registry `registry`, whose stored attesting sets are all empty at 5. -/
 noncomputable def drawState (fork : Fork) (late : .glamsterdam ≤ fork)
     (registry : Array Validator) : BeaconState Preset.mainnet fork :=
   { anyState Preset.mainnet fork late with
-    validators := .ofData registry fun before =>
-      absurd (Nat.lt_of_lt_of_le before late) (Nat.lt_irrefl _)
+    -- From Gloas the registry has no limit.
+    validators := .ofData registry (by
+      simp [Serialization.Ssz.forkLimit, late, Serialization.Ssz.withinBound])
     attestingSets := fun _ => Vector.replicate _ (AttestingSet.empty 5) }
 
 /-- The validator at the Electra cap. -/
@@ -80,7 +82,7 @@ noncomputable abbrev hezeState := drawState .hegota (by decide) #[electraV]
 /-- At Heze the sync draw ends: `electraV` is active and at the cap. -/
 theorem heze_ends : SyncDrawEnds hezeState 5 := by
   have data : hezeState.validators.data = #[electraV] := rfl
-  refine SyncDrawEnds.of_atCap (by unfold DrawFits; decide) ?_ (fun pq => absurd pq (by decide))
+  refine SyncDrawEnds.of_atCap (drawFits_presets _).1 ?_ (fun pq => absurd pq (by decide))
     (AttestingSetsInRange.of_lt (by decide) _) ⟨0, electraV, by simp [data], ?_, by decide⟩
     (by simp [data]) (by simp [data]; decide)
   · intro validator member

@@ -3,6 +3,7 @@ module
 public import EthLib.Networking.Libp2p.Yamux
 public import EthLib.Base.Proofs.ByteOrder
 import EthLib.Base.Proofs.Bytes
+import EthLib.Base.Proofs.CodeInjective
 import EthLib.Networking.Proofs.Encoding.ByteReader
 
 /-!
@@ -104,7 +105,7 @@ theorem encode_decode {bytes rest : List UInt8} {frame : Frame}
     (h : decode bytes = .ok (frame, rest)) : frame.Valid ∧ encode frame ++ rest = bytes := by
   by_cases hs : bytes.length < 12
   · have hm : min 12 bytes.length < 12 := by omega
-    simp [decode, headerSize, hm, throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at h
+    simp [decode, headerSize, hm] at h
   have hlen : (bytes.take 12).length = 12 := by simp; omega
   obtain ⟨x0, x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, hx⟩ :
       ∃ x0 x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 : UInt8,
@@ -115,15 +116,13 @@ theorem encode_decode {bytes rest : List UInt8} {frame : Frame}
   have hb : bytes = [x0, x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11] ++ bytes.drop 12 := by
     rw [← hx, List.take_append_drop]
   simp only [decode, headerSize, hx] at h
-  have e0 : [x0, x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11].getD 0 0 = x0 := rfl
-  have e1 : [x0, x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11].getD 1 0 = x1 := rfl
   have e2 : (List.take 2 (List.drop 2 [x0, x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11])) =
       [x2, x3] := rfl
   have e3 : (List.take 4 (List.drop 4 [x0, x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11])) =
       [x4, x5, x6, x7] := rfl
   have e4 : (List.drop 8 [x0, x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11]) =
       [x8, x9, x10, x11] := rfl
-  simp only [e0, e1, e2, e3, e4] at h
+  simp only [List.getElem_cons_zero, List.getElem_cons_succ, e2, e3, e4] at h
   have hv0 : x0 = 0 := Decidable.byContradiction fun hv0 => by
     simp [hv0, bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at h
   cases hk : Kind.ofUInt8? x1 with
@@ -149,3 +148,8 @@ theorem encode_decode {bytes rest : List UInt8} {frame : Frame}
         rw [hsplit] at hb
         rw [hb]
         simp [hv0]
+
+/-- Two errors with one code come from one constructor. -/
+theorem _root_.EthLib.Networking.Libp2p.Yamux.YamuxError.code_injective
+    (e₁ e₂ : YamuxError) (h : e₁.code = e₂.code) : e₁.ctorIdx = e₂.ctorIdx := by
+  code_injective YamuxError.code

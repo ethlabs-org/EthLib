@@ -34,18 +34,32 @@ structure HashFunction where
   /-- A block followed by an output is an input that the hash admits. -/
   admitsPads : blockSize + digestSize < inputBound
 
-/-- SHA-256, FIPS 180-4 §1: blocks of 64 bytes, outputs of 32 bytes, inputs below 2^61 bytes. -/
+/-- SHA-256: blocks of 64 bytes, outputs of 32 bytes, inputs below 2^61 bytes.
+
+The sizes are those of FIPS 180-4 §1, Figure 1. -/
 def SHA256 : HashFunction :=
-  ⟨Sha256.BLOCK_SIZE_BYTES, Sha256.DIGEST_SIZE_BYTES, 2 ^ 61, Sha256.hash32, by decide, by decide⟩
+  { blockSize := Sha256.BLOCK_SIZE_BYTES
+    digestSize := Sha256.DIGEST_SIZE_BYTES
+    inputBound := 2 ^ 61
+    hash := Sha256.hash32
+    fits := by decide
+    admitsPads := by decide }
 
-/-- SHA-512, FIPS 180-4 §1: blocks of 128 bytes, outputs of 64 bytes, inputs below 2^125 bytes. -/
+/-- SHA-512: blocks of 128 bytes, outputs of 64 bytes, inputs below 2^125 bytes.
+
+The sizes are those of FIPS 180-4 §1, Figure 1. -/
 def SHA512 : HashFunction :=
-  ⟨Sha512.BLOCK_SIZE_BYTES, Sha512.DIGEST_SIZE_BYTES, 2 ^ 125, Sha512.hash64, by decide, by decide⟩
+  { blockSize := Sha512.BLOCK_SIZE_BYTES
+    digestSize := Sha512.DIGEST_SIZE_BYTES
+    inputBound := 2 ^ 125
+    hash := Sha512.hash64
+    fits := by decide
+    admitsPads := by decide }
 
-/-- The inner pad byte `ipad`. -/
+/-- The inner pad byte: `ipad` is the byte 0x36 repeated `B` times, RFC 2104 §2. -/
 def IPAD : UInt8 := 0x36
 
-/-- The outer pad byte `opad`. -/
+/-- The outer pad byte: `opad` is the byte 0x5C repeated `B` times, RFC 2104 §2. -/
 def OPAD : UInt8 := 0x5c
 
 /-- The key as one block of `B` bytes. -/
@@ -77,14 +91,14 @@ HMAC-SHA-256 of a message under a secret key, as its 32 bytes.
 
 The key is secret, and this function makes no constant-time claim.
 -/
-def hmac32 (key message : ByteArray) : Vector UInt8 32 := mac SHA256 key message
+def hmacSha256 (key message : ByteArray) : Vector UInt8 32 := mac SHA256 key message
 
 /--
 HMAC-SHA-256 of a message under a secret key: `H(K XOR opad, H(K XOR ipad, text))`.
 
 The key is secret, and this function makes no constant-time claim.
 -/
-def hmac (key message : ByteArray) : ByteArray := ⟨(hmac32 key message).toArray⟩
+def hmacSha256Bytes (key message : ByteArray) : ByteArray := ⟨(hmacSha256 key message).toArray⟩
 
 /--
 HMAC-SHA-512 of a message under a secret key, as its 64 bytes.

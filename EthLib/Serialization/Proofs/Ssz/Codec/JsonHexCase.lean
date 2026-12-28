@@ -279,11 +279,15 @@ private theorem byteDigitsFrom_same {left right : List Json}
 
 /-- Matching objects hold, at each name, nothing in both or matching values. -/
 private theorem lookup_same {left right : Std.TreeMap.Raw String Json}
+    -- Each name is in both objects or in neither.
     (present : ∀ name, ((Json.obj left).getObjVal? name).toOption.isSome =
       ((Json.obj right).getObjVal? name).toOption.isSome)
+    -- A name in both objects holds matching values.
     (each : ∀ name value other, (Json.obj left).getObjVal? name = .ok value →
       (Json.obj right).getObjVal? name = .ok other → SameUpToCase value other)
+    -- `name` is any name.
     (name : String) :
+    -- The name holds nothing in both objects, or matching values.
     Option.Rel SameUpToCase ((Json.obj left).getObjVal? name).toOption
       ((Json.obj right).getObjVal? name).toOption := by
   have known := present name
@@ -305,7 +309,7 @@ theorem Spelling.anyText_eq_false {parts : List Spelling} :
 theorem Spelling.hasText_part {spelling : Spelling} (plain : spelling.hasText = false)
     (position : Nat) : (spelling.part position).hasText = false := by
   cases spelling with
-  | byte | digits => simp [Spelling.part, Spelling.opaque, Spelling.hasText, Spelling.anyText]
+  | byte | digits => simp [Spelling.part, Spelling.unmarked, Spelling.hasText, Spelling.anyText]
   | text => simp [Spelling.hasText] at plain
   | plain parts =>
     simp only [Spelling.part]
@@ -314,7 +318,7 @@ theorem Spelling.hasText_part {spelling : Spelling} (plain : spelling.hasText = 
       simp only [Spelling.hasText, Spelling.anyText_eq_false] at plain
       exact plain _ (List.getElem_mem inside)
     · have none : parts[position]? = none := List.getElem?_eq_none (by omega)
-      simp [List.getD_eq_getElem?_getD, none, Spelling.opaque, Spelling.hasText,
+      simp [List.getD_eq_getElem?_getD, none, Spelling.unmarked, Spelling.hasText,
         Spelling.anyText]
 
 /-- Whether matching documents read the same under a declaration, at every spelling with no text. -/

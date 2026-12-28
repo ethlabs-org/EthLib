@@ -313,28 +313,43 @@ theorem vsize_visF (t : (GameSpec (SpongeState Dg E C) Msg Dg).Domain)
     rw [h1, List.map_cons, List.sum_cons]
     omega
 
+omit [XorOp Dg] [XorOp E] [DecidableEq C] [Fintype C] in
+/-- A new path value meets an event of its rate rest and capacity at most as a uniform state. -/
+theorem prEvent_pathValue_le (β : List (Dg × E)) (c : ACache Msg Dg E C) (h : c (.inr β) = none)
+    (q : E × C → Prop) {ε : ℝ≥0∞}
+    (hq : Pr{let t ← $ᵗ (SpongeState Dg E C)}[q (t.1.2, t.2)] ≤ ε) :
+    Pr{let w ← (simulateQ (ASpec Msg Dg E C).romImpl (pathValue P β)).run c}[
+      q (w.1.1.2, w.1.2)] ≤ ε := by
+  rcases hm : P.unpad β with _ | m
+  · rw [pathValue_run_fresh_none P hm c h, bind_pure_comp, prEvent_map]
+    exact hq
+  · rw [pathValue_run_fresh_some P hm c h]
+    refine prEvent_bind_le_of_forall_le _ _ _ fun w => ?_
+    rw [bind_pure_comp, prEvent_map]
+    exact hq
+
 omit [XorOp Dg] [XorOp E] in
 /-- The capacity of a new path value lands in a list with chance at most its length over `|C|`. -/
 theorem prEvent_pathValue_cap_le (β : List (Dg × E)) (c : ACache Msg Dg E C) (h : c (.inr β) = none)
     (L : List C) :
     Pr{let w ← (simulateQ (ASpec Msg Dg E C).romImpl (pathValue P β)).run c}[w.1.2 ∈ L] ≤
-      L.length / (Fintype.card C : ℝ≥0∞) := by
-  rcases hm : P.unpad β with _ | m
-  · rw [pathValue_run_fresh_none P hm c h, bind_pure_comp, prEvent_map]
-    exact prEvent_cap_mem_le L
-  · rw [pathValue_run_fresh_some P hm c h]
-    refine prEvent_bind_le_of_forall_le _ _ _ fun w => ?_
-    rw [bind_pure_comp, prEvent_map]
-    exact prEvent_cap_mem_le L
+      L.length / (Fintype.card C : ℝ≥0∞) :=
+  prEvent_pathValue_le P β c h (fun ec => ec.2 ∈ L) (prEvent_cap_mem_le L)
 
 omit [Fintype C] in
 /-- The step of the simulator at a new rooted state asks the value of its path. -/
 theorem visFwd_run_rooted {σ : SimState Dg E C} {x s : SpongeState Dg E C} {β : List (Dg × E)}
+    -- `x` has no pair yet, and `s` with the path `β` is the first rooted state of its capacity.
     (hy : σ.edges.lookup x = none) (hch : chainOf σ.chains x = some (s, β))
     (u : SpongeState Dg E C) (c : ACache Msg Dg E C) :
+    -- The forward step at `x`, run with the random oracle on the cache `c`,
     (simulateQ (ASpec Msg Dg E C).romImpl (visFwd P x u σ)).run c =
-      (fun w => ((w.1, (⟨(x, w.1) :: σ.edges, (w.1, β ++ [blockTo s x]) :: σ.chains⟩ :
-        SimState Dg E C), some (β ++ [blockTo s x], w.1)), w.2)) <$>
+      -- answers `w.1`, records the pair `(x, w.1)` and `w.1` as rooted, and reports its path.
+      (fun w => ((w.1,
+          ({ edges := (x, w.1) :: σ.edges
+             chains := (w.1, β ++ [blockTo s x]) :: σ.chains } : SimState Dg E C),
+          some (β ++ [blockTo s x], w.1)), w.2)) <$>
+        -- `w` is the oracle's answer to the path `β` and the block of `x`, with the new cache.
         (simulateQ (ASpec Msg Dg E C).romImpl (pathValue P (β ++ [blockTo s x]))).run c := by
   simp only [visFwd, hy, hch]
   rw [simulateQ_bind, StateT.run_bind]
@@ -430,12 +445,20 @@ theorem coll_of_hiddenCollision {vs : VState Dg E C Msg} {c : ACache Msg Dg E C}
   · obtain ⟨t', ht', htw⟩ := cachedPathValue_cap P hw
     exact Or.inr ⟨γ, (mem_hiddenSet P).mpr hγ, hne, t', ht', by rw [htw, hwv, htv]⟩
 
+/-- Before the end phase, no hidden path has an answer of the oracle on paths. -/
+theorem hidden_none_of_vStruct [XorOp Dg] [XorOp E] {vs : VState Dg E C Msg}
+    {c : ACache Msg Dg E C} (hV : VStruct P iv vs.1 c) :
+    ∀ γ ∈ hiddenSet P vs, c (.inr γ) = none := by
+  intro γ hγ
+  by_contra h
+  exact ((mem_hiddenSet P).mp hγ).2 (hV.tFresh γ h)
+
 /-- No hidden path has an answer of the oracle on paths before the end phase. -/
 theorem not_coll_of_vStruct [XorOp Dg] [XorOp E] {vs : VState Dg E C Msg}
     {c : ACache Msg Dg E C}
     (hV : VStruct P iv vs.1 c) (K : List C) : ¬Coll (hiddenSet P vs) K c := by
   rintro ⟨β, hβ, t, ht, -⟩
-  exact ((mem_hiddenSet P).mp hβ).2 (hV.tFresh β (by rw [ht]; simp))
+  simp [hidden_none_of_vStruct P iv hV β hβ] at ht
 
 end Hidden
 
@@ -522,16 +545,28 @@ theorem endPhase_count_le {N e p h : ℕ} (he : e ≤ p) (hp : p + h ≤ N) :
   nlinarith [Nat.mul_le_mul hp hp, Nat.mul_le_mul_left h he]
 
 /-- A visible step of a game of cost `N` spends the potential of the budget it pays. -/
-theorem visF_step_le (N b : ℕ) (t : (GameSpec (SpongeState Dg E C) Msg Dg).Domain)
-    (s : VState Dg E C Msg × ACache Msg Dg E C) (hV : VStruct P iv s.1.1 s.2)
-    (hle : vsize P s.1 + b ≤ N) (hc : queryCost (fun m => (P.pad m).length) t ≤ b)
+theorem visF_step_le
+    -- The cost `N` of the game, the budget `b` left, and the query `t`.
+    (N b : ℕ) (t : (GameSpec (SpongeState Dg E C) Msg Dg).Domain)
+    -- The visible state with its cache.
+    (s : VState Dg E C Msg × ACache Msg Dg E C)
+    -- The bookkeeping of the simulator over path values holds at `s`.
+    (hV : VStruct P iv s.1.1 s.2)
+    -- The size of the visible state plus `b` is at most `N`.
+    (hle : vsize P s.1 + b ≤ N)
+    -- The cost of `t` is at most `b`.
+    (hc : queryCost (fun m => (P.pad m).length) t ≤ b)
+    -- The collision flag of `s` is down.
     (hbad : ¬s.1.2.2 = true) :
+    -- The expected charge after the step is at most this, with `1` if the flag is raised.
     ∑' z, Pr{let y ← (visF P iv t).run s}[y = z] * (if z.2.1.2.2 = true then 1 else
+      -- Otherwise the charge is the potential of `b` less the cost of `t`, at the new state.
       ((N * N + N - (N - (b - queryCost (fun m => (P.pad m).length) t) -
         (z.2.1.2.1.map fun m => (P.pad m).length).sum) *
         (N - (b - queryCost (fun m => (P.pad m).length) t) -
         (z.2.1.2.1.map fun m => (P.pad m).length).sum) : ℕ) : ℝ≥0∞) /
         (Fintype.card C : ℝ≥0∞)) ≤
+      -- The bound is the potential of the budget `b` at `s`.
       ((N * N + N - (N - b - (s.1.2.1.map fun m => (P.pad m).length).sum) *
         (N - b - (s.1.2.1.map fun m => (P.pad m).length).sum) : ℕ) : ℝ≥0∞) /
         (Fintype.card C : ℝ≥0∞) := by

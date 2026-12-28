@@ -4,6 +4,7 @@ public import EthLib.Base.ByteOrder
 public import EthLib.Base.Bytes
 public import EthLib.Base.ListEq
 public import EthLib.Cryptography.Hash.Keccak
+public import EthLib.Cryptography.Hash.Keccak.Shake
 public import EthLib.Cryptography.Merkle.Tree
 public import EthLib.Consensus.DepositPubkey
 
@@ -38,12 +39,12 @@ abbrev VRFProof := Vector (Vector UInt8 40) (VRF_TREE_DEPTH.toNat + 1)
 
 So two leaves of one tree hash different bytes, even when their secrets are equal. -/
 def computeVrfLeaf (secret : Vector UInt8 40) (index : UInt64) : VRFRoot :=
-  Cryptography.Hash.Keccak.shake256
-    (VRF_LEAF_DOMAIN ++ packBytes secret ++ packBytes (ByteOrder.toLE 8 index.toNat)) 40
+  Cryptography.Hash.Keccak.shake256Vector
+    (VRF_LEAF_DOMAIN ++ bytesOfVector secret ++ bytesOfVector (ByteOrder.toLE 8 index.toNat)) 40
 
 /-- The node of a tree of secrets above two children: the hash of the left one, then the right. -/
 def hashVrfChildren (left right : VRFRoot) : VRFRoot :=
-  Cryptography.Hash.Keccak.shake256 (packBytes left ++ packBytes right) 40
+  Cryptography.Hash.Keccak.shake256Vector (bytesOfVector left ++ bytesOfVector right) 40
 
 /-- Whether a reveal opens, under a VRF root, the leaf at the index of a slot.
 

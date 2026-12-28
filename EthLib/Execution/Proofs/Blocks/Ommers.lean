@@ -11,6 +11,8 @@ A block whose ommers pass the check commits to them by its ommers hash.
 
 The ommers pass the check exactly when they meet every rule of the check.
 
+They fail with the count error exactly when the checks before the count pass and there are too many.
+
 The Python suite shows that valid ommers pass.
 -/
 
@@ -25,14 +27,16 @@ open EthLib.Cryptography.Hash.Keccak (keccak256)
 /-- The facts that valid ommers give about a block. -/
 theorem validateOmmers_spec {fork : Fork} {config : ChainConfig} {checkSeal : Bool}
     {recent : List RecentBlock} {header : Header fork} {ommers : List ((f : Fork) × Header f)}
+    -- The ommers of the block pass the check.
     (h : validateOmmers config checkSeal recent header ommers = .ok ()) :
     -- The block commits to its ommers by its ommers hash.
     (∃ encoded, encode (ommersItem ommers) = .ok encoded ∧
       keccak256 encoded = header.ommersHash) ∧
-    -- It holds at most two ommers.
+    -- The block holds at most two ommers.
     ommers.length ≤ MAX_OMMERS ∧
-    -- It holds no ommer twice.
+    -- The block holds no ommer twice.
     (∃ hashes, ommers.mapM (headerHash ·.2) = .ok hashes ∧ hashes.Nodup) ∧
+    -- The number of each ommer is at least 1 and below the number of the block.
     ∀ ommer ∈ ommers, 1 ≤ ommer.2.number ∧ ommer.2.number < header.number ∧
       -- Each ommer is one to six blocks older than the block.
       1 ≤ header.number - ommer.2.number ∧ header.number - ommer.2.number ≤ MAX_OMMER_DEPTH ∧
@@ -131,6 +135,7 @@ private theorem exists_unit {P : Unit → Prop} : (∃ u, P u) ↔ P () :=
 /-- The ommers of a block pass the check exactly when every rule of the check holds. -/
 theorem validateOmmers_eq_ok_iff {fork : Fork} {config : ChainConfig} {checkSeal : Bool}
     {recent : List RecentBlock} {header : Header fork} {ommers : List ((f : Fork) × Header f)} :
+    -- The ommers pass the check exactly when the facts below hold.
     validateOmmers config checkSeal recent header ommers = .ok () ↔
       -- The block commits to them by its ommers hash.
       ∃ encoded, Serialization.Rlp.encode (ommersItem ommers) = .ok encoded ∧
@@ -143,8 +148,11 @@ theorem validateOmmers_eq_ok_iff {fork : Fork} {config : ChainConfig} {checkSeal
         ommers.length ≤ MAX_OMMERS ∧
         -- No two ommers have one hash.
         ∃ hashes, ommers.mapM (headerHash ·.2) = .ok hashes ∧ hashes.Nodup ∧
+        -- The header of the block hashes to `blockHash`.
         ∃ blockHash, headerHash header = .ok blockHash ∧
+        -- The headers of the recent blocks hash to `recentHashes`.
         ∃ recentHashes, recent.mapM (fun b => headerHash b.header) = .ok recentHashes ∧
+        -- The ommers of the recent blocks hash to `recentOmmerHashes`.
         ∃ recentOmmerHashes,
           (recent.flatMap fun b => b.ommers.map (headerHash ·.2)).mapM id = .ok recentOmmerHashes ∧
         -- No ommer is the block, a recent block, or an ommer that the recent chain holds.
@@ -153,9 +161,9 @@ theorem validateOmmers_eq_ok_iff {fork : Fork} {config : ChainConfig} {checkSeal
           -- Each ommer is one to six blocks older than the block.
           (1 ≤ header.number - p.1.2.number ∧ header.number - p.1.2.number ≤ MAX_OMMER_DEPTH) ∧
           -- The parent of each ommer is in the recent chain.
-          --
+          p.1.2.parentHash ∈ recentHashes ∧
           -- No ommer is a sibling of the block.
-          p.1.2.parentHash ∈ recentHashes ∧ p.1.2.parentHash ≠ header.parentHash := by
+          p.1.2.parentHash ≠ header.parentHash := by
   unfold validateOmmers
   simp only [bind_ok_iff, exists_unit, ensure_ok_iff, forM_ok_iff, mapError_ok_iff,
     Bool.and_eq_true, decide_eq_true_eq, bne_iff_ne, ne_eq, Bool.not_eq_true',
@@ -163,5 +171,105 @@ theorem validateOmmers_eq_ok_iff {fork : Fork} {config : ChainConfig} {checkSeal
   -- The hash check compares by boolean equality, which holds exactly for equal hashes.
   exact exists_congr fun _ => and_congr_right fun _ =>
     and_congr_left fun _ => ⟨eq_of_beq, fun h => h ▸ beq_self_eq_true _⟩
+
+/-- The header checks for one ommer cannot report an ommer count error. -/
+private theorem checkOmmerHeader_ne_tooManyOmmers {config : ChainConfig} {checkSeal : Bool}
+    {recent : List RecentBlock} {ommer : (f : Fork) × Header f} {n : Nat} :
+    checkOmmerHeader config checkSeal recent ommer ≠ .error (.tooManyOmmers n) := by
+  intro h
+  unfold checkOmmerHeader at h
+  rcases bind_eq_error h with h | ⟨_, -, h⟩
+  · cases eq_of_ensure_eq_error h
+  · cases hfind : recent.find? (·.header.number + 1 = ommer.2.number) with
+    | none => rw [hfind] at h; cases h
+    | some _ =>
+      simp only [hfind] at h
+      split at h
+      · rcases bind_eq_error h with h | ⟨_, -, h⟩
+        · obtain ⟨_, -, h⟩ := mapError_eq_error h
+          cases h
+        · cases eq_of_ensure_eq_error h
+      · cases h
+
+/-- Hashing a header cannot report an ommer count error. -/
+private theorem headerHash_ne_tooManyOmmers {fork : Fork} {header : Header fork} {n : Nat} :
+    headerHash header ≠ .error (.tooManyOmmers n) := by
+  intro h
+  unfold headerHash at h
+  obtain ⟨_, -, h⟩ := mapError_eq_error h
+  cases h
+
+/-- The count error comes exactly when every earlier check passes and there are over two ommers. -/
+theorem validateOmmers_eq_tooManyOmmers_iff {fork : Fork} {config : ChainConfig} {checkSeal : Bool}
+    {recent : List RecentBlock} {header : Header fork} {ommers : List ((f : Fork) × Header f)}
+    {n : Nat} :
+    -- The check fails with the count error of `n` exactly when the facts below hold.
+    validateOmmers config checkSeal recent header ommers = .error (.tooManyOmmers n) ↔
+      -- The error gives the number of ommers, which is more than two.
+      n = ommers.length ∧ MAX_OMMERS < ommers.length ∧
+      -- The block commits to them by its ommers hash.
+      (∃ encoded, encode (ommersItem ommers) = .ok encoded ∧
+        keccak256 encoded = header.ommersHash) ∧
+      -- The number of each ommer is at least 1 and below the number of the block.
+      ∀ ommer ∈ ommers, (1 ≤ ommer.2.number ∧ ommer.2.number < header.number) ∧
+        -- Each ommer header passes its own checks.
+        checkOmmerHeader config checkSeal recent ommer = .ok () := by
+  unfold validateOmmers
+  constructor
+  · intro h
+    rcases bind_eq_error h with h | ⟨encoded, henc, h⟩
+    · obtain ⟨_, -, h⟩ := mapError_eq_error h
+      cases h
+    rcases bind_eq_error h with h | ⟨_, hhash, h⟩
+    · cases eq_of_ensure_eq_error h
+    -- The checks of each ommer report range or header errors, never the count error.
+    rcases bind_eq_error h with h | ⟨_, hfirst, h⟩
+    · obtain ⟨ommer, -, h⟩ := exists_mem_of_forM_error h
+      rcases bind_eq_error h with h | ⟨_, -, h⟩
+      · cases eq_of_ensure_eq_error h
+      · exact (checkOmmerHeader_ne_tooManyOmmers (ommer := ommer) h).elim
+    rcases bind_eq_error h with h | ⟨_, -, h⟩
+    · obtain ⟨hcount, hn⟩ := ensure_eq_error_iff.mp h
+      refine ⟨OmmerError.tooManyOmmers.inj hn, Nat.lt_of_not_ge hcount,
+        ⟨encoded, mapError_ok_iff.mp henc, eq_of_beq (ensure_ok_iff.mp hhash)⟩, ?_⟩
+      intro ommer hm
+      obtain ⟨_, hrange, hcheck⟩ := bind_ok_iff.mp (forM_ok_iff.mp hfirst ommer hm)
+      have hrange := ensure_ok_iff.mp hrange
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hrange
+      exact ⟨hrange, hcheck⟩
+    · -- The remaining checks can only report other errors.
+      exfalso
+      rcases bind_eq_error h with h | ⟨_, -, h⟩
+      · obtain ⟨_, -, h⟩ := exists_mem_of_mapM_error h
+        exact headerHash_ne_tooManyOmmers h
+      rcases bind_eq_error h with h | ⟨_, -, h⟩
+      · cases eq_of_ensure_eq_error h
+      rcases bind_eq_error h with h | ⟨_, -, h⟩
+      · exact headerHash_ne_tooManyOmmers h
+      rcases bind_eq_error h with h | ⟨_, -, h⟩
+      · obtain ⟨_, -, h⟩ := exists_mem_of_mapM_error h
+        exact headerHash_ne_tooManyOmmers h
+      rcases bind_eq_error h with h | ⟨_, -, h⟩
+      · obtain ⟨_, hmem, h⟩ := exists_mem_of_mapM_error h
+        obtain ⟨_, -, hmem⟩ := List.mem_flatMap.mp hmem
+        obtain ⟨ommer, -, rfl⟩ := List.mem_map.mp hmem
+        exact headerHash_ne_tooManyOmmers (header := ommer.2) h
+      · obtain ⟨_, -, h⟩ := exists_mem_of_forM_error h
+        rcases bind_eq_error h with h | ⟨_, -, h⟩
+        · cases eq_of_ensure_eq_error h
+        rcases bind_eq_error h with h | ⟨_, -, h⟩
+        · cases eq_of_ensure_eq_error h
+        rcases bind_eq_error h with h | ⟨_, -, h⟩
+        · cases eq_of_ensure_eq_error h
+        rcases bind_eq_error h with h | ⟨_, -, h⟩
+        · cases eq_of_ensure_eq_error h
+        cases eq_of_ensure_eq_error h
+  · rintro ⟨rfl, hcount, ⟨encoded, henc, hhash⟩, hfirst⟩
+    have hhash : (keccak256 encoded == header.ommersHash) = true := hhash ▸ beq_self_eq_true _
+    -- The checks before the count pass, and the count check fails.
+    rw [mapError_ok_iff.mpr henc, ok_bind, (ensure_ok_iff (u := ())).mpr hhash, ok_bind,
+      forM_ok_iff.mpr fun ommer hm => bind_unit_ok_iff.mpr
+        ⟨ensure_ok_iff.mpr (by simpa using (hfirst ommer hm).1), (hfirst ommer hm).2⟩, ok_bind]
+    exact bind_eq_error_iff.mpr (.inl (ensure_eq_error_iff.mpr ⟨Nat.not_le_of_lt hcount, rfl⟩))
 
 end EthLib.Execution.Blocks

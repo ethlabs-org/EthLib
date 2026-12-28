@@ -3,7 +3,7 @@ module
 public import EthLib.Consensus.Proofs.DirectSafety.Safety
 public import EthLib.Consensus.Proofs.Transition.RingHolds
 public import EthLib.Consensus.Proofs.Transition.Totality.Bound
-public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinCarriesDrain
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinInheritedCarries
 public import EthLib.Consensus.Proofs.StakeFall.Opening
 public import EthLib.Consensus.Proofs.StakeFall.Window
 public import EthLib.Consensus.Proofs.ForkChoice.BlockRuns
@@ -167,9 +167,9 @@ theorem stateDrift_le_coreMembershipDrift_add {x y : ForkedBeaconState preset}
 
 /-! ## The PQ churn caps, the window and its queued exits -/
 
-/-- The largest PQ total: `CORE_SIZE + ORBIT_SIZE` members at `MAX_EFFECTIVE_BALANCE_ELECTRA`. -/
+/-- The largest PQ total: `CORE_SIZE + ORBIT_SIZE` members at `MAX_EFFECTIVE_BALANCE_IZAR`. -/
 def ringTotalCap (config : Config) (preset : Preset) : Nat :=
-  (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
+  (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat
 
 /-- An amount rounded down to a whole number of increments. -/
 def roundDownToIncrement (preset : Preset) (amount : Nat) : Nat :=
@@ -207,9 +207,9 @@ noncomputable def openingRotation (x : ForkedBeaconState preset) : Nat :=
     2 * Models.stake (effectiveWeight x.state) (refKeys x.state \ nextRefKeys x.state) +
     Models.stake (effectiveWeight x.state) (nextRefKeys x.state \ refKeys x.state)
 
-/-- A full core and a full orbit at the PQ cap fit `2 * 10^17` Gwei. -/
+/-- A full core and a full orbit at the Izar maximum fit `2 * 10^17` Gwei. -/
 def RingStakeFits (config : Config) (preset : Preset) : Prop :=
-  (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ≤
+  (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat ≤
     2 * 10 ^ 17
 
 /-- The mainnet stake fits. -/
@@ -234,6 +234,10 @@ def openingDeficitAt (s : ForkedBeaconState preset) (i : Nat) : Nat :=
 noncomputable def openingDeficit (x : ForkedBeaconState preset) : Nat :=
   ∑ k ∈ refKeys x.state, openingDeficitAt x (keyPosition x.state k)
 
+/-- Each reference key pays its opening sweep excess once, at its first position. -/
+noncomputable def openingSweepExcess (x : ForkedBeaconState preset) : Nat :=
+  ∑ k ∈ refKeys x.state, StakeFall.openingSweepExcessAt x (keyPosition x.state k)
+
 /-- The opening surplus of `x`: the surplus of every position of its registry.
 
 It covers keys that a core holds only after `x`, which the rise charges also read. -/
@@ -253,15 +257,14 @@ noncomputable def fallChargesAt (x : ForkedBeaconState preset)
 
 /-- The charges of the rises of the keys `S` held at `u`, each at its first position at `u`.
 
-Each key pays its credits, the window term, its opening surplus at `x` and its cap's rise.
-
-The cap's rise counts at most the key's effective balance at `u`, as for a key absent at `x`. -/
+Before Izar a rise at the cap costs the increase in that cap. From Izar the surplus covers it. -/
 noncomputable def riseChargesAt (x u : ForkedBeaconState preset) (S : Finset BLSPubkey)
     (events : List (BalanceEvent preset)) : Nat :=
   ∑ k ∈ S, (StakeFall.credits (keyPosition u.state k) events + StakeFall.windowTerm preset +
     openingSurplusAt x (keyPosition u.state k) +
-      min (StakeFall.capAt u (keyPosition u.state k) - StakeFall.capAt x (keyPosition u.state k))
-        (effectiveAt u (keyPosition u.state k)))
+      (if .izar ≤ x.fork then 0 else
+        min (StakeFall.capAt u (keyPosition u.state k) - StakeFall.capAt x (keyPosition u.state k))
+          (effectiveAt u (keyPosition u.state k))))
 
 /-- The balance charges a tail observes, at the weights of `coreBalanceDrift`.
 
@@ -304,9 +307,10 @@ theorem derivedBalanceCharges_le_snoc {x m n : ForkedBeaconState preset} (high :
 
 /-- The balance budget observed at `x`.
 
-It is the window term of each reference key and its opening deficit, at the fall weight 2. -/
+Each reference key pays the window term, its deficit and its sweep excess at the fall weight 2. -/
 noncomputable def coreBalanceBudget (x : ForkedBeaconState preset) (_high : Nat) : Nat :=
-  2 * (StakeFall.windowTerm preset * (refKeys x.state).card + openingDeficit x)
+  2 * (StakeFall.windowTerm preset * (refKeys x.state).card + openingDeficit x +
+    openingSweepExcess x)
 
 /-- The law on every prefix of a tail from PQ (pq-orbit-swarm task 381).
 
@@ -324,7 +328,7 @@ def CoreBalanceLaw (balance : ForkedBeaconState preset → Nat → Nat) : Prop :
   -- The registry at `x` has room up to a horizon past the window.
   ∀ horizon : Epoch, AnchorRegistryRoom preset x.state horizon → high + 1 ≤ horizon.toNat →
   -- A random-oracle (hash) premise: no two keys of the run derive one legacy key (SHAKE256).
-  ¬ LegacyKeyCollision shared.legacyKeys →
+  shared.RegistrationsPossessed → ¬ LegacyKeyCollision shared.legacyKeys →
   -- The upgrade is in the shared prefix, and the tail ends in the window.
   PqInSharedPrefix x → (getCurrentEpoch u.state).toNat ≤ high + 1 →
     coreBalanceDrift tail ≤ balance x high + balanceChargesAt tail high

@@ -1313,13 +1313,18 @@ theorem computeOrbitIndices_spec {state : BeaconState preset fork} {epoch : Epoc
       · omega
       · have := count.toNat_lt
         omega
-    -- The shuffle succeeded, so the count fits `2^40`.
-    have fits : count.toNat ≤ 2 ^ 40 := by
-      by_contra large
-      rw [computeShuffledIndex_of_large (below j jLt) (Nat.lt_of_not_le large)] at firstOk
+    -- The shuffle succeeded, so the count fits `2^40` unless the preset has no round.
+    have fits : preset.SHUFFLE_ROUND_COUNT = 0 ∨ count.toNat ≤ 2 ^ 40 := by
+      by_contra outside
+      obtain ⟨shuffles, large⟩ := not_or.mp outside
+      rw [computeShuffledIndex_of_large (below j jLt) shuffles (Nat.lt_of_not_le large)] at firstOk
       cases firstOk
-    rw [computeShuffledIndex_eq (below j jLt) fits, Except.ok.injEq] at firstOk
-    rw [computeShuffledIndex_eq (below k kLt) fits, Except.ok.injEq] at secondOk
+    -- It also succeeds only with at most 256 rounds.
+    have rounds : preset.SHUFFLE_ROUND_COUNT.toNat ≤ 256 := by
+      by_contra large
+      simp [computeShuffledIndex, below j jLt, fits, large] at firstOk
+    rw [computeShuffledIndex_eq (below j jLt) fits rounds, Except.ok.injEq] at firstOk
+    rw [computeShuffledIndex_eq (below k kLt) fits rounds, Except.ok.injEq] at secondOk
     subst firstOk secondOk
     have smallJ : (j.toUInt64).toNat = j := by
       rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt']
@@ -1498,7 +1503,7 @@ theorem AttestingSetsActive.of_processAttestingSetUpdate {state after : BeaconSt
 /-- The mainnet parameters fit: `7168 + 1024 ≤ 16384`. -/
 theorem attestingSetFits_mainnet : AttestingSetFits Preset.mainnet Config.mainnet := by decide
 
-/-- The minimal parameters fit: `7168 + 1024 ≤ 16384`. -/
+/-- The minimal parameters fit: `224 + 32 ≤ 16384`. -/
 theorem attestingSetFits_minimal : AttestingSetFits Preset.minimal Config.minimal := by decide
 
 end EthLib.Consensus

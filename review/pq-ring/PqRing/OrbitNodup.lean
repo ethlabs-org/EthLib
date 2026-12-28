@@ -14,7 +14,7 @@ Row "Orbit has no duplicates" of `statements.md`, against `PqRing.Model`.
 - The pool is the candidates outside the core.
   The candidates are registry positions in increasing order.
   So they repeat none (`getAttestingCandidates_nodup`).
-  No registration premise is needed: the old discharge through `RegistrationsAppend` is gone.
+  No registration premise is needed.
 - The model converts a position with `Nat.toUInt64`, which wraps at `2^64`.
   The spec's Python integers do not wrap.
   So the lemmas take `RegistryIndexable` (`size ≤ 2^64`), the sharp condition.
@@ -47,12 +47,14 @@ private theorem shuffled_position {k : Nat} {count position : UInt64} {seed : By
   · rename_i lt
     split at ok
     · rename_i fits
-      simp only [Except.ok.injEq] at ok
-      subst ok
-      refine ⟨lt, ?_⟩
-      have bound := Shuffle.shuffledIndex_lt (rounds := preset.SHUFFLE_ROUND_COUNT.toNat)
-        (seed := seed) (UInt64.lt_iff_toNat_lt.mp lt)
-      exact UInt64.toNat_ofNat_of_lt' (by change _ < 2 ^ 64; omega)
+      split at ok
+      · simp only [Except.ok.injEq] at ok
+        subst ok
+        refine ⟨lt, ?_⟩
+        have bound := Shuffle.shuffledIndex_lt (rounds := preset.SHUFFLE_ROUND_COUNT.toNat)
+          (seed := seed) (UInt64.lt_iff_toNat_lt.mp lt)
+        exact UInt64.toNat_ofNat_of_lt' (by have := count.toNat_lt; change _ < 2 ^ 64; omega)
+      · cases ok
     · cases ok
   · cases ok
 

@@ -23,7 +23,7 @@ The state has builders only from Gloas, so each rule that reads them takes a pro
 
 [EIP-7732] adds the builders, their index flag and their payments.
 
-[EIP-7732]: https://eips.ethereum.org/EIPS/eip-7732#beacon-chain-changes
+[EIP-7732]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7732.md#beacon-chain-changes
 -/
 
 @[expose] public section
@@ -145,7 +145,7 @@ def getBuilderPaymentQuorumThreshold (state : BeaconState preset fork) :
 
 Before Heze and from PQ the state has no registrations, and nothing changes.
 
-From consensus-specs PR 6050 (d3955a199) no rule calls it: a builder exit keeps its registration. -/
+No rule calls it: a builder exit keeps its registration. -/
 abbrev removeBuilderPqRegistration (state : BeaconState preset fork)
     (builderPubkey : Cryptography.Bls.BLSPubkey) :
     BeaconState preset fork :=
@@ -161,8 +161,7 @@ def initiateBuilderExit (config : Config) (state : BeaconState preset fork)
     (gloas : .glamsterdam ≤ fork) (index : BuilderIndex) :
     Except AccessorError (BeaconState preset fork) := do
   let builder ← getBuilder state gloas index
-  -- From consensus-specs PR 6050 (d3955a199) the PQ registration of its key stays
-  -- (heze/beacon-chain.md:180-185).
+  -- The builder keeps the PQ registration of its key.
   -- Its withdrawable epoch becomes `e + MIN_BUILDER_WITHDRAWABILITY_DELAY`, for the current `e`.
   let withdrawableEpoch ←
     liftArith (addChecked (getCurrentEpoch state) config.MIN_BUILDER_WITHDRAWABILITY_DELAY)

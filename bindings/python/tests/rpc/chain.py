@@ -1,17 +1,19 @@
 """The test chain of ethereum/execution-apis, and the exchanges of its `.io` fixtures."""
 
 import json
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
 from typing import Any, Final
 
 from ethlib.chain import active_fork
+from ethlib.cryptography import secp256k1
 from ethlib.cryptography.keccak import keccak256
 from ethlib.execution import blocks, rpc
 from ethlib.serialization import rlp
 from ethlib.serialization.rlp import Item
+from json_values import as_object, parse
 from rlp_items import as_int, as_list
 
 # `fixtures/README.md` gives the origin of the files and their licence.
@@ -54,9 +56,36 @@ OTHER_KEYS: Final = {
 }
 
 
-def _scalar(value: str | int) -> bytes:
+def scalar(value: str | int) -> bytes:
+    """The shortest big-endian bytes of a nonnegative integer or hexadecimal quantity."""
     number = int(value, 16) if isinstance(value, str) else value
     return number.to_bytes((number.bit_length() + 7) // 8, "big")
+
+
+# A key whose account does not exist on the test chain, so its next nonce is 0.
+POOL_KEY: Final = bytes(31) + b"\x07"
+
+
+def pool_transfer(nonce: int, value: int = 0) -> tuple[dict[str, Any], str]:
+    """A signed legacy transfer of POOL_KEY with no chain id: its object and its hash."""
+    to = bytes(19) + b"\x01"
+    fields = [scalar(nonce), scalar(10**9), scalar(21_000), to, scalar(value), b""]
+    signature = secp256k1.sign(POOL_KEY, keccak256(rlp.encode(fields)))
+    r, s, v = signature[:32], signature[32:64], signature[64]
+    signed = fields + [scalar(27 + v), r.lstrip(b"\0"), s.lstrip(b"\0")]
+    tx = {
+        "type": "0x0",
+        "nonce": hex(nonce),
+        "gasPrice": hex(10**9),
+        "gas": hex(21_000),
+        "to": "0x" + to.hex(),
+        "value": hex(value),
+        "input": "0x",
+        "v": hex(27 + v),
+        "r": hex(int.from_bytes(r, "big")),
+        "s": hex(int.from_bytes(s, "big")),
+    }
+    return tx, "0x" + keccak256(rlp.encode(signed)).hex()
 
 
 def _hex(value: str) -> bytes:
@@ -72,7 +101,7 @@ def chain_config(config: Mapping[str, Any]) -> dict[str, Any]:
         for key, fork in GENESIS_FORKS.items()
     ]
     # Each blob schedule starts at the time of the fork whose name it carries.
-    schedules = [
+    blob_schedules = [
         ["time", config[f"{name}Time"], s["target"], s["max"], s["baseFeeUpdateFraction"]]
         for name, s in config["blobSchedule"].items()
     ]
@@ -80,7 +109,7 @@ def chain_config(config: Mapping[str, Any]) -> dict[str, Any]:
         "chainId": config["chainId"],
         "depositContractAddress": config["depositContractAddress"],
         "activations": activations,
-        "blobSchedules": schedules,
+        "blobSchedules": blob_schedules,
         # The FORK_NEXT_VALUE of EIP-3675; without it, the fork ID would omit the Merge.
         "mergeForkBlock": config["mergeNetsplitBlock"],
     }
@@ -92,11 +121,11 @@ def genesis_state(alloc: Mapping[str, Mapping[str, Any]]) -> bytes:
         [
             [
                 _hex(address),
-                _scalar(account.get("nonce", 0)),
-                _scalar(account.get("balance", 0)),
+                scalar(account.get("nonce", 0)),
+                scalar(account.get("balance", 0)),
                 _hex(account.get("code", "0x")),
                 [
-                    [_hex(key).rjust(32, b"\0"), _scalar(value)]
+                    [_hex(key).rjust(32, b"\0"), scalar(value)]
                     for key, value in account.get("storage", {}).items()
                 ],
             ]
@@ -151,22 +180,30 @@ def _fork_of(config: dict[str, Any], header: list[Item]) -> str:
     return fork
 
 
+def synthetic_genesis(fork: str, state: bytes) -> bytes:
+    """An empty genesis block of a fork at time 100."""
+    return blocks.genesis_block(
+        fork,
+        state,
+        timestamp=100,
+        coinbase=bytes(20),
+        difficulty=0,
+        gas_limit=30000000,
+        extra_data=b"",
+        mix_hash=bytes(32),
+        nonce=bytes(8),
+    )
+
+
 def genesis_block(config: dict[str, Any], coinbase: bytes | None = None) -> rpc.ChainBlock:
     """The genesis block of the fixtures, with its own fee recipient unless `coinbase` is given."""
     genesis = json.loads((FIXTURES / "genesis.json").read_text())
     fork = active_fork(config, int(genesis["number"], 16), int(genesis["timestamp"], 16))
     assert fork is not None
-    block = blocks.genesis_block(
-        fork,
-        genesis_state(genesis["alloc"]),
-        coinbase=_hex(genesis["coinbase"]) if coinbase is None else coinbase,
-        difficulty=int(genesis["difficulty"], 16),
-        gas_limit=int(genesis["gasLimit"], 16),
-        timestamp=int(genesis["timestamp"], 16),
-        extra_data=_hex(genesis["extraData"]),
-        mix_hash=_hex(genesis["mixHash"]),
-        nonce=int(genesis["nonce"], 16).to_bytes(8, "big"),
-    )
+    # The fee recipient of the file is replaced when the caller gives one.
+    if coinbase is not None:
+        genesis["coinbase"] = "0x" + coinbase.hex()
+    block = blocks.genesis_block_of_file(fork, genesis)
     return fork, block
 
 
@@ -234,6 +271,34 @@ def read_fixture(path: Path) -> Fixture:
         for request, response in zip(requests, responses, strict=True)
     )
     return Fixture(method=path.parent.name, exchanges=exchanges, speconly=speconly)
+
+
+def request_text(method: str, params: list[object]) -> str:
+    """The text of a request with the id 1."""
+    return json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
+
+
+def answers_of(texts: Iterable[str]) -> dict[str, dict[str, Any]]:
+    """The response of the chain to each request, by its text."""
+    # Each call of `serve` replays the whole chain, then answers each request on its own.
+    # So one call answers every request, whatever the order or the duplicates.
+    requests = sorted(set(texts))
+    responses = replay_chain().serve(requests)
+    answers: dict[str, dict[str, Any]] = {}
+    for request, text in zip(requests, responses, strict=True):
+        assert text is not None, request
+        answers[request] = as_object(parse(text))
+    return answers
+
+
+def fixture_requests(paths: Iterable[Path]) -> list[str]:
+    """The text of each request of the fixtures."""
+    return [exchange.request for path in paths for exchange in read_fixture(path).exchanges]
+
+
+def fixture_answers(paths: Iterable[Path]) -> dict[str, dict[str, Any]]:
+    """The response of the chain to each request of the fixtures, by its text."""
+    return answers_of(fixture_requests(paths))
 
 
 def with_detail(error: Mapping[str, Any], detail: str) -> dict[str, Any]:

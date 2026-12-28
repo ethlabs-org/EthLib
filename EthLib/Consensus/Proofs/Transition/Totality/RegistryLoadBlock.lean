@@ -78,6 +78,17 @@ It also counts each deposit request and each consolidation request. -/
 def blockLoadBound (body : BeaconBlockBody preset fork) : Nat :=
   (if .pectra ≤ fork then 2 else 1) * blockDepositCount body + blockRequestCount body
 
+/-- A block applies at most `MAX_DEPOSITS` deposits of the deposit contract.
+
+Before Gloas the type of the body gives the bound, and from Gloas a block applies none. -/
+theorem blockDepositCount_le (body : BeaconBlockBody preset fork) :
+    blockDepositCount body ≤ preset.MAX_DEPOSITS.toNat := by
+  unfold blockDepositCount
+  split
+  · rename_i before
+    exact (body.deposits (Nat.lt_trans before (by decide))).size_le before
+  · exact Nat.zero_le _
+
 /-! ## Steps that keep the count -/
 
 /-- A write to a validator keeps the count. -/
@@ -97,7 +108,7 @@ private theorem loadKept_slashValidator {slashedIndex : ValidatorIndex}
     (loadKept_setValidator run.markedOk).trans <| LoadKept.trans LoadKept.of_validators <|
     (loadKeptLaws.decreaseBalance run.loweredOk).trans <|
     (loadKeptLaws.increaseBalance run.raisedOk).trans <|
-    (loadKeptLaws.increaseBalance run.lastOk).trans ?_
+    (loadKeptLaws.increaseBalance run.whistleblowerPaidOk).trans ?_
   rw [run.result_writes]
   exact LoadKept.of_validators
 
@@ -127,12 +138,11 @@ theorem loadKept_processAttestation {attestation : Attestation preset fork}
   refine ⟨(sameSizes_processAttestation computed).1, ?_⟩
   by_cases altair : Fork.altair ≤ fork
   · rw [processAttestation_of_altair altair] at computed
-    obtain ⟨_, _, _, raised, raisedOk, written⟩ := processAttestationAltair_writes computed
-    have last : after.pendingDeposits = raised.pendingDeposits := by
-      rw [written]
-    refine last.trans ((loadKeptLaws.increaseBalance raisedOk).2.trans ?_)
-    unfold setEpochParticipation
-    split <;> rfl
+    obtain ⟨run, rfl⟩ := processAttestationAltair_steps computed
+    have last : run.result.pendingDeposits = run.raised.pendingDeposits := by
+      rw [run.result_writes]
+    refine last.trans ((loadKeptLaws.increaseBalance run.raisedOk).2.trans ?_)
+    rw [setEpochParticipation_eq]
   obtain ⟨_, _, _, _, _, recorded, _⟩ :=
     processAttestation_records (Nat.lt_of_not_le altair) computed
   have kept := recordPendingAttestation_ok recorded
@@ -167,14 +177,9 @@ private theorem loadKept_requestPartialWithdrawal {electra : .pectra ≤ fork}
       .ok after) :
     LoadKept state after := by
   refine ⟨(sameSizes_requestPartialWithdrawal computed).1, ?_⟩
-  simp only [requestPartialWithdrawal, bind_ok_iff, liftAccessor_ok, pure, Except.pure] at computed
-  obtain ⟨_, _, _, _, computed⟩ := computed
-  split at computed
-  · simp only [bind_ok_iff, liftAccessor_ok, Except.ok.injEq] at computed
-    obtain ⟨⟨_, _⟩, churned, _, _, _, _, rfl⟩ := computed
-    exact (loadKept_computeExitEpochAndUpdateChurn churned).2
-  · cases computed
-    rfl
+  rcases requestPartialWithdrawal_steps computed with rfl | ⟨_, _, _, _, _, churned, -, -, rfl⟩
+  · rfl
+  · exact (loadKept_computeExitEpochAndUpdateChurn churned).2
 
 /-- A withdrawal request keeps the count. -/
 theorem loadKept_processWithdrawalRequest {electra : .pectra ≤ fork}
@@ -186,17 +191,6 @@ theorem loadKept_processWithdrawalRequest {electra : .pectra ≤ fork}
   · rfl
   · exact (loadKeptLaws.initiateValidatorExit exited).2
   · exact (loadKept_requestPartialWithdrawal withdrawn).2
-
-/-- From Izar, an exit request keeps the count.
-
-It keeps the state or starts an exit. -/
-private theorem loadKept_processVoluntaryExitRequest {pq : .izar ≤ fork}
-    {request : VoluntaryExitRequest}
-    (computed : processVoluntaryExitRequest config state pq request = .ok after) :
-    LoadKept state after := by
-  rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, exited⟩
-  · exact LoadKept.refl _
-  · exact loadKeptLaws.initiateValidatorExit exited
 
 /-- A consolidation of two validators keeps the count. -/
 theorem loadKept_queueConsolidation {electra : .pectra ≤ fork}
@@ -334,7 +328,7 @@ private theorem processDepositRequest_registryLoad_le {electra : .pectra ≤ for
     {request : DepositRequest}
     (computed : processDepositRequest state electra request = .ok after) :
     registryLoad after ≤ registryLoad state + 1 := by
-  -- From PQ a request can consume a preregistration, or leave the state when it does not match.
+  -- From Izar a request that names a legacy key leaves the state unchanged.
   have validators := (processDepositRequest_registry_balances computed).1
   rcases processDepositRequest_unchanged_or_push computed with rfl | pushed
   · omega
@@ -414,68 +408,32 @@ private theorem processParentExecutionPayload_registryLoad_le {gloas : .glamster
     registryLoad after ≤ registryLoad state +
       ((body.parentExecutionRequests gloas).deposits.data.size +
         (body.parentExecutionRequests gloas).consolidations.data.size) := by
-  -- The requests from the payment of the builder to the builder exits, common to both forms.
-  have common {settled deposited withdrawn consolidated builderDeposited exited :
-      BeaconState preset fork}
-      (settledOk : settleParentPayment state gloas = .ok settled)
-      (depositsOk : (body.parentExecutionRequests gloas).deposits.data.toList.foldlM
-        (processDepositRequest · (Nat.le_trans (by decide) gloas) ·) settled = .ok deposited)
-      (withdrawalsOk : (body.parentExecutionRequests gloas).withdrawals.data.toList.foldlM
-        (processWithdrawalRequest config · (Nat.le_trans (by decide) gloas) ·) deposited =
-        .ok withdrawn)
-      (consolidationsOk : (body.parentExecutionRequests gloas).consolidations.data.toList.foldlM
-        (processConsolidationRequest config · (Nat.le_trans (by decide) gloas) ·) withdrawn =
-        .ok consolidated)
-      (buildersOk : ((body.parentExecutionRequests gloas).builderDeposits gloas).data.toList.foldlM
-        (processBuilderDepositRequest config checks · gloas ·) consolidated = .ok builderDeposited)
-      (exitsOk : ((body.parentExecutionRequests gloas).builderExits gloas).data.toList.foldlM
-        (processBuilderExitRequest config · gloas ·) builderDeposited = .ok exited) :
-      registryLoad exited ≤ registryLoad state +
-        ((body.parentExecutionRequests gloas).deposits.data.size +
-          (body.parentExecutionRequests gloas).consolidations.data.size) := by
-    have zero : LoadKept state settled := by
-      rw [settleParentPayment_eq settledOk]
-      exact LoadKept.of_validators
-    have one := foldlM_registryLoad_le
-      (fun _ _ _ ok => processDepositRequest_registryLoad_le ok) _ depositsOk
-    have two := (LoadKept.foldlM (fun _ _ _ ok => loadKept_processWithdrawalRequest ok)
-      withdrawalsOk).registryLoad_eq
-    have three := foldlM_registryLoad_le
-      (fun _ _ _ ok => processConsolidationRequest_registryLoad_le ok) _ consolidationsOk
-    have four := (LoadKept.foldlM (fun _ _ _ ok => by
-      obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
-      exact LoadKept.of_validators) buildersOk).registryLoad_eq
-    have five := (LoadKept.foldlM (fun _ _ _ ok => by
-      obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
-      exact LoadKept.of_validators) exitsOk).registryLoad_eq
-    have seven := zero.registryLoad_eq
-    simp only [Array.length_toList, Nat.one_mul] at one three
-    omega
   rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
-    ⟨-, -, _, _, _, _, _, exited, _, _, _,
-      settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, -, -, final⟩ | ⟨-, pq, applied⟩
+    ⟨-, settled, _, _, _, _, exited, _, _, _, settledOk, depositsOk, withdrawalsOk,
+      consolidationsOk, buildersOk, exitsOk, -, -, final⟩
   · omega
-  · have six : LoadKept exited after := by
-      rw [final]
-      exact LoadKept.of_validators
-    have same := common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk
-    have eight := six.registryLoad_eq
-    omega
-  · obtain ⟨_, _, _, _, _, exited, _, _, _, settledOk, depositsOk, withdrawalsOk,
-      consolidationsOk, buildersOk, exitsOk, voluntaryOk, thresholdsOk, -, final⟩ :=
-      applyParentExecutionPayload_ok_of_pq pq applied
-    have same := common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk
-    -- From Izar the exit requests run, then the sweep thresholds, which add no validator.
-    have six := (LoadKept.foldlM (fun _ _ _ ok => loadKept_processVoluntaryExitRequest ok)
-      voluntaryOk).trans <|
-      (LoadKept.foldlM (fun _ _ _ ok => by
-        rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨_, -, rfl⟩
-        · exact LoadKept.refl _
-        · exact ⟨by simp [BeaconState.putValidator], rfl⟩) thresholdsOk).trans
-      (show LoadKept _ after by rw [final]; exact LoadKept.of_validators)
-    have eight := six.registryLoad_eq
-    omega
+  have zero : LoadKept state settled := by
+    rw [settleParentPayment_eq settledOk]
+    exact LoadKept.of_validators
+  have one := foldlM_registryLoad_le
+    (fun _ _ _ ok => processDepositRequest_registryLoad_le ok) _ depositsOk
+  have two := (LoadKept.foldlM (fun _ _ _ ok => loadKept_processWithdrawalRequest ok)
+    withdrawalsOk).registryLoad_eq
+  have three := foldlM_registryLoad_le
+    (fun _ _ _ ok => processConsolidationRequest_registryLoad_le ok) _ consolidationsOk
+  have four := (LoadKept.foldlM (fun _ _ _ ok => by
+    obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
+    exact LoadKept.of_validators) buildersOk).registryLoad_eq
+  have five := (LoadKept.foldlM (fun _ _ _ ok => by
+    obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
+    exact LoadKept.of_validators) exitsOk).registryLoad_eq
+  have seven := zero.registryLoad_eq
+  simp only [Array.length_toList, Nat.one_mul] at one three
+  have six : LoadKept exited after := by
+    rw [final]
+    exact LoadKept.of_validators
+  have eight := six.registryLoad_eq
+  omega
 
 /-- The operations raise the count by at most the deposits, twice from Electra, and the requests.
 
@@ -522,15 +480,6 @@ private theorem operationsInput_parented {block : BeaconBlock preset fork}
         processParentExecutionPayload config checks state gloas block.body
       else pure state) = .ok parented ∧ LoadKept parented input := by
   obtain ⟨run, rfl⟩ := started.exists_run
-  -- Before Gloas no parent payload runs, so the state after it is the state itself.
-  have paidOk : (if gloas : .glamsterdam ≤ fork then
-      processParentExecutionPayload config checks state gloas block.body
-    else pure state) = .ok run.parented := by
-    split
-    · exact run.parentedOk _
-    · rename_i gloas
-      rw [run.parentedBefore (Nat.lt_of_not_le gloas)]
-      rfl
   have header : LoadKept run.parented run.headed := by
     obtain ⟨_, _, same⟩ := processBlockHeader_eq run.headedOk
     rw [same]
@@ -551,7 +500,7 @@ private theorem operationsInput_parented {block : BeaconBlock preset fork}
       exact LoadKept.of_validators
     · rw [run.votedSkipped (Nat.le_of_not_lt early)]
       exact LoadKept.refl _
-  exact ⟨run.parented, paidOk, header.trans (execution.trans (randao.trans eth1))⟩
+  exact ⟨run.parented, run.parentedStepOk, header.trans (execution.trans (randao.trans eth1))⟩
 
 /-- From Gloas the steps before the operations raise the count by at most the parent requests.
 
@@ -581,14 +530,11 @@ private theorem operationsInput_registryLoad_le {block : BeaconBlock preset fork
 theorem processBlock_registryLoad_le {block : BeaconBlock preset fork}
     (computed : processBlock config checks engine state block = .ok after) :
     registryLoad after ≤ registryLoad state + blockLoadBound block.body := by
-  obtain ⟨input, last, started, operated, -, synced⟩ := processBlock_operationsInput computed
-  have one := operationsInput_registryLoad_le started
-  have two := processOperations_registryLoad_le operated
-  have three : LoadKept last after := by
-    split at synced
-    · exact loadKeptLaws.processSyncAggregate synced
-    · cases synced
-      exact LoadKept.refl _
+  obtain ⟨run, rfl⟩ := processBlock_ok computed
+  have one := operationsInput_registryLoad_le (.of_run run.input)
+  have two := processOperations_registryLoad_le run.operatedOk
+  have three : LoadKept run.operated run.result := run.syncedStep_of LoadKept LoadKept.refl
+    fun _ synced => loadKeptLaws.processSyncAggregate synced
   have four := three.registryLoad_eq
   unfold blockLoadBound
   by_cases gloas : .glamsterdam ≤ fork
@@ -659,14 +605,11 @@ Deposit requests and consolidation requests add no validator. -/
 theorem processBlock_validators_size_le {block : BeaconBlock preset fork}
     (computed : processBlock config checks engine state block = .ok after) :
     after.validators.data.size ≤ state.validators.data.size + blockDepositCount block.body := by
-  obtain ⟨input, last, started, operated, -, synced⟩ := processBlock_operationsInput computed
-  have one := started.validators_size_eq
-  have two := processOperations_size_le operated
-  have three : LoadKept last after := by
-    split at synced
-    · exact loadKeptLaws.processSyncAggregate synced
-    · cases synced
-      exact LoadKept.refl _
+  obtain ⟨run, rfl⟩ := processBlock_ok computed
+  have one := (OperationsInput.of_run run.input).validators_size_eq
+  have two := processOperations_size_le run.operatedOk
+  have three : LoadKept run.operated run.result := run.syncedStep_of LoadKept LoadKept.refl
+    fun _ synced => loadKeptLaws.processSyncAggregate synced
   have four := three.1
   by_cases gloas : .glamsterdam ≤ fork
   · have none : blockDepositCount block.body = 0 := by
@@ -678,5 +621,20 @@ theorem processBlock_validators_size_le {block : BeaconBlock preset fork}
     omega
   · simp only [gloas, ↓reduceIte] at two
     omega
+
+/-- From Gloas, a block adds no validator.
+
+It applies no deposit of the deposit contract, and carries no deposit requests of its own.
+
+It applies those of the payload of its parent, which only queue. -/
+theorem processBlock_validators_size_le_of_gloas (gloas : .glamsterdam ≤ fork)
+    {block : BeaconBlock preset fork}
+    (computed : processBlock config checks engine state block = .ok after) :
+    after.validators.data.size ≤ state.validators.data.size := by
+  have grown := processBlock_validators_size_le computed
+  have none : blockDepositCount block.body = 0 := by
+    unfold blockDepositCount
+    exact dite_eq_right_of_eq_false (eq_false (Nat.not_lt_of_le gloas))
+  omega
 
 end EthLib.Consensus

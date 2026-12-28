@@ -29,8 +29,10 @@ def snapMessage : SnapError → String
   | .unknownId id => s!"message ID {id} is not used by this snap version"
   | .rlp _ => "message data is not RLP of the expected shape"
   | .pathLength size => s!"a trie node path has {size} bytes, more than 32"
-  | .compactPath _ => "a partial trie node path is not a valid compact encoding"
+  | .compactPath _ => "a trie node path is not a valid compact encoding"
   | .emptyPathGroup => "a list of trie node paths is empty"
+  | .accountHashLength size =>
+    s!"the account hash of a storage path list is not 32 bytes long (it has {size})"
 
 /-- A rejected message reaches Python with its code, and its message names the fault. -/
 instance : ExportError SnapError where
@@ -120,7 +122,8 @@ instance : ExportError SnapRangeError where
   message := oneLine
 
 /-- A slot of a range from a pair of a key hash and its data. -/
-def toRangeEntry (pair : Base.Hash32 × ByteArray) : RangeEntry ByteArray := ⟨pair.1, pair.2⟩
+def toRangeEntry (pair : Base.Hash32 × ByteArray) : RangeEntry ByteArray :=
+  { hash := pair.1, data := pair.2 }
 
 /-- An account of a range from a pair of a key hash and the RLP encoding of its body.
 
@@ -128,7 +131,7 @@ Bytes that are not RLP stay a byte string, which is never the body of an account
 
 So the check reports the first account whose body is not the slim form, in order. -/
 def toAccountEntry (pair : Base.Hash32 × ByteArray) : RangeEntry Serialization.Rlp.Item :=
-  ⟨pair.1, (Serialization.Rlp.decode pair.2).toOption.getD (.bytes pair.2)⟩
+  { hash := pair.1, data := (Serialization.Rlp.decode pair.2).toOption.getD (.bytes pair.2) }
 
 /-- Check the accounts of an AccountRange answer, from a root and a start of 32 bytes each.
 

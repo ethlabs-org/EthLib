@@ -9,18 +9,27 @@ public import EthLib.Base.Proofs.MapM
 /-!
 # The effective balances after the Izar consolidations
 
-At consensus-specs 1880af939, `upgrade_to_izar` applies the consolidations, which move balances
-only, and then runs `process_effective_balance_updates` once over the registry.
+In izar/fork.md, `upgrade_to_izar` applies the consolidations, which move balances only.
 
-`processEffectiveBalanceUpdates_ok` reads that pass: every balance stays, and each validator
-takes the effective balance that `updatedEffectiveBalance` gives from its own balance.
+Then it runs `process_effective_balance_updates` once over the registry.
+
+`processEffectiveBalanceUpdates_ok` reads that pass.
+
+It shows that every balance stays.
+
+It also shows that each validator takes the effective balance `updatedEffectiveBalance` gives.
+
+`updatedEffectiveBalance` reads the validator's own balance.
+
 `updatedEffectiveBalance_toNat` reads that value as `ConsolidationRounding.updated`.
 
-`processConsolidationsWith_within` shows that consolidations keep each balance within its cap,
-for any `apply_consolidation` that moves the amount of `ConsolidationRounding.unlocked`.
+`processConsolidationsWith_within` shows that consolidations keep each balance within its cap.
 
-The cap that the pass reads is `withdrawalMaxEffectiveBalance`; at Izar the specification reads
-`validator.max_effective_balance` instead.
+This holds for any `apply_consolidation` that moves the amount of `ConsolidationRounding.unlocked`.
+
+The pass calls `maxEffectiveBalanceAtFork`.
+
+From Izar, that function reads the validator's own `max_effective_balance`.
 -/
 
 @[expose] public section
@@ -70,15 +79,21 @@ theorem updatedEffectiveBalance_toNat {cap bal old r : Gwei}
         old.toNat bal.toNat := by
   unfold updatedEffectiveBalance at ok
   simp only [liftAccessor, liftArith, bind_ok_iff, mapError_ok_iff, pure, Except.pure,
-    Except.ok.injEq] at ok
-  obtain ⟨down, dOk, up, uOk, l, lOk, rfl⟩ := ok
+    Uint64.divChecked_ok_iff_div_eq] at ok
+  obtain ⟨_, ⟨-, rfl⟩, down, dOk, up, uOk, l, lOk, ok⟩ := ok
   refine ⟨down, up, (Uint64.mulChecked_ok_iff.mp dOk).2, (Uint64.mulChecked_ok_iff.mp uOk).2, ?_⟩
-  rw [leavesBand_ok lOk]
+  rw [leavesBand_ok lOk] at ok
   unfold updated
-  simp only [decide_eq_true_eq]
-  split
-  · rw [toNat_min, toNat_rounded]
-  · rfl
+  simp only [decide_eq_true_eq] at ok
+  split at ok
+  · rename_i leaves
+    -- Outside the band the balance is rounded down to whole increments, then capped.
+    simp only [roundToIncrement, bind_ok_iff, mapError_ok_iff, Uint64.modChecked_ok_iff_mod_eq,
+      pure, Except.pure, Except.ok.injEq] at ok
+    obtain ⟨_, ⟨_, ⟨-, rfl⟩, rfl⟩, rfl⟩ := ok
+    rw [ite_eq_left leaves, toNat_min, toNat_rounded]
+  · rename_i stays
+    rw [ite_eq_right stays, Except.ok.inj ok]
 
 /-! ## The pass over the registry -/
 
@@ -86,7 +101,7 @@ theorem updatedEffectiveBalance_toNat {cap bal old r : Gwei}
 theorem updateEffectiveBalance_ok {fork : Fork} {s s' : BeaconState preset fork} {i : Nat}
     (ok : updateEffectiveBalance s i = .ok s') :
     ∃ v bal r, s.validators.data[i]? = some v ∧ s.balances.data[i]? = some bal ∧
-      updatedEffectiveBalance preset (withdrawalMaxEffectiveBalance preset fork v) bal
+      updatedEffectiveBalance preset (maxEffectiveBalanceAtFork preset fork v) bal
         v.effectiveBalance = .ok r ∧
       s.setValidatorAt i { v with effectiveBalance := r } = .ok s' := by
   unfold updateEffectiveBalance at ok
@@ -96,16 +111,24 @@ theorem updateEffectiveBalance_ok {fork : Fork} {s s' : BeaconState preset fork}
 
 /-- The pass over distinct positions keeps the balances.
 
-Each position it visits takes the effective balance of its own validator and balance; the other
-validators stay. -/
+Each position it visits takes the effective balance of its own validator and balance.
+
+The other validators stay. -/
 theorem foldlM_updateEffectiveBalance_ok {fork : Fork} :
+    -- The list has no repeated position.
     ∀ {l : List Nat} {s s' : BeaconState preset fork}, l.Nodup →
+      -- The updates at the positions of the list take `s` to `s'`.
       l.foldlM updateEffectiveBalance s = .ok s' →
+      -- The balances stay, and the rest holds for each validator `v` of `s` at a position `i`.
       s'.balances = s.balances ∧ ∀ i v, s.validators.data[i]? = some v →
+        -- A validator off the list stays.
         (i ∉ l → s'.validators.data[i]? = some v) ∧
+        -- A validator on the list has a balance `bal`.
         (i ∈ l → ∃ bal r, s.balances.data[i]? = some bal ∧
-          updatedEffectiveBalance preset (withdrawalMaxEffectiveBalance preset fork v) bal
+          -- Its updated effective balance is `r`.
+          updatedEffectiveBalance preset (maxEffectiveBalanceAtFork preset fork v) bal
             v.effectiveBalance = .ok r ∧
+          -- It takes `r` as its effective balance.
           s'.validators.data[i]? = some { v with effectiveBalance := r })
   | [], s, s', _, ok => by
     simp only [List.foldlM_nil, pure, Except.pure, Except.ok.injEq] at ok
@@ -136,20 +159,29 @@ theorem foldlM_updateEffectiveBalance_ok {fork : Fork} :
       · obtain ⟨b, r, bFound, rOk, w⟩ := inn h
         exact ⟨b, r, by simpa [BeaconState.putValidator] using bFound, rOk, w⟩
 
-/-- **`process_effective_balance_updates` keeps every balance** and gives each validator the
-effective balance of its own balance: the old one inside the band, else the balance in whole
-increments, capped. -/
+/-- **`process_effective_balance_updates` keeps every balance.**
+
+It gives each validator the effective balance of its own balance.
+
+That is the old one inside the band, else the balance in whole increments, capped. -/
 theorem processEffectiveBalanceUpdates_ok {fork : Fork} {s s' : BeaconState preset fork}
+    -- The effective balance updates take `s` to `s'`.
     (ok : processEffectiveBalanceUpdates s = .ok s') :
+    -- The balances stay, and the rest holds for each validator `v` of `s` at a position `i`.
     s'.balances = s.balances ∧ ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
+      -- The validator has a balance `bal`.
       ∃ bal r down up : Gwei, s.balances.data[i]? = some bal ∧
+        -- It takes `r` as its effective balance.
         s'.validators.data[i]? = some { v with effectiveBalance := r } ∧
+        -- The downward band `down` is a step of hysteresis times the downward multiplier.
         down.toNat = (preset.EFFECTIVE_BALANCE_INCREMENT / preset.HYSTERESIS_QUOTIENT).toNat *
           preset.HYSTERESIS_DOWNWARD_MULTIPLIER.toNat ∧
+        -- The upward band `up` is a step of hysteresis times the upward multiplier.
         up.toNat = (preset.EFFECTIVE_BALANCE_INCREMENT / preset.HYSTERESIS_QUOTIENT).toNat *
           preset.HYSTERESIS_UPWARD_MULTIPLIER.toNat ∧
+        -- The value `r` is the update of the old one with those bands, the cap and the balance.
         r.toNat = updated preset.EFFECTIVE_BALANCE_INCREMENT.toNat down.toNat up.toNat
-          (withdrawalMaxEffectiveBalance preset fork v).toNat v.effectiveBalance.toNat
+          (maxEffectiveBalanceAtFork preset fork v).toNat v.effectiveBalance.toNat
           bal.toNat := by
   unfold processEffectiveBalanceUpdates at ok
   obtain ⟨balances, each⟩ := foldlM_updateEffectiveBalance_ok List.nodup_range ok
@@ -162,9 +194,15 @@ theorem processEffectiveBalanceUpdates_ok {fork : Fork} {s s' : BeaconState pres
 
 /-! ## The consolidations keep each balance within its cap -/
 
-/-- Take an `apply_consolidation` that moves `unlocked` of the target's cap and the source's
-pending withdrawals. Then `process_consolidations` keeps each balance that starts within its cap
-within it, through repeated, self and skipped pairs. -/
+/-- Take an `apply_consolidation` that moves the amount `unlocked` gives.
+
+`unlocked` reads the target and source balances.
+
+It also reads the target's cap and the source's pending withdrawals.
+
+Then `process_consolidations` keeps each balance that starts within its cap within it.
+
+This holds through repeated, self and skipped pairs. -/
 theorem processConsolidationsWith_within {σ ε : Type} (balOf : σ → ValidatorIndex → Nat)
     (caps pend : ValidatorIndex → Nat) (pairs : List (ValidatorIndex × ValidatorIndex))
     (currentEpoch : Epoch) (party : σ → ValidatorIndex → Except ε ConsolidationParty)

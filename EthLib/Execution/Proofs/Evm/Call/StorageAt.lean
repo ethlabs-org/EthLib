@@ -1,6 +1,6 @@
 module
 
-public import EthLib.Execution.Proofs.Evm.Call.Parent
+public import EthLib.Execution.Proofs.Evm.Call.BlockState
 public import EthLib.Execution.Proofs.Evm.Call.ReadsGrow
 public import EthLib.Execution.Proofs.State.Wiped
 
@@ -31,23 +31,18 @@ theorem keptOrWiped_selfdestructTransfer {address originator beneficiary : Addre
     {tx tx' : TransactionState}
     (h : selfdestructTransfer fork tx originator beneficiary = .ok tx') :
     KeptOrWiped address tx tx' := by
-  unfold selfdestructTransfer at h
-  split at h
-  · obtain ⟨mid, h1, h⟩ := Base.bind_ok_iff.mp h
-    split at h
-    · exact (keptOrWiped_moveEther h1).trans (keptOrWiped_setAccountBalance h)
-    · cases h
-      exact keptOrWiped_moveEther h1
-  · obtain ⟨mid, h1, h⟩ := Base.bind_ok_iff.mp h
-    exact (keptOrWiped_createEther h1).trans (keptOrWiped_setAccountBalance h)
+  rcases selfdestructTransfer_eq_ok h with ⟨-, mid, h1, ⟨-, h⟩ | ⟨-, rfl⟩⟩ | ⟨-, mid, h1, h⟩
+  · exact (keptOrWiped_moveEther h1).trans (keptOrWiped_setAccountBalance h)
+  · exact keptOrWiped_moveEther h1
+  · exact (keptOrWiped_createEther h1).trans (keptOrWiped_setAccountBalance h)
 
 omit [GasMeter Meter] in
 /-- The end of a successful SELFDESTRUCT keeps or wipes every storage. -/
 theorem keptOrWiped_finishSelfdestruct {address beneficiary : Address} {refund : Nat}
     {evm after : Evm fork Meter} (h : finishSelfdestruct fork beneficiary refund evm = .ok after) :
     KeptOrWiped address evm.state after.state := by
-  obtain ⟨-, st, hst, rfl⟩ := finishSelfdestruct_eq_ok h
-  exact keptOrWiped_selfdestructTransfer hst
+  obtain ⟨run, rfl⟩ := finishSelfdestruct_steps h
+  exact keptOrWiped_selfdestructTransfer run.stateOk
 
 /-- The preparation of a creation keeps or wipes every storage.
 
@@ -56,11 +51,9 @@ theorem keptOrWiped_prepareCreation {address target : Address} {tx tx' : Transac
     (h : prepareCreation fork tx target = .ok tx') : KeptOrWiped address tx tx' := by
   have wipe : KeptOrWiped address tx ((tx.destroyStorage target).markAccountCreated target) :=
     (keptOrWiped_destroyStorage target).trans (.of_eq fun _ => rfl)
-  unfold prepareCreation at h
-  split at h
-  · exact wipe.trans (keptOrWiped_incrementNonce (Base.mapError_ok_iff.mp h))
-  · cases h
-    exact wipe
+  rcases prepareCreation_eq_ok h with ⟨-, h⟩ | ⟨-, rfl⟩
+  · exact wipe.trans (keptOrWiped_incrementNonce h)
+  · exact wipe
 
 /-- The state that a message enters keeps or wipes every storage of the state it is sent from. -/
 theorem keptOrWiped_entered {address : Address} {message : Message fork}
@@ -68,8 +61,7 @@ theorem keptOrWiped_entered {address : Address} {message : Message fork}
     (h : Entered fork message state substate entry entrySubstate) :
     KeptOrWiped address state entry := by
   have start : KeptOrWiped address state (startState fork message state) := by
-    unfold startState
-    split
+    rcases startState_cases message state with ⟨-, hs⟩ | ⟨-, hs⟩ <;> rw [hs]
     · exact keptOrWiped_touchAccount _
     · exact .refl _ _
   rcases h with ⟨-, rfl, -⟩ | ⟨-, moved, -⟩
@@ -135,7 +127,7 @@ It keeps them when it starts from a state that has read `address`, if it runs at
 def ReadRel (address : Address) (message : Message fork) (state : TransactionState)
     (_substate : Substate) (_meter : Meter) (ended : Evm fork Meter) : Prop :=
   (message.currentTarget = address → address ∈ state.accountReads) →
-    ended.state.parent = state.parent ∧ state.ReadsLe ended.state ∧
+    ended.state.blockState = state.blockState ∧ state.ReadsLe ended.state ∧
       KeptOrRead address state ended.state
 
 variable [LawfulGasMeter Meter] {address : Address}
@@ -145,20 +137,24 @@ variable [LawfulGasMeter Meter] {address : Address}
 A message at `address` must start from a state that has read `address`.
 
 That holds at every fork, whether or not the message ends with an error. -/
-theorem readRel_processMessage_induction (address : Address) (n : Nat) :
+theorem readRel_processMessage_induction
+    -- The address whose storage is followed, and the gas of the message.
+    (address : Address) (n : Nat) :
+    -- Every successful call with gas `n` meets the relation of what a message keeps at `address`.
     (∀ (message : Message fork) (state : TransactionState) (substate : Substate) (meter : Meter)
       (held : GasMeter.gasHeld meter ≤ message.gas), message.gas = n →
       ∀ ended, processMessage fork message state substate meter held = .ok ended →
         ReadRel address message state substate meter ended.val) ∧
+    -- Every successful creation with gas `n` meets it too.
     (∀ (message : Message fork) (state : TransactionState) (substate : Substate) (meter : Meter)
       (held : GasMeter.gasHeld meter ≤ message.gas), message.gas = n →
       ∀ ended, processCreateMessage fork message state substate meter held = .ok ended →
         ReadRel address message state substate meter ended.val) := by
   let T := ((stepRules_keptOrWiped (fork := fork) (Meter := Meter) address).and
-    stepRules_readsLe).and stepRules_parent
+    stepRules_readsLe).and stepRules_blockState
   -- A frame keeps its message, its block and every read, and the storage unless it reads it.
   let R : Evm fork Meter → Evm fork Meter → Prop := fun a b =>
-    b.message = a.message ∧ b.state.parent = a.state.parent ∧ a.state.ReadsLe b.state ∧
+    b.message = a.message ∧ b.state.blockState = a.state.blockState ∧ a.state.ReadsLe b.state ∧
       KeptOrRead address a.state b.state
   -- A frame at `address` has read it.
   let Inv : Evm fork Meter → Prop := fun e =>
@@ -166,14 +162,14 @@ theorem readRel_processMessage_induction (address : Address) (n : Nat) :
   have conv : ∀ {a b : Evm fork Meter}, Inv a →
       ((b.message = a.message ∧ (a.message.currentTarget ≠ address →
         KeptOrWiped address a.state b.state)) ∧ a.state.ReadsLe b.state) ∧
-        b.state.parent = a.state.parent → R a b := by
+        b.state.blockState = a.state.blockState → R a b := by
     intro a b hinv h
     refine ⟨h.1.1.1, h.2, h.1.2, ?_⟩
     by_cases hat : a.message.currentTarget = address
     · exact .inr (h.1.2.accountReads _ (hinv hat))
     · exact .inl (h.1.1.2 hat)
   have static : ∀ {a b : Evm fork Meter}, StaticStep a b → R a b := fun h =>
-    ⟨h.message, h.parent, h.tracker.readsLe, .inl (.of_sameOutside h.state List.not_mem_nil)⟩
+    ⟨h.message, h.blockState, h.tracker.readsLe, .inl (.of_sameOutside h.state List.not_mem_nil)⟩
   refine processMessage_rel_byKind (R := R) (Inv := Inv) (Mcall := ReadRel address)
     (Mcreate := ReadRel address) (fun evm => static (.refl evm))
     (fun {a b c} hab hbc => ⟨hbc.1.trans hab.1, hbc.2.1.trans hab.2.1, hab.2.2.1.trans hbc.2.2.1,
@@ -206,23 +202,24 @@ theorem readRel_processMessage_induction (address : Address) (n : Nat) :
   · -- A call ends in its frame, or in the state it is sent from after a failure.
     have hle := readsLe_entered hentry
     obtain ⟨-, hp, hrl, hkr⟩ := hrun fun hat => hle.accountReads _ (hread hat)
-    have hparent : ended.state.parent = state.parent := hp.trans (parent_entered hentry)
-    refine ⟨(parent_rollbackOnError state ended).trans hparent,
+    have hblockState : ended.state.blockState = state.blockState := hp.trans
+      (blockState_entered hentry)
+    refine ⟨(blockState_rollbackOnError state ended).trans hblockState,
       (hle.trans hrl).trans (readsLe_rollbackOnError _ _), ?_⟩
-    unfold rollbackOnError
-    split
-    · exact .inl (.of_eq fun key => getStorage_restoreTxState hparent address key)
+    rcases rollbackOnError_cases state ended with ⟨-, hr⟩ | ⟨-, hr⟩ <;> rw [hr]
+    · exact .inl (.of_eq fun key => getStorage_restoreTxState hblockState address key)
     · exact .of_keptOrWiped (keptOrWiped_entered hentry) hkr
   · -- A creation wipes the storage of its account, runs its init code, then deposits the code.
     have hle := readsLe_prepareCreation hp
     obtain ⟨hpar, hrl, hkr⟩ := hm fun hat => hle.accountReads _ (hread hat)
-    have hparent : evm.state.parent = state.parent := hpar.trans (parent_prepareCreation hp)
+    have hblockState : evm.state.blockState = state.blockState := hpar.trans
+      (blockState_prepareCreation hp)
     have init : KeptOrRead address state evm.state :=
       .of_keptOrWiped (keptOrWiped_prepareCreation hp) hkr
     have hdle := readsLe_depositCode hd
-    refine ⟨(parent_depositCode hd).trans hparent, (hle.trans hrl).trans hdle, ?_⟩
+    refine ⟨(blockState_depositCode hd).trans hblockState, (hle.trans hrl).trans hdle, ?_⟩
     rcases (depositCode_cases hd).2.2 with hs | hs | hs
-    · exact .inl (.of_eq fun key => by rw [hs, getStorage_restoreTxState hparent])
+    · exact .inl (.of_eq fun key => by rw [hs, getStorage_restoreTxState hblockState])
     · rw [hs]
       exact init
     · exact init.trans (.inl (keptOrWiped_setCode hs)) hdle

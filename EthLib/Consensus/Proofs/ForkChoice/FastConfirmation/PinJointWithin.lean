@@ -7,6 +7,7 @@ import EthLib.Consensus.Proofs.ForkChoice.CheckpointAncestry
 import EthLib.Consensus.Proofs.ForkChoice.CheckpointBlocks
 import EthLib.Consensus.Proofs.ForkChoice.Network
 import EthLib.Consensus.Proofs.Transition.ActiveKept
+import EthLib.Consensus.Proofs.Transition.EpochPositive
 
 /-!
 # The PQ pin's drift and ledger bridge, jointly, for the honest calls
@@ -46,7 +47,9 @@ Some runs from the split to the call and to the counted state bound the drift an
 
 The bound is the call's turnover and the branches' kept rises and falls at the joint weights.
 
-The cohort's uplift adds `pinCohortCoeff` times itself. -/
+The cohort's uplift adds `pinCohortCoeff` times itself.
+
+The slashing penalties that can fall in the window add nine times `pinCorrelation`. -/
 def PinJointWithin (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
   ∀ (pq : .pq ≤ fork), ∀ u ∈ J, ∀ n (node : ForkChoiceNode)
     (pulled anc fin : BeaconState preset fork)
@@ -69,19 +72,12 @@ def PinJointWithin (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
     getCurrentEpoch pulled ≤ getCurrentEpoch counted →
     (getCurrentEpoch counted).toNat ≤ (getCurrentEpoch pulled).toNat + 1 →
     pinDepth pulled fin ≤ 4 →
-    (∀ v ∈ heldCoreSets split pq ∪ heldCoreSets pulled pq,
-      (slashedFlagAt pulled v.toNat).getD false = false) →
-    (∀ v ∈ heldCoreSets split pq ∪ heldCoreSets counted pq,
-      (slashedFlagAt counted v.toNat).getD false = false) →
     ∀ voters : Finset ValidatorIndex,
     (∀ v ∈ voters, v ∈ J ∧ v ∈ coreSetAt pulled pq (getCurrentEpoch pulled) ∧
       (slashedFlagAt counted v.toNat).getD false = false) →
-    ∀ (updatesA updatesB : List (BeaconState preset fork))
-      (departedA slashedA departedB slashedB : Finset ValidatorIndex),
+    ∀ updatesA updatesB : List (BeaconState preset fork),
     PinBranchUpdates config checks pq split pulled updatesA →
     PinBranchUpdates config checks pq split counted updatesB →
-    PinCreditsClassified pq split pulled updatesA departedA slashedA →
-    PinCreditsClassified pq split counted updatesB departedB slashedB →
     ∃ (runA : Run config checks ⟨fork, split⟩ ⟨fork, pulled⟩)
       (runB : Run config checks ⟨fork, split⟩ ⟨fork, counted⟩),
       ((3 * stake (fun v => balanceAt counted v.toNat) (quorumVoters counted \ voters) +
@@ -89,8 +85,7 @@ def PinJointWithin (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
           2 * stake (pinPrice split pulled fin) (coreSetAt counted pq (getCurrentEpoch counted)) +
           stake (pinPrice split pulled fin) (coreSetAt pulled pq (getCurrentEpoch pulled)) +
           coreTurnoverAt (pinPrice split pulled fin) pulled pq : ℕ) : ℤ) +
-        pinLedgerBridge config pq (pinPrice split pulled fin) updatesA updatesB
-          (departedA ∪ slashedA) (departedB ∪ slashedB) ≤
+        pinLedgerBridge config pq (pinPrice split pulled fin) updatesA updatesB ≤
       ((2 * stake (fun v => balanceAt counted v.toNat)
             (coreSetAt counted pq (getCurrentEpoch counted)) +
           stake (fun v => balanceAt pulled v.toNat) (coreSetAt pulled pq (getCurrentEpoch pulled)) +
@@ -107,7 +102,8 @@ def PinJointWithin (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
           PinBranchDrift.runEndPartWeighted config fin (getCurrentEpoch pulled + 1) (·.falls)
             (PinJointRun.jointFallB
               ((getCurrentEpoch counted).toNat - (getCurrentEpoch split).toNat)) runB +
-          pinCohortCoeff (pinDepth pulled fin) * pinUplift split pulled fin : ℕ) : ℤ)
+          pinCohortCoeff (pinDepth pulled fin) * pinUplift split pulled fin : ℕ) : ℤ) +
+        9 * (pinCorrelation pulled fin : ℤ)
 
 /-- **From PQ, the joint drift and bridge of each honest call within depth 4.**
 
@@ -122,20 +118,22 @@ theorem pinJointWithin_of_run {anchor : Store preset fork} {g : ForkedBeaconStat
     {horizon : Epoch} {last : ℕ} (pq : .pq ≤ fork) (genesis : Genesis config checks g)
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (initial : ∀ x ∈ J, e.start x = anchor)
-    (upgraded : config.IZAR_FORK_EPOCH < getCurrentEpoch anchorState)
     (room : AnchorRegistryRoom preset anchorState horizon)
     (bounded : HonestStoreEpochsBounded (e := e) horizon last)
     (long : 1 < preset.SLOTS_PER_EPOCH) (exitWindow : preset.SeedLookaheadAtLeastThree)
     (bands : preset.IncrementWithinUpwardBand)
-    (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (withdrawDelay : 3 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
-    (ringWindow : RingWindow preset) (delays : config.UpgradeDelayFits) :
+    (ringWindow : RingWindow preset) (delays : config.UpgradeDelayFits)
+    (order : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    -- A new slashing's penalty comes after the pin's window, as on mainnet and minimal.
+    (vector : 5 ≤ preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat) :
     PinJointWithin (e := e) g last := by
   obtain rfl : fork = .pq := PinBranchDrift.eq_pq_of_le pq
   intro pq' u caller n node pulled anc fin target time headOk pulledOk targetOk ancOk finHeld
     finAnchor w receiver k root base counted split timeK held reach ⟨toFin⟩ ⟨fromFin⟩
-    finalized laterE near shallow cleanA cleanB voters voting updatesA updatesB departedA
-    slashedA departedB slashedB branchA branchB creditsA creditsB
+    finalized laterE near shallow voters voting updatesA updatesB
+    branchA branchB
   have twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat := by
     have := UInt64.lt_iff_toNat_lt.mp long
     simp only [UInt64.toNat_one] at this
@@ -153,16 +151,14 @@ theorem pinJointWithin_of_run {anchor : Store preset fork} {g : ForkedBeaconStat
   have toFinA : Nonempty (Run config checks ⟨.pq, anchorState⟩ ⟨.pq, fin⟩) := by
     by_cases later : getCurrentEpoch anchorState < anc.finalizedCheckpoint.epoch
     · exact forward.reachable.nonempty_run_of_blockState forward.blockStatesFromParents
-        (fun next member => by simp [Config.nextFork] at member) (finHeld later)
+        (fun next member => by simp [Config.nextConsensusFork] at member) (finHeld later)
     · rw [finAnchor (UInt64.not_lt.mp later)]
       exact ⟨.nil⟩
   obtain ⟨anchorToFin⟩ := toFinA
-  have anchorSplit : getCurrentEpoch anchorState ≤ getCurrentEpoch split :=
-    currentEpoch_le_of_chainSteps (anchorToFin.append fromFin).chainSteps
   -- The split's epoch starts at a boundary state, right after its transition.
   obtain ⟨b, slotB, epochB, banded, ⟨toB⟩, ⟨toSplit⟩⟩ :=
     PinBranchDrift.boundary_of_run genesis bands caps activation (toFin.append fromFin)
-      (Nat.le_refl _) (UInt64.lt_of_lt_of_le upgraded anchorSplit)
+      (Nat.le_refl _)
   have startSlot : b.slot.toNat = (getCurrentEpoch b).toNat * preset.SLOTS_PER_EPOCH.toNat := by
     have zero : b.slot.toNat % preset.SLOTS_PER_EPOCH.toNat = 0 := by
       rw [← UInt64.toNat_mod, slotB, UInt64.toNat_zero]
@@ -189,15 +185,23 @@ theorem pinJointWithin_of_run {anchor : Store preset fork} {g : ForkedBeaconStat
   have fixedS : (getCurrentEpoch pulled + 1) ≤ activityFixedEpoch split := by
     rw [UInt64.le_iff_toNat_le, activityFixedEpoch_toNat, WNat]
     omega
-  -- Each state of a branch up to the call's epoch has its registry within the limit.
-  have within : ∀ z : BeaconState preset .pq, Nonempty (Run config checks ⟨.pq, split⟩ ⟨.pq, z⟩) →
-      (getCurrentEpoch z).toNat ≤ (getCurrentEpoch pulled).toNat → z.RegistryWithinLimit :=
-    fun z ⟨run⟩ le => Run.registryWithinLimit_of_room ((anchorToFin.append fromFin).append run)
-      (UInt64.le_trans (UInt64.le_iff_toNat_le.mpr le) pulledInside) fun _ => room
-  exact PinJointRun.jointDrift_le_keptEnds genesis bands withdrawDelay caps activation ringWindow
-    delays twoSlots toB toSplit banded startSlot epochB.symm fixedB fixedS finSplit pulledCounted
-    near (by omega) within pq' voters (fun v member => (voting v member).2.1) cleanA cleanB
-    branchA branchB creditsA creditsB
+  -- Each state from the finalized one up to the call's epoch has its registry within the limit.
+  have within : ∀ z : ForkedBeaconState preset, Nonempty (Run config checks ⟨.pq, fin⟩ z) →
+      (getCurrentEpoch z.state).toNat ≤ (getCurrentEpoch pulled).toNat →
+        z.state.RegistryWithinLimit :=
+    fun ⟨f, z⟩ ⟨run⟩ le => by
+      -- The run from the finalized state stays at PQ, the anchor's fork.
+      obtain rfl : f = .pq :=
+        PinBranchDrift.eq_pq_of_le (fork_le_of_chainSteps run.chainSteps)
+      exact Run.registryWithinLimit_of_room (anchorState := anchorState) (anchorToFin.append run)
+        (UInt64.le_trans (UInt64.le_iff_toNat_le.mpr le) pulledInside) fun _ => room
+  -- The run to the finalized state has left Phase 0, so it is past epoch 0.
+  have positive : 0 < (getCurrentEpoch fin).toNat :=
+    toFin.epoch_pos_of_altair genesis (show Fork.altair ≤ Fork.pq by decide)
+  exact PinJointRun.jointDrift_le_keptEnds genesis bands (by omega) caps activation ringWindow
+    delays order twoSlots exitWindow vector toB toSplit banded startSlot epochB.symm fixedB
+    fixedS toFin fromFin positive finSplit pulledCounted near (by omega) (by omega) within pq'
+    voters (fun v member => (voting v member).2.1) branchA branchB
 
 end Execution
 

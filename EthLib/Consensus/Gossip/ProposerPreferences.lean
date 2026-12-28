@@ -73,7 +73,7 @@ def isValidProposerPreferencesSignature (config : Config) (checks : SignatureChe
     -- It verifies on the signing root of the preferences.
     let validator ← (getValidator state signed.message.validatorIndex).mapError .accessor
     let root ← (proposerPreferencesSigningRoot config state signed.message).mapError .ssz
-    return checks.verify validator.pubkey (packBytes root)
+    return checks.verify validator.pubkey (bytesOfVector root)
       (signed.signature (Nat.lt_of_not_le izar))
 
 /-! ## The lookahead -/

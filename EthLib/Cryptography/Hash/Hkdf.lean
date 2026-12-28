@@ -1,5 +1,6 @@
 module
 
+public import EthLib.Base.Nat
 public import EthLib.Cryptography.Hash.Hmac
 
 /-!
@@ -18,7 +19,9 @@ namespace EthLib.Cryptography.Hash.Hkdf
 
 open EthLib.Cryptography.Hash.Hmac
 
-/-- The output length `HashLen` of HMAC-SHA-256, in bytes. -/
+/-- The output length `HashLen` of RFC 5869 §2.2 for HMAC-SHA-256, in bytes.
+
+It is the 256-bit digest of SHA-256, FIPS 180-4 §1, Figure 1. -/
 def HASH_LEN : Nat := Sha256.DIGEST_SIZE_BYTES
 
 /-- Every way HKDF-Expand can reject its input, RFC 5869 §2.3. -/
@@ -49,7 +52,7 @@ The input keying material is secret, and this function makes no constant-time cl
 -/
 def extract (salt ikm : ByteArray) : ByteArray :=
   -- `PRK = HMAC-Hash(salt, IKM)`.
-  hmac salt ikm
+  hmacSha256Bytes salt ikm
 
 /--
 The blocks `T(i)` to `T(i + count - 1)` of RFC 5869 §2.3, concatenated.
@@ -58,7 +61,7 @@ def expandBlocks (prk info previous : ByteArray) (i : Nat) : (count : Nat) → B
   | 0 => ByteArray.empty
   | count + 1 =>
     -- `T(i) = HMAC-Hash(PRK, T(i-1) | info | i)`, with the counter as a single octet.
-    let t := hmac prk (previous ++ info ++ ⟨#[UInt8.ofNat i]⟩)
+    let t := hmacSha256Bytes prk (previous ++ info ++ ⟨#[UInt8.ofNat i]⟩)
     -- `T = T(1) | T(2) | ...`.
     t ++ expandBlocks prk info t (i + 1) count
 
@@ -75,7 +78,7 @@ def expand (prk info : ByteArray) (length : Nat) : Except HkdfError ByteArray :=
   else if 255 * HASH_LEN < length then .error (.outputTooLong length)
   else
     -- `N = ceil(L/HashLen)`.
-    let count := (length + HASH_LEN - 1) / HASH_LEN
+    let count := length.ceilDiv HASH_LEN
     -- `T(0)` is the empty string, and `OKM` is the first `L` octets of `T`.
     .ok ((expandBlocks prk info ByteArray.empty 1 count).extract 0 length)
 
@@ -85,9 +88,9 @@ theorem expandBlocks_size (prk info previous : ByteArray) (i count : Nat) :
   induction count generalizing previous i with
   | zero => rfl
   | succ count ih =>
-    have hmac_size (key message : ByteArray) : (hmac key message).size = 32 :=
-      (hmac32 key message).size_toArray
-    simp only [expandBlocks, ByteArray.size_append, hmac_size, ih, HASH_LEN,
+    have hmacSha256Bytes_size (key message : ByteArray) : (hmacSha256Bytes key message).size = 32 :=
+      (hmacSha256 key message).size_toArray
+    simp only [expandBlocks, ByteArray.size_append, hmacSha256Bytes_size, ih, HASH_LEN,
       Sha256.DIGEST_SIZE_BYTES]
     omega
 
@@ -102,7 +105,8 @@ theorem expand_size {prk info okm : ByteArray} {length : Nat}
   simp only [short, long, ite_false] at h
   -- The blocks cover the output, so the extraction keeps the requested length.
   obtain rfl := Except.ok.inj h
-  simp only [ByteArray.size_extract, expandBlocks_size, HASH_LEN, Sha256.DIGEST_SIZE_BYTES]
+  simp only [ByteArray.size_extract, expandBlocks_size, HASH_LEN, Sha256.DIGEST_SIZE_BYTES,
+    Nat.ceilDiv]
   omega
 
 /--

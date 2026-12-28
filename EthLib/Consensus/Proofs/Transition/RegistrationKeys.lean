@@ -18,6 +18,8 @@ From genesis through Heze, no two registrations that hold a key hold the same ke
 
 No two registrations name the same validator.
 
+The registrations of builders hold distinct keys too.
+
 Heze starts with none.
 
 A registration request takes a key that no registration of another validator holds.
@@ -38,10 +40,13 @@ variable {preset : Preset} {fork : Fork} {config : Config}
 
 /-- From Heze, the self-registrations hold distinct keys.
 
-Each validator holds at most one registration. -/
+Each validator holds at most one registration.
+
+The registrations of builders hold distinct keys. -/
 def PqKeysDistinct (state : BeaconState preset fork) (heze : .hegota ≤ fork ∧ fork < .izar) :
     Prop :=
-  (validatorPqKeys state heze).Nodup ∧ OwnersDistinct state heze
+  (validatorPqKeys state heze).Nodup ∧ OwnersDistinct state heze ∧
+    ((state.builderPqRegistrations heze).data.toList.map (·.pqData)).Nodup
 
 /-- The filter of the upgrade to Izar keeps the keys and the owners of the registrations distinct.
 
@@ -52,7 +57,7 @@ theorem PqKeysDistinct.removeUnfinalizedPqRegistrations {pre : BeaconState prese
   unfold PqKeysDistinct OwnersDistinct validatorPqKeys at *
   simp only [Array.toList_filter]
   exact ⟨held.1.sublist ((List.filter_sublist.filter _).map _),
-    held.2.sublist (List.filter_sublist.map _)⟩
+    held.2.1.sublist (List.filter_sublist.map _), held.2.2.sublist (List.filter_sublist.map _)⟩
 
 /-- No registration is inherited from Gloas. -/
 theorem upgradeToHeze_pqKeysDistinct {pre : BeaconState preset .glamsterdam}
@@ -60,6 +65,31 @@ theorem upgradeToHeze_pqKeysDistinct {pre : BeaconState preset .glamsterdam}
     PqKeysDistinct post (by decide) := by
   obtain rfl := upgradeToHeze_ok_iff.mp ok
   simp [PqKeysDistinct, OwnersDistinct, validatorPqKeys, upgradeHezeFields]
+
+/-- An exit keeps the registrations of builders. -/
+private theorem initiateValidatorExit_builderPqRegistrations {index : ValidatorIndex}
+    (computed : initiateValidatorExit config state index = .ok after) :
+    after.builderPqRegistrations = state.builderPqRegistrations := by
+  obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, _, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok computed
+  · rfl
+  obtain ⟨_, _, rfl⟩ := exitEpochAndUpdateChurnAtFork_eq queue
+  rw [setValidator_eq_setValidatorAt] at set
+  obtain ⟨_, rfl⟩ := setValidatorAt_ok set
+  rfl
+
+/-- A queued consolidation keeps the registrations of builders. -/
+private theorem queueConsolidation_builderPqRegistrations {electra : .pectra ≤ fork}
+    {sourceIndex targetIndex : ValidatorIndex} {source : Validator}
+    (computed : queueConsolidation config state electra sourceIndex source targetIndex =
+      .ok after) :
+    after.builderPqRegistrations = state.builderPqRegistrations := by
+  obtain ⟨run, rfl⟩ := queueConsolidation_steps computed
+  have write := run.writtenOk
+  rw [setValidator_eq_setValidatorAt] at write
+  obtain ⟨_, written⟩ := setValidatorAt_ok write
+  change run.written.builderPqRegistrations = _
+  rw [written]
+  rfl
 
 /-- A write of the registry keeps the registrations. -/
 private theorem pqKeys_putValidator {i : Nat} {inside : i < state.validators.data.size}
@@ -71,7 +101,8 @@ theorem initiateValidatorExit_pqKeysDistinct {index : ValidatorIndex}
     (computed : initiateValidatorExit config state index = .ok after)
     (held : PqKeysDistinct state heze) : PqKeysDistinct after heze := by
   unfold PqKeysDistinct OwnersDistinct validatorPqKeys
-  rw [initiateValidatorExit_validatorPqRegistrations computed]
+  rw [initiateValidatorExit_validatorPqRegistrations computed,
+    initiateValidatorExit_builderPqRegistrations computed]
   exact held
 
 /-- Queueing a consolidation keeps the source's registration. -/
@@ -80,7 +111,7 @@ theorem queueConsolidation_pqKeysDistinct {electra : .pectra ≤ fork}
     (ok : queueConsolidation config state electra sourceIndex source targetIndex = .ok after)
     (held : PqKeysDistinct state heze) : PqKeysDistinct after heze := by
   unfold PqKeysDistinct OwnersDistinct validatorPqKeys
-  rw [queueConsolidation_validatorPqRegistrations ok]
+  rw [queueConsolidation_validatorPqRegistrations ok, queueConsolidation_builderPqRegistrations ok]
   exact held
 
 /-- A setter of one validator keeps the registrations. -/
@@ -104,7 +135,7 @@ theorem slashValidator_pqKeysDistinct {index : ValidatorIndex}
   obtain ⟨_, lowered⟩ := setBalance_ok set
   obtain ⟨_, set⟩ := increaseBalance_ok run.raisedOk
   obtain ⟨_, raised⟩ := setBalance_ok set
-  obtain ⟨_, set⟩ := increaseBalance_ok run.lastOk
+  obtain ⟨_, set⟩ := increaseBalance_ok run.whistleblowerPaidOk
   obtain ⟨_, last⟩ := setBalance_ok set
   rw [run.result_writes, last]
   change PqKeysDistinct run.raised heze
@@ -189,12 +220,14 @@ private theorem pqKeys_parentPqRegistrations {requests : ExecutionRequests prese
   obtain ⟨mid, validators, builders⟩ := bind_ok_iff.mp computed
   rw [← Array.foldlM_toList] at validators builders
   have first : PqKeysDistinct mid heze := foldlM_ok_invariant (PqKeysDistinct · heze)
-    (fun _ _ _ old ok => ⟨processValidatorPqRegistrationRequest_keys_nodup ok old.1 old.2,
-      processValidatorPqRegistrationRequest_indices_nodup ok old.2⟩) held
-    validators
+    (fun _ _ _ old ok => ⟨processValidatorPqRegistrationRequest_keys_nodup ok old.1 old.2.1,
+      processValidatorPqRegistrationRequest_indices_nodup ok old.2.1, by
+        obtain ⟨_, rfl⟩ := processValidatorPqRegistrationRequest_eq ok
+        exact old.2.2⟩) held validators
   exact foldlM_ok_invariant (PqKeysDistinct · heze) (fun _ _ _ old ok => by
+    have data := processBuilderPqRegistrationRequest_data_nodup ok old.2.2
     obtain ⟨_, rfl⟩ := processBuilderPqRegistrationRequest_eq ok
-    exact old) first builders
+    exact ⟨old.1, old.2.1, data⟩) first builders
 
 private theorem pqKeys_parent {checks : SignatureChecks} {gloas : .glamsterdam ≤ fork}
     {body : BeaconBlockBody preset fork}
@@ -202,16 +235,14 @@ private theorem pqKeys_parent {checks : SignatureChecks} {gloas : .glamsterdam �
     (held : PqKeysDistinct state heze) : PqKeysDistinct after heze := by
   have before : fork < .izar := heze.2
   rcases processParentExecutionPayload_ok ok with ⟨_, _, rfl⟩ |
-    ⟨_, -, settled, _, _, _, _, _, _, _, _, pay, deposits, withdrawals, consolidations,
-      builders, exits, registrations, _, rfl⟩ | ⟨-, pq, -⟩
+    ⟨_, settled, _, _, _, _, _, _, _, _, pay, deposits, withdrawals, consolidations,
+      builders, exits, registrations, _, rfl⟩
   · exact held
-  rotate_left
-  · exact absurd before (Nat.not_lt_of_ge pq)
   have zero : PqKeysDistinct settled heze := by
     rw [settleParentPayment_eq pay]
     exact held
   have one := foldlM_ok_invariant (PqKeysDistinct · heze) (fun _ _ _ h ok => by
-    obtain ⟨_, _, _, _, _, rfl⟩ := processDepositRequest_ok before ok
+    obtain ⟨_, _, _, _, _, rfl⟩ := processDepositRequest_ok_of_lt_izar before ok
     exact h) zero deposits
   have two := foldlM_ok_invariant (PqKeysDistinct · heze)
     (fun _ _ _ h ok => pqKeys_withdrawalRequest ok h) one withdrawals
@@ -282,10 +313,7 @@ private theorem pqKeys_pendingDeposit {checks : SignatureChecks} {d : PendingDep
   · rw [increaseBalance_frame raised]; exact held
   rotate_left
   · exact absurd pq (Nat.not_le_of_lt heze.2)
-  have altair : .altair ≤ fork := Nat.le_trans (by decide) heze.1
-  simp only [addValidatorToRegistry, altair, ↓reduceDIte, addValidatorToRegistryAltair,
-    liftAccessor_ok, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at added
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := added
+  obtain ⟨_, rfl⟩ := addValidatorToRegistry_ok added
   exact held
 
 private theorem pqKeys_pendingConsolidations {electra : .pectra ≤ fork}
@@ -345,7 +373,7 @@ private theorem pqKeys_epoch {checks : SignatureChecks}
   case slashingsReset => obtain ⟨_, _, _, _, rfl⟩ := processSlashingsReset_eq edge; exact h
   case randaoReset => obtain ⟨_, _, _, _, _, _, rfl⟩ := processRandaoMixesReset_eq edge; exact h
   case history =>
-    obtain ⟨_, updated⟩ := processHistoricalSummariesUpdate_eq edge
+    obtain ⟨-, -, updated⟩ := processHistoricalSummariesUpdate_eq edge
     split at updated
     · obtain ⟨_, _, _, _, _, same⟩ := updated
       rw [← same] at h
@@ -376,7 +404,7 @@ theorem advanceSlot_pqKeysDistinct {checks : SignatureChecks}
     rw [written]
     exact held
   change PqKeysDistinct run.epoched heze
-  rcases epochIfLast_cases run.epochedOk with ⟨_, epoch⟩ | ⟨_, same⟩
+  rcases processEpochIfLastSlot_cases run.epochedOk with ⟨_, epoch⟩ | ⟨_, same⟩
   · exact pqKeys_epoch epoch cached
   · exact same ▸ cached
 
@@ -399,16 +427,16 @@ theorem upgradeNext_pqKeysDistinct {checks : SignatureChecks} {x : ForkedBeaconS
     | exact absurd late (by dsimp; decide)
     | exact absurd before (by dsimp; decide)
 
-/-- From Heze until Izar, the registrations of a run from genesis hold distinct keys and owners. -/
-theorem Run.validatorPqKeysDistinct {g x : ForkedBeaconState preset} {checks : SignatureChecks}
-    (run : Run config checks g x) (genesis : Genesis config checks g) :
+/-- From Heze until Izar, a run keeps the registered keys and their owners distinct. -/
+theorem Run.pqKeysDistinct {g x : ForkedBeaconState preset} {checks : SignatureChecks}
+    (run : Run config checks g x)
+    -- At a start in Heze, the registrations hold distinct keys and owners.
+    (start : ∀ heze : .hegota ≤ g.fork ∧ g.fork < .izar, PqKeysDistinct g.state heze) :
+    -- At the end the registrations, if any, hold distinct keys and owners.
     ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .izar),
       PqKeysDistinct x.state ⟨heze, before⟩ := by
   induction run with
-  | nil =>
-    intro late
-    rw [genesis.phase0] at late
-    exact absurd late (by decide)
+  | nil => exact fun late before => start ⟨late, before⟩
   | snoc pre step ih =>
     intro late before
     have middle := Nat.lt_of_le_of_lt step.chainStep.fork_le before
@@ -423,5 +451,13 @@ theorem Run.validatorPqKeysDistinct {g x : ForkedBeaconState preset} {checks : S
     | block _ _ _ ok =>
       obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
       exact processBlock_pqKeysDistinct blockRun.processedOk (ih late middle)
+
+/-- From Heze until Izar, the registrations of a run from genesis hold distinct keys and owners. -/
+theorem Run.validatorPqKeysDistinct {g x : ForkedBeaconState preset} {checks : SignatureChecks}
+    (run : Run config checks g x) (genesis : Genesis config checks g) :
+    ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .izar),
+      PqKeysDistinct x.state ⟨heze, before⟩ :=
+  -- Genesis is a Phase 0 state, which has no registrations.
+  run.pqKeysDistinct fun heze => absurd heze.1 (by rw [genesis.phase0]; decide)
 
 end EthLib.Consensus

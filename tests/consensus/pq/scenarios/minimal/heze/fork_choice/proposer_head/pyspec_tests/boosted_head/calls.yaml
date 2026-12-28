@@ -1,0 +1,6 @@
+- name: call
+  head:
+    root: '0x97992c93ef2473ae72a29e8914a35e4d6351b69e51e1d66dd6dc4d247ad4bc0e'
+    payload_status: 0
+  slot: 3
+  raises: true

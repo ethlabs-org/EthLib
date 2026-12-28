@@ -49,30 +49,31 @@ A decodable deposit key uses the group oracle, and other pairs get fresh cached 
 -/
 noncomputable def multiEncodingImpl (n : ℕ) (D : Type) [DecidableEq D] :
     QueryImpl (MultiByteSpec n D)
-      (StateT (List ((ByteArray × D) × Scalar)) (OracleComp (MultiGroupSpec n D)))
-  | .inl k => liftM (query (spec := MultiGroupSpec n D) (.inl k) :
-      OracleComp (MultiGroupSpec n D) (Fin (k + 1)))
-  | .inr (.inl (.inl m)) => liftM (G2Sub.encode <$>
-      (query (spec := MultiGroupSpec n D) (.inr (.inl (.inl m))) :
-        OracleComp (MultiGroupSpec n D) G2Sub))
-  | .inr (.inl (.inr p)) => fun cache =>
-    match decodeKey p.1 with
-    -- Key bytes that decode to a multiple of `g1` get the game's deposit hash of that element.
-    --
-    -- Distinct such bytes decode to distinct elements, so this is a random oracle on them.
-    | some P => (fun σ => (G2Sub.encode σ, cache)) <$>
-        (query (spec := MultiGroupSpec n D) (.inr (.inl (.inr (P, p.2)))) :
-          OracleComp (MultiGroupSpec n D) G2Sub)
-    -- Other pairs get their own lazily drawn uniform answers, from the coins of the game.
-    | none =>
-      match cache.lookup p with
-      | some t => pure (G2Sub.encode (t • g2), cache)
+      (StateT (List ((ByteArray × D) × Scalar)) (OracleComp (MultiGroupSpec n D))) where
+  toFun
+    | .inl k => liftM (query (spec := MultiGroupSpec n D) (.inl k) :
+        OracleComp (MultiGroupSpec n D) (Fin (k + 1)))
+    | .inr (.inl (.inl m)) => liftM (G2Sub.encode <$>
+        (query (spec := MultiGroupSpec n D) (.inr (.inl (.inl m))) :
+          OracleComp (MultiGroupSpec n D) G2Sub))
+    | .inr (.inl (.inr p)) => fun cache =>
+      match decodeKey p.1 with
+      -- Key bytes that decode to a multiple of `g1` get the game's deposit hash of that element.
+      --
+      -- Distinct such bytes decode to distinct elements, so this is a random oracle on them.
+      | some P => (fun σ => (G2Sub.encode σ, cache)) <$>
+          (query (spec := MultiGroupSpec n D) (.inr (.inl (.inr (P, p.2)))) :
+            OracleComp (MultiGroupSpec n D) G2Sub)
+      -- Other pairs get their own lazily drawn uniform answers, from the coins of the game.
       | none =>
-        (fun t => (G2Sub.encode (t • g2), cache ++ [(p, t)])) <$>
-          (liftM ($ᵗ Scalar : ProbComp Scalar) : OracleComp (MultiGroupSpec n D) Scalar)
-  | .inr (.inr r) => liftM (G2Sub.encode <$>
-      (query (spec := MultiGroupSpec n D) (.inr (.inr r)) :
-        OracleComp (MultiGroupSpec n D) G2Sub))
+        match cache.lookup p with
+        | some t => pure (G2Sub.encode (t • g2), cache)
+        | none =>
+          (fun t => (G2Sub.encode (t • g2), cache ++ [(p, t)])) <$>
+            (liftM ($ᵗ Scalar : ProbComp Scalar) : OracleComp (MultiGroupSpec n D) Scalar)
+    | .inr (.inr r) => liftM (G2Sub.encode <$>
+        (query (spec := MultiGroupSpec n D) (.inr (.inr r)) :
+          OracleComp (MultiGroupSpec n D) G2Sub))
 
 variable [DecidableEq D]
 
@@ -105,8 +106,7 @@ noncomputable def multiRunAt {α : Type}
   let pks := fun j => a j • g1
   (simulateQ (multiImpl g2 a pks) (do
     let out ← multiEncodedMain main pks
-    let hs ← (decodeDepositKeys (read out).1).mapM fun (k : G1Sub × D × G2Sub) =>
-      query (spec := MultiGroupSpec n D) (.inr (.inl (.inr (k.1, k.2.1))))
+    let hs ← depQueries (decodeDepositKeys (read out).1)
     let h ← query (spec := MultiGroupSpec n D) (.inr (.inl (.inl (read out).2.1)))
     return (out, h, hs))).run MultiState.init
 
@@ -188,14 +188,20 @@ theorem multiWins_of_multiByteWins {pks : Fin n → G1Sub} {signed : List (Fin n
   exact hdx ▸ hx
 
 /-- The group run is the byte run with the output decoded, before the same verification hashes. -/
-private theorem multiRun_toGroup (adversary : MultiByteAdversary n D) (pks : Fin n → G1Sub) :
+private theorem multiRun_toGroup
+    -- A byte forger against `n` keys, and the honest keys `pks`.
+    (adversary : MultiByteAdversary n D) (pks : Fin n → G1Sub) :
+    -- The run of the decoded group forger on `pks` is the following.
     multiRun adversary.toGroup pks =
+      -- The keys, message and signature of the byte output are decoded, after the steps below.
       (fun z => ((decodeDepositKeys z.1.1, z.1.2.1, (decodeSignature z.1.2.2).getD 0),
         z.2.1, z.2.2)) <$>
         (do
+          -- The byte forger runs on the encoded keys `pks`.
           let out ← multiByteMain adversary pks
-          let hs ← (decodeDepositKeys out.1).mapM fun (k : G1Sub × D × G2Sub) =>
-            query (spec := MultiGroupSpec n D) (.inr (.inl (.inr (k.1, k.2.1))))
+          -- The verification hashes the deposit pair of each decoded key.
+          let hs ← depQueries (decodeDepositKeys out.1)
+          -- It hashes the message of the output.
           let h ← query (spec := MultiGroupSpec n D) (.inr (.inl (.inl out.2.1)))
           return (out, h, hs)) := by
   simp only [multiRun, MultiByteAdversary.toGroup, map_bind, bind_map_left, map_pure]
@@ -257,32 +263,34 @@ theorem map_multiRunAt_read (a : Fin n → Scalar) :
 
 /-- A game on the run that wins only when the byte game wins is won at most as often. -/
 theorem prEvent_multiRunAt_le
+    -- A test on the honest keys, the signed messages, the output and the verification hashes.
     (W : (Fin n → G1Sub) → List (Fin n × ByteArray) → α → G2Sub → List G2Sub → Bool)
+    -- The test passes only when the byte game wins on the output that `read` reads.
     (hW : ∀ {pks signed x h hs}, W pks signed x h hs = true →
       multiByteWins pks signed (read x) h hs = true) :
+    -- The chance that the test passes on a run, for uniform scalars `a` and keys `a j g1`.
     Pr{let z ← (do
         let a ← $ᵗ (Fin n → Scalar)
         (fun (z : (α × G2Sub × List G2Sub) × MultiState n Scalar G1Sub D ByteArray) =>
           (W (fun j => a j • g1) z.2.msg.signed z.1.1 z.1.2.1 z.1.2.2, z.2)) <$>
           multiRunAt main read a)}[z.1 = true] ≤
+      -- That is at most the advantage of the byte forger that reads its own output.
       multiByteForgeAdvantage ⟨fun pks => read <$> main pks⟩ := by
   unfold multiByteForgeAdvantage multiByteExperiment multiByteExperimentAt
-  rw [prEvent_bind_eq_lintegral_of_discrete, prEvent_bind_eq_lintegral_of_discrete]
-  apply MeasureTheory.lintegral_mono
-  intro a
-  dsimp only
-  rw [← map_multiRunAt_read]
-  simp only [Functor.map_map]
-  exact prEvent_mono _ _ _ fun z hw => hW hw
+  simp only [map_bind, Functor.map_map]
+  exact Security.prEvent_bind_le_of_map_eq _ (map_multiRunAt_read main read) fun _ _ hw => hW hw
 
 /-- A game on the run ends in the same states as the byte game of the forger that reads. -/
 theorem snd_map_multiRunAt
+    -- A test on the honest keys, the signed messages, the output and the verification hashes.
     (W : (Fin n → G1Sub) → List (Fin n × ByteArray) → α → G2Sub → List G2Sub → Bool) :
+    -- The game that runs the test, for uniform scalars `a`, ends in a distribution of states.
     Prod.snd <$> (do
         let a ← $ᵗ (Fin n → Scalar)
         (fun (z : (α × G2Sub × List G2Sub) × MultiState n Scalar G1Sub D ByteArray) =>
           (W (fun j => a j • g1) z.2.msg.signed z.1.1 z.1.2.1 z.1.2.2, z.2)) <$>
           multiRunAt main read a) =
+      -- It is that of the byte game of the forger that reads its own output.
       Prod.snd <$> multiByteExperiment ⟨fun pks => read <$> main pks⟩ := by
   unfold multiByteExperiment multiByteExperimentAt
   simp only [← map_multiRunAt_read, map_bind, Functor.map_map]
