@@ -728,6 +728,26 @@ At the tag `.pq` they take one more premise, `upgraded`: the block is not from b
 From `.pq` the fork choice refuses a vote whose target epoch is before `IZAR_FORK_EPOCH` (`validateOnAttestation`), since no later block can include it.
 `ProposalAt.payload_included_of_votes` also asks that both payload votes clear the proposer boost share, as the rule for the full node does from Izar.
 
+### One round of the builder sweep pays an exited builder what its debt leaves
+
+EthLib master proves that one round of the sweep pays a withdrawable builder at least its whole balance (`Run.builderSwept_of_round`, `Proofs/Transition/BuilderSweepRound.lean`).
+That uses a fact that holds only before Izar: a builder that has started to exit owes nothing.
+The upgrade makes a builder that did not register withdrawable at once, and keeps its queued withdrawals.
+
+Suppose such a builder has 100 ETH, no late reserve and one queued withdrawal, of 30 ETH to a different fee recipient.
+Suppose that no top-up intervenes, and that the next block on a full parent visits this builder.
+The block records 30 ETH to the fee recipient and 70 ETH to the builder's address, for the next payload.
+So the builder's address gets less than the balance of 100 ETH, as expected.
+
+`Run.builderSwept_of_debt` (same file) covers every fork from Gloas.
+In a run within one fork, a full round records a withdrawal to the builder's address of at least its initial balance minus its initial debt.
+The debt is what the builder owes at the first state, plus the value reserved for the late payment path.
+The theorem assumes that the balance exceeds that debt.
+The debt invariant alone allows an equal queued debt to another fee recipient, which can empty the balance with no payment to the builder's address.
+We do not claim that a run from genesis reaches that case.
+
+`Run.builderSwept_of_round` keeps master's statement before Izar, as a consequence: the debt there is zero.
+
 ### A timely payload stays when the committees hold little dishonest stake
 
 `ProposalAt.payload_included_of_committees` (`Proofs/ForkChoice/HonestShare.lean`) holds at every fork from Gloas.

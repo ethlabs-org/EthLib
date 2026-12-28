@@ -447,7 +447,7 @@ private theorem BuilderCanPay.processWithdrawals {index : BuilderIndex} {builder
   -- The withdrawals pay the builder only what it owes, since it cannot withdraw yet.
   have read : getBuilder state gloas index = .ok { builder with balance } :=
     getBuilder_eq_ok_iff.mpr found
-  obtain ⟨prior, swept, _, _, _, sweptOk, owed, whole, -⟩ :=
+  obtain ⟨prior, swept, _, _, sweptOk, -, owed, whole, -⟩ :=
     getExpectedWithdrawals_builder gloas settled validatorsFit buildersFit expectedOk member
   have none := getBuildersSweepWithdrawals_withdrawnFrom_zero sweptOk buildersFit read stays early
   have lowered := settled.processWithdrawals_builderBalance validatorsFit buildersFit full

@@ -3353,6 +3353,38 @@ This ports `ethlabs-org/consensus-specs` 9b46ad6ce (https://github.com/ethlabs-o
 
 ### Proof additions
 
+- In Lean, at Gloas and Heze, the sweep pays a funded, withdrawable builder at least its balance once the sweeps of a run have visited as many builders as the last registry holds ([#7484](https://github.com/ethereum/EthLib/pull/7484)).
+  Some block then records a withdrawal to the address of the builder, of at least its balance at the start of the run (`Run.builderSwept_of_round`, new, `Consensus/Proofs/Transition/BuilderSweepRound.lean`).
+  From Gloas through Izar, `Run.builderSwept_of_debt` (new, same file) gives at least the initial balance less the initial debt and late reserve, when this difference is positive.
+  The builder must have a balance and be withdrawable at the start, the builder debt invariant must hold there, and the run stays within one fork.
+  The theorem also assumes a positive payment quorum, at least two slots in an epoch, and at most `2^40` entries in each registry at the end of the run.
+  `Step.buildersVisited` (new, same file) counts the visits of a block.
+  `nextWithdrawalBuilderIndex_advanceSlot` and `nextWithdrawalBuilderIndex_processBlock` (new, `Consensus/Proofs/Transition/WithdrawalRun.lean`) show that a slot keeps the start of the sweep of builders, and that from Gloas only the withdrawal step of a block moves it.
+  `isParentBlockFull_iff_of_processBlock` (new, same file) shows that the withdrawals of a block find a full parent exactly when its bid builds on that parent.
+  `getBuilderBalanceAfterWithdrawals_ok` and `getExpectedWithdrawals_builder` (`Consensus/Proofs/Transition/BuilderDebtWithdrawals.lean`) are now public.
+  The second now also fixes the count of the sweep and places its withdrawals among the expected ones.
+  No existing public statement changes.
+
+- In Lean, from Gloas, a serialized full column sidecar has exactly 56 bytes plus 2048 per cell and 48 per proof ([#7482](https://github.com/ethereum/EthLib/pull/7482)).
+  `size_of_serialize_dataColumnSidecar` (new, `Consensus/Proofs/DataAvailability/Column.lean`) proves that length, and `size_of_serialize_dataColumnSidecar_of_verifyDataColumnSidecar` (new, same file) gives it from the bid commitments of a shape-valid sidecar.
+  `serialize_size_le_computeMaxDataColumnSidecarSize_iff` (new, same file) proves that such a sidecar fits `computeMaxDataColumnSidecarSize` exactly when its bid has at most `largestBlobLimit` commitments, if that largest size fits in 64 bits.
+  `bidCommitments_size_le_largestBlobLimit_of_serialize_size_le` (new, same file) gives the bound on the bid from the size alone, with no 64-bit condition.
+  `size_of_serialize_forkList_of_switch` (new, `Serialization/Proofs/Ssz/Typed/ForkKind.lean`) gives the size of a list of fixed-width elements from the fork that makes it progressive, and replaces a private copy in `Consensus/Proofs/DataAvailability/PartialSidecarSize.lean`.
+  No existing statement changes.
+
+- In Lean, every text that reads as an EIP-778 node record has at most 404 characters, and some text reaches 404 (`Networking/Proofs/Enr/Record.lean`) ([#7481](https://github.com/ethereum/EthLib/pull/7481)).
+  `length_toText` (new) gives the exact text length from the byte length of the RLP encoding, and `length_le_of_fromText` (new) proves the bound.
+  `exists_fromText_length_404` (new) shows the bound is reached: the decoder accepts a 300-byte record, and it checks no signature.
+  No existing statement changes.
+
+- In Lean, the depth of a reorganization event stays within the slot distance from the old head block to any block that both heads descend from ([#7483](https://github.com/ethereum/EthLib/pull/7483)).
+  `chainEvents_reorg_depth_le_of_shared_ancestor` (new, `Consensus/Proofs/BeaconApi/ChainEvents.lean`) states it for a block of the earlier store.
+  `chainEvents_reorg_depth_le_of_finalized` (new, same file) applies it to a finalized checkpoint that both stores share, past genesis, when each store has a viable leaf.
+  No existing statement changes.
+
+- In Lean, the IPv4 text reader accepts text as a four-byte address exactly when the text is that address in dotted decimal, each byte without a leading zero (`parseIpv4_eq_some_iff`, new, `Networking/Proofs/Encoding/IpAddress.lean`) ([#7480](https://github.com/ethereum/EthLib/pull/7480)).
+  No existing statement changes.
+
 - In Lean, from Gloas and within one fork, when a head event matches the root of PTC duties for its own epoch or the next, after the Gloas fork epoch, the head state keeps each committee that the duty state gives ([#7478](https://github.com/ethereum/EthLib/pull/7478)).
   `chainEvents_ptc_duties_of_matching_root` (new, `Consensus/Proofs/BeaconApi/ChainEvents.lean`) proves that the store then finds the answer's root from both the duty block and the head block.
   For each slot of that epoch, the head state gives the payload timeliness committee that the duty state gives.

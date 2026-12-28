@@ -2248,6 +2248,10 @@ A column holds an opening when one of its entries has the commitment, the cell a
 `verifyDataColumnSidecar_eq_true_iff` (`Consensus/Proofs/DataAvailability/ColumnShape.lean`) states exactly when a sidecar passes its shape check.
 A passing sidecar has one cell and one proof for each commitment it answers to, which from Gloas are the commitments given with it (those of the bid, when gossip checks it).
 Before Gloas it also answers to no more commitments than the blob limit at the epoch of its header.
+From Gloas, `size_of_serialize_dataColumnSidecar` (`Consensus/Proofs/DataAvailability/Column.lean`) gives the exact SSZ byte length of a full column sidecar.
+`size_of_serialize_dataColumnSidecar_of_verifyDataColumnSidecar` gives that length from the bid commitments of a passing sidecar.
+`serialize_size_le_computeMaxDataColumnSidecarSize_iff` proves that it fits `computeMaxDataColumnSidecarSize` exactly when the bid has at most `largestBlobLimit` commitments, if that largest size fits in 64 bits.
+`bidCommitments_size_le_largestBlobLimit_of_serialize_size_le` gives the bound on the bid from a sidecar within that size, with no such condition.
 Let each column have at most `n` cells, and let the adversary make at most `q` queries.
 `columnPositionBindingAdvantage_le` bounds position-binding by the advantage of a BSDH reduction plus `(q + m)(n - 1)/r`.
 `columnCodeBindingAdvantage_le` bounds code-binding by the advantages of a BSDH reduction and an ARSDH reduction plus the same term.
@@ -4600,6 +4604,7 @@ A trailing `/` leaves an empty name, which is refused; the multiaddr specificati
 
 The table fixes the binary form, but not every text form.
 An `ip4` value is written in dotted decimal and read only in that form: four numbers from 0 to 255 without a leading zero.
+`parseIpv4_eq_some_iff` (`Networking/Proofs/Encoding/IpAddress.lean`) proves that the IPv4 reader accepts text as an address exactly when the text is that address in dotted decimal.
 An `ip6` value is written in the form of [RFC 5952, section 4](https://www.rfc-editor.org/rfc/rfc5952#section-4), lowercase with the first longest run of zero groups as `::`.
 `zeroRun_longest` (`Networking/Proofs/Encoding/IpAddress.lean`) proves that the run written as `::` is the longest run of zero groups, and the first among runs of equal length, as section 4.2.3 requires.
 A single zero group is never written as `::`, as section 4.2.2 requires.
@@ -13732,6 +13737,8 @@ The events of the fork choice are in `Consensus/BeaconApi/ChainEvents.lean` (#20
 An invalid payload can remove the old head block from the store.
 `chainEvents_reorg_of_removed` shows that the events then hold a reorganization, when they come with no error.
 `chainEvents` measures the depth of that reorganization from the old head to the common ancestor, along the blocks of the earlier store.
+`chainEvents_reorg_depth_le_of_shared_ancestor` proves that depth stays within the slot distance to any held block that both heads descend from.
+`chainEvents_reorg_depth_le_of_finalized` applies it to a shared non-genesis finalized block, when each store has a viable leaf.
 `chainEvents_head` shows that a head event names the head of the later store and the fork of the epoch of its block, and `chainEvents_dependent_roots_duties` that its two dependent roots are those of the attester duties of its epoch and of the next one, read from the head state; the second needs the next epoch to fit in 64 bits.
 `computeEpochAtSlot_succ_lt` shows that it does for every slot when an epoch has at least two slots.
 The payload status and the version of a head event follow the fork of the head block, not that of the store, whose clock may be past it.
@@ -15503,8 +15510,38 @@ The theorem says nothing about a position with a zero balance before the request
 A new builder may take such a position once it is also withdrawable.
 On a full parent, `getBuildersSweepWithdrawals_address_of_processBlock` (same file) identifies the sweep in the withdrawals that the block records for the next payload.
 It follows the queued builder withdrawals and the pending partial withdrawals, and precedes the validator sweep.
-Both theorems are for a block before Izar, and neither states that a funded builder is swept, or that the execution layer credits the withdrawal.
-A block on an empty parent keeps the recorded withdrawals (`payloadExpectedWithdrawals_processBlock_of_parentEmpty`, same file).
+Both theorems are for a block before Izar, and neither states that a funded builder is swept.
+`Run.builderSwept_of_round` (`Consensus/Proofs/Transition/BuilderSweepRound.lean`) proves it along a run within one fork, Gloas or Heze.
+Take a builder with a balance that is withdrawable at the first state.
+Suppose that the sweeps of the run visit at least as many builders as the registry holds at the last state.
+Then some block of the run records a withdrawal that names the builder and pays its address.
+The amount is at least the balance of the builder at the first state.
+Under the builder debt invariant, a builder that has started to exit owes nothing, so no queued withdrawal takes from its balance.
+A top-up before the withdrawal only raises that balance.
+
+From Izar, a builder that has started to exit can still owe queued withdrawals.
+`Run.builderSwept_of_debt` (same file) covers every fork from Gloas.
+It requires the initial balance to exceed the initial debt, including the reserve for a late payment.
+The withdrawal pays the builder's address at least the difference.
+
+Before Izar, a deposit with the builder prefix to the key of an exited builder with no balance sets its withdrawable epoch to the current epoch plus `MIN_BUILDER_WITHDRAWABILITY_DELAY` (`processBuilderDepositRequest_known_eq`, `Consensus/Proofs/Transition/BuilderRequests.lean`).
+Further top-ups while funded keep that epoch.
+Apply the sweep theorem again once the builder is withdrawable and its balance exceeds its debt.
+A full round from that state suffices.
+
+`Step.buildersVisited` (`Consensus/Proofs/Transition/BuilderSweepRound.lean`) counts the builders that the sweep of a block visits.
+A block on an empty parent visits none.
+By the definition of the sweep, it visits at most `MAX_BUILDERS_PER_WITHDRAWALS_SWEEP` builders, and at most the whole registry.
+It stops early once the queued builder withdrawals, the pending partial withdrawals and its own reach `MAX_WITHDRAWALS_PER_PAYLOAD - 1` in total.
+If the first two already do, it visits no builder.
+No theorem bounds the number of blocks that a round takes.
+
+Both sweep theorems assume a positive payment quorum, at least two slots in an epoch, and at most `2^40` entries in each registry of the last state.
+At the first state they assume the builder debt invariant (`BuilderDebtCovered`).
+Not every state meets it.
+`Run.paymentFacts` (`Consensus/Proofs/Transition/PaymentFactsRun.lean`) proves it at the end of a run from genesis, under the same assumptions on the preset and the registries.
+No theorem states that the execution layer credits the withdrawal.
+A block on an empty parent keeps the recorded withdrawals (`payloadExpectedWithdrawals_processBlock_of_parentEmpty`, `Consensus/Proofs/Transition/WithdrawalRun.lean`).
 
 A queued builder withdrawal also carries the builder flag.
 It pays the fee recipient of its entry (`getBuilderWithdrawals_pays`, `Consensus/Proofs/Transition/Withdrawals.lean`).
