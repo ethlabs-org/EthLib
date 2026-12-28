@@ -1,24 +1,17 @@
 import EthLib.Consensus.Proofs.Transition.Totality.SyncCommittee
 
 /-!
-# From PQ the sync committee is drawn from the attesting set
+# The sync committee draw before Izar
 
 This is the control for the sync draw of the PQ-FORK section "Fork-aware draw contracts".
 
-Its states are on the mainnet preset, at Heze or at PQ, with draws queried for epoch 5.
+Its state is on the mainnet preset, at Heze, with the draw queried for epoch 5.
 
-Their one validator is active and unslashed.
+Its one validator is active, unslashed and at the Electra cap.
 
-It is at the Electra cap, or at the PQ cap in `old_atCap_false`.
+- `heze_ends`: at Heze the sync draw ends, through `SyncDrawEnds.of_atCap`.
 
-Every stored attesting set of theirs is the empty set of epoch 5.
-
-- `sync_pq_empty`: at PQ the candidates are the empty attesting set.
-  So the draw throws `noCandidates`.
-  At Heze the same registry draws, through `SyncDrawEnds.of_atCap`.
-- `old_atCap_false`: so `SyncDrawEnds.of_atCap` needs a witness in the attesting set.
-  Plain activity is not enough, even for a validator at the PQ cap.
-- `old_of_eq_false`: so `SyncDrawEnds.of_eq` needs the two forks on the same side of PQ.
+The helpers `anyState`, `drawState`, `activeAt` and `electraV` serve the other draw controls too.
 -/
 
 namespace EthLib.Consensus.DrawSyncControl
@@ -81,46 +74,10 @@ noncomputable def drawState (fork : Fork) (late : .glamsterdam ≤ fork)
 /-- The validator at the Electra cap. -/
 def electraV : Validator := activeAt Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA
 
-/-- A validator at the PQ cap, 8,192 ETH, which is also its own maximum. -/
-def pqV : Validator :=
-  { activeAt Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR with
-    maxEffectiveBalance := Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR }
-
-/-- The PQ state with `electraV`. -/
-noncomputable abbrev pqState := drawState .pq (by decide) #[electraV]
-
 /-- The Heze state with `electraV`. -/
 noncomputable abbrev hezeState := drawState .hegota (by decide) #[electraV]
 
-/-- At PQ the candidates of epoch 5 are the empty attesting set, whatever the registry. -/
-theorem pq_candidates (registry : Array Validator) :
-    getActiveValidatorIndices (drawState .pq (by decide) registry) 5 = [] := by
-  have held : getAttestingSet (drawState .pq (by decide) registry) (by decide) 5 =
-      .ok (AttestingSet.empty 5) :=
-    rfl
-  unfold getActiveValidatorIndices
-  rw [dite_eq_left (by decide), held]
-  simp [AttestingSet.members, AttestingSet.empty]
-
-/-- At PQ the draw of epoch 5 throws `noCandidates`, whatever the registry and the seed. -/
-theorem pq_draw_fails (registry : Array Validator) (seed : Bytes32) :
-    computeBalanceWeightedSelection (drawState .pq (by decide) registry)
-      (getActiveValidatorIndices (drawState .pq (by decide) registry) 5).toArray seed
-      Preset.mainnet.SYNC_COMMITTEE_SIZE true = .error .noCandidates := by
-  rw [pq_candidates]
-  simp [computeBalanceWeightedSelection, throw, throwThe, MonadExceptOf.throw, bind, Except.bind]
-
-/-- At PQ the draw of epoch 5 does not end, whatever the registry. -/
-theorem pq_not_ends (registry : Array Validator) :
-    ¬ SyncDrawEnds (drawState .pq (by decide) registry) 5 := by
-  obtain ⟨seed, seedOk⟩ := getSeed_ok (state := drawState .pq (by decide) registry) (epoch := 5)
-    DOMAIN_SYNC_COMMITTEE (by decide) (by decide)
-  intro ends
-  obtain ⟨_, drawn⟩ := ends seed seedOk
-  rw [pq_draw_fails] at drawn
-  cases drawn
-
-/-- At Heze the same registry draws: `electraV` is active and at the cap. -/
+/-- At Heze the sync draw ends: `electraV` is active and at the cap. -/
 theorem heze_ends : SyncDrawEnds hezeState 5 := by
   have data : hezeState.validators.data = #[electraV] := rfl
   refine SyncDrawEnds.of_atCap (drawFits_presets _).1 ?_ (fun pq => absurd pq (by decide))
@@ -133,53 +90,15 @@ theorem heze_ends : SyncDrawEnds hezeState 5 := by
   · simp [isAttestingAtFork, isActiveValidator, electraV, activeAt, FAR_FUTURE_EPOCH]
     decide
 
-/-- The current contract at PQ: the candidates are the empty attesting set, and the draw fails.
+/-! ## No sync draw from Izar
 
-At Heze the same registry draws. -/
-theorem sync_pq_empty :
-    getActiveValidatorIndices pqState 5 = [] ∧
-      (∀ seed, computeBalanceWeightedSelection pqState
-        (getActiveValidatorIndices pqState 5).toArray seed Preset.mainnet.SYNC_COMMITTEE_SIZE true =
-          .error .noCandidates) ∧
-      ¬ SyncDrawEnds pqState 5 ∧ SyncDrawEnds hezeState 5 :=
-  ⟨pq_candidates _, pq_draw_fails _, pq_not_ends _, heze_ends⟩
+EIP-8390 removes the sync committee from Izar.
 
-#print axioms sync_pq_empty
+That is izar/beacon-chain.md:150 and 597-600 at spec 3c2f7efb5.
 
-/-- `SyncDrawEnds.of_atCap` with a witness that is only active is false at PQ.
+The model runs `processSyncCommitteeUpdates` only while `fork < .pq` (StateTransition.lean:148).
 
-`pqV` is active, unslashed and at the PQ cap, and every other premise holds. -/
-theorem old_atCap_false :
-    ¬ ∀ (state : BeaconState Preset.mainnet .pq) (epoch : Epoch),
-      DrawFits Preset.mainnet .pq →
-      (∀ validator ∈ state.validators.data,
-        validator.effectiveBalance.toNat ≤ drawCap Preset.mainnet .pq) →
-      (∃ validator ∈ state.validators.data, isActiveValidatorAtFork .pq validator epoch ∧
-        validator.effectiveBalance.toNat = drawCap Preset.mainnet .pq) →
-      state.validators.data.size ≤ 2 ^ 40 →
-      Preset.mainnet.SYNC_COMMITTEE_SIZE.toNat * state.validators.data.size < 2 ^ 64 →
-      SyncDrawEnds state epoch := by
-  intro old
-  have data : (drawState .pq (by decide) #[pqV]).validators.data = #[pqV] := rfl
-  refine pq_not_ends #[pqV] (old _ 5 (drawFits_presets _).1 ?_
-    ⟨pqV, by simp [data], by decide, by decide⟩ (by simp [data]) (by simp [data]; decide))
-  intro validator member
-  simp [data] at member
-  subst member
-  decide
-
-#print axioms old_atCap_false
-
-/-- `SyncDrawEnds.of_eq` from Heze to PQ, without the PQ premises, is false. -/
-theorem old_of_eq_false :
-    ¬ ∀ (state : BeaconState Preset.mainnet .hegota) (other : BeaconState Preset.mainnet .pq)
-      (epoch : Epoch), other.validators.data = state.validators.data →
-      other.randaoMixes.elements = state.randaoMixes.elements →
-      (.pectra ≤ Fork.pq ↔ .pectra ≤ Fork.hegota) →
-      SyncDrawEnds state epoch → SyncDrawEnds other epoch := by
-  intro old
-  exact pq_not_ends #[electraV] (old hezeState pqState 5 rfl rfl (by decide) heze_ends)
-
-#print axioms old_of_eq_false
+So the control stops at Heze.
+-/
 
 end EthLib.Consensus.DrawSyncControl
