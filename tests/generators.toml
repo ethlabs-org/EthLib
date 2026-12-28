@@ -87,6 +87,12 @@ version = "ethereum/consensus-specs df787fc2e, package eth-consensus-specs 1.7.4
 source = "tests/consensus/pq/README.md, and tests/consensus/pq/generator/scenarios"
 imports = ["eth_consensus_specs", "eth_utils"]
 
+[generators."izar pyspec VRF trees"]
+computes = "the Izar Python specification of ethereum/consensus-specs, called by a script that EthLib wrote, which puts a label of the height and index in place of each tree node from height 8 up"
+version = "ethereum/consensus-specs df787fc2e, package eth-consensus-specs 1.7.4, with the libraries of its uv.lock"
+source = "tests/consensus/pq/README.md, and tests/consensus/pq/generator/izar_vrf_vectors.py"
+imports = ["eth_consensus_specs"]
+
 [generators."pq pyspec Heze registrations"]
 computes = "the Heze Python specification of ethlabs-org/consensus-specs, unchanged, run by pytest with --reftests on its tests of the two PQ registration requests"
 version = "ethlabs-org/consensus-specs pq-orbit 9950691c4, with the libraries of its uv.lock"
@@ -366,6 +372,10 @@ generator = "pyspec v1.7.3, EthLib scenarios"
 [[directories."tests/consensus/pq"]]
 cases = ["general/izar/xmss/**"]
 generator = "py-lean-pq 0.26.0"
+
+[[directories."tests/consensus/pq"]]
+cases = ["general/izar/vrf/**"]
+generator = "izar pyspec VRF trees"
 
 [[directories."tests/consensus/pq"]]
 cases = ["minimal/heze/**"]
