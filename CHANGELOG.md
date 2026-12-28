@@ -104,6 +104,7 @@ The branch now holds these theorems of the master branch, with what Izar changes
 - Changed: `getValidator_pubkey_of_chainSteps` takes `within : IzarUncrossed first.fork last.fork`, since the upgrade to Izar replaces the keys.
 - Changed: `aggregationSubnets_of_attesterDuties` takes the two chains and their conditions as one premise `chains`, which it asks only when the epoch is before PQ, as it does `nonzero`. The chains also may not cross into Izar and, if they start from a state at PQ, may not write over the attesting set of the epoch. The count of subnets is that of the fork of the slot, one from PQ. `computeSubnetForAttestation_of_lt_committeeCountOf` takes the fork, and `nonzero` only before PQ.
 - Changed: `honestHeadsCover_of_votes`, `ProposalAt.payload_included_of_votes` and `isAncestor_on_honest_heads_of_votes` take `upgraded`. Their supporters are a subset of `Store.forkVoters`: before Izar the unslashed active validators, from Izar the unslashed members of the core. `ProposalAt.payload_included_of_votes` also asks from Izar that both payload votes of each voter's store clear the proposer boost share.
+- Changed: `ProposalAt.payload_included_of_committees` takes `ringWindow` and `upgraded`, and asks from Izar that both payload votes of each voter's store clear the proposer boost share. `isAncestor_honest_head_of_votes` takes `upgraded`. The members that count are `Store.votingMembers`, which the master branch calls `Store.countedMembers`: before Izar the unslashed active ones, from Izar the unslashed members of the core.
 - Also before Izar only: `Run.syncCommitteeAtSlot_map_pubkeys` and `Run.computeSubnetsForSyncCommittee_eq`, which take `early`, `Run.nextSyncCommittee_eq_of_same_period`, `Store.ForwardReachableWith.processAttestation_onChainAggregate_of_gossip`, `processVoluntaryExit_ok_iff_of_signVoluntaryExit`, and `Store.ForwardReachableWith.onPayloadAttestationMessage_of_getPtcAssignment_of_dependentRoot`.
 - Changed: `processTransaction_gasUsed_of_glamsterdam` drops `hlt`, which follows from the success of the transaction. Delete that argument.
 - Changed: the three theorems of `TargetCountPq.lean` on the committees of a slot drop `within`, as their forms before PQ do. Delete that argument.
@@ -3421,7 +3422,8 @@ This ports `ethlabs-org/consensus-specs` 9b46ad6ce (https://github.com/ethlabs-o
   `ProposalAt.payload_included_of_committees` (new, `Consensus/Proofs/ForkChoice/HonestShare.lean`) has the conclusion of `ProposalAt.payload_included_of_votes`.
   Its premises count the stake of the committee members after the base, not the votes that conflict with the block: each dishonest member counts as an opponent, whatever it votes.
   In each such store, named honest voters must outweigh those members, the honest members in a named set, and the proposer boost (`HonestVotersLead` and `HonestVotersCarry`, new, same file).
-  In the proposer's store, the voters of the slot between must also outweigh its committee, to carry the block with its payload against the block without it.
+  At the proposer, the selected voters of the intervening slot must also outweigh the boost plus the dishonest and adverse members of that slot's committee.
+  This carries the block with its payload against the block without it.
   Honest heads through the base, the block or an ancestor of it, are still assumed.
   `isAncestor_honest_head_of_votes` (new, `Consensus/Proofs/ForkChoice/BuilderReveal.lean`) is the step of `isAncestor_on_honest_heads_of_votes` for one store at one event, and also accepts supporters whose latest vote the store already counts for the block.
   `latestNode_of_later_slot` (same file) and `mem_window_of_mem_nodeSupporters` (`Consensus/Proofs/ForkChoice/FastConfirmation/HistoricalTransport.lean`) are now public.
@@ -11994,8 +11996,8 @@ This ports `ethlabs-org/consensus-specs` 9b46ad6ce (https://github.com/ethlabs-o
   `MemberObligations` (`Consensus/Proofs/ForkChoice/FastConfirmation/ConfirmedCalls.lean`) drops `EarlyJustifiedReadsSource`, so each theorem that takes `CallObligations` assumes less.
   `MemberObligations` no longer takes the argument `checkpoint` between `head` and `source`, and a proof of it drops that conjunct.
   The proof of `ConfirmedCalls.walkMembers_cover` now derives the read from the earlier calls of the caller.
-  So that theorem takes `earlier` after `nBound`: the call invariant at each earlier call.
-  `ConfirmedCalls.segmentMembers_cover` (same file) and `Execution.segmentMembers_cover_of_run` (`ConfirmedCallStep.lean`, same folder) take `earlyReads` after `onChainAll`, since a segment need not come from a walk.
+  So that theorem takes `earlier`, the call invariant at each earlier call; the order is `nBound`, `pins`, `earlier`.
+  `ConfirmedCalls.segmentMembers_cover` (same file) and `Execution.segmentMembers_cover_of_run` (`ConfirmedCallStep.lean`, same folder) take `earlyReads` between `onChainAll` and `callEpochReads`, since a segment need not come from a walk.
   `EarlyEpochReads` (new, `ConfirmedCalls.lean`) states it: each member's parent has `EarlyJustifiedReadsSource` against the call's current target.
   `TargetChecked.of_le` (new, `CheckpointConsistency.lean`, same folder) keeps a target that a call checked at each later event of the caller.
   To keep an old use, derive `earlyReads` from the old obligations: `confirmedAll` gives the amounts that each member's obligations range over.
@@ -12119,11 +12121,12 @@ This ports `ethlabs-org/consensus-specs` 9b46ad6ce (https://github.com/ethlabs-o
 
 - In Lean, the call invariant of fast confirmation assumes less about justified checkpoints of the call's epoch ([#7408](https://github.com/ethereum/EthLib/pull/7408), part of [#2058](https://github.com/ethereum/EthLib/issues/2058)).
   `EarlyJustifiedReadsSource` (`Consensus/Proofs/ForkChoice/FastConfirmation/HistoricalStatements.lean`) now covers only justified epochs before the target's, and drops the clause that the checkpoint is not the target.
-  `MemberObligations` includes it, so each theorem that takes `CallObligations` assumes less; the segment forms below gain a premise.
+  At #7408 `MemberObligations` still included this read; #7477 removes it.
+  Each theorem that takes `CallObligations` assumes less; the segment forms below gain a premise.
   To supply it from the old form, pass the epoch bound as `UInt64.le_of_lt` and derive the dropped clause from the strict bound.
   `CallEpochJustifiedReadsSource` (new, same file) states the read at the target's epoch for receivers by a time `last`, up to a collision of two honest stores by the limit.
   The proof of `ConfirmedCalls.walkMembers_cover` now derives it for the call's walk.
-  `ConfirmedCalls.segmentMembers_cover` (`ConfirmedCalls.lean`, same folder) and `Execution.segmentMembers_cover_of_run` (`ConfirmedCallStep.lean`, same folder) take `callEpochReads` after `onChainAll`: `CallEpochReads` (new, `ConfirmedCalls.lean`) asks that read of each member's parent at each time by the limit.
+  `ConfirmedCalls.segmentMembers_cover` (`ConfirmedCalls.lean`, same folder) and `Execution.segmentMembers_cover_of_run` (`ConfirmedCallStep.lean`, same folder) take `callEpochReads` after `onChainAll` and `earlyReads`: `CallEpochReads` (new, `ConfirmedCalls.lean`) asks that read of each member's parent at each time by the limit.
   The premise may assume that every member covers honest heads from the call until that time.
   To keep an old use, derive `callEpochReads` from the old obligations: `confirmedAll` gives the amounts that each member's obligations range over, and the old read then gives the call-epoch read at each time by the limit.
   `ConfirmedCalls.justifiedRead_of_call` takes a time `last`, `lastLe` and `callEpochReads` after `early`, and `receiveLast` in place of `receiveBound`.

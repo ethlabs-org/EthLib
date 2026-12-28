@@ -719,9 +719,10 @@ The rule moves at Izar, and the property holds.
 From `.pq` a member counts when it is an unslashed member of the core (`Store.votingMembers`), and the store reads its justified state through `Store.getCheckpointState`.
 The committees after the base are then drawn from the attesting sets, so the theorem takes `RingWindow`, which mainnet and minimal meet.
 
-From `.pq` it also takes the premises of `ProposalAt.payload_included_of_votes`: the block is not from before the upgrade, and both payload votes clear the proposer boost share of the seats.
-No new assumption on the run is needed.
-Every vote it counts has a target at most one epoch after the base, so the open premise `ActiveVotersInHeadWindow` does not apply.
+From `.pq` it also takes the premises of `ProposalAt.payload_included_of_votes`: the block is not from before the upgrade, and for both timeliness and availability, yes votes exceed no votes by more than the proposer boost share of seats.
+No separate voter-in-window assumption is needed.
+Every vote that it places in a committee has a target at most one epoch after the base.
+So it needs neither `NewlyActiveVotersInHeadWindow` nor `ActiveVotersInHeadWindow`, which ask only about targets two epochs after it.
 
 EthLib master names the set of counted members `Store.countedMembers`.
 Izar already has that name for the members that the window of fast confirmation counts, slashed ones included, so here it is `Store.votingMembers`.

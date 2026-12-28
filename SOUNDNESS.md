@@ -15987,7 +15987,7 @@ It still assumes heads through the base.
 
 Only a vote of a slot after the base can support a node below the base that conflicts with the block.
 Its validator is a member of the committees of those slots, as the head of the store gives them.
-By hand, the seed and activation lookaheads make these committees depend only on the chain below the base.
+By hand, the seed and activation lookaheads make these committees depend only on the chain below the base; from Izar the attesting sets, which are fixed before the epoch ahead of theirs starts, do so too.
 No theorem shows that every head through the base gives the same ones.
 `HonestVotersLead` asks that the stake of named honest voters exceeds the sum of these parts:
 
@@ -16012,10 +16012,13 @@ It must contain each counted honest validator outside the selected voters whose 
 
 Slot 101 must be in the epoch of the base or in the next epoch.
 Both seed lookaheads must be at least one epoch, and the buffer of RANDAO mixes must hold more than `MIN_SEED_LOOKAHEAD + 3` epochs.
+From Izar the minimum seed lookahead must be exactly one epoch, the maximum must be longer, and the state must hold three attesting sets (`RingWindow`).
 Mainnet and minimal meet this: both have seed lookaheads of one and four epochs, and the buffer holds 65,536 epochs on mainnet and 64 on minimal (`MIN_SEED_LOOKAHEAD`, `MAX_SEED_LOOKAHEAD` and `EPOCHS_PER_HISTORICAL_VECTOR` in the phase0 presets of the consensus specs, [mainnet](https://github.com/ethereum/consensus-specs/blob/dbc6c68e3607c217009fcec8ef56db3461978ff7/presets/mainnet/phase0.yaml) and [minimal](https://github.com/ethereum/consensus-specs/blob/dbc6c68e3607c217009fcec8ef56db3461978ff7/presets/minimal/phase0.yaml)).
 Each position of the registry in the justified state must fit a 64-bit index.
-The payload committee votes stay a premise: more than half of that committee must have seen the payload on time in each store of a selected voter.
-From Izar these votes must also clear the proposer boost share of the seats, and slot 100 must not be before the upgrade.
+The payload committee votes stay a premise.
+At each selected slot-101 voter's store, more than half the seats must vote yes on timeliness, and more than half on data availability.
+From Izar, for each question, the yes votes must also exceed the no votes plus `floor(seats * PROPOSER_SCORE_BOOST / 100)`.
+Slot 100 must then be at or after the upgrade.
 
 The figures below are sufficient conditions worked out by hand for the forks before Izar, not a theorem.
 They assume equal and disjoint committees with the same dishonest share, the boost of 40% of a committee from the example above, and no honest stake lost beyond the case named.
