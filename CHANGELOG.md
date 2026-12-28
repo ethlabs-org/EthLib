@@ -7,6 +7,16 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Fixed: before Izar an attester slashing is checked in the state after the justified block
+
+`on_attester_slashing` read the state of the justified checkpoint at every fork, and only Izar does.
+The two states can differ when the first slot of the justified epoch has no block.
+An epoch transition can then register a validator between them, and EthLib accepted a slashing of that validator before Izar.
+The specification rejects it.
+
+- Changed: `Store.validateOnAttesterSlashing` reads `Store.blockState` of the justified root before Izar. From Izar it still reads `Store.getCheckpointState`.
+- Changed: `Store.validateOnAttesterSlashing_eq_ok_iff` and `Store.onAttesterSlashing_eq_ok_iff` name the state by that rule. From Izar they say what they said.
+
 ### Added: who gets a seat in the core and in the orbit
 
 New theorems on the attesting sets of Izar, with no change to a definition or to an existing statement.

@@ -1,0 +1,6 @@
+preset: minimal
+fork: heze
+runner: fork_choice
+handler: on_attester_slashing
+suite: ethlib_tests
+case: reads_state_after_justified_block

@@ -236,6 +236,15 @@ Those tests write no vectors, so `generator/izar_unittest_vectors.py` records th
 
 `fulu/`, `gloas/` and `heze/` hold the EIP-8560 boundary of PRs 6081 and 6090, in gossip and in `on_block`.
 
+`gloas/` and `heze/` also hold one case that EthLib wrote, under `fork_choice/on_attester_slashing/ethlib_tests/`.
+`generator/fork_choice/on_attester_slashing.py` runs it through the specification at `df787fc2e`.
+The case separates the state after the justified block from the state of the justified checkpoint.
+A pending deposit registers validator 64 at the start of epoch 2, the justified epoch, whose first slot has no block.
+So only the state of the checkpoint holds validator 64.
+Before Izar `on_attester_slashing` reads the state after the block, and its lookup of validator 64 raises an `IndexError`.
+Both signatures of that slashing verify in the state of the checkpoint, so a handler that reads it accepts the slashing.
+The case then gives a slashing of the same form by validator 5, which both states hold, and the specification accepts it.
+
 ### What no case covers
 
 - `genesis`, `light_client`, `merkle_proof` and `sync`: the specification writes no Izar case for them.
