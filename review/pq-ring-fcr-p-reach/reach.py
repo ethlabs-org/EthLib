@@ -14,7 +14,7 @@
 # The min form never charges more than the cap form, whose share is the upper bound.
 # At this state both bounds are 15.686%, so the share does not depend on carry or landed.
 #
-# The queue section needs `validators.json.gz`, the payment envelope provenance asset, in this directory.
+# The queue section needs the payment envelope's `validators.json.gz` in this directory.
 # Its decompressed SHA-256 is f969023a…ce4b.
 # Without it the section is skipped.
 
@@ -107,7 +107,7 @@ def trace():
 
 
 def queue():
-    """The payment envelope's five-epoch windows at slot 15,856,211, at d4 with the separator, zero reward."""
+    """Price five-epoch windows at slot 15,856,211 with the separator at d4 and zero reward."""
     archive = HERE / "validators.json.gz"
     if not archive.exists():
         return ["## The measured queue", "", "Skipped: `validators.json.gz` is not present."]

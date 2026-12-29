@@ -1,4 +1,4 @@
-"""Price the payment envelope's bridge change and report the reserve split's separate branch weights."""
+"""Price the payment envelope's bridge change and report the reserve split's branch weights."""
 
 # `python3 matrix.py > matrix.md` writes the committed output.
 # On the capped ring of PQ draft c49bb00df, at the sizes of PQ draft fb56b74f1:
@@ -72,11 +72,17 @@ def main():
     print("# Bridge allowance before and after\n")
     print("Baseline: EthLib PR 77 at 617e1012e53fe9b9484e8336f3c5c8a45eed3876.")
     print("Before/after changes only the bridge charge. Production branch weights are unchanged.")
-    print("Projected weights report the reserve split's separate A: 2 gain + 4 loss; B: 3 gain + 2 loss.")
+    print(
+        "Projected weights report the reserve split's separate "
+        "A: 2 gain + 4 loss; B: 3 gain + 2 loss."
+    )
     print("At depth 4 the maximum end counts are A=2, B=3; at depth 2 they are A=0, B=1.")
     print("The projected depth-4 total is 13 gain + 14 loss.")
     print("The projected depth-2 total is 3 gain + 2 loss.")
-    print("The projection fixes the original inputs, without the reserve split's orbit/pending changes.")
+    print(
+        "The projection fixes the original inputs, "
+        "without the reserve split's orbit/pending changes."
+    )
     print("Amounts are ETH, exact to the Gwei. Positive margins mean arithmetic confirmation only.")
     print("No due payments, above-band deficits or cohort members occur in the steady inputs.")
     print("Trace rows add eight 1984 ETH partials and zero deficits, not a priced reached state.")

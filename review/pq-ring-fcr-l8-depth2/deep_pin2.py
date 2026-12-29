@@ -34,7 +34,7 @@ ENVELOPE_EPOCH, OVERSHOOTS = PA.EXIT_CHURN + PA.CONSOLIDATION_CHURN, 2 * PA.CAP
 SEED, DEPOSIT_CHURN = 4, 256
 # MAX_PENDING_DEPOSITS_PER_EPOCH funded keys per end, each rounding up by at most the upward band.
 FUNDED_BANDS = 16 * 5 // 4  # 16 keys at 1.25 ETH
-# The largest rise coefficients per epoch end, on A and on B (the enumeration of depth-five examples).
+# The depth-five examples give the largest rise coefficients per epoch end on A and B.
 RISE_A, RISE_B = 3, 6
 
 

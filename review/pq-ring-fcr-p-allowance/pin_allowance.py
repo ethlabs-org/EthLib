@@ -128,7 +128,7 @@ def gain_loss(
     `joining` is `joiningStake` in Gwei: the keys active at E + 1 and not at E.
     `parts`, if a dict, receives the terms of `gain` and `loss`.
     `pending` lists the effective balances, in Gwei, of risers not yet active.
-    From the reserve split's accepted change, the pin-only credit maximum also reads them, at orbit scale 1.
+    Under the reserve split, the pin-only credit maximum also reads them at orbit scale 1.
     """
     stake = sum(g["n"] * g["eff"] for g in groups)
     rate = per_increment(stake)
@@ -250,7 +250,7 @@ EXPECTED = [
     18_854_770_479_672,
 ]
 
-# The eight-validator example's eight-validator trace: eight 1,984 ETH partials in `fin`'s queue, from 2,048 ETH.
+# In `fin`'s queue, eight validators each withdraw 1,984 ETH from 2,048 ETH.
 TRACE_KEYS = 8
 TRACE_AMOUNT = 1984 * GWEI
 TRACE_BALANCE = 2048 * GWEI
@@ -335,12 +335,12 @@ def shape_b(gain, loss, depth):
 
 
 def shape_a(gain, loss, depth, call):
-    """The reserve split's per-branch weights: A crosses d − 2 ends, B crosses d − 1, floored at `call`."""
+    """Floor the weighted sum at `call`: A crosses d − 2 ends and B crosses d − 1."""
     return max(call, (depth - 2) * (2 * gain + 4 * loss) + (depth - 1) * (3 * gain + 2 * loss))
 
 
 def block_bound_rows():
-    """Each row's name, groups, churn, `coreJoining`, C0 and turnover: PR 69's, then the reserve split's."""
+    """List name, groups, churn, `coreJoining`, C0 and turnover for PR 69 and the reserve split."""
     rows = [(name, *rest) for name, *rest in ROWS]
     # The free seat on a registry of N validators: the others are active 32 ETH keys in no set.
     # They raise the active stake but not the deposit churn.
@@ -576,7 +576,7 @@ def admit_bound(depth):
 
 def reach_joining(joining, depth, in_next_core=0):
     """
-    the joining stake estimate's tightened `joining`, in Gwei, for joiners that activate at E + 1.
+    The joining stake estimate's tightened `joining`, in Gwei, for joiners that activate at E + 1.
 
     From PQ the quorum counts the core alone (`justificationVoters`, `get_fork_choice_indices`).
     At depth 2 the finalized epoch is E, so core(E) and core(E + 1) are fixed before the split.
@@ -608,7 +608,7 @@ COMBOS = [
 
 
 def reach_layouts():
-    """Name, groups, churn, `coreJoining`, C0 and turnover of the rows the joining stake estimate prices."""
+    """List name, groups, churn, `coreJoining`, C0 and turnover for the joining stake estimate."""
     light, light_churn = free_seat_layout(32, 1)
     seat = [group(CORE - 1, 160), group(1, CAP), group(N - CORE, 32)]
     return [
@@ -652,7 +652,7 @@ def attribution(depth):
 
 
 def main_joining_reach():
-    """Print the joining stake estimate's attribution and its table of joining and whistleblower combinations."""
+    """Print the joining stake attribution and the table of joining and whistleblower options."""
     grid = [(4, Fraction(8, 10)), (4, Fraction(9, 10)), (2, Fraction(8, 10)), (2, Fraction(9, 10))]
     out = [
         "# Joining reach and the whistleblower options",

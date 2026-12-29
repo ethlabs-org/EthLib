@@ -63,7 +63,7 @@ ROWS = [
     ("Free seat", 982_880, 18_854_770_479_672, 8192, None, None),
 ]
 
-# The eight-validator trace of the eight-validator example, the conditional separator, from a split S at epoch c.
+# The eight-validator trace gives the conditional separator from a split S at epoch c.
 # Each validator has 2,048 ETH effective at `fin` and a partial of 1,984 ETH due in `fin`'s queue.
 # A block of c pays the partials, and the update at the end of c admits the eight at 64 ETH.
 TRACE_KEYS = 8
@@ -255,7 +255,8 @@ def main():
         "",
         "Steady: each row as stated; every end reserve and the call's full-epoch reserve, read",
         "against `fin` with nothing queued, equal the row's reserve, and the cohort is empty.",
-        "Trace: the same row with the eight-validator trace of the eight-validator example queued at `fin`, a split",
+        "Trace: the same row with the eight-validator trace of the eight-validator "
+        "example queued at `fin`, a split",
         "at its epoch c; conditional, since no row is shown to reach it.",
         "Its terms are added to the steady state; it is not a state priced end to end.",
         "Every reserve then reads the eight at their own state: 3 · 8 · 2,048 in epoch c and",
