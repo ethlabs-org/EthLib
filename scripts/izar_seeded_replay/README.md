@@ -9,10 +9,12 @@ These scripts check EthLib's Izar model against the executable specification on 
 
 A run uses one pair of commits, and prints it on its first line and in its summary.
 
-| EthLib | consensus-specs |
-|---|---|
-| `work/fradamt/izar-base` at `a0cca356238eb87fac42a815c1c7960aa27d92b3` | `8a27297a9e99b469517fc63fbffb38b3704ee0e1` |
-| the base after the PR 6066 port, once confirmed on task 591 | `0df637d5fd58a87d6a21e6c99f728fdc09dc8667` |
+**The pins are not set yet.**
+The scripts follow the names of `work/fradamt/izar-base` at `72e7bba468deffe2abf644d1159fe837838001d5`.
+The pair is set once the next base lands; it follows consensus-specs `6d0669e6a`.
+Until then no pair is cleared for a run.
+The source lines of `SITES` in `replay.py` and the parts of the generator that read the specification follow `8a27297a9e99b469517fc63fbffb38b3704ee0e1`.
+They must be checked again against the specification of the pair once it is set.
 
 The EthLib checkout must be its pin plus the files of this directory, with no other change.
 `replay.py` clones the specification into a new directory at its pin and builds it there.
@@ -115,11 +117,12 @@ It needs Python 3.12 or later, and `git`, `make`, `uv` and EthLib's Lean toolcha
 It also needs network access to clone the specification.
 It refuses `python -O`, which removes assertions.
 
+`$ETHLIB_PIN` and `$SPEC_PIN` are the pair of the pins above, once it is set.
+
 ```bash
 python3 "$ETHLIB/scripts/izar_seeded_replay/replay.py" \
   --out "$WORK/cases" --spec-dir "$WORK/consensus-specs" \
-  --expect-ethlib a0cca356238eb87fac42a815c1c7960aa27d92b3 \
-  --expect-spec 8a27297a9e99b469517fc63fbffb38b3704ee0e1 \
+  --expect-ethlib "$ETHLIB_PIN" --expect-spec "$SPEC_PIN" \
   --time-limit 21600
 ```
 
