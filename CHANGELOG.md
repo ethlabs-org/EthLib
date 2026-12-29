@@ -9,6 +9,13 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, the SSZ answer of a light client bootstrap refuses exactly when the bootstrap does, for any preset whose sync committee is small enough.
+  `maxSize_lightClientHeader_le` (new, `Consensus/Proofs/BeaconApi/LightClientBootstrap.lean`) bounds a light client header by `BYTES_PER_LOGS_BLOOM + MAX_EXTRA_DATA_BYTES + 572` bytes at every fork of any preset.
+  `lightClientBootstrap_maxSize_lt_of_small` (new, same file) keeps every encoding of a bootstrap below `2^32` bytes when `48 S + max(B + E + 816, 896) < 2^32`, with `S` the sync committee size, `B` the logs bloom size and `E` the extra data limit.
+  `apiSszOr500_bootstrapFor_eq_error_iff_of_small` (new, same file) gives the equivalence under that premise, with a nonempty logs bloom and sync committee.
+  `lightClientBootstrap_maxSize_lt` and `apiSszOr500_bootstrapFor_eq_error_iff` (same file) now follow from them; their statements do not change.
+  No existing statement changes.
+
 - In Lean, an honest server accepts the final flight of an honest client in the libp2p QUIC TLS handshake, and completes ([#7615](https://github.com/ethereum/EthLib/pull/7615)).
   `clientFlight_accepted_of_start` (new, `Networking/Proofs/Quic/Tls/ClientFlight.lean`) assumes fresh starts, a server that accepts the ClientHello and answers with exactly the six messages of its flight, and a client that accepts each of them.
   The client's step on the server's Finished includes signing its CertificateVerify and its own completion, so their success is part of that hypothesis.
