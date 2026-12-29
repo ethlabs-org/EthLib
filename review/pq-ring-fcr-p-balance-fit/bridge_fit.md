@@ -1,7 +1,7 @@
 # `BridgeFits` on the mainnet rows of EthLib PR 69
 
 Output of `bridge_fit.py`: `python3 bridge_fit.py > bridge_fit.md` writes it again.
-`BridgeFits` of EthLib PR 72 (landed head 928210b00), against the ruled allowance as
+`BridgeFits` of EthLib PR 72 (landed head 928210b00), against the allowance as
 EthLib PR 77 codes it (landed at 6e3917bd3).
 Amounts are in ETH, exact to the Gwei.
 
@@ -9,7 +9,7 @@ Amounts are in ETH, exact to the Gwei.
 
 Steady: each row as stated; every end reserve and the call's full-epoch reserve, read
 against `fin` with nothing queued, equal the row's reserve, and the cohort is empty.
-Trace: the same row with the eight-validator trace of task 270 queued at `fin`, a split
+Trace: the same row with the eight-validator trace of the eight-validator example queued at `fin`, a split
 at its epoch c; conditional, since no row is shown to reach it.
 Its terms are added to the steady state; it is not a state priced end to end.
 Every reserve then reads the eight at their own state: 3 · 8 · 2,048 in epoch c and

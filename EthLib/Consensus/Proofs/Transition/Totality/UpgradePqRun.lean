@@ -118,7 +118,8 @@ theorem IzarUpgradeContext.of_run {pre : BeaconState preset .hegota}
     committees := Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ size))
       conditions.loadRoom.2.2 }, ?_⟩
   exact ⟨conditions.slots, conditions.ptcPq, conditions.caps.compounding, bounds.electra,
-    bounds.small, conditions.bands.1, conditions.bands.2, conditions.lookahead,
-    conditions.ring.lookahead, conditions.ring.three, conditions.setFits, bounds.orbit⟩
+    bounds.small, conditions.positive.increment, conditions.positive.hysteresis,
+    conditions.bands.1, conditions.bands.2, conditions.lookahead, conditions.ring.lookahead,
+    conditions.ring.three, conditions.rounds, conditions.setFits, bounds.orbit⟩
 
 end EthLib.Consensus

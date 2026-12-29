@@ -39,7 +39,7 @@ Every operation is on 64-bit integers.
 A product or a sum that reaches `2^64` is an error, and so is a division by zero.
 
 [EIP-7251]: https://eips.ethereum.org/EIPS/eip-7251
-[EIP-8061]: https://eips.ethereum.org/EIPS/eip-8061#churn-computations
+[EIP-8061]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8061.md#churn-computations
 -/
 
 @[expose] public section
@@ -178,11 +178,11 @@ def computeWeakSubjectivityPeriodElectra (config : Config) (state : BeaconState 
 
 [EIP-8061] gives the weights.
 
-From PQ the core entry churn adds a fourth term, at weight 1/3 (pq-orbit 5f07d0fe8).
+From PQ the core entry churn adds a fourth term, at weight 1/3 (PQ draft 5f07d0fe8).
 
 It already counts a displaced validator's balance twice, and a departure funds no entry.
 
-[EIP-8061]: https://eips.ethereum.org/EIPS/eip-8061#churn-computations
+[EIP-8061]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8061.md#churn-computations
 -/
 def gloasWeightedChurn (config : Config) (state : BeaconState preset fork) :
     Except WeakSubjectivityError Gwei := do
@@ -194,7 +194,7 @@ def gloasWeightedChurn (config : Config) (state : BeaconState preset fork) :
   let twoExit ← (mulChecked 2 exit).mapError .arith
   let sum ← (addChecked (twoExit / 3) (activation / 3)).mapError .arith
   let sum ← (addChecked sum consolidation).mapError .arith
-  -- From PQ the core entry churn adds `floor(K / 3)`, as the PQ period at pq-orbit 5f07d0fe8 says.
+  -- From PQ the core entry churn adds `floor(K / 3)`, as the PQ period at PQ draft 5f07d0fe8 says.
   if .pq ≤ fork then
     let coreEntry ← (getCoreEntryChurnLimit config state).mapError .accessor
     (addChecked sum (coreEntry / 3)).mapError .arith
@@ -205,7 +205,7 @@ def computeWeakSubjectivityPeriodGloas (config : Config) (state : BeaconState pr
     Except WeakSubjectivityError Epoch := do
   -- From PQ the period scales with the core's stake.
   --
-  -- So does `weak-subjectivity.md`:33–44 at pq-orbit 196f71028, with the same formula.
+  -- So does `weak-subjectivity.md`:33–44 at PQ draft 196f71028, with the same formula.
   let total ← (if pq : .pq ≤ fork then getTotalCoreBalance state pq
     else getTotalActiveBalance state).mapError .accessor
   let churn ← gloasWeightedChurn config state

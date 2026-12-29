@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.ForkChoice.CheckpointAncestry
 public import EthLib.Consensus.Proofs.Transition.Totality.DepositBudget
+import EthLib.Consensus.Proofs.Transition.RootLinks
 
 /-!
 # Proofs: the states that a store holds keep the facts of a chain, from PQ too
@@ -91,7 +92,7 @@ def Step.PqCharged (orbit : Nat) {m l : ForkedBeaconState preset} (step : Step c
     Prop :=
   match step with
   | .slot _ => True
-  | .block .. => .pq ≤ l.fork →
+  | .block (fork := _fork) .. => .pq ≤ l.fork →
     orbitFlagBound preset config m.state ≤ orbit ∧ orbitFlagBound preset config l.state ≤ orbit
 
 /-- From PQ, the orbit's charge before and after each block of the run is within `orbit`. -/
@@ -102,13 +103,15 @@ def Run.PqBlocksCharged (orbit : Nat) {x : ForkedBeaconState preset} :
 
 /-- A run from a state at PQ or later asks nothing of the signers: each of its states is from PQ.
 -/
-theorem Run.signersAtEnds_of_pq {x : ForkedBeaconState preset} (pq : .pq ≤ x.fork) :
-    ∀ {y : ForkedBeaconState preset} (run : Run config checks x y), run.SignersAtEnds
-  | _, .nil => trivial
-  | _, .snoc run (.slot _) =>
-    ⟨Run.signersAtEnds_of_pq pq run, fun _ _ _ before => absurd
-      (Nat.le_trans pq (fork_le_of_chainSteps run.chainSteps)) (Nat.not_le_of_lt before)⟩
-  | _, .snoc run (.block ..) => Run.signersAtEnds_of_pq pq run
+theorem Run.signersAtEnds_of_pq {x : ForkedBeaconState preset} (pq : .pq ≤ x.fork)
+    {y : ForkedBeaconState preset} (run : Run config checks x y) : run.SignersAtEnds := by
+  intro _ _ step member
+  cases step with
+  | slot _ =>
+    intro _ _ _ early
+    obtain ⟨pre, -, -⟩ := run.contains_split _ member
+    exact absurd (Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)) (Nat.not_le_of_lt early)
+  | block => trivial
 
 /-! ## A run as a chain of blocks, at every fork -/
 
@@ -125,16 +128,26 @@ From PQ, each epoch end meets the open inputs of the supply bound.
 From PQ, each block's orbit charge is within `orbit`. -/
 theorem Run.chainReaches_of_inputs {limits : BlockLimits} {budget orbit epochOrbit : Nat}
     {x : ForkedBeaconState preset}
+    -- The fork of `x` is a consensus fork.
     (consensus : x.fork.consensus = x.fork)
+    -- The state `x` is at the slot of its latest block header.
     (fresh : x.state.latestBlockHeader.slot = x.state.slot) :
+    -- Take a run from `x` to any state `y`.
     ∀ {y : ForkedBeaconState preset} (run : Run config checks x y),
+      -- Its blocks are within the limits, and its epoch ends meet the conditions of their fork.
       run.BlocksBounded limits → run.SignersAtEnds → run.PqSupplyOpenAtEnds budget epochOrbit →
+      -- From PQ, the orbit's charge before and after each block is within `orbit`.
       run.PqBlocksCharged orbit →
+      -- Then `x` reaches a state `u` by `count` blocks, which spend what the run spends.
       ∃ count u k, ChainReaches config checks limits budget orbit epochOrbit x count
-          run.blockSpent u ∧
+          run.spent u ∧
+        -- The state `u` is at the slot of its latest block header.
         u.state.latestBlockHeader.slot = u.state.slot ∧
+        -- The state `y` is `k` slots after `u`.
         advanceSlotsAcross config checks k u = .ok y ∧
+        -- At the epoch ends of those slots before PQ, the signers hold at most the active balance.
         EthLib.Consensus.SignersAtEnds config checks u k ∧
+        -- At the epoch ends of those slots from PQ, the inputs of the supply bound hold.
         PqEpochSupplyOpen config checks budget epochOrbit u k := by
   intro y run
   induction run with
@@ -144,16 +157,18 @@ theorem Run.chainReaches_of_inputs {limits : BlockLimits} {budget orbit epochOrb
       fun _ below => absurd below (Nat.not_lt_zero _)⟩
   | @snoc m _ run step ih =>
     intro bounded signers opened charged
+    have ⟨boundedBefore, blockBounded⟩ := Run.blocksBounded_snoc.mp bounded
+    have ⟨signersBefore, signersHere⟩ := Run.signersAtEnds_snoc.mp signers
     cases step with
     | slot ok =>
       obtain ⟨count, u, k, reach, header, adv, sig, sup⟩ :=
-        ih bounded signers.1 opened.1 charged.1
+        ih boundedBefore signersBefore opened.1 charged.1
       refine ⟨count, u, k + 1, reach, header, advanceSlotsAcross_succ_of_ok k adv ok, ?_, ?_⟩
       · intro steps below r rOk
         rcases Nat.lt_succ_iff_lt_or_eq.mp below with lt | rfl
         · exact sig steps lt r rOk
         · obtain rfl := Except.ok.inj (adv.symm.trans rOk)
-          exact signers.2
+          exact signersHere
       · intro steps below r rOk
         rcases Nat.lt_succ_iff_lt_or_eq.mp below with lt | rfl
         · exact sup steps lt r rOk
@@ -161,7 +176,7 @@ theorem Run.chainReaches_of_inputs {limits : BlockLimits} {budget orbit epochOrb
           exact opened.2
     | @block fork before after engine signed due okBlock =>
       obtain ⟨count, u, k, reach, header, adv, sig, sup⟩ :=
-        ih bounded.1 signers opened charged.1
+        ih boundedBefore signersBefore opened charged.1
       obtain ⟨blockRun, afterEq⟩ := applySignedBlock_steps okBlock
       obtain ⟨atSlot, newer, -⟩ := processBlock_parentRoot blockRun.processedOk
       cases k with
@@ -198,8 +213,8 @@ theorem Run.chainReaches_of_inputs {limits : BlockLimits} {budget orbit epochOrb
         refine ⟨count + 1, ⟨_, after⟩, 0, ?_, headerSlot_of_applySignedBlock okBlock, rfl,
           fun _ below => absurd below (Nat.not_lt_zero _),
           fun _ below => absurd below (Nat.not_lt_zero _)⟩
-        exact ChainReaches.block reach bounded.2 (by rw [diff]; exact sig) (by rw [diff]; exact sup)
-          charge computed
+        exact ChainReaches.block reach blockBounded (by rw [diff]; exact sig)
+          (by rw [diff]; exact sup) charge computed
 
 /-! ## The facts of a chain along a run -/
 
@@ -222,11 +237,11 @@ theorem Run.chainHolds_of_inputs {start : RunStart} {step : BlockStep} {limits :
     (inclusion : 0 < preset.MIN_ATTESTATION_INCLUSION_DELAY.toNat)
     (activationIncrement : preset.EFFECTIVE_BALANCE_INCREMENT ≤ preset.MIN_ACTIVATION_BALANCE)
     -- Only a run that reaches Izar needs the delays of the upgrade to fit.
-    (delays : .izar ≤ y.fork → config.UpgradeDelayFits)
+    (delays : .pq ≤ y.fork → config.UpgradeDelayFits)
     -- From Izar the stored maximum is a whole number of increments, and the increment is small.
     (izarAligned : IzarAlignment preset y.fork)
     -- A run that crosses Izar needs Electra's largest effective balance to be at most Izar's.
-    (order : x.fork < .izar → .izar ≤ y.fork →
+    (order : x.fork < .pq → .pq ≤ y.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (consensus : x.fork.consensus = x.fork)
     (fresh : x.state.latestBlockHeader.slot = x.state.slot)
@@ -236,7 +251,8 @@ theorem Run.chainHolds_of_inputs {start : RunStart} {step : BlockStep} {limits :
     (budgeted : run.DepositBudget limits step.allowance) (signers : run.SignersAtEnds)
     (opened : run.PqSupplyOpenAtEnds budget step.epochOrbit)
     (charged : run.PqBlocksCharged step.orbit) :
-    ∃ count, ChainHolds config (start.spend run.blockSpent) (step.spend run.blockSpent) budget
+    -- The chain facts hold at `y` after some more blocks, with the spending of the run moved.
+    ∃ count, ChainHolds config (start.spend run.spent) (step.spend run.spent) budget
       startEpoch (blocks + count) y.state := by
   obtain ⟨count, u, k, reach, -, adv, sig, sup⟩ :=
     run.chainReaches_of_inputs (budget := budget) consensus fresh budgeted.1 signers opened charged
@@ -270,7 +286,8 @@ theorem Store.Reachable.chainHolds_of_blockState {fork : Fork}
     -- Every block of the store was imported with the signature checks of the runs.
     (imported : store.BlockStatesFromParents config (· = checks) anchorState anchorBlock)
     -- No upgrade is due at any held slot, so the in-fork transition of the store is a run of steps.
-    (early : ∀ next ∈ config.nextFork fork, ∀ ⦃root : Root⦄ ⦃state : BeaconState preset fork⦄,
+    (early : ∀ next ∈ config.nextConsensusFork fork,
+      ∀ ⦃root : Root⦄ ⦃state : BeaconState preset fork⦄,
       store.blockStates[root]? = some state →
       state.slot.toNat < next.2.toNat * preset.SLOTS_PER_EPOCH.toNat)
     {start : RunStart} {step : BlockStep} {limits : BlockLimits}
@@ -280,7 +297,8 @@ theorem Store.Reachable.chainHolds_of_blockState {fork : Fork}
     (covers : ∀ f, f ≤ fork → step.Covers preset limits start budget epochs f)
     (inclusion : 0 < preset.MIN_ATTESTATION_INCLUSION_DELAY.toNat)
     (activationIncrement : preset.EFFECTIVE_BALANCE_INCREMENT ≤ preset.MIN_ACTIVATION_BALANCE)
-    (delays : .izar ≤ fork → config.UpgradeDelayFits)
+    -- The exit and withdrawal delays must fit at the Izar boundary.
+    (delays : .pq ≤ fork → config.UpgradeDelayFits)
     (params : IzarAlignment preset fork)
     (consensus : fork.consensus = fork)
     (fresh : anchorState.latestBlockHeader.slot = anchorState.slot)
@@ -301,7 +319,7 @@ theorem Store.Reachable.chainHolds_of_blockState {fork : Fork}
     activationIncrement delays params
     (fun early izar => by exact absurd izar (Nat.not_le_of_lt early))
     consensus fresh holds within budgeted signers opened charged
-  exact ⟨run.blockSpent, count, budgeted.2, chain⟩
+  exact ⟨run.spent, count, budgeted.2, chain⟩
 
 /-- On mainnet, a state that a reachable PQ store holds keeps the facts of a PQ chain.
 
@@ -335,7 +353,7 @@ theorem Store.Reachable.chainHolds_of_blockState_pqMainnet {fork : Fork} (pq : .
   obtain rfl : fork = .pq := by
     cases fork <;> first | rfl | exact absurd pq (by decide)
   exact reachable.chainHolds_of_blockState imported
-    (fun next member => by simp [Config.nextFork] at member)
+    (fun next member => by simp [Config.nextConsensusFork] at member)
     (chainConditions_pqMainnet earlyEpoch) (Nat.le_refl _)
     (fun f _ => blockStep_covers_pqMainnet startEpoch f) (by decide) (by decide)
     (fun _ => Config.upgradeDelayFits_mainnet) (fun _ => ⟨by decide, by decide⟩) rfl fresh holds

@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Cryptography.Proofs.Secp256k1.Security.LazyGame
+import VCVio.OracleComp.QueryTracking.QueryBound.Weighted
 
 /-!
 # Proofs: how often the ECDSA game asks for `Π`
@@ -33,32 +34,36 @@ def isSignQuery : ℕ ⊕ A ⊕ A ⊕ M → Bool
   | .inr (.inr (.inr _)) => true
   | _ => false
 
-/-- Take a simulation where a query of a first kind costs at most one target query.
-
-A query of a second kind costs at most `w` more, and every other query costs none.
-
-Then `n` queries of the first kind and `k` of the second cost at most `n + w k`. -/
-theorem isQueryBoundP_simulateQ_run_of_weighted_step {ι ι' σ α : Type}
+/-- A simulation of `n` queries of a first kind and `k` of a second costs at most `n + w k`. -/
+theorem isQueryBoundP_simulateQ_run_of_weighted_step
+    -- The oracles of the program and of the simulation, and the two kinds `p` and `r`.
+    {ι ι' σ α : Type}
     {spec : OracleSpec ι} {spec' : OracleSpec ι'} {p r : ι → Prop} [DecidablePred p]
+    -- The target queries `q` of the simulation.
     [DecidablePred r] {q : ι' → Prop} [DecidablePred q]
+    -- The simulation, and the program.
     {impl : QueryImpl spec (StateT σ (OracleComp spec'))} {oa : OracleComp spec α}
-    {n k w : ℕ} (hp : IsQueryBoundP oa p n) (hr : IsQueryBoundP oa r k)
+    -- The numbers `n` and `k` are the two query bounds, and `w` is the weight.
+    {n k w : ℕ}
+    -- The program makes at most `n` queries of the first kind.
+    (hp : IsQueryBoundP oa p n)
+    -- The program makes at most `k` queries of the second kind.
+    (hr : IsQueryBoundP oa r k)
+    -- A query costs at most 1 if of the first kind, plus `w` if of the second, and 0 otherwise.
     (hstep : ∀ t s, IsQueryBoundP ((impl t).run s) q
       ((if p t then 1 else 0) + (if r t then w else 0)))
-    (s : σ) : IsQueryBoundP ((simulateQ impl oa).run s) q (n + w * k) :=
-  -- The bound is the framework's bound on the queries of a program to some of its oracles.
-  IsQueryBound.simulateQ_run_of_step (hp.and_isQueryBound_pair hr)
-    (combine := (· + ·)) (mapBudget := fun b : ℕ × ℕ => b.1 + w * b.2) (B := ℕ × ℕ) (B' := ℕ)
-    (stepBudget := fun t _ => (if p t then 1 else 0) + (if r t then w else 0))
-    (fun h h' => isQueryBoundP_bind h fun x _ => h' x)
-    (fun t _ s _ => hstep t s)
-    (fun t b hb => by
-      obtain ⟨h1, h2⟩ := hb
-      by_cases hpt : p t <;> by_cases hrt : r t <;> simp_all
-      all_goals
-        obtain ⟨b1, b2⟩ := b
-        cases b2 <;> simp_all [Nat.mul_succ] <;> omega)
-    s
+    -- A starting state.
+    (s : σ) :
+    -- The simulation of the program makes at most `n + w k` target queries.
+    IsQueryBoundP ((simulateQ impl oa).run s) q (n + w * k) := by
+  rw [isQueryBoundP_iff_isChargeBound] at hp hr ⊢
+  -- At cost 1 per query of the first kind and `w` per query of the second, it stays in `n + w k`.
+  have both := hp.add (hr.nsmul w)
+  simp only [smul_eq_mul, mul_zero, add_zero] at both
+  -- Each step of the simulation stays within the cost of its query.
+  refine isChargeBound_run_simulateQ (fun t s => ?_) both s
+  rw [← isQueryBoundP_iff_isChargeBound]
+  by_cases hrt : r t <;> simpa [hrt] using hstep t s
 
 variable [Field F] [DecidableEq F] [AddCommGroup G] [Module F G] [DecidableEq G]
 

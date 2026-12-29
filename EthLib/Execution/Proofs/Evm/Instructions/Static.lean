@@ -118,8 +118,8 @@ theorem sameOutside (h : before.ReadsMore after) : SameOutside [] before after :
   rw [h.rest]
   exact sameOutside_withReadsOf before after
 
-/-- Adding reads keeps the block. -/
-theorem parent (h : before.ReadsMore after) : after.parent = before.parent := by
+/-- Adding reads keeps the block state. -/
+theorem blockState (h : before.ReadsMore after) : after.blockState = before.blockState := by
   rw [h.rest]; rfl
 
 /-- Adding reads keeps the created accounts. -/
@@ -218,10 +218,10 @@ theorem StaticStep.state {a b : Evm fork Meter} (h : StaticStep a b) : StateKept
   h.tracker.sameOutside
 
 omit [GasMeter Meter] in
-/-- A static step keeps the block of its state. -/
-theorem StaticStep.parent {a b : Evm fork Meter} (h : StaticStep a b) :
-    b.state.parent = a.state.parent :=
-  h.tracker.parent
+/-- A static step keeps the block state of its state. -/
+theorem StaticStep.blockState {a b : Evm fork Meter} (h : StaticStep a b) :
+    b.state.blockState = a.state.blockState :=
+  h.tracker.blockState
 
 omit [GasMeter Meter] in
 /-- A static step keeps the created accounts of its state. -/
@@ -294,83 +294,42 @@ theorem staticStep_exceptionalHalt (evm : Evm fork Meter) (e : EvmError) :
     StaticStep evm (exceptionalHalt evm e) :=
   ⟨.refl _, rfl, rfl, rfl, rfl, rfl, rfl, .refl _, rfl⟩
 
+/-- Being a static step meets the rules of a step that reads another account. -/
+theorem AccountRules.staticStep : AccountRules (StaticStep (fork := fork) (Meter := Meter)) where
+  trans := StaticStep.trans
+  keep same _ _ _ := .of_sameContext same
+  charge h := .of_sameContext (chargeGas_sameContext h)
+  grow h := .of_sameContext (chargeGasAndMemory_sameContext h)
+  write same _ _ _ := .of_sameContext same
+  access := staticStep_accessAddress
+  record := staticStep_recordAccountRead
+
 /-- BALANCE is a static step. -/
 theorem staticStep_balanceStep {evm after : Evm fork Meter} (h : balanceStep evm = .ok after) :
-    StaticStep evm after := by
-  obtain ⟨⟨w, e1⟩, h1, h⟩ := Base.bind_ok_iff.mp h
-  obtain ⟨e3, h3, h⟩ := Base.bind_ok_iff.mp h
-  obtain ⟨e4, h4, h⟩ := Base.bind_ok_iff.mp h
-  cases h
-  exact ((((StaticStep.of_sameContext (popWord_sameContext h1)).trans
-    (staticStep_accessAddress e1 _)).trans
-    (StaticStep.of_sameContext (chargeGas_sameContext h3))).trans
-    (staticStep_recordAccountRead _ _)).trans
-    (StaticStep.of_sameContext (pushWord_sameContext h4)) |>.advance
+    StaticStep evm after :=
+  AccountRules.staticStep.balanceStep_keeps h
 
 /-- EXTCODESIZE is a static step. -/
 theorem staticStep_extcodesizeStep {evm after : Evm fork Meter}
-    (h : extcodesizeStep evm = .ok after) : StaticStep evm after := by
-  obtain ⟨⟨w, e1⟩, h1, h⟩ := Base.bind_ok_iff.mp h
-  obtain ⟨e3, h3, h⟩ := Base.bind_ok_iff.mp h
-  obtain ⟨code, h4, h⟩ := Base.bind_ok_iff.mp h
-  obtain ⟨e5, h5, h⟩ := Base.bind_ok_iff.mp h
-  cases h
-  exact ((((StaticStep.of_sameContext (popWord_sameContext h1)).trans
-    (staticStep_accessAddress e1 _)).trans
-    (StaticStep.of_sameContext (chargeGas_sameContext h3))).trans
-    (staticStep_recordAccountRead _ _)).trans
-    (StaticStep.of_sameContext (pushWord_sameContext h5)) |>.advance
+    (h : extcodesizeStep evm = .ok after) : StaticStep evm after :=
+  AccountRules.staticStep.extcodesizeStep_keeps h
 
 /-- EXTCODEHASH is a static step. -/
 theorem staticStep_extcodehashStep {evm after : Evm fork Meter}
-    (h : extcodehashStep evm = .ok after) : StaticStep evm after := by
-  obtain ⟨⟨w, e1⟩, h1, h⟩ := Base.bind_ok_iff.mp h
-  obtain ⟨e3, h3, h⟩ := Base.bind_ok_iff.mp h
-  obtain ⟨e4, h4, h⟩ := Base.bind_ok_iff.mp h
-  cases h
-  exact ((((StaticStep.of_sameContext (popWord_sameContext h1)).trans
-    (staticStep_accessAddress e1 _)).trans
-    (StaticStep.of_sameContext (chargeGas_sameContext h3))).trans
-    (staticStep_recordAccountRead _ _)).trans
-    (StaticStep.of_sameContext (pushWord_sameContext h4)) |>.advance
+    (h : extcodehashStep evm = .ok after) : StaticStep evm after :=
+  AccountRules.staticStep.extcodehashStep_keeps h
 
 /-- EXTCODECOPY is a static step. -/
 theorem staticStep_extcodecopyStep {evm after : Evm fork Meter}
-    (h : extcodecopyStep evm = .ok after) : StaticStep evm after := by
-  obtain ⟨⟨w, e1⟩, h1, h⟩ := Base.bind_ok_iff.mp h
-  obtain ⟨⟨st, e2⟩, h2, h⟩ := Base.bind_ok_iff.mp h
-  obtain ⟨⟨off, e3⟩, h3, h⟩ := Base.bind_ok_iff.mp h
-  obtain ⟨⟨sz, e4⟩, h4, h⟩ := Base.bind_ok_iff.mp h
-  obtain ⟨e6, h6, h⟩ := Base.bind_ok_iff.mp h
-  obtain ⟨code, h7, h⟩ := Base.bind_ok_iff.mp h
-  cases h
-  exact (((((((StaticStep.of_sameContext (popWord_sameContext h1)).trans
-    (StaticStep.of_sameContext (popWord_sameContext h2))).trans
-    (StaticStep.of_sameContext (popWord_sameContext h3))).trans
-    (StaticStep.of_sameContext (popWord_sameContext h4))).trans
-    (staticStep_accessAddress e4 _)).trans
-    (StaticStep.of_sameContext (chargeGasAndMemory_sameContext h6))).trans
-    (staticStep_recordAccountRead _ _)).trans (StaticStep.withMemory _ _) |>.advance
+    (h : extcodecopyStep evm = .ok after) : StaticStep evm after :=
+  AccountRules.staticStep.extcodecopyStep_keeps h
 
 /-- Each instruction that reads another account is a static step. -/
 theorem staticStep_accountStep {op : Op}
     {step : Evm fork Meter → Except EvmError (Evm fork Meter)}
     (hstep : accountStep fork op = some step) {evm after : Evm fork Meter}
-    (h : step evm = .ok after) : StaticStep evm after := by
-  cases op <;> simp only [accountStep, Option.some.injEq, reduceCtorEq] at hstep
-  case balance => subst hstep; exact staticStep_balanceStep h
-  case extcodesize => subst hstep; exact staticStep_extcodesizeStep h
-  case extcodecopy => subst hstep; exact staticStep_extcodecopyStep h
-  case selfbalance =>
-    split at hstep
-    · cases hstep
-      exact (staticStep_recordAccountRead _ _).trans
-        (StaticStep.of_sameContext (readFrame_sameContext h))
-    · cases hstep
-  case extcodehash =>
-    split at hstep
-    · cases hstep; exact staticStep_extcodehashStep h
-    · cases hstep
+    (h : step evm = .ok after) : StaticStep evm after :=
+  AccountRules.staticStep.accountStep_keeps hstep h
 
 /-- SLOAD is a static step. -/
 theorem staticStep_sloadStep {evm after : Evm fork Meter} (h : sloadStep evm = .ok after) :
@@ -394,31 +353,22 @@ From Glamsterdam it fails before any read. -/
 theorem staticStep_sstoreStep_of_isStatic {evm after : Evm fork Meter}
     (static : evm.message.isStatic = true) (h : sstoreStep evm = .ok after) :
     StaticStep evm after := by
-  unfold sstoreStep at h
-  split at h
-  · simp [bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at h
-  obtain ⟨⟨k, e1⟩, h1, h⟩ := Base.bind_ok_iff.mp h
-  obtain ⟨⟨n, e2⟩, h2, h⟩ := Base.bind_ok_iff.mp h
+  obtain ⟨-, k, _, n, e2, h1, h2, -, h⟩ := sstoreStep_eq_ok h
   have c2 := (StaticStep.of_sameContext (popWord_sameContext h1)).trans
     (StaticStep.of_sameContext (popWord_sameContext h2))
   have m2 : e2.message = evm.message :=
     (popWord_sameContext h2).message.trans (popWord_sameContext h1).message
-  simp only [] at h
-  split at h
-  · simp [throw, throwThe, MonadExceptOf.throw] at h
-  · rcases keepReads_eq_ok h with h | ⟨e, rfl⟩
-    · obtain ⟨keys, hacc⟩ := accessStorageKey_snd e2 e2.message.currentTarget (U256.toBeBytes k)
-      obtain ⟨e4, h4, h⟩ := Base.bind_ok_iff.mp h
-      obtain ⟨e5, h5, h⟩ := Base.bind_ok_iff.mp h
-      have m5 : e5.message = evm.message := by
-        obtain ⟨_, -, h5⟩ := Base.bind_ok_iff.mp h5
-        cases h5
-        rw [(chargeGas_sameContext h4).message, hacc]
-        exact m2
-      simp [m5, static, throw, throwThe, MonadExceptOf.throw] at h
-    · exact ((c2.trans (staticStep_accessStorageKey e2 _ _)).trans
-        (staticStep_recordStorageRead _ _ _)).trans
-        (staticStep_exceptionalHalt _ _)
+  rcases h with ⟨e4, e5, -, h4, h5, dynamic, -⟩ | ⟨e, -, rfl⟩
+  · obtain ⟨keys, hacc⟩ := accessStorageKey_snd e2 e2.message.currentTarget (U256.toBeBytes k)
+    have m5 : e5.message = evm.message := by
+      obtain ⟨_, -, h5⟩ := Base.bind_ok_iff.mp h5
+      cases h5
+      rw [(chargeGas_sameContext h4).message, hacc]
+      exact m2
+    simp only [m5, static, Bool.true_eq_false] at dynamic
+  · exact ((c2.trans (staticStep_accessStorageKey e2 _ _)).trans
+      (staticStep_recordStorageRead _ _ _)).trans
+      (staticStep_exceptionalHalt _ _)
 
 /-- Each instruction that uses storage is a static step in a static frame. -/
 theorem staticStep_storageStep_of_isStatic {op : Op}
@@ -493,7 +443,7 @@ theorem staticStep_selfdestructStep_of_isStatic {evm after : Evm fork Meter}
     StaticStep evm after := by
   obtain ⟨word, rest, paid, stack, hpaid, -, -, ⟨refund, finished⟩ | halted⟩ :=
     selfdestructStep_eq_ok h
-  · have dynamic := (finishSelfdestruct_eq_ok finished).1
+  · have dynamic := isStatic_eq_false_of_finishSelfdestruct finished
     simp [hpaid.message, static] at dynamic
   · obtain ⟨error, rfl⟩ := halted
     exact hpaid.trans (staticStep_exceptionalHalt _ _)
@@ -504,7 +454,7 @@ theorem staticStep_transientStorageStep_of_isStatic {op : Op}
     (hstep : transientStorageStep fork op = some step) {evm after : Evm fork Meter}
     (static : evm.message.isStatic = true) (h : step evm = .ok after) : StaticStep evm after := by
   cases op <;> simp only [transientStorageStep, reduceCtorEq] at hstep <;> split at hstep <;>
-    simp only [Option.some.injEq, reduceCtorEq] at hstep <;> subst hstep
+    cases hstep
   case tload => exact StaticStep.of_sameContext (tloadStep_sameContext h)
   case tstore => exact absurd h (tstoreStep_ne_ok_of_isStatic static)
 
@@ -513,12 +463,10 @@ theorem staticStep_returnOpStep {op : Op}
     {step : Evm fork Meter → Except EvmError (Evm fork Meter)}
     (hstep : returnOpStep fork op = some step) {evm after : Evm fork Meter}
     (h : step evm = .ok after) : StaticStep evm after := by
-  cases op <;> simp only [returnOpStep, Option.some.injEq, reduceCtorEq] at hstep
-  case «return» => subst hstep; exact StaticStep.of_sameContext (returnStep_sameContext h)
-  case revert =>
-    split at hstep
-    · cases hstep; exact StaticStep.of_sameContext (revertStep_sameContext h)
-    · cases hstep
+  cases op <;> simp only [returnOpStep, reduceCtorEq] at hstep
+  all_goals (try split at hstep) <;> cases hstep
+  case «return» => exact StaticStep.of_sameContext (returnStep_sameContext h)
+  case revert.isTrue => exact StaticStep.of_sameContext (revertStep_sameContext h)
 
 /-- The instruction of SELFDESTRUCT is a static step in a static frame. -/
 theorem staticStep_selfdestructOpStep_of_isStatic {op : Op}
@@ -544,24 +492,15 @@ theorem staticStep_instruction_of_isStatic {op : Op}
     (hrun : instruction fork op = some run) (static : evm.message.isStatic = true)
     (h : run evm = .ok after) : StaticStep evm after := by
   -- The instructions that give the next frame fall in ten groups, tried in turn.
-  unfold instruction at hrun
-  rcases orElse_eq_some hrun with hf | hrun
+  apply instruction_cases hrun <;> intro hf
   · exact StaticStep.of_sameContext (stackOnlyStep_sameContext hf h)
-  rcases orElse_eq_some hrun with hf | hrun
   · exact StaticStep.of_sameContext (controlFlowStep_sameContext hf h)
-  rcases orElse_eq_some hrun with hf | hrun
   · exact StaticStep.of_sameContext (memoryDataStep_sameContext hf h)
-  rcases orElse_eq_some hrun with hf | hrun
   · exact staticStep_returnOpStep hf h
-  rcases orElse_eq_some hrun with hf | hrun
   · exact StaticStep.of_sameContext (environmentStep_sameContext hf h)
-  rcases orElse_eq_some hrun with hf | hrun
   · exact staticStep_accountStep hf h
-  rcases orElse_eq_some hrun with hf | hrun
   · exact staticStep_storageStep_of_isStatic hf static h
-  rcases orElse_eq_some hrun with hf | hrun
   · exact staticStep_transientStorageStep_of_isStatic hf static h
-  rcases orElse_eq_some hrun with hf | hf
   · exact staticStep_logOpStep_of_isStatic hf static h
   · exact staticStep_selfdestructOpStep_of_isStatic hf static h
 

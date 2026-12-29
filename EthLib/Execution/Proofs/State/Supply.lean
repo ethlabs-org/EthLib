@@ -3,6 +3,7 @@ module
 public import EthLib.Base.Except
 public import EthLib.Base.Proofs.List
 public import EthLib.Execution.Proofs.State.Frame
+import Batteries.Data.List.Lemmas
 
 /-!
 # Proofs: the supply of ether in the state of a transaction
@@ -12,6 +13,8 @@ The supply of a state is the sum of the balances of all its accounts, in wei.
 The theorems say how each write of the state changes the supply.
 
 They also cover a rollback, the end of a transaction and a block.
+
+For a move of ether, a new nonce and a new code, they also give the balance of each address.
 -/
 
 @[expose] public section
@@ -54,7 +57,7 @@ namespace TransactionState
 
 They are those of the state before the block, and those that the block or the transaction wrote. -/
 def addresses (tx : TransactionState) : List Address :=
-  (tx.parent.preState.accounts.keys ++ tx.parent.accountWrites.keys ++
+  (tx.blockState.preState.accounts.keys ++ tx.blockState.accountWrites.keys ++
     tx.accountWrites.keys).eraseDups
 
 /-- The balance of the account at an address, in wei, or 0 for an address with no account. -/
@@ -80,7 +83,7 @@ theorem mem_addresses_of_balanceOf_ne_zero {tx : TransactionState} {address : Ad
       exact .inl (.inr (Std.ExtTreeMap.mem_iff_isSome_getElem?.mpr (by rw [hw]; rfl)))
     · refine .inl (.inl (Std.ExtTreeMap.mem_iff_isSome_getElem?.mpr ?_))
       unfold State.getAccountOptional at h
-      cases hp : tx.parent.preState.accounts[address]? with
+      cases hp : tx.blockState.preState.accounts[address]? with
       | none => rw [hp] at h; exact absurd rfl h
       | some _ => rfl
 
@@ -90,22 +93,29 @@ The list must hold every address with a nonzero balance. -/
 theorem supply_eq_sum {tx : TransactionState} {addresses : List Address} (d : addresses.Nodup)
     (cover : ∀ address, tx.balanceOf address ≠ 0 → address ∈ addresses) :
     tx.supply = (addresses.map tx.balanceOf).sum :=
-  sum_map_eq_of_nodup (nodup_eraseDups _) d (fun _ => mem_addresses_of_balanceOf_ne_zero) cover
+  sum_map_eq_of_nodup List.nodup_eraseDups d (fun _ => mem_addresses_of_balanceOf_ne_zero) cover
 
 /-- Two states with the same balance at every address have the same supply. -/
 theorem supply_eq_of_balanceOf {tx tx' : TransactionState}
     (h : ∀ address, tx'.balanceOf address = tx.balanceOf address) : tx'.supply = tx.supply := by
   unfold supply
   rw [funext h]
-  exact sum_map_eq_of_nodup (nodup_eraseDups _) (nodup_eraseDups _)
+  exact sum_map_eq_of_nodup List.nodup_eraseDups List.nodup_eraseDups
     (fun _ hne => mem_addresses_of_balanceOf_ne_zero (by rwa [← h] at hne))
     (fun _ => mem_addresses_of_balanceOf_ne_zero)
+
+/-- Two states with the same account at an address have the same balance there. -/
+theorem balanceOf_eq_of_getAccountOptional {tx tx' : TransactionState} {address : Address}
+    (h : tx'.getAccountOptional address = tx.getAccountOptional address) :
+    tx'.balanceOf address = tx.balanceOf address := by
+  unfold balanceOf getAccount
+  rw [h]
 
 /-- Two states with the same account at every address have the same supply. -/
 theorem supply_eq_of_getAccountOptional {tx tx' : TransactionState}
     (h : ∀ address, tx'.getAccountOptional address = tx.getAccountOptional address) :
     tx'.supply = tx.supply :=
-  supply_eq_of_balanceOf fun address => by unfold balanceOf getAccount; rw [h]
+  supply_eq_of_balanceOf fun address => balanceOf_eq_of_getAccountOptional (h address)
 
 /-- A state that reads as another at every address has the same supply. -/
 theorem supply_eq_of_sameOutside {tx tx' : TransactionState} (h : SameOutside [] tx tx') :
@@ -119,7 +129,7 @@ theorem supply_update {tx tx' : TransactionState} {address : Address}
     (h : ∀ other, other ≠ address → tx'.balanceOf other = tx.balanceOf other) :
     tx'.supply + tx.balanceOf address = tx.supply + tx'.balanceOf address := by
   let all := (address :: (tx.addresses ++ tx'.addresses)).eraseDups
-  have d : all.Nodup := nodup_eraseDups _
+  have d : all.Nodup := List.nodup_eraseDups
   have mem : ∀ a, a ∈ tx.addresses ∨ a ∈ tx'.addresses ∨ a = address → a ∈ all := by
     intro a ha
     simp only [all, List.mem_eraseDups, List.mem_cons, List.mem_append]
@@ -135,7 +145,7 @@ theorem supply_update {tx tx' : TransactionState} {address : Address}
 private theorem sum_balanceOf_le_supply (tx : TransactionState) {xs : List Address}
     (d : xs.Nodup) : (xs.map tx.balanceOf).sum ≤ tx.supply := by
   have d' : (xs ++ tx.addresses.filter fun x => decide (x ∉ xs)).Nodup := by
-    refine List.nodup_append.mpr ⟨d, (nodup_eraseDups _).filter _, fun a ha b hb => ?_⟩
+    refine List.nodup_append.mpr ⟨d, List.nodup_eraseDups.filter _, fun a ha b hb => ?_⟩
     rintro rfl
     simp only [List.mem_filter, decide_eq_true_eq] at hb
     exact hb.2 ha
@@ -211,15 +221,67 @@ theorem supply_modifyState {fork : Fork} {tx tx' : TransactionState} {address : 
   unfold balanceOf at this
   rwa [hself] at this
 
+/-- A change of one account that keeps its balance keeps the balance of every address. -/
+theorem balanceOf_modifyState_of_balance_eq {fork : Fork} {tx tx' : TransactionState}
+    {address : Address} {f : Account → Except StateError Account}
+    -- The change keeps the balance of the account that it reads.
+    (hf : ∀ account', f (tx.getAccount address) = .ok account' →
+      account'.balance = (tx.getAccount address).balance)
+    -- The change gives `tx'`.
+    (h : tx.modifyState fork address f = .ok tx') (other : Address) :
+    -- Any address holds the same balance before and after.
+    tx'.balanceOf other = tx.balanceOf other := by
+  obtain ⟨account, hfa, hself, hother⟩ := modifyState_eq_ok h
+  unfold balanceOf
+  by_cases hne : other = address
+  · subst hne
+    rw [hself, hf _ hfa]
+  · rw [hother other hne]
+
 /-- A change of one account that keeps its balance keeps the supply. -/
 theorem supply_modifyState_of_balance_eq {fork : Fork} {tx tx' : TransactionState}
     {address : Address} {f : Account → Except StateError Account}
     (hf : ∀ account', f (tx.getAccount address) = .ok account' →
       account'.balance = (tx.getAccount address).balance)
-    (h : tx.modifyState fork address f = .ok tx') : tx'.supply = tx.supply := by
-  obtain ⟨account, hfa, hsum⟩ := supply_modifyState h
-  rw [hf _ hfa] at hsum
-  unfold balanceOf at hsum
+    (h : tx.modifyState fork address f = .ok tx') : tx'.supply = tx.supply :=
+  supply_eq_of_balanceOf (balanceOf_modifyState_of_balance_eq hf h)
+
+/-- A move of ether takes its amount from the sender and gives it to the recipient.
+
+A move from an account to itself does both, so its balance stays. -/
+theorem balanceOf_moveEther {fork : Fork} {tx tx' : TransactionState} {sender recipient : Address}
+    {amount : U256}
+    -- The move gives `tx'`.
+    (h : tx.moveEther fork sender recipient amount = .ok tx') (address : Address) :
+    -- The balance after plus what left the address is the balance before plus what reached it.
+    tx'.balanceOf address + (if sender = address then amount.toNat else 0) =
+      tx.balanceOf address + if recipient = address then amount.toNat else 0 := by
+  unfold moveEther at h
+  obtain ⟨paid, hpaid, hcredited⟩ := Base.bind_ok_iff.mp h
+  -- The debit takes the amount from the sender only.
+  have taken : paid.balanceOf address + (if sender = address then amount.toNat else 0) =
+      tx.balanceOf address := by
+    obtain ⟨account, hf, hself, hother⟩ := modifyState_eq_ok hpaid
+    have debited := Account.toNat_balance_debit hf
+    unfold balanceOf
+    split
+    · subst sender
+      rw [hself]
+      exact debited
+    · rw [hother address (Ne.symm ‹_›)]
+      rfl
+  -- The credit gives the amount to the recipient only.
+  have given : tx'.balanceOf address =
+      paid.balanceOf address + if recipient = address then amount.toNat else 0 := by
+    obtain ⟨account, hf, hself, hother⟩ := modifyState_eq_ok hcredited
+    have credited := Account.toNat_balance_credit hf
+    unfold balanceOf
+    split
+    · subst recipient
+      rw [hself]
+      exact credited
+    · rw [hother address (Ne.symm ‹_›)]
+      rfl
   omega
 
 /-- A move of ether keeps the supply. -/
@@ -252,22 +314,38 @@ theorem supply_setAccountBalance {fork : Fork} {tx tx' : TransactionState} {addr
   cases hf
   exact hsum
 
+/-- An increment of a nonce keeps the balance of every address. -/
+theorem balanceOf_incrementNonce {fork : Fork} {tx tx' : TransactionState} {address : Address}
+    -- The increment gives `tx'`.
+    (h : tx.incrementNonce fork address = .ok tx') (other : Address) :
+    -- Any address holds the same balance before and after.
+    tx'.balanceOf other = tx.balanceOf other :=
+  balanceOf_modifyState_of_balance_eq (fun _ hf => by cases hf; rfl) h other
+
 /-- An increment of a nonce keeps the supply. -/
 theorem supply_incrementNonce {fork : Fork} {tx tx' : TransactionState} {address : Address}
     (h : tx.incrementNonce fork address = .ok tx') : tx'.supply = tx.supply :=
-  supply_modifyState_of_balance_eq (fun _ hf => by cases hf; rfl) h
+  supply_eq_of_balanceOf (balanceOf_incrementNonce h)
 
-/-- A new code keeps the supply. -/
-theorem supply_setCode {fork : Fork} {tx tx' : TransactionState} {address : Address}
-    {code : ByteArray} (h : tx.setCode fork address code = .ok tx') : tx'.supply = tx.supply := by
+/-- A new code keeps the balance of every address. -/
+theorem balanceOf_setCode {fork : Fork} {tx tx' : TransactionState} {address : Address}
+    {code : ByteArray}
+    -- The write of the code gives `tx'`.
+    (h : tx.setCode fork address code = .ok tx') (other : Address) :
+    -- Any address holds the same balance before and after.
+    tx'.balanceOf other = tx.balanceOf other := by
   obtain ⟨hself, hother⟩ := getAccount_setCode h
-  refine supply_eq_of_balanceOf fun other => ?_
   unfold balanceOf
   by_cases hne : other = address
   · subst hne
     rw [hself]
   · unfold getAccount
     rw [hother other hne]
+
+/-- A new code keeps the supply. -/
+theorem supply_setCode {fork : Fork} {tx tx' : TransactionState} {address : Address}
+    {code : ByteArray} (h : tx.setCode fork address code = .ok tx') : tx'.supply = tx.supply :=
+  supply_eq_of_balanceOf (balanceOf_setCode h)
 
 /-- A write of storage keeps the supply. -/
 theorem supply_setStorage {tx tx' : TransactionState} {address : Address} {key : Bytes32}
@@ -326,29 +404,22 @@ theorem supply_clearAccountPreservingBalance {fork : Fork} {tx tx' : Transaction
 /-- The deletion of the empty accounts among the touched ones keeps the supply. -/
 @[simp] theorem supply_destroyTouchedEmptyAccounts (fork : Fork) (tx : TransactionState)
     (touched : List Address) :
-    (tx.destroyTouchedEmptyAccounts fork touched).supply = tx.supply := by
-  unfold destroyTouchedEmptyAccounts
-  split
-  · rfl
-  · induction touched generalizing tx with
-    | nil => rfl
-    | cons address rest ih =>
-      rw [List.foldl_cons, ih]
-      split
-      · rename_i hempty
-        have := supply_destroyAccount tx address
-        have hzero : tx.balanceOf address = 0 := by
-          unfold balanceOf
-          rw [eq_empty_of_accountExistsAndIsEmpty hempty]
-          rfl
-        omega
-      · rfl
+    (tx.destroyTouchedEmptyAccounts fork touched).supply = tx.supply :=
+  destroyTouchedEmptyAccounts_invariant (fun s => s.supply = tx.supply) rfl
+    fun s hs a _ hempty => by
+      have := supply_destroyAccount s a
+      have hzero : s.balanceOf a = 0 := by
+        unfold balanceOf
+        rw [eq_empty_of_accountExistsAndIsEmpty hempty]
+        rfl
+      omega
 
 /-! ## The rollback and the end of a transaction -/
 
-/-- A rollback to a snapshot of the same block gives back the supply of the snapshot. -/
+/-- A rollback to a snapshot on the same block state gives back the supply of the snapshot. -/
 theorem supply_restoreTxState {tx snapshot : TransactionState}
-    (h : tx.parent = snapshot.parent) : (tx.restoreTxState snapshot).supply = snapshot.supply :=
+    (h : tx.blockState = snapshot.blockState) :
+      (tx.restoreTxState snapshot).supply = snapshot.supply :=
   supply_eq_of_getAccountOptional (getAccountOptional_restoreTxState h)
 
 /-- The end of a transaction moves its writes into its block and keeps the supply. -/

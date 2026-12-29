@@ -9,6 +9,7 @@ public import EthLib.Consensus.Proofs.Transition.ValidatorKeys
 public import EthLib.Base.Proofs.MapM
 public import Mathlib.Data.List.Dedup
 public import Mathlib.Data.List.Forall2
+import EthLib.Base.Proofs.Forall2
 import EthLib.Consensus.Proofs.Transition.AttestationAccepted
 
 /-!
@@ -41,8 +42,8 @@ This file proves three facts about a successful run.
 
 It also gives the reads of the attestation step of an emitted group.
 
-* `collectCheck_of_pqSignedDuty`: a signed duty is eligible when its data passes the block checks
-  and the attesting sets are in range.
+* `collectCheck_of_pqSignedDuty`: a signed duty is eligible when its data passes the block checks.
+  This needs the attesting sets in range.
 * `CollectedGroup.transport`: a group keeps its facts in a state with the same reads.
 * `CollectedGroup.reads`: the step reads of a group pass.
   They are its committees, its signers in order of index, and its signatures.
@@ -252,7 +253,8 @@ def collectAdmitOrbit (groups : Array CollectorGroup) (count orbitCount : Nat)
 /-- The data checks of `is_valid_single_attestation_for_block`, as facts on the data.
 
 They are the conditions that attestation processing puts on an attestation's data. -/
-structure IncludableData (state : BeaconState preset .pq) (data : AttestationData) : Prop where
+structure IncludableData {fork : Base.Fork} (state : BeaconState preset fork)
+    (data : AttestationData) : Prop where
   /-- The target is not before the previous epoch. -/
   afterPrevious : getPreviousEpoch state ≤ data.target.epoch
   /-- The target is not after the current epoch. -/
@@ -421,7 +423,8 @@ theorem singleDataIncludable_congr {s t : BeaconState preset .pq} (slot : t.slot
     isAttestationSameSlot_congr slot roots data]
 
 /-- The target of includable data is the previous or the current epoch. -/
-theorem IncludableData.recent {state : BeaconState preset .pq} {data : AttestationData}
+theorem IncludableData.recent {fork : Base.Fork} {state : BeaconState preset fork}
+    {data : AttestationData}
     (includable : IncludableData state data) :
     data.target.epoch = getPreviousEpoch state ∨ data.target.epoch = getCurrentEpoch state := by
   have low := UInt64.le_iff_toNat_le.mp includable.afterPrevious
@@ -1197,8 +1200,13 @@ def emitGroup (state : BeaconState preset .pq) :
     if fits : bits.size ≤ maxAttesters preset .pq then
       if h : signatures.size ≤ preset.MAX_VALIDATORS_PER_COMMITTEE.toNat *
           preset.MAX_COMMITTEES_PER_SLOT.toNat then
-        return ⟨⟨bits, fits⟩, data, AttestationSignature.ofXmss (Nat.le_refl _) ⟨signatures, h⟩,
-          fun _ => ⟨Vector.ofFn fun i => committees.contains i.val.toUInt64⟩⟩
+        return {
+          aggregationBits := { bits, bound := withinBound_forkLimit_same fits }
+          data
+          signature := AttestationSignature.ofXmss (Nat.le_refl _)
+            { data := signatures, bound := h }
+          committeeBits := fun _ =>
+            { bits := Vector.ofFn fun i => committees.contains i.val.toUInt64 } }
       else throw (.tooManyBits members.length (maxAttesters preset .pq))
     else throw (.tooManyBits bits.size (maxAttesters preset .pq))
 
@@ -1331,8 +1339,12 @@ private theorem committee_nodup {state : BeaconState preset .pq}
       (computeEpochAtSlot preset slot)).toArray.size < 2 ^ 64 :=
     Nat.lt_of_le_of_lt (Nat.le_mul_of_pos_right _
       (Nat.zero_lt_of_lt (UInt64.lt_iff_toNat_lt.mp positionLt))) countFits
-  have small := le_of_computeCommittee sizeFits committeeOk
-  rw [computeCommittee_eq positionLt small countFits, Except.ok.injEq] at committeeOk
+  -- An empty committee has no repeat, and a nonempty one read the shuffle.
+  rcases Nat.eq_zero_or_pos committee.size with empty | nonempty
+  · simp [Array.size_eq_zero_iff.mp empty]
+  have small := le_of_computeCommittee committeeOk nonempty
+  have rounds := shuffleRoundCount_le_of_computeCommittee committeeOk nonempty
+  rw [computeCommittee_eq positionLt small rounds countFits, Except.ok.injEq] at committeeOk
   subst committeeOk
   -- The committee is a slice of a permutation of the active indices.
   rw [List.toList_toArray]
@@ -1374,7 +1386,7 @@ theorem groupSeats_nodup {state : BeaconState preset .pq} (within : state.Regist
     obtain ⟨c', cIn, vIn'⟩ := List.mem_flatMap.mp wIn
     -- The committee that holds `v` again is read at an index of the tail.
     obtain ⟨j, jIn, read'⟩ := exists_of_mem_forall₂ rest cIn
-    have same := (eq_of_mem_getBeaconCommittee within nodup rfl (below i (List.mem_cons_self ..))
+    have same := (eq_of_mem_beaconCommittees nodup rfl (below i (List.mem_cons_self ..))
       (below j (List.mem_cons_of_mem _ jIn)) fits read read' (Array.mem_toList_iff.mp vIn)
       (Array.mem_toList_iff.mp vIn')).2
     exact tailDistinct.1 (same ▸ jIn)
@@ -2488,7 +2500,7 @@ theorem committeeAttesters_of_split {f : ValidatorIndex → Bool}
   obtain ⟨attesters, computed⟩ :
       ∃ attesters, committeeAttesters bits before.length committee = .ok attesters := by
     unfold committeeAttesters
-    rw [ite_eq_right (by omega)]
+    rw [dite_eq_right (by omega)]
     exact ⟨_, rfl⟩
   refine ⟨attesters, computed, fun index => ?_⟩
   rw [mem_committeeAttesters_iff computed]
@@ -2546,7 +2558,8 @@ theorem attestationCommitteesSize_of_split {fork : Fork} {state : BeaconState pr
     have rest : attestationCommitteesSize state data bits is (before.length + c.size) =
         .ok bits.size := by simpa using ih split
     -- The committee read the shuffle of its epoch, which read the checked count.
-    obtain ⟨active, shuffled, shuffleOk⟩ := attesterShuffle_ok_of_getBeaconCommittee committeeOk
+    obtain ⟨active, shuffled, shuffleOk⟩ :=
+      attesterShuffle_ok_of_getBeaconCommittee committeeOk (Array.size_pos_of_mem vIn)
     rw [attestationCommitteesSize_cons, slotEpoch,
       getCommitteeCountPerSlotChecked_of_shuffle shuffleOk, committeeOk]
     simp only [liftAccessor, mapError_ok_bind, ensure, below, ↓reduceIte, ok_bind, attestersOk,
@@ -2609,27 +2622,28 @@ private theorem sortedSet_eq_self' {indices : List ValidatorIndex}
 
 They are its committees, its signers in order of index, and its signatures.
 
-The registry stays within its limit, and the slot has at least one committee position.
-
-The signature cap fits an attestation, and the target is the epoch of the slot. -/
+The slot has at least one committee position, and the target is the epoch of the slot. -/
 theorem CollectedGroup.reads {config : Config} {checks : SignatureChecks}
     {state : BeaconState preset .pq} {singles : List SingleAttestationPq}
     {data : AttestationData} {members : List SingleAttestationPq}
     {a : Attestation preset .pq}
+    -- The collector emits `a` for the group of `members` with the data `data`.
     (group : CollectedGroup config checks state singles data members a)
-    (_within : state.RegistryWithinLimit)
+    -- A slot has a committee position.
     (positions : 0 < preset.MAX_COMMITTEES_PER_SLOT.toNat)
-    (_budget : preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ≤
-      preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat)
-    (_few : members.length ≤ preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat)
+    -- The target is the epoch of the slot.
     (slotEpoch : data.target.epoch = computeEpochAtSlot preset data.slot)
+    -- The data index is 0 or 1.
     (payload : data.index < 2) :
+    -- The attestation passes the committee check.
     checkAttestationCommittees state a = .ok () ∧
-    getAttestingIndices state a =
-      .ok ((members.mergeSort fun a b => a.attesterIndex ≤ b.attesterIndex).map
-        (·.attesterIndex)) ∧
-    ∃ indexed, getIndexedAttestation state a = .ok indexed ∧
-      isValidIndexedAttestation config checks state indexed = .ok true := by
+      -- Its signers are the attesters of the members, in order of index.
+      getAttestingIndices state a =
+        .ok ((members.mergeSort fun a b => a.attesterIndex ≤ b.attesterIndex).map
+          (·.attesterIndex)) ∧
+      -- Its indexed form is valid.
+      ∃ indexed, getIndexedAttestation state a = .ok indexed ∧
+        isValidIndexedAttestation config checks state indexed = .ok true := by
   obtain ⟨sameData, nonempty, distinct, eligible, committees, reads, -, covered, bits,
     committeeBits, signatures⟩ := group
   set f := fun v => members.any fun m => m.attesterIndex == v with fEq
@@ -2700,8 +2714,9 @@ theorem CollectedGroup.reads {config : Config} {checks : SignatureChecks}
     simp [size, bind, Except.bind]
   -- The signers, cut from the shuffle of the epoch of the slot.
   obtain ⟨i0, iIn0⟩ := List.exists_mem_of_ne_nil _ Lnonempty
-  obtain ⟨c0, -, read0⟩ := exists_of_mem_forall₂ reads.flip iIn0
-  obtain ⟨active, shuffled, shuffleOk⟩ := attesterShuffle_ok_of_getBeaconCommittee read0
+  obtain ⟨c0, -, read0, -, v0, vIn0, -⟩ := exists_of_mem_forall₂ reads'.flip iIn0
+  obtain ⟨active, shuffled, shuffleOk⟩ :=
+    attesterShuffle_ok_of_getBeaconCommittee read0 (Array.size_pos_of_mem vIn0)
   obtain ⟨attesters, attestersOk, attesterMembers⟩ :=
     committeesAttestersOf_of_split shuffleOk (f := f) (bits := a.aggregationBits.bits) reads split
   simp only [List.length_nil] at attestersOk
@@ -2727,7 +2742,7 @@ theorem CollectedGroup.reads {config : Config} {checks : SignatureChecks}
   --
   -- The signers are at most the bits, which the type bounds.
   have fitsPq : (sorted.map (·.attesterIndex)).length ≤ maxAttesters preset .pq :=
-    Nat.le_trans (length_getAttestingIndices_le indicesOk) a.aggregationBits.bound
+    Nat.le_trans (length_getAttestingIndices_le indicesOk) a.aggregationBits.size_le_limit
   refine ⟨_, by
     simp only [getIndexedAttestation, indicesOk, bind, Except.bind, indexedAttestationOf]
     rw [dite_eq_left fitsPq]
@@ -2740,7 +2755,7 @@ theorem CollectedGroup.reads {config : Config} {checks : SignatureChecks}
   have sortedLength : sorted.length = members.length := by simp [sortedEq]
   have increasing := sortedAttesters_increasing distinct
   unfold isValidIndexedAttestation
-  simp only [List.toList_toArray]
+  simp only [ForkList.data_ofSszList, List.toList_toArray]
   -- The type of the indices bounds their count, so only the first two shapes are checked.
   have shape : ¬(sorted.map (·.attesterIndex) = [] ∨
       sorted.map (·.attesterIndex) ≠ sortedSet (sorted.map (·.attesterIndex))) := by
@@ -2752,7 +2767,8 @@ theorem CollectedGroup.reads {config : Config} {checks : SignatureChecks}
   have size : (a.signature.xmss (Nat.le_refl _)).data.size =
       (sorted.map (·.attesterIndex)).length := by
     rw [signatures, List.size_toArray, List.length_map, List.length_map]
-  rw [ite_eq_right shape, dite_eq_left (show Fork.pq ≤ Fork.pq by decide), dite_eq_left size]
+  refine (ite_eq_right shape).trans ?_
+  refine (dite_eq_left (show Fork.pq ≤ Fork.pq by decide)).trans ((dite_eq_left size).trans ?_)
   simp only [sameData, domainOk, rootOk, liftAccessor, liftSsz, Except.mapError, bind,
     Except.bind, pure, Except.pure]
   refine allM_ok_true_of_forall fun i _ => ?_
@@ -2778,6 +2794,48 @@ theorem CollectedGroup.reads {config : Config} {checks : SignatureChecks}
     intro proof bound
     simp only [signatures, List.getElem_toArray, List.getElem_map]
   rw [slice _ size, verified]
+
+/-- **Each vote that the collector groups is in an attestation of the block.**
+
+That attestation passes the reads of its attestation step on the collection state. -/
+theorem CollectedGroups.exists_attestation {config : Config} {checks : SignatureChecks}
+    {state : BeaconState preset .pq} {singles : List SingleAttestationPq}
+    {slashings : List (AttesterSlashing preset .pq)}
+    {groups : List (AttestationData × List SingleAttestationPq)}
+    {out : Array (Attestation preset .pq)}
+    -- The collector emits `out`, with these groups.
+    (collected : CollectedGroups config checks state singles slashings groups out)
+    {data : AttestationData} {v : ValidatorIndex}
+    -- A group holds a single with this data and attester.
+    (held : ∃ g ∈ groups, g.1 = data ∧ ∃ m ∈ g.2, m.attesterIndex = v) :
+    -- An attestation of the block has that data.
+    ∃ a ∈ out, a.data = data ∧
+      -- It passes the committee check.
+      checkAttestationCommittees state a = .ok () ∧
+      -- Its indexed form is valid.
+      (∃ indexed, getIndexedAttestation state a = .ok indexed ∧
+        isValidIndexedAttestation config checks state indexed = .ok true) ∧
+      -- The state reads the attester among its signers.
+      ∃ signers, getAttestingIndices state a = .ok signers ∧ v ∈ signers := by
+  obtain ⟨g, gIn, rfl, m, mIn, rfl⟩ := held
+  obtain ⟨a, aIn, group⟩ := exists_mem_of_forall₂ collected.2.2.1 gIn
+  obtain ⟨-, same, r, eligible⟩ := group.2.2.2.1 m mIn
+  have facts := collectCheck_includable eligible
+  rw [same] at facts
+  -- The signatures of a nonempty group fit their list, so a slot has a committee position.
+  have positions : 0 < preset.MAX_COMMITTEES_PER_SLOT.toNat := by
+    obtain ⟨-, -, -, -, _, -, -, -, -, -, signatures⟩ := group
+    have bound := (a.signature.xmss (Nat.le_refl _)).bound
+    rw [signatures] at bound
+    simp only [List.size_toArray, List.length_map, List.length_mergeSort] at bound
+    have some := List.length_pos_of_mem mIn
+    refine Nat.pos_of_ne_zero fun zero => ?_
+    simp [zero] at bound
+    simp [bound] at some
+  obtain ⟨committees, signers, valid⟩ :=
+    group.reads positions facts.slotEpoch facts.indexed.1
+  exact ⟨a, Array.mem_toList_iff.mp aIn, group.1, committees, valid, _, signers,
+    List.mem_map.mpr ⟨m, List.mem_mergeSort.mpr mIn, rfl⟩⟩
 
 /-! ## Signed duties and the transport of reads -/
 
@@ -2814,8 +2872,11 @@ structure PqSignedDuty (config : Config) (checks : SignatureChecks)
   /-- The data has a root. -/
   rooted : ∃ r, SszType.hashTreeRoot s.data = .ok r
 
-/-- With the attesting sets in range, the collector accepts a signed duty whose data passes
-the block checks and returns its data root. -/
+/-- Let the attesting sets be in range.
+
+Then the collector accepts a signed duty whose data passes the block checks.
+
+It returns the duty's data root. -/
 theorem collectCheck_of_pqSignedDuty {config : Config} {checks : SignatureChecks}
     {state : BeaconState preset .pq} {s : SingleAttestationPq}
     (inRange : AttestingSetsInRange state)
@@ -3000,7 +3061,7 @@ private theorem xmssKeysKept_initiateValidatorExit {index : ValidatorIndex}
     initiateValidatorExit_ok computed
   · exact XmssKeysKept.refl _
   -- The queue and the registration removal keep the registry, so the read is the same.
-  obtain ⟨_, _, queuedEq⟩ := exitQueue_eq queue
+  obtain ⟨_, _, queuedEq⟩ := exitEpochAndUpdateChurnAtFork_eq queue
   have first : XmssKeysKept s queued := by rw [queuedEq]; rfl
   have found' : getValidator queued index = .ok validator := by rw [queuedEq]; exact found
   exact first.trans (xmssKeysKept_setValidator found' set rfl)
@@ -3010,14 +3071,14 @@ private theorem xmssKeysKept_slashValidator {slashedIndex : ValidatorIndex}
     (computed : slashValidator config s slashedIndex whistleblowerIndex = .ok t) :
     XmssKeysKept s t := by
   obtain ⟨run, done⟩ := slashValidator_ok computed
-  have cancelled : XmssKeysKept run.last t := by
+  have cancelled : XmssKeysKept run.whistleblowerPaid t := by
     rw [done, run.result_writes]
     rfl
   refine (xmssKeysKept_initiateValidatorExit run.exitedOk).trans <|
     ((xmssKeysKept_setValidator run.validatorOk run.markedOk rfl).trans ?_).trans <|
     (xmssKeysKept_decreaseBalance run.loweredOk).trans <|
     (xmssKeysKept_increaseBalance run.raisedOk).trans <|
-    (xmssKeysKept_increaseBalance run.lastOk).trans cancelled
+    (xmssKeysKept_increaseBalance run.whistleblowerPaidOk).trans cancelled
   rfl
 
 /-- A proposer slashing keeps the validator keys. -/

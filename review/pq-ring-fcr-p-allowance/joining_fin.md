@@ -1,4 +1,4 @@
-# `joining` read at `fin` (pq-orbit-swarm task 329)
+# `joining` read at `fin`
 
 Output of `pin_allowance.py joining-fin`. ETH, exact to the Gwei, shape (a) with option (i).
 ⇄ marks a sign change against today's joining with today's whistleblower credit.

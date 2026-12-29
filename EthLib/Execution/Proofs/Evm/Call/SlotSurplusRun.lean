@@ -15,7 +15,7 @@ A creation must start at an address with no nonce or code, and each nested creat
 
 Source: [EIP-8037][eip8037], its reservoir model and its accounting for halts and reverts.
 
-[eip8037]: https://eips.ethereum.org/EIPS/eip-8037#specification
+[eip8037]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8037.md#specification
 -/
 
 @[expose] public section
@@ -23,66 +23,42 @@ Source: [EIP-8037][eip8037], its reservoir model and its accounting for halts an
 namespace EthLib.Execution.Evm
 
 open EthLib.Base (Address Fork)
-open EthLib.Execution.State (TransactionState)
+open EthLib.Execution.State (MAX_NONCE TransactionState)
 
 variable {fork : Fork}
 
 /-- The meter keeps its starting reservoir, its committed spill and its baseline. -/
-private abbrev MeterKept (a b : StateGasMeter) : Prop :=
+abbrev MeterStartKept (a b : StateGasMeter) : Prop :=
   b.grant = a.grant ∧ b.committed = a.committed ∧ b.baseline = a.baseline
 
-/-- Each operation that a frame applies keeps the starting reservoir, the spill and the baseline.
-
-Only a commit changes the baseline, and no frame applies one. -/
-private theorem meterRules_kept : MeterRules MeterKept where
-  refl _ := ⟨rfl, rfl, rfl⟩
-  trans hab hbc := ⟨hbc.1.trans hab.1, hbc.2.1.trans hab.2.1, hbc.2.2.trans hab.2.2⟩
-  charge {meter after amount} h := by
-    simp only [GasMeter.charge, StateGasMeter.charge] at h
-    split at h
-    · cases h
-    · cases h
-      exact ⟨rfl, rfl, rfl⟩
-  chargeState {meter after amount} h := by
-    simp only [GasMeter.chargeState, StateGasMeter.chargeState] at h
-    split at h
-    · cases h
-      exact ⟨rfl, rfl, rfl⟩
-    · split at h
-      · cases h
-        exact ⟨rfl, rfl, rfl⟩
-      · cases h
-  refill _ _ := ⟨rfl, rfl, rfl⟩
-  exhaust _ := ⟨rfl, rfl, rfl⟩
-  rollback _ := ⟨rfl, rfl, rfl⟩
-  drain _ := ⟨rfl, rfl, rfl⟩
-  credit _ _ _ := ⟨rfl, rfl, rfl⟩
-  absorb _ _ succeeded := by
-    cases succeeded <;> exact ⟨rfl, rfl, rfl⟩
+/-- Each operation of a frame keeps the starting reservoir, the committed spill and the baseline. -/
+theorem meterRules_startKept : MeterRules MeterStartKept := by
+  simpa only [MeterStartKept, and_assoc] using
+    StateGasMeter.meterRules.and StateGasMeter.baselineRules
 
 /-- A frame related to an earlier one keeps its state and its meter, and pays for its slots. -/
-private abbrev FrameRel (a b : Evm fork StateGasMeter) : Prop :=
-  KeepsPlain a b ∧ MeterKept a.gas b.gas ∧ PaysSlots a b
+abbrev FramePaysSlots (a b : Evm fork StateGasMeter) : Prop :=
+  KeepsPlain a b ∧ MeterStartKept a.gas b.gas ∧ PaysSlots a b
 
 /-- Every frame is related to itself. -/
-private theorem frameRel_refl (evm : Evm fork StateGasMeter) : FrameRel evm evm :=
-  ⟨stepRules_keepsPlain.refl evm, meterRules_kept.refl _, PaysSlots.refl evm⟩
+theorem framePaysSlots_refl (evm : Evm fork StateGasMeter) : FramePaysSlots evm evm :=
+  ⟨stepRules_keepsPlain.refl evm, meterRules_startKept.refl _, PaysSlots.refl evm⟩
 
 /-- The frame relation is transitive. -/
-private theorem frameRel_trans {a b c : Evm fork StateGasMeter} (hab : FrameRel a b)
-    (hbc : FrameRel b c) : FrameRel a c :=
-  ⟨stepRules_keepsPlain.trans hab.1 hbc.1, meterRules_kept.trans hab.2.1 hbc.2.1,
+theorem framePaysSlots_trans {a b c : Evm fork StateGasMeter} (hab : FramePaysSlots a b)
+    (hbc : FramePaysSlots b c) : FramePaysSlots a c :=
+  ⟨stepRules_keepsPlain.trans hab.1 hbc.1, meterRules_startKept.trans hab.2.1 hbc.2.1,
     hab.2.2.trans hbc.2.2⟩
 
-/-- A related frame keeps the invariant. -/
-private theorem frameInv_keeps {a b : Evm fork StateGasMeter} (ha : CodeAtNonceOrCode a)
-    (hab : FrameRel a b) : CodeAtNonceOrCode b :=
+/-- A frame related to one that runs code only at an account with a nonce or code does too. -/
+theorem codeAtNonceOrCode_of_framePaysSlots {a b : Evm fork StateGasMeter}
+    (ha : CodeAtNonceOrCode a) (hab : FramePaysSlots a b) : CodeAtNonceOrCode b :=
   ha.keeps hab.1
 
 /-- An exceptional halt is related to the frame it halts. -/
-private theorem frameRel_halt (evm : Evm fork StateGasMeter) (error : EvmError) :
-    FrameRel evm (exceptionalHalt evm error) :=
-  ⟨stepRules_keepsPlain.static (staticStep_exceptionalHalt _ _), meterRules_kept.exhaust _,
+private theorem framePaysSlots_halt (evm : Evm fork StateGasMeter) (error : EvmError) :
+    FramePaysSlots evm (exceptionalHalt evm error) :=
+  ⟨stepRules_keepsPlain.static (staticStep_exceptionalHalt _ _), meterRules_startKept.exhaust _,
     paysSlots_exceptionalHalt _ _ _⟩
 
 /-! ## Messages -/
@@ -94,7 +70,7 @@ It keeps its message, each nonce or code, the created accounts, the block and th
 When it fails, its net state gas is that of its meter rolled back.
 
 It pays for its slots. -/
-private def CallPays (message : Message fork) (state : TransactionState) (substate : Substate)
+def CallPaysSlots (message : Message fork) (state : TransactionState) (substate : Substate)
     (meter : StateGasMeter) (ended : Evm fork StateGasMeter) : Prop :=
   (message.code.size ≠ 0 → HasNonceOrCode state message.currentTarget) →
     KeepsNonceOrCodeCall message state substate meter ended ∧
@@ -106,7 +82,7 @@ private def CallPays (message : Message fork) (state : TransactionState) (substa
 /-- What a creation ends with, at an address with no nonce or code.
 
 It keeps each nonce or code, the created accounts and the block, and pays for its slots. -/
-private def CreatePays (message : Message fork) (state : TransactionState) (substate : Substate)
+def CreatePaysSlots (message : Message fork) (state : TransactionState) (substate : Substate)
     (meter : StateGasMeter) (ended : Evm fork StateGasMeter) : Prop :=
   ¬HasNonceOrCode state message.currentTarget →
     (KeepsNonceOrCodeCreate message state substate meter ended ∧
@@ -119,7 +95,7 @@ private theorem child_pays {evm caller child : Evm fork StateGasMeter} {message 
     {resume : Evm fork StateGasMeter → Except EvmError (Evm fork StateGasMeter)}
     (hinv : CodeAtNonceOrCode evm) (h : step fork evm = .ok (.child caller message resume))
     (hcaller : KeepsNonceOrCode evm.state caller.state)
-    (hchild : ChildRelByKind CallPays CreatePays caller message child) :
+    (hchild : ChildRelByKind CallPaysSlots CreatePaysSlots caller message child) :
     ChildRelByKind KeepsNonceOrCodeCall KeepsNonceOrCodeCreate caller message child ∧
       CreatesPlain caller.state child.state ∧ ChildRel MessagePays caller message child := by
   have hcur : HasNonceOrCode evm.state evm.message.currentTarget :=
@@ -130,7 +106,8 @@ private theorem child_pays {evm caller child : Evm fork StateGasMeter} {message 
     simp only [ht] at hchild ⊢
     obtain ⟨hn0, hc0⟩ := TransactionState.accountDeployable_eq_true_iff.mp
       (accountDeployable_of_create_step hcur h ht).1
-    obtain ⟨⟨hk, hc⟩, hp⟩ := hchild fun hnc => hnc.elim (fun hn => by omega) (fun hc => hc hc0)
+    obtain ⟨⟨hk, hc⟩, hp⟩ := hchild fun hnc =>
+      hnc.elim (fun hn => absurd (hn0 ▸ hn) (by decide)) (fun hc => hc hc0)
     exact ⟨hk, hc, hp⟩
   · -- A call runs at the current account, or runs code only at an account with code.
     simp only [ht] at hchild ⊢
@@ -148,13 +125,13 @@ private theorem child_pays {evm caller child : Evm fork StateGasMeter} {message 
 The frame must run code only at an account with a nonce or code.
 
 Each message it sends must end as a call or a creation does. -/
-private theorem frameRel_step (hfork : .glamsterdam ≤ fork) {evm : Evm fork StateGasMeter}
+theorem framePaysSlots_step (hfork : .glamsterdam ≤ fork) {evm : Evm fork StateGasMeter}
     {result : StepResult fork StateGasMeter} (hinv : CodeAtNonceOrCode evm)
     (running : evm.running = true)
     (h : step fork evm = .ok result) :
-    StepResult.Keeps FrameRel (ChildRelByKind CallPays CreatePays) evm result := by
+    StepResult.Keeps FramePaysSlots (ChildRelByKind CallPaysSlots CreatePaysSlots) evm result := by
   have hs := stepRules_keepsPlain.step h
-  have hm := meterRules_kept.step (C := fun _ _ _ => True) h
+  have hm := meterRules_startKept.step (C := fun _ _ _ => True) h
   -- Each step of the frame pays, given what the messages it sends pay.
   have hp := paysSlots_step hfork running hinv h
   cases result with
@@ -170,37 +147,29 @@ private theorem frameRel_step (hfork : .glamsterdam ≤ fork) {evm : Evm fork St
 private theorem paysSlots_runPrecompile {address : Nat} {evm after : Evm fork StateGasMeter}
     (herr : evm.error = none) (h : runPrecompile fork address evm = some after) :
     PaysSlots evm after := by
-  unfold runPrecompile at h
-  split at h
-  · cases h
-  · cases h
-    exact paysSlots_exceptionalHalt _ _ _
-  · split at h
-    · cases h
-      exact paysSlots_exceptionalHalt _ _ _
-    · rename_i hc
-      cases h
-      -- A charge of execution gas keeps the net state gas.
-      exact Or.inr ⟨fun hf => hf.2.1 herr, fun _ =>
-        ⟨herr, by unfold slotSurplus; rw [StateGasMeter.stateGasUsed_charge hc]⟩⟩
+  rcases runPrecompile_eq_some_iff.mp h with
+    ⟨_, _, rfl⟩ | ⟨_, _, _, _, rfl⟩ | ⟨_, _, _, hc, rfl⟩
+  · exact paysSlots_exceptionalHalt _ _ _
+  · exact paysSlots_exceptionalHalt _ _ _
+  · -- A charge of execution gas keeps the net state gas.
+    exact Or.inr ⟨fun hf => hf.2.1 herr, fun _ =>
+      ⟨herr, by unfold slotSurplus; rw [StateGasMeter.stateGasUsed_charge hc]⟩⟩
 
 /-- The state that a message enters counts the slots of the state it is sent from. -/
-private theorem nonceOrCodeFreshSlots_entered {message : Message fork}
+theorem nonceOrCodeFreshSlots_entered {message : Message fork}
     {state entry : TransactionState} {substate entrySubstate : Substate}
     (h : Entered fork message state substate entry entrySubstate) :
     nonceOrCodeFreshSlots entry = nonceOrCodeFreshSlots state := by
   have hstart : nonceOrCodeFreshSlots (startState fork message state) =
       nonceOrCodeFreshSlots state := by
-    unfold startState
-    split
+    rcases startState_cases message state with ⟨-, hs⟩ | ⟨-, hs⟩ <;> rw [hs]
     · exact nonceOrCodeFreshSlots_touchAccount _ _
-    · rfl
   rcases h with ⟨-, rfl, -⟩ | ⟨-, hm, -⟩
   · exact hstart
   · exact (nonceOrCodeFreshSlots_moveEther hm).trans hstart
 
 /-- Two meters with the same starting reservoir, committed spill and baseline roll back alike. -/
-private theorem stateGasUsed_restore_congr {a b : StateGasMeter} (h : MeterKept a b) :
+private theorem stateGasUsed_restore_congr {a b : StateGasMeter} (h : MeterStartKept a b) :
     b.restore.stateGasUsed = a.restore.stateGasUsed := by
   simp only [StateGasMeter.restore, StateGasMeter.stateGasUsed, h.1, h.2.1, h.2.2]
 
@@ -219,14 +188,20 @@ private theorem stateGasUsed_rollbackOnError_of_failed {snapshot : TransactionSt
     · simp only [StateGasMeter.stateGasUsed, StateGasMeter.restore, hspill, hres]
 
 /-- A call ends as it should, once its frame ends related to its start frame. -/
-private theorem callPays_rollbackOnError {message : Message fork}
+private theorem callPaysSlots_rollbackOnError {message : Message fork}
+    -- The states before and after entry, the substates, and the meter.
     {state entry : TransactionState} {substate entrySubstate : Substate} {meter : StateGasMeter}
+    -- The frame that ends the run of the call.
     {ended : Evm fork StateGasMeter}
+    -- The start frame has the state and substate before or after the transfer of value.
     (hentry : Entered fork message state substate entry entrySubstate)
+    -- The start frame relates to `ended`, if its code runs only at an account with a nonce or code.
     (hrun : CodeAtNonceOrCode (startFrame message entry entrySubstate meter) →
+      -- The start frame must also have no error.
       (startFrame message entry entrySubstate meter).error = none →
-      FrameRel (startFrame message entry entrySubstate meter) ended) :
-    CallPays message state substate meter (rollbackOnError state ended) := by
+      FramePaysSlots (startFrame message entry entrySubstate meter) ended) :
+    -- The call ends as it should, after its rollback.
+    CallPaysSlots message state substate meter (rollbackOnError state ended) := by
   intro hcode
   have kentry := keepsNonceOrCode_entered hentry
   obtain ⟨⟨hframe, hc⟩, hmeter, hpays⟩ := hrun (fun hs => kentry.2 _ (hcode hs)) rfl
@@ -234,10 +209,10 @@ private theorem callPays_rollbackOnError {message : Message fork}
   have kcall := keepsNonceOrCodeCall_rollbackOnError (meter := meter) hentry hframe
   have cplain : CreatesPlain state ended.state :=
     CreatesPlain.trans kentry (createsPlain_of_eq (createdAccounts_entered hentry)) hc
-  have hpar' : ended.state.parent = state.parent :=
-    hframe.1.2.trans (parent_entered hentry)
-  have hkept : MeterKept meter (rollbackOnError state ended).gas :=
-    meterRules_kept.trans hmeter (meterRules_kept.rollbackOnError state ended)
+  have hpar' : ended.state.blockState = state.blockState :=
+    hframe.1.2.trans (blockState_entered hentry)
+  have hkept : MeterStartKept meter (rollbackOnError state ended).gas :=
+    meterRules_startKept.trans hmeter (meterRules_startKept.rollbackOnError state ended)
   -- The rest depends on whether the frame failed.
   have hend : ((rollbackOnError state ended).error ≠ none →
         (rollbackOnError state ended).gas.stateGasUsed = meter.restore.stateGasUsed) ∧
@@ -332,33 +307,34 @@ private theorem depositCode_slots {snapshot : TransactionState}
   exact .inr (.inr ⟨Base.mapError_ok_iff.mp hst, stateGasUsed_le_chargeCodeDeposit hc⟩)
 
 /-- From Glamsterdam, a creation ends as it should, once its init code ends as a call does. -/
-private theorem createPays_depositCode (hfork : .glamsterdam ≤ fork) {message : Message fork}
+private theorem createPaysSlots_depositCode (hfork : .glamsterdam ≤ fork) {message : Message fork}
     {state prepared : TransactionState} {substate : Substate} {meter : StateGasMeter}
     {evm after : Evm fork StateGasMeter}
     (hp : prepareCreation fork state message.currentTarget = .ok prepared)
-    (hm : CallPays message prepared substate meter evm)
+    (hm : CallPaysSlots message prepared substate meter evm)
     (hd : depositCode fork state evm = .ok after) :
-    CreatePays message state substate meter after := by
+    CreatePaysSlots message state substate meter after := by
   intro hnc
+  -- An address with no nonce or code has nonce 0, so it is below the greatest nonce.
+  have guard : (state.getAccount message.currentTarget).nonce ≠ MAX_NONCE := by
+    rw [(not_hasNonceOrCode_iff.mp hnc).1]
+    decide
   -- The start of the creation gives the address a nonce.
   have hsd : Fork.spuriousDragon ≤ fork := Nat.le_trans (by decide) hfork
-  have hnonce : 1 ≤ (prepared.getAccount message.currentTarget).nonce := by
-    unfold prepareCreation at hp
-    simp only [hsd, ↓reduceIte] at hp
-    rw [(TransactionState.getAccount_incrementNonce (Base.mapError_ok_iff.mp hp)).1]
-    exact Nat.succ_le_of_lt (Nat.succ_pos _)
+  have hnonce : 1 ≤ (prepared.getAccount message.currentTarget).nonce :=
+    nonce_prepareCreation hsd guard hp
   obtain ⟨kcall, hc, hbase, herr, hgrant, hcomm, hfloor⟩ := hm (fun _ => .inl hnonce)
   -- The creation keeps each nonce or code and the block, as every creation does.
-  have kcreate := keepsNonceOrCodeCreate_depositCode hsd hp kcall hd
+  have kcreate := keepsNonceOrCodeCreate_depositCode hsd guard hp kcall hd
   obtain ⟨⟨hk, hpar⟩, hmsg⟩ := kcall
-  have kprep := keepsNonceOrCode_prepareCreation hp
+  have kprep := keepsNonceOrCode_prepareCreation guard hp
   have cevm : CreatesPlain state evm.state :=
     CreatesPlain.trans kprep (createsPlain_prepareCreation hnc hp) hc
-  have pevm : evm.state.parent = state.parent := hpar.trans (parent_prepareCreation hp)
-  have hmeter := meterRules_kept.depositCode hd
+  have pevm : evm.state.blockState = state.blockState := hpar.trans (blockState_prepareCreation hp)
+  have hmeter := meterRules_startKept.depositCode hd
   have hnonce_evm : 1 ≤ (evm.state.getAccount evm.message.currentTarget).nonce := by
     rw [hmsg]
-    exact Nat.le_trans hnonce (hk.1 message.currentTarget)
+    exact UInt64.le_trans hnonce (hk.1 message.currentTarget)
   rw [nonceOrCodeFreshSlots_prepareCreation hnc hp] at hfloor
   rcases depositCode_slots hd with ⟨hs, hg⟩ | ⟨hs, hg⟩ | ⟨hs, hg⟩
   · -- A failed creation puts back the state, and its meter is rolled back.
@@ -389,46 +365,58 @@ private theorem createPays_depositCode (hfork : .glamsterdam ≤ fork) {message 
     exact hfloor.trans hg
 
 /-- From Glamsterdam, by induction on gas, every call and creation ends as it should. -/
-private theorem pays_induction (hfork : .glamsterdam ≤ fork) (n : Nat) :
+theorem paysSlots_induction
+    -- The fork is Glamsterdam or later.
+    (hfork : .glamsterdam ≤ fork)
+    -- The gas `n` of the message.
+    (n : Nat) :
+    -- Take a call with `n` gas, its state and substate, and a meter holding at most that gas.
     (∀ (message : Message fork) (state : TransactionState) (substate : Substate)
       (meter : StateGasMeter) (held : GasMeter.gasHeld meter ≤ message.gas), message.gas = n →
+      -- The call ends with the frame `ended`.
       ∀ ended, processMessage fork message state substate meter held = .ok ended →
-        CallPays message state substate meter ended.val) ∧
+        -- When its code runs only at an account with a nonce or code, the call ends as it should.
+        CallPaysSlots message state substate meter ended.val) ∧
+    -- Take a creation with `n` gas, its state and substate, and a meter holding at most that gas.
     (∀ (message : Message fork) (state : TransactionState) (substate : Substate)
       (meter : StateGasMeter) (held : GasMeter.gasHeld meter ≤ message.gas), message.gas = n →
+      -- The creation ends with the frame `ended`.
       ∀ ended, processCreateMessage fork message state substate meter held = .ok ended →
-        CreatePays message state substate meter ended.val) :=
+        -- At an address with no nonce or code, the creation ends as it should.
+        CreatePaysSlots message state substate meter ended.val) :=
   -- The proof is by strong induction on the gas of the message, for calls and creations together.
   processMessage_frame_byKind
-    (F := fun a b => CodeAtNonceOrCode a → a.error = none → FrameRel a b)
-    (Mcall := CallPays) (Mcreate := CreatePays)
+    (F := fun a b => CodeAtNonceOrCode a → a.error = none → FramePaysSlots a b)
+    (Mcall := CallPaysSlots) (Mcreate := CreatePaysSlots)
     (fun runs _ h hinv _ =>
-      rel_runFrame frameRel_refl frameRel_trans frameInv_keeps
-        (fun evm error _ => frameRel_halt evm error)
-        (fun hinv running h => frameRel_step hfork hinv running h)
+      rel_runFrame framePaysSlots_refl framePaysSlots_trans codeAtNonceOrCode_of_framePaysSlots
+        (fun evm error _ => framePaysSlots_halt evm error)
+        (fun hinv running h => framePaysSlots_step hfork hinv running h)
         (fun caller message lt ended _ hran => runs caller message lt ended hran) hinv h)
     (fun _ _ _ _ herr => ⟨stepRules_keepsPlain.sameContext ⟨rfl, rfl, rfl, rfl⟩,
-      meterRules_kept.refl _, Or.inr ⟨fun hf => hf.2.1 herr, fun _ => ⟨herr, le_rfl⟩⟩⟩)
+      meterRules_startKept.refl _, Or.inr ⟨fun hf => hf.2.1 herr, fun _ => ⟨herr, le_rfl⟩⟩⟩)
     (fun _ _ hrp _ herr => ⟨stepRules_keepsPlain.static (staticStep_runPrecompile hrp),
-      meterRules_kept.runPrecompile hrp, paysSlots_runPrecompile herr hrp⟩)
-    (fun hentry hrun => callPays_rollbackOnError hentry hrun)
-    (fun hp hm hd => createPays_depositCode hfork hp hm hd) n
+      meterRules_startKept.runPrecompile hrp, paysSlots_runPrecompile herr hrp⟩)
+    (fun hentry hrun => callPaysSlots_rollbackOnError hentry hrun)
+    (fun hp hm hd => createPaysSlots_depositCode hfork hp hm hd) n
 
-/-- From Glamsterdam, a call pays for the slots it counts.
-
-When it has code, its current account must have a nonce or code.
-
-That holds whether or not it ends with an error. -/
-theorem processMessage_messagePays (hfork : .glamsterdam ≤ fork) {message : Message fork}
+/-- From Glamsterdam, a call pays for the slots it counts. -/
+theorem processMessage_messagePays
+    -- The fork is Glamsterdam or later.
+    (hfork : .glamsterdam ≤ fork)
+    -- The message of the call.
+    {message : Message fork}
+    -- The state, substate and meter that the message starts from.
     {state : TransactionState} {substate : Substate} {meter : StateGasMeter}
+    -- The meter holds at most the gas of the message, and `ended` is the frame that ends the call.
     {held : GasMeter.gasHeld meter ≤ message.gas} {ended}
+    -- When the message has code, its current account has a nonce or code.
     (hcode : message.code.size ≠ 0 → HasNonceOrCode state message.currentTarget)
+    -- The call ends with the frame `ended`, with or without an error.
     (h : processMessage fork message state substate meter held = .ok ended) :
-    -- Its net state gas is at least a floor plus the state gas of the slots it adds.
-    --
-    -- The floor is the least of the net state gas of its meter and that of its meter rolled back.
+    -- The frame keeps its reservoir and committed spill, and pays state gas for each slot it adds.
     MessagePays message state substate meter ended.val :=
-  ((pays_induction hfork message.gas).1 message state substate meter held rfl ended h
+  ((paysSlots_induction hfork message.gas).1 message state substate meter held rfl ended h
     hcode).2.2.2.2
 
 /-- From Glamsterdam, a creation pays for the slots it counts.
@@ -442,6 +430,6 @@ theorem processCreateMessage_messagePays (hfork : .glamsterdam ≤ fork) {messag
     (hcode : ¬HasNonceOrCode state message.currentTarget)
     (h : processCreateMessage fork message state substate meter held = .ok ended) :
     MessagePays message state substate meter ended.val :=
-  ((pays_induction hfork message.gas).2 message state substate meter held rfl ended h hcode).2
+  ((paysSlots_induction hfork message.gas).2 message state substate meter held rfl ended h hcode).2
 
 end EthLib.Execution.Evm

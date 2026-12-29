@@ -108,7 +108,9 @@ inductive ValidatorDutyError where
   /-- From Izar the leanXMSS signer gives no signature. -/
   | xmss (error : XmssSignError)
 
-/-- The code of an error at the C boundary, one for each constructor. -/
+/-- The code of an error at the C boundary, one for each constructor.
+
+The code 15 is retired, and no constructor takes it again. -/
 def ValidatorDutyError.code : ValidatorDutyError → UInt32
   | .accessor _ => 1
   | .ssz _ => 2
@@ -157,6 +159,16 @@ instance : ToString ValidatorDutyError where
 
 /-! ## Assignments -/
 
+/-- The committee of a validator in an epoch, with the index and the slot of the committee. -/
+structure CommitteeAssignment where
+  /-- The validators of the committee, in order. -/
+  committee : Array ValidatorIndex
+  /-- The index of the committee in its slot. -/
+  committeeIndex : CommitteeIndex
+  /-- The slot of the committee. -/
+  slot : Slot
+  deriving DecidableEq, Repr
+
 /-- The first committee of some slots and indices that holds a validator.
 
 It comes with its index and its slot.
@@ -168,15 +180,14 @@ Each committee is cut with the given count of committees per slot.
 A caller computes the shuffle and the count once, for all the committees of an epoch. -/
 def findCommitteeOf (preset : Preset) (validatorIndex : ValidatorIndex) (perSlot : UInt64)
     (active : Array ValidatorIndex) (shuffled : Array UInt64) :
-    List (Slot × CommitteeIndex) →
-      Except ValidatorDutyError (Option (Array ValidatorIndex × CommitteeIndex × Slot))
+    List (Slot × CommitteeIndex) → Except ValidatorDutyError (Option CommitteeAssignment)
   -- No listed committee holds the validator.
   | [] => return none
   | (slot, index) :: rest => do
     -- The committee of the index at the slot, cut from the shuffle with the count per slot.
     let committee ← (beaconCommitteeOf preset slot index perSlot active shuffled).mapError .accessor
     -- The first committee that holds the validator gives the answer, with its index and slot.
-    if validatorIndex ∈ committee then return some (committee, index, slot)
+    if validatorIndex ∈ committee then return some { committee, committeeIndex := index, slot }
     -- Otherwise the search goes on with the rest.
     findCommitteeOf preset validatorIndex perSlot active shuffled rest
 
@@ -204,27 +215,30 @@ It fails too when the next epoch, the first slot or that slot plus an epoch over
 The committees share one shuffle of the active validators, computed at most once per call. -/
 def getCommitteeAssignment (state : BeaconState preset fork) (epoch : Epoch)
     (validatorIndex : ValidatorIndex) :
-    Except ValidatorDutyError (Option (Array ValidatorIndex × CommitteeIndex × Slot)) := do
+    Except ValidatorDutyError (Option CommitteeAssignment) := do
   -- Let `e` be the epoch asked, and `n = c + 1` for the current epoch `c`.
   let nextEpoch ← (addChecked (getCurrentEpoch state) 1).mapError .arith
   -- `e ≤ n`, since the committees of later epochs are not known yet.
   if epoch ≤ nextEpoch then
     match ← committeePositions state epoch with
-    -- Only a preset with no slot in an epoch lists no committee.
+    -- Only an epoch with no slot lists no committee, and no preset has such an epoch.
     --
     -- There a failing shuffle would turn the empty answer into an error, so it is not read.
     | [] => return none
     -- The listed slots are all in the epoch, so their committees come from its shuffle.
-    --
-    -- The first committee alone reads the same shuffle before its cut.
-    --
-    -- So reading the shuffle first changes no error.
     | positions@(_ :: _) =>
-      let (active, shuffled) ← (attesterShuffle state epoch).mapError .accessor
+      match attesterShuffle state epoch with
       -- The first committee of `e` that holds the validator, slot by slot and index by index.
-      findCommitteeOf preset validatorIndex
-        (← (getCommitteeCountPerSlotChecked state epoch).mapError .accessor) active shuffled
-        positions
+      | .ok (active, shuffled) =>
+        findCommitteeOf preset validatorIndex (getCommitteeCountPerSlot state epoch) active
+          shuffled positions
+      -- Without that shuffle each committee is computed alone, since an empty one reads none.
+      | .error _ =>
+        positions.findSomeM? fun position => do
+          let committee ← (getBeaconCommittee state position.1 position.2).mapError .accessor
+          return if validatorIndex ∈ committee then
+              some { committee, committeeIndex := position.2, slot := position.1 }
+            else none
   -- An epoch after `n` is an error.
   else throw (.epochTooFar epoch nextEpoch)
 
@@ -291,7 +305,7 @@ def getUpcomingProposalSlots (state : BeaconState preset fork) (gloas : .glamste
 
 It fails for a period other than the current one or the next. -/
 def isAssignedToSyncCommittee (state : BeaconState preset fork)
-    (altair : .altair ≤ fork ∧ fork < .izar)
+    (altair : .altair ≤ fork ∧ fork < .pq)
     (epoch : Epoch) (validatorIndex : ValidatorIndex) : Except ValidatorDutyError Bool := do
   -- The period `p = floor(e / EPOCHS_PER_SYNC_COMMITTEE_PERIOD)` of the epoch `e`.
   let period := computeSyncCommitteePeriod preset epoch
@@ -333,6 +347,46 @@ def computeSubnetsForSyncCommittee (state : BeaconState preset fork) (altair : .
   -- The subnets form a set, given here once each, in increasing order.
   return (syncSubnetsOfPubkey syncCommittee targetPubkey).mergeSort (· ≤ ·)
 
+/-! ## The data of a payload attestation -/
+
+/-- From Gloas: whether a member of the payload committee votes that the payload is present.
+
+`seenMs` is when the member first saw an envelope for the block of its vote, none if it saw none.
+
+Times are in milliseconds since the Unix epoch.
+
+When an envelope was seen, a deadline past 64 bits is an error.
+
+[EIP-7732 §Honest validator and builder changes][eip-7732] gives the rule.
+
+[eip-7732]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7732.md#honest-validator-and-builder-changes -/
+def isPayloadPresent (config : Config) (genesisTimeMs : UInt64) (slot : Slot)
+    (seenMs : Option UInt64) : Except ArithError Bool := do
+  -- Without an envelope, the payload is not present.
+  let some seen := seenMs | return false
+  -- The deadline is `x + d`, for the start `x` of the slot and the payload deadline `d` into it.
+  let start ← computeTimeAtSlotMs config genesisTimeMs slot
+  let deadline ← addChecked start (← getPayloadDueMs config)
+  -- The envelope came before the deadline: one seen exactly at the deadline is late.
+  --
+  -- Seeing it is not executing its payload, so the vote says nothing of its validity.
+  return seen < deadline
+
+/-- From Gloas: the data that a member of the payload committee signs, for a block of its slot.
+
+`envelopesSeenMs` gives, by block root, when the member first saw an envelope for that block.
+
+The caller says whether the blob data of the block is available.
+
+It fails as `isPayloadPresent` does. -/
+def getPayloadAttestationData (config : Config) (genesisTimeMs : UInt64)
+    (envelopesSeenMs : Std.TreeMap Root UInt64) (beaconBlockRoot : Root) (slot : Slot)
+    (blobDataAvailable : Bool) : Except ArithError PayloadAttestationData := do
+  -- The payload is present when an envelope for this very block came before the deadline.
+  let payloadPresent ← isPayloadPresent config genesisTimeMs slot envelopesSeenMs[beaconBlockRoot]?
+  -- The data names the block and its slot, with the two votes.
+  return { beaconBlockRoot, slot, payloadPresent, blobDataAvailable }
+
 /-! ## Signatures -/
 
 /-- The aggregate of some signatures, or none when it is the point at infinity.
@@ -357,7 +411,7 @@ def signAtEpoch {α : Type} [SszType α] (config : Config) (state : BeaconState 
   let domain ← (getDomain config state domainType (some epoch)).mapError .accessor
   -- The BLS signature of the signing root of the object under that domain.
   let signingRoot ← (computeSigningRoot object domain).mapError .ssz
-  (Signatures.sign key (packBytes signingRoot)).mapError .bls
+  (Signatures.sign key (bytesOfVector signingRoot)).mapError .bls
 
 /-- The RANDAO reveal of a block: the signature of the epoch of its slot. -/
 def getEpochSignature (config : Config) (state : BeaconState preset fork)
@@ -379,7 +433,7 @@ def getBlockSignature (config : Config) (state : BeaconState preset fork)
     (block : BeaconBlock preset fork) (key : Signatures.SecretKey) :
     Except ValidatorDutyError BLSSignature :=
   -- From Izar a BLS key cannot sign the block.
-  if .izar ≤ fork then throw .noXmssSigner else
+  if .pq ≤ fork then throw .noXmssSigner else
   -- The signature of the block under the proposer domain at the epoch of its slot.
   signAtEpoch config state DOMAIN_BEACON_PROPOSER (computeEpochAtSlot preset block.slot) block key
 
@@ -394,7 +448,7 @@ def getAttestationSignature (config : Config) (state : BeaconState preset fork)
     (attestationData : AttestationData) (key : Signatures.SecretKey) :
     Except ValidatorDutyError BLSSignature :=
   -- From Izar a BLS key cannot sign the data.
-  if .izar ≤ fork then throw .noXmssSigner else
+  if .pq ≤ fork then throw .noXmssSigner else
   -- The signature of the data under the attester domain at its target epoch.
   signAtEpoch config state DOMAIN_BEACON_ATTESTER attestationData.target.epoch attestationData key
 
@@ -477,7 +531,7 @@ def getPayloadAttestationMessageSignature (config : Config) (state : BeaconState
     (message : PayloadAttestationMessage fork) (key : Signatures.SecretKey) :
     Except ValidatorDutyError BLSSignature :=
   -- From Izar a BLS key cannot sign the data.
-  if .izar ≤ fork then throw .noXmssSigner else
+  if .pq ≤ fork then throw .noXmssSigner else
   -- The signature of the data alone under the PTC attester domain at the epoch of its slot.
   signAtEpoch config state DOMAIN_PTC_ATTESTER (computeEpochAtSlot preset message.data.slot)
     message.data key
@@ -493,7 +547,7 @@ def getProposerPreferencesSignature (config : Config) (state : BeaconState prese
   -- The signing root under the preferences domain, at the fork version of the proposal epoch.
   let root ← (proposerPreferencesSigningRoot config state preferences).mapError .ssz
   -- The BLS signature of that root.
-  (Signatures.sign key (packBytes root)).mapError .bls
+  (Signatures.sign key (bytesOfVector root)).mapError .bls
 
 /-- From Gloas: the signed preferences of a proposer for a slot, on the chain of a head.
 
@@ -511,7 +565,7 @@ def getSignedProposerPreferences (config : Config) (store : Store preset fork)
     (validatorIndex : ValidatorIndex) (feeRecipient : ExecutionAddress) (targetGasLimit : UInt64)
     (key : Signatures.SecretKey) : Except ValidatorDutyError (SignedProposerPreferences fork) := do
   -- From Izar a BLS key cannot sign the preferences.
-  if izar : .izar ≤ fork then throw .noXmssSigner else
+  if izar : .pq ≤ fork then throw .noXmssSigner else
   -- The dependent root of the epoch of the proposal slot, on the chain of the head.
   let dependentRoot ← (store.getShufflingDependentRoot headRoot
     (computeEpochAtSlot preset proposalSlot)).mapError .forkChoice
@@ -543,7 +597,7 @@ def xmssSignAtEpoch {α : Type} [SszType α] (config : Config) (state : BeaconSt
 It signs in the epoch of the block's slot (validator.md:630–641 at `196f71028`).
 
 `verifyBlockSignature` checks it under the proposer's XMSS key. -/
-def getBlockXmssSignature (config : Config) (state : BeaconState preset fork) (_izar : .izar ≤ fork)
+def getBlockXmssSignature (config : Config) (state : BeaconState preset fork) (_izar : .pq ≤ fork)
     (block : BeaconBlock preset fork) (leaves : Cryptography.Xmss.SingleTree.KeyLeaves)
     (privkey : Bytes32) (leafIndex : UInt64) : Except ValidatorDutyError XMSSSignature :=
   -- The signature of the block under the proposer domain at the epoch of its slot.
@@ -556,7 +610,7 @@ Source: validator.md:656–667 at `196f71028`.
 
 The validator broadcasts it in a `SingleAttestation`. -/
 def getAttestationXmssSignature (config : Config) (state : BeaconState preset fork)
-    (_izar : .izar ≤ fork) (attestationData : AttestationData)
+    (_izar : .pq ≤ fork) (attestationData : AttestationData)
     (leaves : Cryptography.Xmss.SingleTree.KeyLeaves) (privkey : Bytes32) (leafIndex : UInt64) :
     Except ValidatorDutyError XMSSSignature :=
   -- The signature of the data under the attester domain at its target epoch.
@@ -569,7 +623,7 @@ It signs at the epoch of the data's slot (validator.md:714–725 at `196f71028`)
 
 The message names its validator, but the signature covers only the data. -/
 def getPayloadAttestationMessageXmssSignature (config : Config) (state : BeaconState preset fork)
-    (_izar : .izar ≤ fork) (message : PayloadAttestationMessage fork)
+    (_izar : .pq ≤ fork) (message : PayloadAttestationMessage fork)
     (leaves : Cryptography.Xmss.SingleTree.KeyLeaves) (privkey : Bytes32) (leafIndex : UInt64) :
     Except ValidatorDutyError XMSSSignature :=
   -- The signature of the data alone under the PTC attester domain at the epoch of its slot.
@@ -596,7 +650,7 @@ They are on the chain of a head (validator.md:269–300 at `196f71028`).
 The dependent root is the block that fixes the proposers of the epoch of the slot, on that chain.
 -/
 def getSignedProposerPreferencesXmss (config : Config) (store : Store preset fork)
-    (state : BeaconState preset fork) (izar : .izar ≤ fork) (headRoot : Root) (proposalSlot : Slot)
+    (state : BeaconState preset fork) (izar : .pq ≤ fork) (headRoot : Root) (proposalSlot : Slot)
     (validatorIndex : ValidatorIndex) (feeRecipient : ExecutionAddress) (targetGasLimit : UInt64)
     (leaves : Cryptography.Xmss.SingleTree.KeyLeaves) (privkey : Bytes32) (leafIndex : UInt64) :
     Except ValidatorDutyError (SignedProposerPreferences fork) := do

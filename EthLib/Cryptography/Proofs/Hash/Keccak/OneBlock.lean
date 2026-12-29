@@ -39,7 +39,8 @@ def oneBlockState (msg : ByteArray) : State :=
 It holds in every lawful monad. -/
 theorem spongeAbsorb_of_size_lt {m : Type → Type} [Monad m] [LawfulMonad m] (f : State → m State)
     {msg : ByteArray} (h : msg.size < RATE_256) :
-    Internal.spongeAbsorb f RATE_256 msg.size (Internal.laneAt msg) = f (oneBlockState msg) := by
+    Internal.spongeAbsorb f RATE_256 0x01 msg.size (Internal.laneAt msg) =
+      f (oneBlockState msg) := by
   have hn : blockCount RATE_256 msg.size = 1 := by simp [blockCount, Nat.div_eq_of_lt h]
   simp only [spongeAbsorb_eq, hn, Internal.absorbBlocks, oneBlockState, bind_pure]
 
@@ -182,14 +183,14 @@ Here the permutation is uniform, and the adversary evaluates it and its inverse.
 The bounds meet the two claims of FIPS 202 for one-block messages.
 -/
 
-/-- A message of at most 135 bytes, which Keccak-256 absorbs in one block. -/
+/-- A message of at most 135 bytes, which Keccak-256 and SHAKE256 absorb in one block. -/
 abbrev ShortMessage := {m : ByteArray // m.size < RATE_256}
 
 /-- With the permutation `π` in place of Keccak-f[1600], the game's hash is the spec's sponge. -/
 theorem oneCallHash_eq (π : State → State) (m : ShortMessage) :
     oneCallHash (fun m : ShortMessage => oneBlockState m.1) Internal.squeeze256 π m =
-      Internal.squeeze256 (Id.run (Internal.spongeAbsorb (fun S => pure (π S)) RATE_256 m.1.size
-        (Internal.laneAt m.1))) := by
+      Internal.squeeze256 (Id.run (Internal.spongeAbsorb (fun S => pure (π S)) RATE_256 0x01
+        m.1.size (Internal.laneAt m.1))) := by
   rw [oneCallHash, spongeAbsorb_of_size_lt (fun S => pure (π S)) m.2, Id.run_pure]
 
 /-- **Collisions of one-block Keccak-256 over a random permutation.**

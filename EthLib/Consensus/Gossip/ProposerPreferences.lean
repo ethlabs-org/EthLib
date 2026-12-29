@@ -61,7 +61,7 @@ The PQ `proposer_preferences` gossip check at spec 71f90794f specifies it.
 def isValidProposerPreferencesSignature (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (signed : SignedProposerPreferences fork) :
     Except ForkChoiceError Bool := do
-  if izar : .izar ≤ fork then
+  if izar : .pq ≤ fork then
     -- The XMSS key of the validator, on the signing root of the preferences.
     let validator ← (getValidator state signed.message.validatorIndex).mapError .accessor
     let root ← (proposerPreferencesSigningRoot config state signed.message).mapError .ssz
@@ -73,7 +73,7 @@ def isValidProposerPreferencesSignature (config : Config) (checks : SignatureChe
     -- It verifies on the signing root of the preferences.
     let validator ← (getValidator state signed.message.validatorIndex).mapError .accessor
     let root ← (proposerPreferencesSigningRoot config state signed.message).mapError .ssz
-    return checks.verify validator.pubkey (packBytes root)
+    return checks.verify validator.pubkey (bytesOfVector root)
       (signed.signature (Nat.lt_of_not_le izar))
 
 /-! ## The lookahead -/
@@ -97,11 +97,11 @@ def Seen.proposerPreferencesFor (seen : Seen) (key : Slot × Root) : Option Prop
 
 /-- The upgrade epoch whose proposals preferences gossip ignores, from Izar.
 
-At Izar it is `IZAR_FORK_EPOCH` (izar p2p:577-580 at pq-orbit 9950691c4).
+At Izar it is `IZAR_FORK_EPOCH` (izar p2p:577-580 at PQ draft 9950691c4).
 
 Before Izar there is none. -/
 def preferencesUpgradeEpoch (config : Config) (fork : Fork) : Option Epoch :=
-  if .izar ≤ fork then some config.IZAR_FORK_EPOCH
+  if .pq ≤ fork then some config.IZAR_FORK_EPOCH
   else none
 
 /-- Whether a proposal epoch is the upgrade epoch that preferences gossip ignores.

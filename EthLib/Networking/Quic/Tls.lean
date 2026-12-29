@@ -5,9 +5,9 @@ public import EthLib.Cryptography.Hash.Tls13
 /-!
 # TLS 1.3 key schedule for SHA-256
 
-[RFC 9846 §7.1][schedule] derives handshake and application traffic secrets from a shared secret.
+[RFC 9846 §7.1][rfc9846-7.1] derives handshake and application traffic secrets from a shared secret.
 
-This schedule uses no pre-shared key.
+This key schedule uses no pre-shared key.
 
 It stops at the first application traffic secrets; the exporter and resumption secrets are absent.
 
@@ -15,7 +15,7 @@ It also computes the Finished value of [RFC 9846 §4.5.3][finished].
 
 The functions do not parse messages, negotiate algorithms or authenticate a peer.
 
-[schedule]: https://www.rfc-editor.org/rfc/rfc9846#section-7.1
+[rfc9846-7.1]: https://www.rfc-editor.org/rfc/rfc9846#section-7.1
 [finished]: https://www.rfc-editor.org/rfc/rfc9846#section-4.5.3
 -/
 
@@ -39,14 +39,14 @@ def deriveSecret (secret : Secret) (label messages : ByteArray) : Except Tls13.E
   -- §7.1: `HKDF-Expand-Label(Secret, Label, Transcript-Hash(Messages), Hash.length)`.
   --
   -- `Transcript-Hash(Messages)` is the SHA-256 hash of the messages (§4.1), of 32 bytes.
-  Tls13.expandLabel secret label (packBytes (Sha256.hash32 messages)) 32
+  Tls13.expandLabel secret label (bytesOfVector (Sha256.hash32 messages)) 32
 
 /-- The early secret without a pre-shared key, RFC 9846 §7.1. -/
 def earlySecret : Secret :=
   -- §7.1: if PSK is not in use, `Early Secret = HKDF-Extract(0, 0)`.
   --
   -- The salt `0` is the 0-value, and the PSK, which is not available, is the 0-value too.
-  Tls13.extract (packBytes zeros) (packBytes zeros)
+  Tls13.extract (bytesOfVector zeros) (bytesOfVector zeros)
 
 /-- Mix the shared secret into the early secret, RFC 9846 §7.1.
 
@@ -62,7 +62,7 @@ def handshakeSecret (sharedSecret : ByteArray) : Except Tls13.Error Secret := do
   -- `Derive-Secret(., "derived", "")`, from the Early Secret.
   let derived ← deriveSecret earlySecret "derived".toUTF8 .empty
   -- `asymmetric shared secret -> HKDF-Extract = Handshake Secret`: the salt is the derived secret.
-  return Tls13.extract (packBytes derived) sharedSecret
+  return Tls13.extract (bytesOfVector derived) sharedSecret
 
 /-- Derive the Main Secret from the Handshake Secret, RFC 9846 §7.1.
 
@@ -71,7 +71,7 @@ def mainSecret (handshake : Secret) : Except Tls13.Error Secret := do
   -- `Derive-Secret(., "derived", "")`, from the Handshake Secret.
   let derived ← deriveSecret handshake "derived".toUTF8 .empty
   -- `0 -> HKDF-Extract = Main Secret`: the salt is the derived secret, the input the 0-value.
-  return Tls13.extract (packBytes derived) (packBytes zeros)
+  return Tls13.extract (bytesOfVector derived) (bytesOfVector zeros)
 
 /-- The secrets through the first application traffic generation, RFC 9846 §7.1. -/
 structure KeySchedule where
@@ -128,8 +128,13 @@ def keySchedule (sharedSecret helloTranscript serverTranscript : ByteArray) :
   -- They need a PSK.
   --
   -- Not derived either: the exporter and resumption secrets.
-  return ⟨earlySecret, handshake, main, clientHandshake, serverHandshake,
-    clientApplication, serverApplication⟩
+  return { early := earlySecret
+           handshake
+           main
+           clientHandshake
+           serverHandshake
+           clientApplication
+           serverApplication }
 
 /-- The Finished `verify_data` of RFC 9846 §4.5.3.
 
@@ -138,12 +143,13 @@ During the handshake the secret is the sender's handshake traffic secret, the ba
 The transcript ends before the Finished message being computed.
 
 Comparing a received value with this one is left to the caller. -/
-def finished (trafficSecret : Secret) (transcript : ByteArray) : Except Tls13.Error Secret := do
+def finishedVerifyData (trafficSecret : Secret) (transcript : ByteArray) :
+    Except Tls13.Error Secret := do
   -- `finished_key = HKDF-Expand-Label(BaseKey, "finished", "", Hash.length)`, with 32 bytes.
   let key ← Tls13.expandLabel trafficSecret "finished".toUTF8 .empty 32
   -- `verify_data = HMAC(finished_key, Transcript-Hash(...))`, with HMAC-SHA-256.
   --
   -- The transcript is the Handshake Context, then Certificate and CertificateVerify if present.
-  return Hmac.hmac32 (packBytes key) (packBytes (Sha256.hash32 transcript))
+  return Hmac.hmacSha256 (bytesOfVector key) (bytesOfVector (Sha256.hash32 transcript))
 
 end EthLib.Networking.Quic.Tls

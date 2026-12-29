@@ -40,7 +40,7 @@ def pqConsolidation (pqData : PQData) : Bool :=
 
 A registration of the same validator takes it, and otherwise it joins the end. -/
 def writeValidatorPqRegistration (state : BeaconState preset fork)
-    (heze : .hegota ≤ fork ∧ fork < .izar) (registration : ValidatorPQRegistration) :
+    (heze : .hegota ≤ fork ∧ fork < .pq) (registration : ValidatorPQRegistration) :
     BeaconState preset fork :=
   let registrations := (state.validatorPqRegistrations heze).data
   let registrations :=
@@ -57,12 +57,13 @@ The request comes from the address of those credentials.
 
 A registration's key is held by no other validator, so a validator can rewrite its own entry.
 
-A consolidation (spec af30c331f) names another validator, active, not exiting (PR 6050) and
-registered for itself.
+A consolidation (spec af30c331f) names another validator.
+
+That validator is active, not exiting (PR 6050) and registered for itself.
 
 Its threshold is zero, and it stores zero data and the target (heze/beacon-chain.md:628-709). -/
 def processValidatorPqRegistrationRequest (state : BeaconState preset fork)
-    (heze : .hegota ≤ fork ∧ fork < .izar) (request : ValidatorPQRegistrationRequest) :
+    (heze : .hegota ≤ fork ∧ fork < .pq) (request : ValidatorPQRegistrationRequest) :
     Except TransitionError (BeaconState preset fork) := do
   -- The key is that of a validator.
   let some position := findValidatorByPubkey state request.validatorPubkey | return state
@@ -114,7 +115,7 @@ The request comes from the execution address of the builder, and its data is not
 From spec 621f48f1c each write records the slot of the state (heze/beacon-chain.md:686–729).
 -/
 def processBuilderPqRegistrationRequest (state : BeaconState preset fork)
-    (heze : .hegota ≤ fork ∧ fork < .izar) (request : BuilderPQRegistrationRequest) :
+    (heze : .hegota ≤ fork ∧ fork < .pq) (request : BuilderPQRegistrationRequest) :
     Except TransitionError (BeaconState preset fork) := do
   have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) heze.1
   -- The key is that of a builder.

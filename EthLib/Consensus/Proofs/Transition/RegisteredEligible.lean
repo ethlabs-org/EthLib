@@ -13,11 +13,15 @@ import EthLib.Consensus.Proofs.Transition.Withdrawals
 /-!
 # Registrations from Heze until Izar: what a run keeps
 
-From Heze a validator keeps its PQ registration through an exit and through a consolidation of
-which it is the source. So a registered validator may have started to exit.
+From Heze a validator keeps its PQ registration through an exit.
 
-A run from genesis keeps two facts about the registrations of validators instead of the old
-no-exit invariant:
+From Heze it also keeps the registration through a consolidation of which it is the source.
+
+So a registered validator may have started to exit.
+
+Instead of the old no-exit invariant, a run from genesis keeps two facts.
+
+They are about the registrations of validators:
 
 - each names a validator with execution credentials (`Run.registeredCredentialed`);
 - no two name the same validator (`Run.registrationOwnersDistinct`).
@@ -32,11 +36,11 @@ namespace EthLib.Consensus
 open Base
 
 variable {preset : Preset} {fork : Fork} {config : Config}
-  {state after : BeaconState preset fork} {heze : .hegota ≤ fork ∧ fork < .izar}
+  {state after : BeaconState preset fork} {heze : .hegota ≤ fork ∧ fork < .pq}
 
 /-- The two facts about the registrations of validators that a run keeps from Heze until Izar. -/
 def RegistrationsReachable (state : BeaconState preset fork)
-    (heze : .hegota ≤ fork ∧ fork < .izar) : Prop :=
+    (heze : .hegota ≤ fork ∧ fork < .pq) : Prop :=
   RegisteredValidatorsCredentialed state heze ∧
     ((state.validatorPqRegistrations heze).data.toList.map (·.validatorIndex)).Nodup
 
@@ -65,8 +69,9 @@ theorem upgradeToHeze_registrationsReachable {pre : BeaconState preset .glamster
   exact ⟨fun r member => (Array.not_mem_empty r member).elim,
     by simp [upgradeHezeFields]⟩
 
-/-- Writing a validator with execution credentials keeps each registration's validator
-credentialed. -/
+/-- Write a validator with execution credentials.
+
+Each registration's validator stays credentialed. -/
 private theorem credentialed_setValidator {index : ValidatorIndex} {w : Validator}
     (write : state.setValidator index w = .ok after)
     (compound : hasExecutionWithdrawalCredential w = true)
@@ -83,8 +88,9 @@ private theorem credentialed_setValidator {index : ValidatorIndex} {w : Validato
   · exact ⟨old, by simpa [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
       Array.getElem?_set, same, Ne.symm same] using found, credentials⟩
 
-/-- Writing a validator that keeps the execution credentials of the old one keeps each
-registration's validator credentialed. -/
+/-- Write a validator that keeps the execution credentials of the old one.
+
+Each registration's validator stays credentialed. -/
 private theorem credentialed_setValidatorAt {i : Nat} {v w : Validator}
     (read : getValidatorAt state i = .ok v) (write : state.setValidatorAt i w = .ok after)
     (keeps : hasExecutionWithdrawalCredential v = true → hasExecutionWithdrawalCredential w = true)
@@ -111,7 +117,7 @@ theorem initiateValidatorExit_registrationsReachable {index : ValidatorIndex}
     held
   obtain ⟨v, found, ⟨_, rfl⟩ | ⟨_, _, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok computed
   · exact held.credentialed
-  obtain ⟨_, _, rfl⟩ := exitQueue_eq queue
+  obtain ⟨_, _, rfl⟩ := exitEpochAndUpdateChurnAtFork_eq queue
   rw [getValidator_eq_getValidatorAt] at found
   rw [setValidator_eq_setValidatorAt] at set
   refine credentialed_setValidatorAt (v := v) ?_ set ?_ ?_
@@ -122,8 +128,9 @@ theorem initiateValidatorExit_registrationsReachable {index : ValidatorIndex}
 
 /-- Before Izar, queueing a consolidation keeps every registration.
 
-The source gets an exit, and its credentials stay the execution credentials that the request
-checked. -/
+The source gets an exit.
+
+Its credentials stay the execution credentials that the request checked. -/
 theorem queueConsolidation_registrationsReachable {electra : .pectra ≤ fork}
     {sourceIndex targetIndex : ValidatorIndex} {source : Validator}
     (ok : queueConsolidation config state electra sourceIndex source targetIndex = .ok after)
@@ -158,7 +165,7 @@ theorem slashValidator_registrationsReachable {index : ValidatorIndex}
   obtain ⟨_, lowered⟩ := setBalance_ok set
   obtain ⟨_, set⟩ := increaseBalance_ok run.raisedOk
   obtain ⟨_, raised⟩ := setBalance_ok set
-  obtain ⟨_, set⟩ := increaseBalance_ok run.lastOk
+  obtain ⟨_, set⟩ := increaseBalance_ok run.whistleblowerPaidOk
   obtain ⟨_, last⟩ := setBalance_ok set
   rw [run.result_writes, last]
   change RegistrationsReachable run.raised heze
@@ -266,7 +273,7 @@ private theorem reachable_parent {checks : SignatureChecks} {gloas : .glamsterda
     rw [settleParentPayment_eq pay]
     exact held
   have one := foldlM_ok_invariant (RegistrationsReachable · heze) (fun _ _ _ h ok => by
-    obtain ⟨_, _, _, _, _, rfl⟩ := processDepositRequest_ok heze.2 ok
+    obtain ⟨_, _, _, _, _, rfl⟩ := processDepositRequest_ok_of_lt_izar heze.2 ok
     exact h) zero deposits
   have two := foldlM_ok_invariant (RegistrationsReachable · heze)
     (fun _ _ _ h ok => reachable_withdrawalRequest ok h) one withdrawals
@@ -282,8 +289,9 @@ private theorem reachable_parent {checks : SignatureChecks} {gloas : .glamsterda
   have owners := processParentPqRegistrations_indices_nodup registrations five.ownersDistinct
   exact ⟨credentialed, owners⟩
 
-/-- A Heze block keeps the facts about the registrations through its parent payload and its
-operations. -/
+/-- A Heze block keeps the facts about the registrations.
+
+It keeps them through its parent payload and its operations. -/
 theorem processBlock_registrationsReachable {engine : ExecutionEngine preset fork}
     {checks : SignatureChecks} {block : BeaconBlock preset fork}
     (ok : processBlock config checks engine state block = .ok after)
@@ -341,10 +349,7 @@ private theorem reachable_pendingDeposit {checks : SignatureChecks} {d : Pending
   rotate_left
   · exact absurd pq (Nat.not_le_of_lt heze.2)
   have pushed := addValidatorToRegistry_validators_eq_push added
-  have altair : .altair ≤ fork := Nat.le_trans (by decide) heze.1
-  simp only [addValidatorToRegistry, altair, ↓reduceDIte, addValidatorToRegistryAltair,
-    liftAccessor_ok, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at added
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := added
+  obtain ⟨_, rfl⟩ := addValidatorToRegistry_ok added
   refine ⟨fun r mem => ?_, held.ownersDistinct⟩
   obtain ⟨v, found, compound⟩ := held.credentialed r mem
   refine ⟨v, ?_, compound⟩
@@ -369,7 +374,7 @@ private theorem reachable_pendingConsolidations {electra : .pectra ≤ fork}
 private theorem reachable_epoch {checks : SignatureChecks}
     (ok : processEpoch config checks state = .ok after)
     (held : RegistrationsReachable state heze) : RegistrationsReachable after heze := by
-  have before : fork < .izar := heze.2
+  have before : fork < .pq := heze.2
   let R := fun s t : BeaconState preset fork =>
     RegistrationsReachable s heze → RegistrationsReachable t heze
   apply (processEpoch_trace ok).transport R (fun _ => id) (fun a b => b ∘ a) _ held
@@ -393,11 +398,11 @@ private theorem reachable_epoch {checks : SignatureChecks}
   case attestingSetUpdate =>
     split at edge
     · rename_i pq
-      exact absurd pq (Nat.not_le_of_lt (Nat.lt_trans before (by decide : Fork.izar < .pq)))
+      exact absurd pq (Nat.not_le_of_lt before)
     · exact edge ▸ h
   case pendingDeposits =>
     rw [processPendingDepositsAtFork_of_before _ _ _ _
-      (Nat.lt_trans before (by decide : Fork.izar < .pq))] at edge
+      before] at edge
     exact processPendingDeposits_of R (fun _ => id) (fun a b => b ∘ a)
       (fun step => reachable_pendingDeposit step) (fun _ _ _ => id) edge h
   case pendingConsolidations => exact reachable_pendingConsolidations edge h
@@ -411,7 +416,7 @@ private theorem reachable_epoch {checks : SignatureChecks}
   case slashingsReset => obtain ⟨_, _, _, _, rfl⟩ := processSlashingsReset_eq edge; exact h
   case randaoReset => obtain ⟨_, _, _, _, _, _, rfl⟩ := processRandaoMixesReset_eq edge; exact h
   case history =>
-    obtain ⟨_, updated⟩ := processHistoricalSummariesUpdate_eq edge
+    obtain ⟨-, -, updated⟩ := processHistoricalSummariesUpdate_eq edge
     split at updated
     · obtain ⟨_, _, _, _, _, same⟩ := updated
       rw [← same] at h
@@ -441,7 +446,7 @@ theorem advanceSlot_registrationsReachable {checks : SignatureChecks}
     rw [written]
     exact held
   change RegistrationsReachable run.epoched heze
-  rcases epochIfLast_cases run.epochedOk with ⟨_, epoch⟩ | ⟨_, same⟩
+  rcases processEpochIfLastSlot_cases run.epochedOk with ⟨_, epoch⟩ | ⟨_, same⟩
   · exact reachable_epoch epoch cached
   · exact same ▸ cached
 
@@ -449,9 +454,10 @@ theorem upgradeNext_registrationsReachable {checks : SignatureChecks} {x : Forke
     {y : {post : ForkedBeaconState preset // x.fork < post.fork}}
     (ok : upgradeNext config checks x = .ok y)
     -- The upgrade to Izar removes the registration lists, so only Heze holds them.
-    (holds : ∀ (late : .hegota ≤ x.fork) (before : x.fork < .izar),
+    (holds : ∀ (late : .hegota ≤ x.fork) (before : x.fork < .pq),
       RegistrationsReachable x.state ⟨late, before⟩)
-    (late : .hegota ≤ y.val.fork) (before : y.val.fork < .izar) :
+    -- Registrations are available at Heze, before the Izar upgrade.
+    (late : .hegota ≤ y.val.fork) (before : y.val.fork < .pq) :
     RegistrationsReachable y.val.state ⟨late, before⟩ := by
   obtain ⟨fork, s⟩ := x
   cases fork <;>
@@ -468,7 +474,7 @@ theorem upgradeNext_registrationsReachable {checks : SignatureChecks} {x : Forke
 The Izar state holds no registration list, so the facts are stated only before Izar. -/
 theorem Run.registrationsReachable {g x : ForkedBeaconState preset} {checks : SignatureChecks}
     (run : Run config checks g x) (genesis : Genesis config checks g) :
-    ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .izar),
+    ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
       RegistrationsReachable x.state ⟨heze, before⟩ := by
   induction run with
   | nil =>
@@ -482,7 +488,7 @@ theorem Run.registrationsReachable {g x : ForkedBeaconState preset} {checks : Si
     | slot ok =>
       obtain ⟨advanced, slot, upgrades⟩ := bind_ok_iff.mp ok
       exact processUpgrades_induction (forked := ⟨_, advanced⟩) (property := fun z =>
-        ∀ (h : .hegota ≤ z.fork) (early : z.fork < .izar),
+        ∀ (h : .hegota ≤ z.fork) (early : z.fork < .pq),
           RegistrationsReachable z.state ⟨h, early⟩)
         (fun {_ post} held step h early => upgradeNext_registrationsReachable step held h early)
         (fun h _ => advanceSlot_registrationsReachable slot (ih h middle)) upgrades
@@ -491,19 +497,20 @@ theorem Run.registrationsReachable {g x : ForkedBeaconState preset} {checks : Si
       obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
       exact processBlock_registrationsReachable blockRun.processedOk (ih late middle)
 
-/-- **From Heze until Izar each registration of a reached state names a validator with execution
-credentials.**
+/-- **From Heze until Izar, take a reached state.**
+
+**Each of its registrations names a validator with execution credentials.**
 
 The validator may have started to exit since it registered. -/
 theorem Run.registeredCredentialed {g x : ForkedBeaconState preset} {checks : SignatureChecks}
     (run : Run config checks g x) (genesis : Genesis config checks g) (heze : .hegota ≤ x.fork)
-    (before : x.fork < .izar) : RegisteredValidatorsCredentialed x.state ⟨heze, before⟩ :=
+    (before : x.fork < .pq) : RegisteredValidatorsCredentialed x.state ⟨heze, before⟩ :=
   (run.registrationsReachable genesis heze before).credentialed
 
 /-- **From Heze until Izar no two registrations of a reached state name the same validator.** -/
 theorem Run.registrationOwnersDistinct {g x : ForkedBeaconState preset}
     {checks : SignatureChecks} (run : Run config checks g x) (genesis : Genesis config checks g)
-    (heze : .hegota ≤ x.fork) (before : x.fork < .izar) :
+    (heze : .hegota ≤ x.fork) (before : x.fork < .pq) :
     ((x.state.validatorPqRegistrations ⟨heze, before⟩).data.toList.map (·.validatorIndex)).Nodup :=
   (run.registrationsReachable genesis heze before).ownersDistinct
 

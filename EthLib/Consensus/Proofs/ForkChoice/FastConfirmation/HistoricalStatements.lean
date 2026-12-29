@@ -53,7 +53,7 @@ def exitReserve (config : Config) (source : BeaconState preset fork) : Nat :=
     --
     -- A churn limit that fails to read counts as 0.
     if electra : .pectra ≤ fork then
-      ((exitChurnLimit config source).toOption.getD 0).toNat +
+      ((exitChurnLimitAtFork config source).toOption.getD 0).toNat +
         (source.exitBalanceToConsume electra).toNat +
         ((getConsolidationChurnLimit config source).toOption.getD 0).toNat +
         (source.consolidationBalanceToConsume electra).toNat +
@@ -110,7 +110,7 @@ def SourceWindowReadsAbove (parentRoot : Root) (parent : BeaconBlock preset fork
   ∀ w ∈ J, ∀ k (head : ForkChoiceNode) state current first finish maximum,
     (e.world call).time ≤ (e.world k).time → (e.world k).time ≤ last →
     ((e.world k).state w).getHead config = .ok head →
-    ((e.world k).state w).isAncestor head ⟨parentRoot, .pending⟩ = .ok true →
+    ((e.world k).state w).isAncestor head { root := parentRoot } = .ok true →
     ((e.world k).state w).getCurrentSlot config = .ok current →
     addChecked parent.slot 1 = .ok first → subChecked current 1 = .ok finish →
     ((e.world k).state w).checkpointState ((e.world k).state w).justifiedCheckpoint = .ok state →
@@ -148,21 +148,28 @@ def VoteInHeadWindow (config : Config) (store : Store preset fork) (parentRoot :
   ∃ (head : ForkChoiceNode) (current first finish : Slot) (epoch : Epoch),
     store.getHead config = .ok head ∧
     store.blocks[parentRoot]? = some parent ∧
-    store.isAncestor ⟨head.root, .pending⟩ ⟨parentRoot, .pending⟩ = .ok true ∧
+    store.isAncestor { root := head.root } { root := parentRoot } = .ok true ∧
     store.getCurrentSlot config = .ok current ∧
     store.getCurrentStoreEpoch config = .ok epoch ∧
     epoch.toNat ≤ (computeEpochAtSlot preset parent.slot).toNat + 2 ∧
     addChecked parent.slot 1 = .ok first ∧ subChecked current 1 = .ok finish ∧
     store.getCommitteesBetweenSlots config head.root first finish = .ok members ∧
     store.VoteOrigin config v attestation ∧
-    store.isAncestor ⟨attestation.data.beaconBlockRoot, .pending⟩ ⟨parentRoot, .pending⟩ =
+    store.isAncestor { root := attestation.data.beaconBlockRoot } { root := parentRoot } =
       .ok true ∧
     first ≤ attestation.data.slot ∧ attestation.data.slot ≤ finish
 
-/-- From the first time to the last, each voter below the parent is in each honest head's window. -/
+/-- From the first time to the last, each counted voter below the parent is in the head's window.
+
+This holds for each honest store.
+
+A voter counts when it is a voter of fork choice in the store's justified state. -/
 def VotersInHeadWindow (parentRoot : Root) (first last : Nat) : Prop :=
   ∀ w ∈ J, ∀ k, first ≤ (e.world k).time → (e.world k).time ≤ last →
-    ∀ parent members v attestation,
+    ∀ parent members v attestation (state : BeaconState preset fork),
+    -- The store's justified state counts the voter.
+    ((e.world k).state w).checkpointState ((e.world k).state w).justifiedCheckpoint = .ok state →
+    v.toNat ∈ Store.forkVoters state →
     VoteInHeadWindow config ((e.world k).state w) parentRoot parent members v attestation →
     v ∈ members
 
@@ -172,10 +179,17 @@ From PQ, so are the voters that joined the attesting set at the target:
 
 active at the target in the target state, and not active there at the epoch before it.
 
-Every other voter below the parent lies in the window by a proof. -/
+It asks only about voters that fork choice counts in the store's justified state.
+
+Any other voter has no weight in the store.
+
+Every other counted voter below the parent lies in the window by a proof. -/
 def NewlyActiveVotersInHeadWindow (parentRoot : Root) (first last : Nat) : Prop :=
   ∀ w ∈ J, ∀ k, first ≤ (e.world k).time → (e.world k).time ≤ last →
-    ∀ parent members v attestation (targetState : BeaconState preset fork),
+    ∀ parent members v attestation (targetState state : BeaconState preset fork),
+    -- The store's justified state counts the voter.
+    ((e.world k).state w).checkpointState ((e.world k).state w).justifiedCheckpoint = .ok state →
+    v.toNat ∈ Store.forkVoters state →
     VoteInHeadWindow config ((e.world k).state w) parentRoot parent members v attestation →
     (computeEpochAtSlot preset parent.slot).toNat + 2 = attestation.data.target.epoch.toNat →
     ((e.world k).state w).checkpointStates[attestation.data.target]? = some targetState →
@@ -188,6 +202,28 @@ def NewlyActiveVotersInHeadWindow (parentRoot : Root) (first last : Nat) : Prop 
           v ∈ getActiveValidatorIndices targetState attestation.data.target.epoch ∧
           v ∉ getActiveValidatorIndices targetState previous) →
     v ∈ members
+
+/-- The premise about every newly active voter gives the premise about the counted ones.
+
+It reads no fact about the run. -/
+theorem NewlyActiveVotersInHeadWindow.of_every_voter {parentRoot : Root} {first last : Nat}
+    -- Every newly active voter is in the window, whether or not the justified state counts it.
+    (every : ∀ w ∈ J, ∀ k, first ≤ (e.world k).time → (e.world k).time ≤ last →
+      ∀ parent members v attestation (targetState : BeaconState preset fork),
+      VoteInHeadWindow config ((e.world k).state w) parentRoot parent members v attestation →
+      (computeEpochAtSlot preset parent.slot).toNat + 2 = attestation.data.target.epoch.toNat →
+      ((e.world k).state w).checkpointStates[attestation.data.target]? = some targetState →
+      ((∃ voter : Validator, targetState.validators.data[v.toNat]? = some voter ∧
+          voter.activationEpoch = attestation.data.target.epoch) ∨
+        ∃ (_ : .pq ≤ fork) (previous : Epoch),
+          previous.toNat + 1 = attestation.data.target.epoch.toNat ∧
+            v ∈ getActiveValidatorIndices targetState attestation.data.target.epoch ∧
+            v ∉ getActiveValidatorIndices targetState previous) →
+      v ∈ members) :
+    -- So the counted ones are.
+    NewlyActiveVotersInHeadWindow (e := e) parentRoot first last :=
+  fun w honest k after time parent members v attestation targetState _ _ _ =>
+    every w honest k after time parent members v attestation targetState
 
 /-- Honest stores do not hold the parent of the anchor before the deadline. -/
 def AnchorParentAbsent (last : Nat) : Prop :=
@@ -212,7 +248,7 @@ def WindowMarginDriftNear (parentRoot : Root) (parent : BeaconBlock preset fork)
     UpToDate config checks sources (e.world k).time ((e.world k).view w) ((e.world k).state w) →
     ((e.world k).state w).getHead config = .ok head →
     ((e.world k).state w).blocks[parentRoot]? = some parent →
-    ((e.world k).state w).isAncestor head ⟨parentRoot, .pending⟩ = .ok true →
+    ((e.world k).state w).isAncestor head { root := parentRoot } = .ok true →
     ((e.world k).state w).getCurrentSlot config = .ok current →
     ((e.world k).state w).getCurrentStoreEpoch config = .ok epoch →
     epoch.toNat ≤ (computeEpochAtSlot preset parent.slot).toNat + 2 →
@@ -252,9 +288,11 @@ theorem WindowMarginDriftNear.of_le {parentRoot : Root} {parent : BeaconBlock pr
     high => drift w hw k head state score sourceScore current epoch first finish maximum
     sourceMaximum low (high.trans le)
 
-/-- An assumption on the run: a near receiver justified after a call's source reads the source.
+/-- A near receiver justified after a call's source reads the source.
 
-The justified epoch is at most the call's target epoch, and the checkpoint is not the target.
+The justified epoch is before the call's target epoch.
+
+A walk of the rule proves it; another segment of a call's head chain assumes it.
 
 It asks it only of the receivers that the drift bound reads.
 
@@ -268,15 +306,40 @@ def EarlyJustifiedReadsSource (parentRoot : Root) (parent : BeaconBlock preset f
     UpToDate config checks sources (e.world k).time ((e.world k).view w) ((e.world k).state w) →
     ((e.world k).state w).getHead config = .ok head →
     ((e.world k).state w).blocks[parentRoot]? = some parent →
-    ((e.world k).state w).isAncestor head ⟨parentRoot, .pending⟩ = .ok true →
+    ((e.world k).state w).isAncestor head { root := parentRoot } = .ok true →
     ((e.world k).state w).getCurrentStoreEpoch config = .ok epoch →
     epoch.toNat ≤ (computeEpochAtSlot preset parent.slot).toNat + 2 →
-    -- The justified epoch is after the source's and at most the target's.
+    -- The justified epoch is after the source's and before the target's.
     checkpoint.epoch < ((e.world k).state w).justifiedCheckpoint.epoch →
-    ((e.world k).state w).justifiedCheckpoint.epoch ≤ target.epoch →
-    ((e.world k).state w).justifiedCheckpoint ≠ target →
+    ((e.world k).state w).justifiedCheckpoint.epoch < target.epoch →
     ((e.world k).state w).getCheckpointBlock ((e.world k).state w).justifiedCheckpoint.root
       checkpoint.epoch = .ok checkpoint.root ∨ HonestCollision (e := e) last
+
+/-- A near receiver justified after a call's source, at its target's epoch, reads the source.
+
+The checkpoint is not the target itself.
+
+It asks it only of the receivers by `last` that the drift bound reads.
+
+The read is the source's block at the source's epoch, on the justified block's own chain.
+
+Two honest stores may collide by `limit` instead. -/
+def CallEpochJustifiedReadsSource (parentRoot : Root) (parent : BeaconBlock preset fork)
+    (call last limit : Nat) (checkpoint target : Checkpoint) : Prop :=
+  ∀ w ∈ J, ∀ k (head : ForkChoiceNode) epoch,
+    (e.world call).time ≤ (e.world k).time → (e.world k).time ≤ last →
+    UpToDate config checks sources (e.world k).time ((e.world k).view w) ((e.world k).state w) →
+    ((e.world k).state w).getHead config = .ok head →
+    ((e.world k).state w).blocks[parentRoot]? = some parent →
+    ((e.world k).state w).isAncestor head { root := parentRoot } = .ok true →
+    ((e.world k).state w).getCurrentStoreEpoch config = .ok epoch →
+    epoch.toNat ≤ (computeEpochAtSlot preset parent.slot).toNat + 2 →
+    -- The justified epoch is after the source's and is the target's, but it is not the target.
+    checkpoint.epoch < ((e.world k).state w).justifiedCheckpoint.epoch →
+    ((e.world k).state w).justifiedCheckpoint.epoch = target.epoch →
+    ((e.world k).state w).justifiedCheckpoint ≠ target →
+    ((e.world k).state w).getCheckpointBlock ((e.world k).state w).justifiedCheckpoint.root
+      checkpoint.epoch = .ok checkpoint.root ∨ HonestCollision (e := e) limit
 
 /-- A near receiver justified at most at the bound reads the source checkpoint.
 
@@ -292,7 +355,7 @@ def NearJustifiedReadsSource (parentRoot : Root) (parent : BeaconBlock preset fo
     UpToDate config checks sources (e.world k).time ((e.world k).view w) ((e.world k).state w) →
     ((e.world k).state w).getHead config = .ok head →
     ((e.world k).state w).blocks[parentRoot]? = some parent →
-    ((e.world k).state w).isAncestor head ⟨parentRoot, .pending⟩ = .ok true →
+    ((e.world k).state w).isAncestor head { root := parentRoot } = .ok true →
     ((e.world k).state w).getCurrentStoreEpoch config = .ok epoch →
     epoch.toNat ≤ (computeEpochAtSlot preset parent.slot).toNat + 2 →
     ((e.world k).state w).justifiedCheckpoint.epoch ≤ bound →
@@ -344,17 +407,27 @@ theorem honestRegistries_of_gated {last : ℕ}
   exact fun _ _ _ _ => ⟨fun _ state _ => BeaconState.registryWithinLimit_of_lt before state,
     fun state _ => BeaconState.registryWithinLimit_of_lt before state⟩
 
-/-- From Gloas, honest registries stay within the limit while the stores' epochs stay bounded.
-
-The anchor's registry must leave room up to that bound, and the anchor state must be sound.
--/
-theorem Execution.honestRegistries_of_room (slots : 0 < config.SLOT_DURATION_MS)
+/-- From Gloas, honest registries stay within the limit while the stores' epochs stay bounded. -/
+theorem Execution.honestRegistries_of_room
+    -- A slot lasts a positive time.
+    (slots : 0 < config.SLOT_DURATION_MS)
+    -- The fork is Gloas or later.
     (gloas : .glamsterdam ≤ fork) {anchor : Store preset fork}
+    -- The anchor's store is built from the anchor state and block.
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
-    (start : ∀ w ∈ J, e.start w = anchor) (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
-    (sound : Invariant anchorState) {horizon : Epoch} {last : ℕ}
+    -- Each honest validator starts from the anchor's store.
+    (start : ∀ w ∈ J, e.start w = anchor)
+    -- The anchor block sits at or before the slot of the anchor state.
+    (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
+    -- The anchor state has the properties that each valid block keeps.
+    (sound : Invariant anchorState)
+    -- An epoch horizon and a last time.
+    {horizon : Epoch} {last : ℕ}
+    -- Up to time `last`, the current epoch of each honest store is at most the horizon.
     (bounded : HonestStoreEpochsBounded (e := e) horizon last)
+    -- The anchor's registry leaves room under the limit for deposits up to the horizon.
     (room : AnchorRegistryRoom preset anchorState horizon) :
+    -- Up to time `last`, honest held and justified states have registries within the limit.
     HonestRegistriesWithinLimit (e := e) last := by
   intro w member k time
   have forward := e.forwardReachable
@@ -369,44 +442,105 @@ theorem Execution.honestRegistries_of_room (slots : 0 < config.SLOT_DURATION_MS)
 
 variable [DecidablePred (· ∈ J)]
 
-/-- Each nonempty window of the head between the two slots has little Byzantine stake.
+/-- The slot at which the adversary range of a block starts, as in `getAdversarialWeight`.
+
+It is the first slot of the block's epoch if the parent is in an earlier one.
+
+Otherwise it is the block's slot. -/
+def AdversaryRangeStart (preset : Preset) (blockSlot parentSlot start : Slot) : Prop :=
+  if computeEpochAtSlot preset parentSlot < computeEpochAtSlot preset blockSlot then
+    computeStartSlotAtEpoch preset (computeEpochAtSlot preset blockSlot) = .ok start
+  else start = blockSlot
+
+/-- The members of the window between two slots have little Byzantine stake.
+
+It is within the threshold share of the window's counted stake.
+
+In a window that holds a whole epoch, that stake plus half the reserve is within the share. -/
+def WindowWithinReserve (source : BeaconState preset fork)
+    (participants : Std.TreeSet ValidatorIndex) (low high : Slot) (reserve : ℕ) : Prop :=
+  -- The window's Byzantine stake is within its threshold share.
+  --
+  -- That share is of the window's counted stake:
+  --
+  -- the members that the store counts in the source.
+  --
+  -- They are active there before PQ and voters of fork choice there from PQ.
+  --
+  -- Stakes are the source state's balances.
+  100 * stake (fun v => balanceAt source v.toNat)
+      {v ∈ Store.countedMembers source participants | v ∉ J} ≤
+    config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat *
+      stake (fun v => balanceAt source v.toNat) (Store.countedMembers source participants) ∧
+  -- A window that holds a whole epoch also fits half the reserve in that share.
+  (isFullValidatorSetCovered preset low high = .ok true →
+    100 * stake (fun v => balanceAt source v.toNat)
+        {v ∈ Store.countedMembers source participants | v ∉ J} +
+      50 * reserve ≤ config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat *
+        stake (fun v => balanceAt source v.toNat) (Store.countedMembers source participants))
+
+/-- The windows of a block that the proof reads have little Byzantine stake.
 
 An assumption on the run: the rule does not check the Byzantine stake of later windows.
 
 It buys each later window's margin over its adversary.
 
-The reserve is the charge for exits.
+It asks nothing of other windows, such as one slot inside a longer window.
 
-At the near exit reserve a theorem bounds those exits, so they are not assumed.
+That matters when the committees are drawn unevenly, so that one slot can hold too much.
 
-On minimal at the near exit reserve, it fails at full churn of exits, even with no adversary. -/
+With dishonest stake spread evenly over the slots it allows the same share as before.
+
+With the target count that share stays 24.84% in the epoch of PQ-FORK.md, if no entrant waits.
+
+The reserve is the charge for the counted stake that a later store no longer counts.
+
+Only a window that holds a whole epoch pays it.
+
+The proof needs the charge only for a receiver whose window from the parent holds a whole epoch.
+
+Then the window that pays holds the whole epoch after the parent's.
+
+For other receivers the larger of one increment and the counted stake bounds the weight.
+
+At the reserve that `MemberObligations` passes a theorem bounds that stake, so it is not assumed. -/
 def SourceWindowReserveWith (store : Store preset fork) (head : Root)
-    (source : BeaconState preset fork) (first last : Slot) (reserve : ℕ) : Prop :=
+    (source : BeaconState preset fork) (blockSlot parentSlot first callLast last : Slot)
+    (reserve : ℕ) : Prop :=
   ∀ low high participants, first ≤ low → low ≤ high → high ≤ last →
+    -- The window is the empty slots from `first` to the slot before the block.
+    (low = first ∧ addChecked high 1 = .ok blockSlot ∨
+      -- Or it starts with the block's adversary range and ends at the call's last slot or later.
+      AdversaryRangeStart preset blockSlot parentSlot low ∧ callLast ≤ high ∧
+        -- One that ends later ends at most one epoch after the parent's.
+        (callLast < high → (computeEpochAtSlot preset high).toNat ≤
+          (computeEpochAtSlot preset parentSlot).toNat + 1)) →
     store.getCommitteesBetweenSlots config head low high = .ok participants →
-    -- Each window's Byzantine stake plus half the reserve is within its threshold share.
-    --
-    -- That share is of the window's counted stake:
-    --
-    -- the members that the store counts in the source.
-    --
-    -- They are active there before PQ and voters of fork choice there from PQ.
-    --
-    -- Stakes are the source state's balances.
-    100 * stake (fun v => balanceAt source v.toNat)
-        {v ∈ Store.countedMembers source participants | v ∉ J} +
-      50 * reserve ≤ config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat *
-        stake (fun v => balanceAt source v.toNat) (Store.countedMembers source participants)
+    WindowWithinReserve (J := J) (config := config) source participants low high reserve
 
-/-- Each nonempty window of the head between the two slots has little Byzantine stake.
+/-- A bound on every window between the two slots gives the bound on the windows of a block.
 
-Its Byzantine stake plus half the exit reserve is within the threshold share of its counted stake.
+It reads no fact about the run. -/
+theorem SourceWindowReserveWith.of_every_window {store : Store preset fork} {head : Root}
+    {source : BeaconState preset fork} {blockSlot parentSlot first callLast last : Slot}
+    {reserve : ℕ}
+    -- Every nonempty window from `first` to `last` has little Byzantine stake.
+    (every : ∀ low high participants, first ≤ low → low ≤ high → high ≤ last →
+      store.getCommitteesBetweenSlots config head low high = .ok participants →
+      WindowWithinReserve (J := J) (config := config) source participants low high reserve) :
+    -- So have the windows of the block.
+    SourceWindowReserveWith (J := J) (config := config) store head source blockSlot parentSlot
+      first callLast last reserve :=
+  fun low high participants above ordered below _ read =>
+    every low high participants above ordered below read
 
-Stakes are the source state's balances of the window's members that the store counts there. -/
+/-- The windows of a block that the proof reads have little Byzantine stake.
+
+It is `SourceWindowReserveWith` at the exit reserve of the source. -/
 def SourceWindowReserve (store : Store preset fork) (head : Root)
-    (source : BeaconState preset fork) (first last : Slot) : Prop :=
-  SourceWindowReserveWith (J := J) (config := config) store head source first last
-    (exitReserve config source)
+    (source : BeaconState preset fork) (blockSlot parentSlot first callLast last : Slot) : Prop :=
+  SourceWindowReserveWith (J := J) (config := config) store head source blockSlot parentSlot
+    first callLast last (exitReserve config source)
 
 /-- A window omits at most the reserve of the source's counted stake.
 
@@ -491,7 +625,7 @@ def HonestHeadsCover (root : Root) (first last : Nat) : Prop :=
     (e.world i).time = earlier →
     UpToDate config checks sources (e.world i).time ((e.world i).view a) ((e.world i).state a) →
     ((e.world i).state a).getHead config = .ok hd →
-    ((e.world i).state a).isAncestor hd ⟨root, .pending⟩ = .ok true
+    ((e.world i).state a).isAncestor hd { root } = .ok true
 
 omit [DecidablePred (· ∈ J)] in
 /-- Coverage over an interval covers every subinterval. -/
@@ -519,8 +653,8 @@ def RootViableAt (root : Root) (T : Nat) (bound : Epoch) : Prop :=
     ((e.world k).state w).getHead config = .ok hd →
     ((e.world k).state w).getFilteredNodeTree config = .ok nodes →
     ((e.world k).state w).isAncestor
-        ⟨((e.world k).state w).justifiedCheckpoint.root, .pending⟩ ⟨root, .pending⟩ = .ok true ∨
-      ((⟨root, .pending⟩ : ForkChoiceNode) ∈ nodes ∧
+        { root := ((e.world k).state w).justifiedCheckpoint.root } { root } = .ok true ∨
+      (({ root } : ForkChoiceNode) ∈ nodes ∧
         ((e.world k).state w).justifiedCheckpoint.epoch ≤ bound)
 
 /-- Each up-to-date honest store has the root in its filtered tree or below its justified block.
@@ -535,8 +669,8 @@ def RootViable (root : Root) (first last : Nat) : Prop :=
     UpToDate config checks sources (e.world k).time ((e.world k).view w) ((e.world k).state w) →
     ((e.world k).state w).getFilteredNodeTree config = .ok nodes →
     ((e.world k).state w).isAncestor
-        ⟨((e.world k).state w).justifiedCheckpoint.root, .pending⟩ ⟨root, .pending⟩ = .ok true ∨
-      (⟨root, .pending⟩ : ForkChoiceNode) ∈ nodes
+        { root := ((e.world k).state w).justifiedCheckpoint.root } { root } = .ok true ∨
+      ({ root } : ForkChoiceNode) ∈ nodes
 
 /-- Each up-to-date honest store with an early justified checkpoint has it comparable with the root.
 
@@ -554,9 +688,9 @@ def EarlyJustifiedConsistent (root : Root) (epoch : Epoch) (first last : Nat) : 
     ((e.world k).state w).justifiedCheckpoint.epoch ≤ epoch →
     -- The justified block descends from the root, or the root descends from the justified block.
     ((e.world k).state w).isAncestor
-        ⟨((e.world k).state w).justifiedCheckpoint.root, .pending⟩ ⟨root, .pending⟩ = .ok true ∨
-      ((e.world k).state w).isAncestor ⟨root, .pending⟩
-        ⟨((e.world k).state w).justifiedCheckpoint.root, .pending⟩ = .ok true
+        { root := ((e.world k).state w).justifiedCheckpoint.root } { root } = .ok true ∨
+      ((e.world k).state w).isAncestor { root }
+        { root := ((e.world k).state w).justifiedCheckpoint.root } = .ok true
 
 /-- Each up-to-date honest store keeps a root that strictly descends from its justified block.
 
@@ -568,13 +702,13 @@ def RootKeepsViableLeaf (root : Root) (first last : Nat) : Prop :=
     (e.world k).time ≤ last →
     UpToDate config checks sources (e.world k).time ((e.world k).view w) ((e.world k).state w) →
     ((e.world k).state w).getFilteredNodeTree config = .ok nodes →
-    ((e.world k).state w).isAncestor ⟨root, .pending⟩
-        ⟨((e.world k).state w).justifiedCheckpoint.root, .pending⟩ = .ok true →
+    ((e.world k).state w).isAncestor { root }
+    { root := ((e.world k).state w).justifiedCheckpoint.root } = .ok true →
     root ≠ ((e.world k).state w).justifiedCheckpoint.root →
     -- The root stays in the store's filtered tree.
     --
     -- The filtered tree keeps such a block when a viable leaf descends from it.
-    (⟨root, .pending⟩ : ForkChoiceNode) ∈ nodes
+    ({ root } : ForkChoiceNode) ∈ nodes
 
 /-- Each up-to-date honest store whose justified checkpoint is after an epoch has an honest signer.
 
@@ -695,11 +829,11 @@ def ReceiverFinalityCovers (w : ValidatorIndex) (k : Nat) (root : Root)
         ((e.world k').state w).finalizedCheckpoint.epoch =
           .ok ((e.world k').state w).finalizedCheckpoint.root) ∨
     ((e.world k).state w).isAncestor
-      ⟨((e.world k').state w).finalizedCheckpoint.root, .pending⟩ ⟨root, .pending⟩ = .ok true
+      { root := ((e.world k').state w).finalizedCheckpoint.root } { root } = .ok true
 
 /-- Every held honest state remains before the next configured fork through the horizon. -/
 def HeldStatesBeforeUpgrade (last : Nat) : Prop :=
-  ∀ w ∈ J, ∀ k, (e.world k).time ≤ last → ∀ next ∈ config.nextFork fork,
+  ∀ w ∈ J, ∀ k, (e.world k).time ≤ last → ∀ next ∈ config.nextConsensusFork fork,
     ∀ (root : Root) (state : BeaconState preset fork),
     ((e.world k).state w).blockStates[root]? = some state →
     state.slot.toNat < next.2.toNat * preset.SLOTS_PER_EPOCH.toNat

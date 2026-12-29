@@ -22,7 +22,8 @@ A rollback or a deposit of code needs a frame that kept them.
 namespace EthLib.Execution.Evm
 
 open EthLib.Base (Address Bytes32 Fork U256)
-open EthLib.Execution.State (Account EMPTY_ACCOUNT EMPTY_CODE_HASH StateError TransactionState)
+open EthLib.Execution.State
+  (Account EMPTY_ACCOUNT EMPTY_CODE_HASH MAX_NONCE StateError TransactionState)
 
 variable {fork : Fork} {Meter : Type} [GasMeter Meter]
 
@@ -37,7 +38,8 @@ theorem not_hasNonceOrCode_iff {tx : TransactionState} {address : Address} :
     ¬HasNonceOrCode tx address ↔
       (tx.getAccount address).nonce = 0 ∧ (tx.getAccount address).codeHash = EMPTY_CODE_HASH := by
   unfold HasNonceOrCode
-  rw [not_or, Nat.not_le, Nat.lt_one_iff, Classical.not_not]
+  rw [not_or, Classical.not_not]
+  exact and_congr_left fun _ => (not_congr UInt64.pos_iff_ne_zero).trans Classical.not_not
 
 /-- An account with a nonce or code is not the empty account. -/
 theorem HasNonceOrCode.ne_empty {tx : TransactionState} {address : Address}
@@ -45,7 +47,7 @@ theorem HasNonceOrCode.ne_empty {tx : TransactionState} {address : Address}
   intro hempty
   rcases h with hn | hc
   · rw [hempty] at hn
-    exact Nat.not_succ_le_zero 0 hn
+    exact absurd hn (by decide)
   · rw [hempty] at hc
     exact hc rfl
 
@@ -75,9 +77,9 @@ theorem keepsNonceOrCode_of_getAccountOptional {tx tx' : TransactionState}
   ⟨NonceLe.of_getAccountOptional h, fun address hc =>
     (HasNonceOrCode.congr (by unfold TransactionState.getAccount; rw [h])).mpr hc⟩
 
-/-- Same writes on the same block lower no nonce and keep each nonce or code. -/
+/-- Same writes on the same block state lower no nonce and keep each nonce or code. -/
 theorem SameWrites.keepsNonceOrCode {tx snapshot : TransactionState}
-    (h : SameWrites snapshot tx) (hp : snapshot.parent = tx.parent) :
+    (h : SameWrites snapshot tx) (hp : snapshot.blockState = tx.blockState) :
     KeepsNonceOrCode tx snapshot := by
   refine ⟨fun address => ?_, fun address hnc => ?_⟩
   · rw [h.getAccount hp address]
@@ -171,27 +173,24 @@ theorem keepsNonceOrCode_selfdestructTransfer {tx tx' : TransactionState}
     {originator beneficiary : Address}
     (h : selfdestructTransfer fork tx originator beneficiary = .ok tx') :
     KeepsNonceOrCode tx tx' := by
-  unfold selfdestructTransfer at h
-  split at h
-  · obtain ⟨mid, h1, h⟩ := Base.bind_ok_iff.mp h
-    split at h
-    · exact (keepsNonceOrCode_moveEther h1).trans (keepsNonceOrCode_setAccountBalance h)
-    · cases h
-      exact keepsNonceOrCode_moveEther h1
-  · obtain ⟨mid, h1, h⟩ := Base.bind_ok_iff.mp h
-    exact (keepsNonceOrCode_createEther h1).trans (keepsNonceOrCode_setAccountBalance h)
+  rcases selfdestructTransfer_eq_ok h with ⟨-, mid, h1, ⟨-, h⟩ | ⟨-, rfl⟩⟩ | ⟨-, mid, h1, h⟩
+  · exact (keepsNonceOrCode_moveEther h1).trans (keepsNonceOrCode_setAccountBalance h)
+  · exact keepsNonceOrCode_moveEther h1
+  · exact (keepsNonceOrCode_createEther h1).trans (keepsNonceOrCode_setAccountBalance h)
 
 /-- The rise of a nonce keeps each nonce or code. -/
 theorem keepsNonceOrCode_incrementNonce {tx tx' : TransactionState} {address : Address}
+    -- The nonce of the address is not the greatest nonce of EIP-2681.
+    (guard : (tx.getAccount address).nonce ≠ MAX_NONCE)
     (h : tx.incrementNonce fork address = .ok tx') : KeepsNonceOrCode tx tx' := by
   obtain ⟨hself, hother⟩ := TransactionState.getAccount_incrementNonce h
-  refine ⟨nonceLe_incrementNonce h, fun other hnc => ?_⟩
+  refine ⟨nonceLe_incrementNonce guard h, fun other hnc => ?_⟩
   by_cases hne : other = address
   · -- The raised nonce is positive, so the rise leaves a nonce at that account.
     subst hne
     left
     rw [hself]
-    exact Nat.succ_le_of_lt (Nat.succ_pos _)
+    exact UInt64.pos_iff_ne_zero.mpr (State.nonce_add_one_ne_zero guard)
   · exact (HasNonceOrCode.congr (by unfold TransactionState.getAccount; rw [hother other hne])).mpr
       hnc
 
@@ -232,23 +231,23 @@ theorem keepsNonceOrCode_setCode_of_not_hasNonceOrCode {tx tx' : TransactionStat
 
 /-- The start of a creation keeps each nonce or code. -/
 theorem keepsNonceOrCode_prepareCreation {state prepared : TransactionState} {address : Address}
+    -- The nonce of the new address is not the greatest nonce of EIP-2681.
+    (guard : (state.getAccount address).nonce ≠ MAX_NONCE)
     (h : prepareCreation fork state address = .ok prepared) : KeepsNonceOrCode state prepared := by
-  unfold prepareCreation at h
   -- The wipe of storage and the record of the creation keep every account.
   have h0 : KeepsNonceOrCode state ((state.destroyStorage address).markAccountCreated address) :=
     keepsNonceOrCode_of_getAccountOptional fun _ => rfl
-  split at h
-  · exact h0.trans (keepsNonceOrCode_incrementNonce (Base.mapError_ok_iff.mp h))
-  · cases h
-    exact h0
+  rcases prepareCreation_eq_ok h with ⟨-, h⟩ | ⟨-, rfl⟩
+  · exact h0.trans (keepsNonceOrCode_incrementNonce guard h)
+  · exact h0
 
 /-- A deposit of code keeps each nonce or code of the snapshot before a creation.
 
-The frame of the creation must keep them, on the block of the snapshot.
+The frame of the creation must keep them, on the block state of the snapshot.
 
 The address of the creation must have a positive nonce when the frame ends. -/
 theorem keepsNonceOrCode_depositCode {snapshot : TransactionState} {evm after : Evm fork Meter}
-    (hk : KeepsNonceOrCode snapshot evm.state) (hp : evm.state.parent = snapshot.parent)
+    (hk : KeepsNonceOrCode snapshot evm.state) (hp : evm.state.blockState = snapshot.blockState)
     (hnonce : 1 ≤ (evm.state.getAccount evm.message.currentTarget).nonce)
     (h : depositCode fork snapshot evm = .ok after) :
     KeepsNonceOrCode snapshot after.state := by
@@ -264,8 +263,7 @@ theorem keepsNonceOrCode_depositCode {snapshot : TransactionState} {evm after : 
 /-- The start state of a message keeps each nonce or code. -/
 theorem keepsNonceOrCode_startState (message : Message fork) (state : TransactionState) :
     KeepsNonceOrCode state (startState fork message state) := by
-  unfold startState
-  split
+  rcases startState_cases message state with ⟨-, hs⟩ | ⟨-, hs⟩ <;> rw [hs]
   · -- The start state touches at most the target.
     exact keepsNonceOrCode_touchAccount state message.currentTarget
   · exact .refl _
@@ -281,12 +279,12 @@ theorem keepsNonceOrCode_entered {message : Message fork} {state entry : Transac
 
 /-- A rollback to a snapshot keeps each nonce or code of it, when the frame kept them.
 
-The frame must end on the block of the snapshot. -/
+The frame must end on the block state of the snapshot. -/
 theorem keepsNonceOrCode_rollbackOnError {snapshot : TransactionState} {ended : Evm fork Meter}
-    (hk : KeepsNonceOrCode snapshot ended.state) (hp : ended.state.parent = snapshot.parent) :
+    (hk : KeepsNonceOrCode snapshot ended.state)
+      (hp : ended.state.blockState = snapshot.blockState) :
     KeepsNonceOrCode snapshot (rollbackOnError snapshot ended).state := by
-  unfold rollbackOnError
-  split
+  rcases rollbackOnError_cases snapshot ended with ⟨-, hr⟩ | ⟨-, hr⟩ <;> rw [hr]
   · -- The restored state has the accounts of the snapshot.
     exact (sameWrites_restoreTxState ended.state snapshot).keepsNonceOrCode hp
   · exact hk

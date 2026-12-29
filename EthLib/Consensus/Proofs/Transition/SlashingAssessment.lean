@@ -39,7 +39,7 @@ From PQ the charge per increment is `min(3 S, T)` over `T` in increments, rounde
 
 With aligned effective balances the whole effective balance is charged exactly when `3 S ≥ T`.
 
-Source: pq-orbit c9ff9d9a8.
+Source: PQ draft c9ff9d9a8.
 
 There `slash_validator` is in gloas/beacon-chain.md, and `process_slashings` in electra.
 
@@ -99,7 +99,7 @@ private theorem SlashValidatorRun.validators_marked {state : BeaconState preset 
     {index : ValidatorIndex} {whistleblower : Option ValidatorIndex}
     (run : SlashValidatorRun config state index whistleblower) :
     run.result.validators = run.marked.validators := by
-  rw [run.validators_result, increaseBalance_validators run.lastOk,
+  rw [run.validators_result, increaseBalance_validators run.whistleblowerPaidOk,
     increaseBalance_validators run.raisedOk, decreaseBalance_validators run.loweredOk]
 
 /-- The slashed record, read after a slashing. -/
@@ -119,14 +119,22 @@ Here `s` is the epoch of the slashing and `x` the exit epoch that the exit queue
 The validator is marked slashed. -/
 theorem slashValidator_withdrawableEpoch_of_fresh {state after : BeaconState preset fork}
     {index : ValidatorIndex} {whistleblower : Option ValidatorIndex} {validator : Validator}
+    -- The registry of `state` holds `validator` at `index`.
     (found : getValidator state index = .ok validator)
+    -- The exit of that validator is not assigned.
     (fresh : validator.exitEpoch = FAR_FUTURE_EPOCH)
+    -- Slashing the validator succeeds with `after`.
     (computed : slashValidator config state index whistleblower = .ok after) :
+    -- The registry of `after` holds a slashed validator at `index`.
     ∃ slashed, getValidator after index = .ok slashed ∧ slashed.slashed = true ∧
-      (∃ queued, exitQueue config state validator.effectiveBalance =
+      -- Its exit epoch is the one that the exit queue of `state` gives for its effective balance.
+      (∃ queued, exitEpochAndUpdateChurnAtFork config state validator.effectiveBalance =
         .ok (queued, slashed.exitEpoch)) ∧
+      -- Its withdrawable epoch is the later of the two epochs below.
       slashed.withdrawableEpoch.toNat =
+        -- The first is the current epoch plus `EPOCHS_PER_SLASHINGS_VECTOR`.
         max ((getCurrentEpoch state).toNat + preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat)
+          -- The second is its exit epoch plus `MIN_VALIDATOR_WITHDRAWABILITY_DELAY`.
           (slashed.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) := by
   obtain ⟨run, rfl⟩ := slashValidator_ok computed
   obtain ⟨read, readOk, ⟨started, -⟩ | ⟨-, queued, exitEpoch, withdrawableEpoch, queue, summed,
@@ -233,8 +241,8 @@ theorem slashValidator_slashingsEntry {state after : BeaconState preset fork}
   obtain ⟨run, rfl⟩ := slashValidator_ok computed
   -- The writes after the vector is written keep it.
   have written : run.result.slashings = run.slashings := by
-    have last : run.last.slashings = run.raised.slashings := by
-      have frame := increaseBalance_frame run.lastOk
+    have last : run.whistleblowerPaid.slashings = run.raised.slashings := by
+      have frame := increaseBalance_frame run.whistleblowerPaidOk
       rw [frame]
     have raised : run.raised.slashings = run.lowered.slashings := by
       have frame := increaseBalance_frame run.raisedOk

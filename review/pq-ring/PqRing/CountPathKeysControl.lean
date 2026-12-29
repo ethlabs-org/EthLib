@@ -6,8 +6,6 @@ import EthLib.Consensus.Transition.Genesis
 
 This is the control for the PQ-FORK entry on `CountPath`'s key premise.
 
-It is written for pq-orbit-swarm task 360.
-
 It uses one constructed Phase 0 state `s0` on the minimal preset, at slot 0, with three validators.
 
 Validator 0 is active and holds key `A`.
@@ -50,8 +48,8 @@ def s0 : BeaconState Preset.minimal .phase0 :=
   { emptyGenesisState Config.minimal (by decide) 0 (Vector.replicate 32 0) 3
       (Vector.replicate 32 0) with
     validators := .ofData #[validator keyA 0, validator keyB FAR_FUTURE_EPOCH,
-      validator keyB FAR_FUTURE_EPOCH] fun _ => by decide
-    balances := ⟨#[32 * 10 ^ 9, 32 * 10 ^ 9, 32 * 10 ^ 9], fun _ => by decide⟩ }
+      validator keyB FAR_FUTURE_EPOCH] (by decide)
+    balances := ⟨#[32 * 10 ^ 9, 32 * 10 ^ 9, 32 * 10 ^ 9], by decide⟩ }
 
 /-- Only validator 0 is active at `s0`. -/
 theorem active_eq : getActiveValidatorIndices s0 (getCurrentEpoch s0) = [0] := by

@@ -5,7 +5,7 @@ public import EthLib.Consensus.Proofs.AccountableSafetyPq.TailChargesPricing
 /-!
 # Proofs: the tail's inactivity penalties per key, with recovery
 
-pq-orbit-swarm task 499 charges the tail's inactivity penalties per key.
+The per-key inactivity bound charges the tail's inactivity penalties per key.
 
 A key that meets the target in an epoch pays no inactivity penalty there.
 
@@ -36,7 +36,7 @@ The step crosses into a new epoch, after genesis, and the position is eligible t
 def Step.recovers {checks : SignatureChecks} {z y : ForkedBeaconState preset} (j : Nat)
     (step : Step config checks z y) : Prop :=
   match step with
-  | .block .. => False
+  | .block (fork := _fork) .. => False
   | .slot _ => ∃ (cached just : BeaconState preset z.fork) (eligible : List ValidatorIndex),
       processSlot z.state = .ok cached ∧
       processJustificationAndFinalization cached = .ok just ∧
@@ -139,7 +139,7 @@ The recovery rate is at least the bias, as on mainnet (16 against 4).
 
 A validator added on the run starts at score 0, within the bound.
 
-`add_validator_to_registry` sets it, at pq-orbit ca2ef0242 `pq/beacon-chain.md` line 2613. -/
+`add_validator_to_registry` sets it, at PQ draft ca2ef0242 `pq/beacon-chain.md` line 2613. -/
 theorem Run.scoreAt_le_scoreBound {checks : SignatureChecks} {x y : ForkedBeaconState preset}
     (pq : .pq ≤ x.fork)
     (recovers : config.INACTIVITY_SCORE_BIAS.toNat ≤ config.INACTIVITY_SCORE_RECOVERY_RATE.toNat)
@@ -187,7 +187,7 @@ theorem Run.scoreAt_le_scoreBound {checks : SignatureChecks} {x y : ForkedBeacon
       have slotNat := advanceSlot_slot afterOk
       have altair : .altair ≤ middle.fork := Nat.le_trans (by decide) pqM
       rw [unfoldBound]
-      obtain ⟨first, epochedOk⟩ | ⟨notLast, same⟩ := epochIfLast_cases run.epochedOk
+      obtain ⟨first, epochedOk⟩ | ⟨notLast, same⟩ := processEpochIfLastSlot_cases run.epochedOk
       swap
       · -- No epoch runs: the scores stay, and so does the epoch, so the step does not recover.
         have sameEpoch : epochAt ⟨middle.fork, run.result⟩ = epochAt middle := by
@@ -297,7 +297,7 @@ def inactivityEntryAt {f : Fork} (config : Config) (cached : BeaconState preset 
       match processInactivityUpdates config just altair with
       | .ok pass =>
         match getInactivityPenaltyDeltas config pass with
-        | .ok deltas => (deltas.2.getD j 0).toNat
+        | .ok deltas => (deltas.penalties.getD j 0).toNat
         | .error _ => 0
       | .error _ => 0
     | .error _ => 0
@@ -307,7 +307,7 @@ def inactivityEntryAt {f : Fork} (config : Config) (cached : BeaconState preset 
 def Step.inactivityPenalty {checks : SignatureChecks} {z y : ForkedBeaconState preset} (j : Nat)
     (step : Step config checks z y) : Nat :=
   match step with
-  | .block .. => 0
+  | .block (fork := _fork) .. => 0
   | .slot _ =>
     if epochAt y = epochAt z + 1 then
       match processSlot z.state with
@@ -326,25 +326,38 @@ noncomputable def Run.inactivityPenalties {checks : SignatureChecks}
 
 It is `passPenalties_le_priced` with the inactivity penalties left as their entries. -/
 theorem passPenalties_le_priced_entries {f : Fork} (pq : .pq ≤ f) {state : BeaconState preset f}
+    -- Each registry position fits a 64-bit index, and the attesting sets are well formed.
     (indexable : state.RegistryIndexable) (wellFormed : AttestingSetsWellFormed state)
     {set : AttestingSet preset}
+    -- The attesting set of the previous epoch is `set`.
     (read : getAttestingSet state pq (getPreviousEpoch state) = .ok set)
     {rewarded : BalanceReplay preset f}
+    -- The replay of the rewards pass from `state`, with no event before it, gives `rewarded`.
     (replayed : replayRewards (config := config) (state, []) = .ok rewarded) {total : Gwei}
+    -- The base-reward total is `total`.
     (active : getBaseRewardTotal config state = .ok total) (S : Finset Nat)
-    (inside : ∀ j ∈ S, j < state.validators.data.size) {deltas : Array Gwei × Array Gwei}
+    -- Each position of `S` is in the registry.
+    (inside : ∀ j ∈ S, j < state.validators.data.size) {deltas : RewardsAndPenalties}
+    -- The inactivity penalty deltas are `deltas`.
     (inactive : getInactivityPenaltyDeltas config state = .ok deltas)
+    -- The eligible weight of `S` is at most `E`.
     {E O T U : Nat} (weight : ∑ j ∈ S, eligibleWeight state j ≤ E)
+    -- The eligible weight of `S` in the orbit is at most `O`, and `T` is at most the total.
     (orbitLe : orbitWeight state set S ≤ O) (floor : T ≤ total.toNat)
+    -- `T` is positive, and the orbit was drawn from at most `U` candidates per seat.
     (positive : 0 < T) (uplift : set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size) :
+    -- The penalty debits of `S` in the pass are at most the sum of three parts.
     ∑ j ∈ S, (rewarded.2.map (penaltyDebit j)).sum ≤
+      -- The first part prices the first two flags on the weight `E`.
       ((participationFlagWeight f ⟨0, by decide⟩).toNat +
           (participationFlagWeight f ⟨1, by decide⟩).toNat) *
           preset.BASE_REWARD_FACTOR.toNat * E / (WEIGHT_DENOMINATOR.toNat * T.sqrt) +
+        -- The second part prices the same two flags on the orbit weight `O`, times `U - 1`.
         (U - 1) * (((participationFlagWeight f ⟨0, by decide⟩).toNat +
           (participationFlagWeight f ⟨1, by decide⟩).toNat) *
           preset.BASE_REWARD_FACTOR.toNat * O / (WEIGHT_DENOMINATOR.toNat * T.sqrt)) +
-        ∑ j ∈ S, (deltas.2.getD j 0).toNat := by
+        -- The third part is the inactivity penalties of `S`.
+        ∑ j ∈ S, (deltas.penalties.getD j 0).toNat := by
   have kernel := passPenalties_le_pq_entries pq indexable wellFormed read replayed active S inside
     inactive
   -- Each flag price at the pass is at most the price of its bound at `T`.
@@ -460,7 +473,7 @@ theorem epochReplay_penaltyDebits_entries {f : Fork} {checks : SignatureChecks} 
   have justOk : processJustificationAndFinalization cached = .ok just := justified
   have updateOk : processInactivityUpdates config just altair = .ok pass := by
     simpa only [EpochStage.Edge, altair, ↓reduceDIte] using updated
-  have entries : ∀ j, inactivityEntryAt config cached j = (inactivity.2.getD j 0).toNat :=
+  have entries : ∀ j, inactivityEntryAt config cached j = (inactivity.penalties.getD j 0).toNat :=
     fun j => by simp [inactivityEntryAt, altair, justOk, updateOk, inactiveOk]
   simp only [entries]
   exact passPenalties_le_priced_entries pq (indexKept indexable) (wellKept wellFormed) read
@@ -623,7 +636,7 @@ theorem Run.passScore_le_scoreBound {checks : SignatureChecks} {x m z : ForkedBe
 def Step.hits {checks : SignatureChecks} {z y : ForkedBeaconState preset} (j : Nat)
     (step : Step config checks z y) : Prop :=
   match step with
-  | .block .. => False
+  | .block (fork := _fork) .. => False
   | .slot _ => ∃ (altair : .altair ≤ z.fork) (cached just pass : BeaconState preset z.fork)
       (matching : List ValidatorIndex),
       processSlot z.state = .ok cached ∧ processJustificationAndFinalization cached = .ok just ∧
@@ -639,7 +652,8 @@ Otherwise it is at most the cap times the score bound after the step, over `inac
 -/
 theorem Step.inactivityPenalty_le {checks : SignatureChecks} {g x m z : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x) (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (pq : .pq ≤ x.fork)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
@@ -826,7 +840,8 @@ That product is over the inactivity quotient. -/
 theorem Run.inactivityPenalty_le_schedule {checks : SignatureChecks}
     {g x y : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (history : Run config checks g x) (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (pq : .pq ≤ x.fork)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
@@ -892,7 +907,8 @@ theorem Run.inactivityPenalty_le_schedule {checks : SignatureChecks}
 theorem Run.inactivityPenalty_eq_zero_of_hits {checks : SignatureChecks}
     {g x y : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (history : Run config checks g x) (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (pq : .pq ≤ x.fork)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
@@ -930,7 +946,8 @@ theorem Run.penalties_sum_le_slashed_inactivity {checks : SignatureChecks}
     {g x y : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -1046,7 +1063,8 @@ theorem Run.penalties_positions_le_inactivity {checks : SignatureChecks}
     {g x y : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -1119,7 +1137,8 @@ theorem Run.penalties_keys_le_inactivity {checks : SignatureChecks}
     {fork : Fork} {s : BeaconState preset fork}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -1172,7 +1191,8 @@ theorem Run.balanceChargesCap_le_perKey {checks : SignatureChecks}
     {g x u : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x u) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -1291,7 +1311,8 @@ So the run charges `S` at most `M.card` times one key's price on that schedule. 
 theorem Run.inactivityPenalties_le_missing {checks : SignatureChecks}
     {g x y : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (history : Run config checks g x) (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (pq : .pq ≤ x.fork)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
@@ -1354,7 +1375,7 @@ section Rows
 
 -- Each missing key pays one key's schedule price (`Run.inactivityPenalties_le_missing`).
 
--- The rise side keeps the headroom form, so the tolerance stays short of pq-orbit-swarm task 505.
+-- The rise side keeps the headroom form, so the tolerance stays short of the per-key rise bound.
 
 /-- One key's price on the leak-at-start schedule over `n` epochs, from epoch `e` at score `s`.
 

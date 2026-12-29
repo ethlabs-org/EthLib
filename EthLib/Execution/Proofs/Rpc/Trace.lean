@@ -55,24 +55,18 @@ private theorem traceTransaction_receipt {fork : Fork} (config : TraceConfig)
     ∃ trace, traceTransaction config env index before tx = .ok trace ∧
       ∃ receipt, after.receipts = before.receipts ++ [(tx.type, receipt)] ∧
         receipt.outcome = .status since (!trace.failed) := by
-  rw [applyTransaction_unfold] at h
-  obtain ⟨included, hinc, h⟩ := bind_ok_iff.mp h
-  obtain ⟨out, hout, h⟩ := bind_ok_iff.mp h
-  have hrun := traceRun_output config env before.block included tx some {}
-  rw [mapError_ok_iff.mp hout] at hrun
+  obtain ⟨txRun, rfl⟩ := applyTransaction_steps h
+  have hrun := traceRun_output config env before.block txRun.included tx some {}
+  rw [txRun.outOk] at hrun
   obtain ⟨⟨out', tracer⟩, htr, hfst⟩ := map_ok_iff.mp hrun
-  dsimp only at hfst
-  subst hfst
-  have hinc := mapError_ok_iff.mp hinc
-  dsimp only at hinc
+  have hinc := txRun.includedOk
+  dsimp only at hfst hinc
   refine ⟨.ofRun out' tracer, ?_, ?_⟩
   · simp only [traceTransaction, hinc, htr, bind, Except.bind, Except.mapError, pure,
       Except.pure]
-  obtain ⟨body, -, h⟩ := bind_ok_iff.mp h
-  simp only [since, dite_true, pure, bind, Except.bind, Except.pure, Except.ok.injEq] at h
-  subst h
   refine ⟨_, rfl, ?_⟩
-  simp only [makeReceipt, TransactionTrace.ofRun]
+  -- From Byzantium the outcome is the status of the run, which the trace gives.
+  simp only [makeReceipt, TransactionTrace.ofRun, txRun.outcomeOk since, ← hfst]
   cases out'.error <;> rfl
 
 /-- A transaction that the body of a block runs has a trace, at every fork. -/
@@ -80,13 +74,11 @@ theorem traceTransaction_ok {fork : Fork} (config : TraceConfig) (env : BlockEnv
     {index : Nat} {before after : BodyOutput fork} {tx : Transaction}
     (h : applyTransaction env index before tx = .ok after) :
     ∃ trace, traceTransaction config env index before tx = .ok trace := by
-  rw [applyTransaction_unfold] at h
-  obtain ⟨included, hinc, h⟩ := bind_ok_iff.mp h
-  obtain ⟨out, hout, -⟩ := bind_ok_iff.mp h
-  have hrun := traceRun_output config env before.block included tx some {}
-  rw [mapError_ok_iff.mp hout] at hrun
+  obtain ⟨txRun, -⟩ := applyTransaction_steps h
+  have hrun := traceRun_output config env before.block txRun.included tx some {}
+  rw [txRun.outOk] at hrun
   obtain ⟨⟨out', tracer⟩, htr, -⟩ := map_ok_iff.mp hrun
-  have hinc := mapError_ok_iff.mp hinc
+  have hinc := txRun.includedOk
   dsimp only at hinc
   exact ⟨.ofRun out' tracer, by
     simp only [traceTransaction, hinc, htr, bind, Except.bind, Except.mapError, pure,
@@ -109,24 +101,37 @@ theorem traceTransaction_failed {fork : Fork} (config : TraceConfig)
 
 /-! ## The trace of a block -/
 
-/-- The fold of the block trace runs the transactions as the body does, and adds their traces.
-
-The trace at each position is the trace of that transaction, after the transactions before it. -/
+/-- The fold of the block trace runs the transactions as the body does, and adds their traces. -/
 private theorem foldlM_trace {fork : Fork} {α : Type}
-    (trace : BlockEnvironment fork → Nat → BodyOutput fork → Transaction → Except BlockError α)
+    -- The tracer of a transaction is `trace`.
+    (trace : TransactionTracer fork α)
+    -- The environment of the block is `env`.
     (env : BlockEnvironment fork) :
+    -- The transactions with their indices, the outputs at the start and at the end, and traces.
     ∀ (pairs : List (Transaction × Nat)) (before after : BodyOutput fork)
       (traces traces' : List α),
+      -- The fold of the block trace goes from `before` and `traces` to `after` and `traces'`.
       pairs.foldlM (fun (before, traces) (tx, index) => do
+          -- Each step first traces the transaction on the output before it.
           let t ← trace env index before tx
+          -- The step then applies the transaction to that output, as the body does.
           let after ← applyTransaction env index before tx
           return (after, traces ++ [t])) (before, traces) = .ok (after, traces') →
+      -- The fold of the body goes from `before` to `after`.
       pairs.foldlM (fun before (tx, index) => applyTransaction env index before tx) before =
           .ok after ∧
-        ∃ added, traces' = traces ++ added ∧ added.length = pairs.length ∧
-          ∀ i t, added[i]? = some t → ∃ tx index mid, pairs[i]? = some (tx, index) ∧
+        -- The traces `traces'` are `traces` with a list `added` after them.
+        ∃ added, traces' = traces ++ added ∧
+          -- That list has one trace per transaction.
+          added.length = pairs.length ∧
+          -- The parts below hold for each trace `t` at a position `i` of `added`.
+          ∀ i t, added[i]? = some t →
+            -- The pair at that position is a transaction `tx` with its index.
+            ∃ tx index mid, pairs[i]? = some (tx, index) ∧
+            -- The transactions before it run in the body from `before` to `mid`.
             (pairs.take i).foldlM (fun before (tx, index) => applyTransaction env index before tx)
               before = .ok mid ∧
+            -- The trace `t` is the trace of `tx` after them.
             trace env index mid tx = .ok t := by
   intro pairs
   induction pairs with
@@ -159,17 +164,20 @@ private theorem foldlM_trace {fork : Fork} {α : Type}
         rw [List.take_succ_cons, List.foldlM_cons]
         exact bind_ok_iff.mpr ⟨mid, hnext, hf⟩
 
-/-- A fold of the body that runs has a fold of the block trace, from any traces.
-
-The trace of a transaction must succeed whenever the body runs it. -/
+/-- A fold of the body that runs has a fold of the block trace, from any traces. -/
 private theorem foldlM_trace_of_ok {fork : Fork} {α : Type}
-    {trace : BlockEnvironment fork → Nat → BodyOutput fork → Transaction → Except BlockError α}
+    -- The tracer of a transaction is `trace`, and the environment of the block is `env`.
+    {trace : TransactionTracer fork α}
     {env : BlockEnvironment fork}
+    -- The trace of a transaction succeeds whenever the body runs it.
     (traces_ok : ∀ {index before after tx}, applyTransaction env index before tx = .ok after →
       ∃ t, trace env index before tx = .ok t) :
+    -- The transactions with their indices, the outputs at the start and at the end, and traces.
     ∀ (pairs : List (Transaction × Nat)) (before after : BodyOutput fork) (traces : List α),
+      -- The fold of the body goes from `before` to `after`.
       pairs.foldlM (fun before (tx, index) => applyTransaction env index before tx) before =
           .ok after →
+      -- The fold of the block trace goes from `before` and `traces` to `after` and some traces.
       ∃ traces', pairs.foldlM (fun (before, traces) (tx, index) => do
           let t ← trace env index before tx
           let after ← applyTransaction env index before tx
@@ -198,7 +206,7 @@ private theorem foldlM_trace_of_ok {fork : Fork} {α : Type}
 Each entry is the trace of that transaction alone, after the transactions before it. -/
 theorem traceBlockWith_eq_ok {chain : BlockChain} {fork : Fork} {α : Type}
     {block : Block fork Transaction}
-    {trace : BlockEnvironment fork → Nat → BodyOutput fork → Transaction → Except BlockError α}
+    {trace : TransactionTracer fork α}
     {traces : List α} (h : traceBlockWith chain block trace = .ok traces) :
     traces.length = block.transactions.length ∧
       ∀ i (hi : i < traces.length),
@@ -235,17 +243,20 @@ theorem traceBlock_eq_ok (config : TraceConfig) {chain : BlockChain} {fork : For
         traceTransactionAt config chain block i = .ok (some traces[i]) :=
   traceBlockWith_eq_ok h
 
-/-- A block whose transactions run after the start of its body has a trace.
-
-The tracer of a transaction must succeed whenever the body runs that transaction. -/
+/-- A block whose transactions run after the start of its body has a trace. -/
 theorem traceBlockWith_ok {chain : BlockChain} {fork : Fork} {α : Type}
+    -- The block, the tracer, the environment, the body state and the output are given.
     {block : Block fork Transaction}
-    {trace : BlockEnvironment fork → Nat → BodyOutput fork → Transaction → Except BlockError α}
+    {trace : TransactionTracer fork α}
     {env : BlockEnvironment fork} {body : BodyState} {output : BodyOutput fork}
+    -- The tracer of a transaction succeeds whenever the body runs that transaction.
     (traces_ok : ∀ {index before after tx}, applyTransaction env index before tx = .ok after →
       ∃ t, trace env index before tx = .ok t)
+    -- The start of the body gives the environment `env` and the body state `body`.
     (start : bodyStart chain block = .ok (env, body))
+    -- The transactions of the block run from `body` to `output`.
     (h : applyTransactions env body block.transactions = .ok output) :
+    -- The trace of the block succeeds.
     ∃ traces, traceBlockWith chain block trace = .ok traces := by
   have hfold : block.transactions.zipIdx.foldlM
       (fun before (tx, index) => applyTransaction env index before tx)
@@ -261,18 +272,25 @@ theorem traceBlock_ok (config : TraceConfig) {chain : BlockChain} {fork : Fork}
     ∃ traces, traceBlock config chain block = .ok traces :=
   traceBlockWith_ok (traceTransaction_ok config env) start h
 
-/-- A block that passes its transition has a trace, with one entry per receipt of its body.
-
-From Byzantium, each entry failed exactly when the receipt of its transaction says so. -/
+/-- A block that passes its transition has a trace, with one entry per receipt of its body. -/
 theorem stateTransition_traceBlock (config : TraceConfig) {chain : BlockChain} {fork : Fork}
+    -- The block, whether the seal is checked, and the state after the block.
     {block : Block fork Transaction} {checkSeal : Bool} {post : State.State}
+    -- The transition of the block succeeds with `post`.
     (h : stateTransition chain block checkSeal = .ok post) :
+    -- The trace of the block succeeds with `traces`.
     ∃ traces result, traceBlock config chain block = .ok traces ∧
-      runBody chain block = .ok result ∧ result.output.receipts.length = traces.length ∧
+      -- The run of its body succeeds with `result`.
+      runBody chain block = .ok result ∧
+      -- The body has one receipt per entry of the trace.
+      result.output.receipts.length = traces.length ∧
+      -- From Byzantium, take the entry at a position `i` of the trace.
       ∀ (since : .byzantium ≤ fork) i (hi : i < traces.length),
+        -- Its receipt says success exactly when the entry did not fail.
         result.output.receipts[i]?.map (·.2.outcome) =
           some (.status since (!traces[i].failed)) := by
-  obtain ⟨-, -, -, hashes, output, roots, hHashes, hBody, hRoots, -, -⟩ := stateTransition_eq_ok h
+  obtain ⟨run, -⟩ := stateTransition_steps h
+  obtain ⟨hashes, hHashes, hBody, -⟩ := runBody_eq_ok.mp run.bodyOk
   obtain ⟨state, body, txs, hdao, hsys, htxs, hrec⟩ := applyBody_receipts hBody
   have hstart :
       bodyStart chain block = .ok (blockEnvironment chain.config hashes block.header, body) := by
@@ -280,7 +298,7 @@ theorem stateTransition_traceBlock (config : TraceConfig) {chain : BlockChain} {
       Except.pure]
   obtain ⟨traces, ht⟩ := traceBlock_ok config hstart htxs
   obtain ⟨hlen, hat⟩ := traceBlock_eq_ok config ht
-  refine ⟨traces, ⟨output, roots⟩, ht, runBody_eq_ok.mpr ⟨hashes, hHashes, hBody, hRoots⟩, ?_, ?_⟩
+  refine ⟨traces, run.body, ht, run.bodyOk, ?_, ?_⟩
   · rw [hrec, applyTransactions_receipts_length htxs, hlen]
   intro since i hi
   have hlt : i < block.transactions.length := hlen ▸ hi
@@ -306,7 +324,7 @@ theorem stateTransition_traceBlock (config : TraceConfig) {chain : BlockChain} {
     rw [hnr, List.getElem?_append_right (Nat.le_of_eq hbl), hbl, Nat.sub_self]
     rfl
   obtain ⟨rest, hrest⟩ := hpre
-  show (output.receipts[i]?).map (·.2.outcome) = _
+  show (run.body.output.receipts[i]?).map (·.2.outcome) = _
   rw [hrec, ← hrest, List.getElem?_append_left (by rw [hnr]; simp [hbl]), hget]
   simp [hout]
 
@@ -366,19 +384,6 @@ theorem record_storage {fork : Fork} {Meter : Type} [GasMeter Meter] (config : T
   · refine .inr ⟨_, rfl, fun hs => touchedSlot_isSome (evm := evm) ?_⟩
     cases h : touchedSlot (stepOp evm) evm result <;> simp_all
 
-/-- Leaving out the entry of one account keeps the entry of every other account. -/
-private theorem lookup_filter_ne {β : Type} {a b : Address} (hab : a ≠ b) :
-    ∀ (l : List (Address × β)), (l.filter (·.1 != b)).lookup a = l.lookup a
-  | [] => rfl
-  | (k, v) :: rest => by
-    by_cases hk : k = b
-    · subst hk
-      have hka : (a == k) = false := by simpa using hab
-      simp [List.filter, List.lookup, hka, lookup_filter_ne hab rest]
-    · have hkb : (k != b) = true := by simpa using hk
-      simp only [List.filter, hkb, List.lookup]
-      split <;> simp [lookup_filter_ne hab rest]
-
 /-- A step that fails leaves the slots that the logger has seen for each account as they were.
 
 Only the order of the accounts may change. -/
@@ -407,7 +412,7 @@ theorem record_slots_of_stepError {fork : Fork} {Meter : Type} [GasMeter Meter]
       · subst ha
         simp [List.lookup, hd]
       · have hne : (a == evm.message.currentTarget) = false := by simpa using ha
-        simp [List.lookup, hne, lookup_filter_ne ha]
+        simp [List.lookup, hne, List.lookup_filter_bne_of_ne _ ha]
     · rfl
 
 /-- With the storage disabled, a step leaves the slots that the logger has seen as they were. -/
@@ -430,13 +435,14 @@ theorem record_logs_of_disableStorage {fork : Fork} {Meter : Type} [GasMeter Met
   simp only [h, ite_true, true_or]
   -- The two tracers have the same entries, so the step adds an entry to both or to neither.
   by_cases c : evm.code.size = 0 ∨ (config.limit ≠ 0 ∧ config.limit ≤ tracer.logs.size)
-  · simp only [c, ite_true]; constructor <;> first | trivial | rfl
-  · simp only [c, ite_false]; constructor <;> first | trivial | rfl
+  · simp only [c, ite_true]; constructor <;> trivial
+  · simp only [c, ite_false]; constructor <;> trivial
 
 /-- A step keeps the refund of the authorizations that the logger holds. -/
-theorem record_authorized {fork : Fork} {Meter : Type} [GasMeter Meter] (config : TraceConfig)
+theorem record_authorizationRefund {fork : Fork} {Meter : Type} [GasMeter Meter]
+    (config : TraceConfig)
     (evm : Evm fork Meter) (result : Except EvmError (StepResult fork Meter)) (tracer : Tracer) :
-    (Tracer.record config evm result tracer).authorized = tracer.authorized := by
+    (Tracer.record config evm result tracer).authorizationRefund = tracer.authorizationRefund := by
   unfold Tracer.record
   split <;> rfl
 

@@ -387,10 +387,16 @@ With every length in bounds, a call fails exactly when the gas is below the pric
 (`modexp_outOfGas`, `modexp_ok`).
 A call succeeds exactly when, from Fusaka, every length is in bounds and the gas covers the price (`modexp_eq_ok_iff`).
 It fails exactly on the first oversized length, from Fusaka, or else on too little gas (`modexp_eq_error_iff`).
+From Byzantium, a call to `0x05` through the precompile table succeeds or fails exactly as MODEXP
+does (`run_eq_ok_iff`, `run_eq_error_iff`, in `Table.lean` of that folder).
 
-The price of each fork has its theorem (`gasCost_of_lt_berlin`, `gasCost_of_berlin_le`).
-From Fusaka, the price is at least 500, does not fall when a length grows, and is at most
-528449536 (`min_gas_le_gasCost`, `gasCost_le`, `chargedGas_le`).
+The price of each fork has its theorem (`gasCost_of_lt_berlin`, `gasCost_of_berlin_le`,
+`gasCost_of_fusaka_le`).
+At every fork, the price does not fall when a length grows, for the same exponent head
+(`gasCost_mono_base`, `gasCost_mono_modulus`, `gasCost_mono_exponent`).
+From Fusaka, the price is at least 500 (`min_gas_le_gasCost`).
+It is then at most 528449536 for lengths in bounds and a 32-byte head (`gasCost_le`).
+Every price charged from Fusaka meets that bound (`chargedGas_le`).
 
 No theorem bounds the cost of computing the result, which the price is meant to cover.
 
@@ -512,12 +518,18 @@ The errors are `invalidInputLength`, `outOfGas` and `invalidFlag`.
 
 ### Proofs
 
-The proofs are in `EthLib/Execution/Proofs/Evm/Precompiles/Blake2f.lean` and
-`EthLib/Cryptography/Proofs/Hash/Blake2b.lean`.
+The proofs are in `EthLib/Execution/Proofs/Evm/Precompiles/Blake2f.lean`, `Blake2f/Table.lean`
+next to it, and `EthLib/Cryptography/Proofs/Hash/Blake2b.lean`.
 A call fails exactly on a wrong length, too little gas or a wrong flag byte, in that order
 (`blake2f_eq_error_iff`).
 Otherwise it returns F on the decoded fields (`blake2f_of_gas`, `output_ok`).
 A call succeeds exactly on a 213-byte input with enough gas and a flag byte of `0` or `1` (`blake2f_eq_ok_iff`).
+From Istanbul the table runs the call at `0x09`, with the same output and the errors wrapped
+(`run_eq_ok_iff`, `run_eq_error_iff`).
+The price is the gas per round times the rounds field for a 213-byte input, and zero otherwise
+(`gasCost_eq`).
+One gas per round keeps it below `2^32` (`gasCost_lt_two_pow_32`).
+A call that succeeds returns 64 bytes (`blake2f_ok_size`).
 Every field is decoded with its own byte order, and the output words keep the order of the input
 (`readRounds_toNat`, `readWord_toNat`, `writeState_word`).
 Each word of the initialization vector is the square root of its prime, and each row of the
@@ -568,10 +580,19 @@ The errors are `invalidInputLength`, `outOfGas`, `versionedHashMismatch`, `inval
 
 ### Proofs
 
-The proofs are in `EthLib/Execution/Proofs/Evm/Precompiles/PointEvaluation.lean`.
+The proofs are in `EthLib/Execution/Proofs/Evm/Precompiles/PointEvaluation.lean` and
+`PointEvaluation/Table.lean` next to it.
 A call succeeds exactly when the call data has 192 bytes, the gas covers 50000, the versioned hash
 names the commitment and the proof verifies (`pointEvaluation_eq_ok_iff`).
-Every successful call returns the same 64 bytes (`output_eq`).
+Every successful call returns the same 64 bytes (`successOutput_eq`).
+A call fails exactly on a wrong length, too little gas, a wrong versioned hash or a failed proof
+check, in that order (`pointEvaluation_eq_error_iff`).
+The proof check decodes the commitment, `z`, `y`, the proof and `[tau]_2` in that order, and
+reports the first that fails (`verifyKzgProof_eq_invalidCommitment_iff` and the lemmas after it).
+When the embedded setup decodes, the setup error never happens
+(`verifyKzgProof_ne_invalidTrustedSetup`).
+From Dencun the table runs the call at `0x0a`, with the same output and the errors wrapped
+(`run_eq_ok_iff`, `run_eq_error_iff`).
 
 ### Test vectors
 
@@ -630,6 +651,12 @@ Each call rejects a wrong length before it charges the gas, then runs out of gas
 Every output has the length of a point, or of the word (`bls12G1Add_size`, `bls12Pairing_ok`).
 The discount never raises the price of an MSM above that of `k` separate products
 (`bls12G1MsmGas_le`, `bls12G2MsmGas_le`).
+One MSM call on two batches never costs more than one call on each batch
+(`bls12G1MsmGas_add_le`, `bls12G2MsmGas_add_le`).
+On G1, two nonempty batches cost the same either way exactly when both have 128 pairs or more
+(`bls12G1MsmGas_add_eq_iff`).
+On G2, they do exactly when both have 127 pairs or more, or each has 1 pair
+(`bls12G2MsmGas_add_eq_iff`).
 Decoding undoes encoding for points on the curve, and every decoded point has one encoding
 (`bytesToG1_g1ToBytes`, `g1ToBytes_bytesToG1`, and the same for G2).
 

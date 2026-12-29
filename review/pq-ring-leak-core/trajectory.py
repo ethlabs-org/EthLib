@@ -1,6 +1,6 @@
 """Estimate the epochs a PQ leak takes to give two thirds of a frozen core to its online members."""
 
-# `python3 trajectory.py > trajectory.md` writes the committed output (pq-orbit-swarm task 430).
+# `python3 trajectory.py > trajectory.md` writes the committed output.
 # The figures are computed estimates, not proved.
 # The proved bounds are `leakEpochs_mainnet_half` and `leakEpochs_mainnet_third`.
 # They are in `EthLib/Consensus/Proofs/Transition/InactivityLeakCore.lean`.

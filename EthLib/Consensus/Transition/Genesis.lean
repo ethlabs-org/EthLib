@@ -49,13 +49,14 @@ theorem not_since_of_before_altair {added : Base.Fork} (before : fork < .altair)
 def emptyBody (before : fork < .altair) : BeaconBlockBody preset fork where
   randaoReveal := fun _ => Vector.replicate 96 0
   vrfReveal := fun since => (not_since_of_before_altair before (by decide) since).elim
-  eth1Data := fun _ => ⟨Vector.replicate 32 0, 0, Vector.replicate 32 0⟩
+  eth1Data := fun _ =>
+    { depositRoot := Vector.replicate 32 0, depositCount := 0, blockHash := Vector.replicate 32 0 }
   graffiti := Vector.replicate 32 0
-  proposerSlashings := ⟨#[], Nat.zero_le _⟩
-  attesterSlashings := ⟨#[], Nat.zero_le _⟩
-  attestations := ⟨#[], Nat.zero_le _⟩
-  deposits := fun _ => ⟨#[], Nat.zero_le _⟩
-  voluntaryExits := fun _ => ⟨#[], Nat.zero_le _⟩
+  proposerSlashings := ⟨#[], withinBound_zero _⟩
+  attesterSlashings := ⟨#[], withinBound_zero _⟩
+  attestations := ⟨#[], withinBound_zero _⟩
+  deposits := fun _ => ⟨#[], withinBound_zero _⟩
+  voluntaryExits := fun _ => ⟨#[], withinBound_zero _⟩
   syncAggregate := fun during => (not_since_of_before_altair before (by decide) during.1).elim
   executionPayload := fun during =>
     (not_since_of_before_altair before (by decide) during.1).elim
@@ -87,16 +88,25 @@ def emptyGenesisState (config : Config) (before : fork < .altair) (genesisTime :
   genesisTime
   genesisValidatorsRoot := Vector.replicate 32 0
   slot := GENESIS_SLOT
-  forkVersions := ⟨config.GENESIS_FORK_VERSION, config.GENESIS_FORK_VERSION, GENESIS_EPOCH⟩
-  latestBlockHeader := ⟨0, 0, Vector.replicate 32 0, Vector.replicate 32 0, bodyRoot⟩
+  forkVersions :=
+    { previousVersion := config.GENESIS_FORK_VERSION
+      currentVersion := config.GENESIS_FORK_VERSION
+      epoch := GENESIS_EPOCH }
+  latestBlockHeader :=
+    { slot := 0
+      proposerIndex := 0
+      parentRoot := Vector.replicate 32 0
+      stateRoot := Vector.replicate 32 0
+      bodyRoot }
   blockRoots := .ofVector (Vector.replicate _ (Vector.replicate 32 0))
   stateRoots := .ofVector (Vector.replicate _ (Vector.replicate 32 0))
   historicalRoots := ⟨#[], by simp⟩
-  eth1Data := fun _ => ⟨Vector.replicate 32 0, depositCount, eth1BlockHash⟩
+  eth1Data :=
+    fun _ => { depositRoot := Vector.replicate 32 0, depositCount, blockHash := eth1BlockHash }
   eth1DataVotes := fun _ => ⟨#[], by simp⟩
   eth1DepositIndex := fun _ => 0
-  validators := .ofData #[] fun _ => by simp
-  balances := ⟨#[], fun _ => by simp⟩
+  validators := .ofData #[] (withinBound_zero _)
+  balances := ⟨#[], withinBound_zero _⟩
   randaoMixes := .ofVector (Vector.replicate _ eth1BlockHash)
   slashings := .ofVector (Vector.replicate _ 0)
   previousEpochAttestations := fun _ => ⟨#[], by simp⟩
@@ -106,9 +116,9 @@ def emptyGenesisState (config : Config) (before : fork < .altair) (genesisTime :
   currentEpochParticipation := fun since =>
     (not_since_of_before_altair before (by decide) since).elim
   justificationBits := ⟨Vector.replicate _ false⟩
-  previousJustifiedCheckpoint := ⟨GENESIS_EPOCH, Vector.replicate 32 0⟩
-  currentJustifiedCheckpoint := ⟨GENESIS_EPOCH, Vector.replicate 32 0⟩
-  finalizedCheckpoint := ⟨GENESIS_EPOCH, Vector.replicate 32 0⟩
+  previousJustifiedCheckpoint := { epoch := GENESIS_EPOCH, root := Vector.replicate 32 0 }
+  currentJustifiedCheckpoint := { epoch := GENESIS_EPOCH, root := Vector.replicate 32 0 }
+  finalizedCheckpoint := { epoch := GENESIS_EPOCH, root := Vector.replicate 32 0 }
   inactivityScores := fun since => (not_since_of_before_altair before (by decide) since).elim
   currentSyncCommittee := fun during => (not_since_of_before_altair before (by decide) during.1).elim
   nextSyncCommittee := fun during => (not_since_of_before_altair before (by decide) during.1).elim
@@ -156,13 +166,19 @@ def emptyGenesisState (config : Config) (before : fork < .altair) (genesisTime :
   attestingSets := fun since => (not_since_of_before_altair before (by decide) since).elim
   coreEntryBalance := fun since => (not_since_of_before_altair before (by decide) since).elim
 
-/-- The largest number of deposits that the deposit contract holds: two to the depth of its tree.
+/-- The limit of the list of deposit data: two to the depth of the deposit tree.
+
+The Phase 0 beacon chain specification sets it, §DepositDataList.
+
+The [deposit contract][contract] accepts one deposit fewer: at most `2^32 - 1`.
+
+[contract]: https://github.com/ethereum/solidity-deposit-contract/blob/5bf2741b50c58b844225f89018041c5d54726f8e/deposit_contract.sol#L67
 -/
 abbrev DEPOSIT_CONTRACT_LIMIT : Nat := 2 ^ DEPOSIT_CONTRACT_TREE_DEPTH.toNat
 
-/-- The root of the first deposits, as a list of deposit data within the limit of the contract.
+/-- The root of the first deposits, as a list of deposit data within its limit.
 
-More deposits than the contract holds are an error. -/
+More deposits than that limit are an error. -/
 def depositRootOf (leaves : Array DepositData) (count : Nat) : Except TransitionError Root :=
   -- The first `n` deposit data, for the count `n`.
   let first := leaves.extract 0 count
@@ -182,13 +198,15 @@ def genesisDeposit (config : Config) (checks : SignatureChecks) (before : fork <
   -- Then the deposit applies, against that root.
   processDeposit config checks before { state with eth1Data := fun _ => eth1Data } deposit
 
-/-- The state in which one validator has its effective balance from its balance at genesis. -/
+/-- The state in which one validator has its effective balance from its balance at genesis.
+
+An increment of 0 is an error. -/
 def activateAtGenesis (state : BeaconState preset fork) (index : Nat) :
     Except TransitionError (BeaconState preset fork) := do
   let validator ← liftAccessor (getValidatorAt state index)
   let balance ← liftAccessor (getBalanceAt state index)
   -- For the balance `b`, `min(b - b mod EFFECTIVE_BALANCE_INCREMENT, MAX_EFFECTIVE_BALANCE)`.
-  let effectiveBalance := min (balance - balance % preset.EFFECTIVE_BALANCE_INCREMENT)
+  let effectiveBalance := min (← liftAccessor (liftArith (roundToIncrement preset balance)))
     preset.MAX_EFFECTIVE_BALANCE
   let validator := { validator with effectiveBalance }
   -- A validator at `MAX_EFFECTIVE_BALANCE` is eligible and active from `GENESIS_EPOCH`.

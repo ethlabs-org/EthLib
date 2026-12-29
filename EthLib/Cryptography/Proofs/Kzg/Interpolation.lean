@@ -18,14 +18,10 @@ open Bls (Fr)
 open EthLib.Cryptography.Kzg.Constants
 open scoped EthLib.Cryptography.Bls.Fr
 
-private theorem eval_singleton (y x : Fr) : evalPolyAt #[y] x = y := by
-  simp [evalPolyAt, evalCoeffPoly, evalCoeffPolyAux, Fr.powNat_zero,
-    Fr.zero_def, Fr.one_def]
-
 private theorem eval_linear (w a x : Fr) :
     evalPolyAt #[(-w)*a,w] x = w * (x-a) := by
   simp [evalPolyAt, evalCoeffPoly, evalCoeffPolyAux, Fr.powNat_zero,
-    Fr.powNat_succ, Fr.zero_def, Fr.one_def]
+    Fr.powNat_succ, Fr.zero_def, Fr.one_eq_one]
   ring
 
 private def interpolationStep (xs : Array Fr) (i : Nat)
@@ -82,7 +78,7 @@ private theorem inner_at_node (xs ys : Array Fr) (i k : Nat)
     (out : PolynomialCoeff)
     (h : (List.range xs.size).foldlM (interpolationStep xs i) #[ys[i]!] = .ok out) :
     evalPolyAt out xs[k]! = if i = k then ys[k]! else 0 := by
-  rw [inner_eval xs i _ _ out _ h, eval_singleton]
+  rw [inner_eval xs i _ _ out _ h, evalPolyAt_singleton]
   by_cases hik : i = k
   · subst k
     rw [ite_eq_left rfl]
@@ -139,12 +135,22 @@ private theorem outer_step_eval (xs ys : Array Fr) (r out : PolynomialCoeff)
     rw [← Array.foldlM_toList, Array.toList_range, ← hsz] at hs
     exact inner_at_node xs ys i k hi hk hdistinct s hs
 
-private theorem outer_eval (xs ys : Array Fr) (k : Nat)
-    (hk : k < xs.size) (hsz : xs.size = ys.size)
+private theorem outer_eval
+    -- The nodes `xs`, the values `ys`, and a node position `k`.
+    (xs ys : Array Fr) (k : Nat)
+    -- The position `k` is a node.
+    (hk : k < xs.size)
+    -- There are as many values as nodes.
+    (hsz : xs.size = ys.size)
+    -- The nodes are distinct.
     (hdistinct : ∀ i j, i < xs.size → j < xs.size → i ≠ j → xs[i]! ≠ xs[j]!)
+    -- A list `is` of node positions, a start polynomial `r` and a result `out`.
     (is : List Nat) (r out : PolynomialCoeff)
+    -- Every position of `is` is a node.
     (hbounds : ∀ i ∈ is, i < xs.size)
+    -- Adding to `r` the Lagrange term of each position of `is` returns `out`.
     (h : is.foldlM (outerStep xs ys) r = .ok out) :
+    -- At node `k`, `out` is `r` plus `ys[k]` once for each time `k` occurs in `is`.
     evalPolyAt out xs[k]! = evalPolyAt r xs[k]! +
       (is.map (fun i => if i = k then ys[k]! else 0)).sum := by
   induction is generalizing r with
@@ -184,7 +190,7 @@ theorem interpolatePolynomialcoeff_eval_at_of_distinct
   have hfold : (List.range xs.size).foldlM (outerStep xs ys) #[Fr.zero] = .ok out := by
     rwa [interpolatePolynomialcoeff_eq_fold hsz] at h
   rw [outer_eval xs ys k hk hsz hdistinct (List.range xs.size) #[Fr.zero] out
-    (fun i hi => List.mem_range.mp hi) hfold, eval_singleton]
+    (fun i hi => List.mem_range.mp hi) hfold, evalPolyAt_singleton]
   rw [sum_delta _ k _ List.nodup_range, ite_eq_left (List.mem_range.mpr hk)]
   exact zero_add _
 

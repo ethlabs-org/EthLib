@@ -13,7 +13,7 @@ So does a run of slots, which also keeps the builders.
 
 [EIP-7732] adds the builders and the epoch step of their payments.
 
-[EIP-7732]: https://eips.ethereum.org/EIPS/eip-7732#state-transition
+[EIP-7732]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7732.md#state-transition
 -/
 
 @[expose] public section
@@ -64,7 +64,7 @@ theorem builderFrame_initiateValidatorExit {index : ValidatorIndex}
   · exact BuilderFrame.refl _
   -- From Heze the exit keeps the PQ registrations, so the queue runs on the state itself.
   refine BuilderFrame.trans ?_ (builderFrame_setValidator set)
-  unfold exitQueue at queue
+  unfold exitEpochAndUpdateChurnAtFork at queue
   split at queue
   · -- The result is a pair, so the equation is taken apart by its components.
     obtain ⟨_, ⟨⟩⟩ := computeExitEpochAndUpdateChurn_steps queue
@@ -79,16 +79,8 @@ theorem builderFrame_addValidatorToRegistry {pubkey withdrawalCredentials amount
     (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
       = .ok after) :
     BuilderFrame state after := by
-  unfold addValidatorToRegistry at computed
-  split at computed
-  · simp only [addValidatorToRegistryAltair, liftAccessor_ok, bind_ok_iff, pure, Except.pure,
-      Except.ok.injEq] at computed
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := computed
-    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
-  split at computed
-  · cases computed
-    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
-  · cases computed
+  obtain ⟨_, rfl⟩ := addValidatorToRegistry_ok computed
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- Keeping the builder fields and the two slots satisfies the laws of the epoch steps. -/
 private theorem builderEpochFrameLaws : EpochFrameLaws (@BuilderFrame preset fork)
@@ -139,7 +131,7 @@ theorem processEpoch_builderSplit {gloas : .glamsterdam ≤ fork}
   have justifiedFrame : BuilderFrame state justified := by
     obtain rfl | ⟨_, _, _, weighed⟩ := processJustificationAndFinalization_ok justifiedOk
     · exact BuilderFrame.refl _
-    · obtain ⟨_, _, _, rest⟩ := weighJustificationAndFinalization_checkpoints weighed
+    · have rest := weighJustificationAndFinalization_frame weighed
       exact ⟨by rw [← rest], by rw [← rest], by rw [← rest], by rw [← rest], by rw [← rest],
         by rw [← rest]⟩
   have rotated : BuilderFrame rooted (processParticipationFlagUpdates rooted altair) :=
@@ -168,24 +160,35 @@ theorem builderFrame_processSlot (computed : processSlot state = .ok after) :
   exact ⟨rfl, header, rfl, rfl, rfl, rfl⟩
 
 /-- From Gloas, one slot caches its roots, then may run the epoch step of the payments. -/
-theorem advanceSlot_builderSplit {gloas : .glamsterdam ≤ fork}
+theorem advanceSlot_builderSplit
+    -- The fork is Gloas or later.
+    {gloas : .glamsterdam ≤ fork}
+    -- The slot takes `state` to `after`.
     (computed : advanceSlot config checks state = .ok after) :
-    ∃ next cached, next.toNat = state.slot.toNat + 1 ∧ processSlot state = .ok cached ∧
+    -- Some next slot `next` and state `cached` describe the step.
+    ∃ next cached,
+      -- The next slot is one past the slot of `state`.
+      next.toNat = state.slot.toNat + 1 ∧
+      -- Caching the roots takes `state` to `cached`.
+      processSlot state = .ok cached ∧
       -- The caching keeps the builder fields, the slot and the slot of the latest block header.
       BuilderFrame state cached ∧
       -- Inside an epoch, the state after is the cached state at the next slot.
       ((next % preset.SLOTS_PER_EPOCH ≠ 0 ∧ after = { cached with slot := next }) ∨
         -- At the last slot of an epoch, the epoch step of the payments runs between two frames.
-        --
-        -- It starts from the state that the epoch transition reaches before its payments step.
         (next % preset.SLOTS_PER_EPOCH = 0 ∧ ∃ pending paid,
-          epochBeforePayments config checks cached = .ok pending ∧ BuilderFrame cached pending ∧
+          -- The epoch transition reaches `pending` from `cached` before its payments step.
+          epochBeforePayments config checks cached = .ok pending ∧
+          -- Those first epoch steps keep the builder fields and the two slots.
+          BuilderFrame cached pending ∧
+          -- The payments step takes `pending` to `paid`.
           processBuilderPendingPayments pending gloas = .ok paid ∧
+          -- The rest of the step, from `paid` at the next slot, keeps the same fields.
           BuilderFrame { paid with slot := next } after)) := by
   obtain ⟨run, rfl⟩ := advanceSlot_steps computed
   refine ⟨run.next, run.cached, run.next_toNat, run.cachedOk,
     builderFrame_processSlot run.cachedOk, ?_⟩
-  obtain ⟨boundary, epochedOk⟩ | ⟨inside, same⟩ := epochIfLast_cases run.epochedOk
+  obtain ⟨boundary, epochedOk⟩ | ⟨inside, same⟩ := processEpochIfLastSlot_cases run.epochedOk
   · obtain ⟨pending, paid, pendingOk, before, paidOk, tail⟩ :=
       processEpoch_builderSplit (gloas := gloas) epochedOk
     exact .inr ⟨boundary, pending, paid, pendingOk, before, paidOk, tail.withSlot run.next⟩
@@ -206,19 +209,9 @@ theorem advanceSlot_builders (gloas : .glamsterdam ≤ fork)
 /-- A run of slots keeps the builders. -/
 theorem processSlots_builders (gloas : .glamsterdam ≤ fork) {slot : Slot}
     (computed : processSlots config checks state slot = .ok after) :
-    after.builders gloas = state.builders gloas := by
-  simp only [Consensus.processSlots, bind_ok_iff, ensure_ok_iff] at computed
-  obtain ⟨-, -, advanced⟩ := computed
-  generalize slot.toNat - state.slot.toNat = count at advanced
-  induction count generalizing state with
-  | zero =>
-    simp only [advanceSlots, pure, Except.pure, Except.ok.injEq] at advanced
-    subst advanced
-    rfl
-  | succ count step =>
-    simp only [advanceSlots, bind_ok_iff] at advanced
-    obtain ⟨next, nextOk, rest⟩ := advanced
-    exact (step rest).trans (advanceSlot_builders gloas nextOk)
+    after.builders gloas = state.builders gloas :=
+  relation_of_processSlots (fun s t => t.builders gloas = s.builders gloas) (fun _ => rfl)
+    (fun one two => two.trans one) (advanceSlot_builders gloas) computed
 
 /-- A move to a slot of the same epoch keeps the builder debt invariant. -/
 private theorem BuilderDebtCovered.withSlot {gloas : .glamsterdam ≤ fork} {next : Slot}
@@ -250,17 +243,8 @@ theorem BuilderDebtCovered.advanceSlot (positive : preset.PaymentQuorumPositive)
 theorem BuilderDebtCovered.processSlots (positive : preset.PaymentQuorumPositive)
     {gloas : .glamsterdam ≤ fork} (holds : BuilderDebtCovered state gloas) {slot : Slot}
     (computed : processSlots config checks state slot = .ok after) :
-    BuilderDebtCovered after gloas := by
-  simp only [Consensus.processSlots, bind_ok_iff, ensure_ok_iff] at computed
-  obtain ⟨-, -, advanced⟩ := computed
-  generalize slot.toNat - state.slot.toNat = count at advanced
-  induction count generalizing state with
-  | zero =>
-    simp only [advanceSlots, pure, Except.pure, Except.ok.injEq] at advanced
-    exact advanced ▸ holds
-  | succ count step =>
-    simp only [advanceSlots, bind_ok_iff] at advanced
-    obtain ⟨next, nextOk, rest⟩ := advanced
-    exact step (holds.advanceSlot positive nextOk) rest
+    BuilderDebtCovered after gloas :=
+  invariant_of_processSlots (BuilderDebtCovered · gloas)
+    (fun holds ok => holds.advanceSlot positive ok) holds computed
 
 end EthLib.Consensus

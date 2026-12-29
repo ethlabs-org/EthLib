@@ -3,7 +3,7 @@ import KernelControls.LeakWitnessRoots
 /-!
 # The VRF reveal of the block of slot 98 in the leaking-run witness
 
-Checked in the kernel for pq-orbit-swarm task 442; a box job.
+Checked in the kernel for the leaking run; a box job.
 
 The reveal climbs 32 levels of SHAKE256 to the proposer's VRF root.
 

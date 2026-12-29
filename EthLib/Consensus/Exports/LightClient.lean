@@ -80,7 +80,7 @@ instance : ToPy SyncHeader := ⟨fun h => toPy (h.slot, h.beaconRoot, h.executio
 
 /-- A header is a tuple of its slot and its two roots. -/
 instance : FromPy SyncHeader := ⟨fun v =>
-  (fun (slot, beaconRoot, executionRoot) => ⟨slot, beaconRoot, executionRoot⟩) <$>
+  (fun (slot, beaconRoot, executionRoot) => { slot, beaconRoot, executionRoot }) <$>
     fromPy (α := UInt64 × Root × Root) v⟩
 
 instance : LawfulPy SyncHeader where
@@ -104,7 +104,7 @@ def headerRecord {preset : Preset} {fork : Fork} (config : Config)
     (header : LightClientHeader preset fork) : Result SyncHeader := do
   let beacon ← toResult "root rejected" (SszType.hashTreeRoot header.beacon)
   let execution ← toResult "light client" (getLcExecutionRoot config header)
-  return ⟨header.beacon.slot, beacon, execution⟩
+  return { slot := header.beacon.slot, beaconRoot := beacon, executionRoot := execution }
 
 /-- The headers of a sync, step by step, from a bootstrap for a trusted block root.
 
@@ -289,7 +289,8 @@ def createLightClientUpdateOf
     attestedBlock, finalizedBlock) := args
   let (preset, fork) ← lightClientPresetAndFork name.toUTF8 fork.toUTF8
   let (_, attestedFork) ← lightClientPresetAndFork name.toUTF8 attestedFork.toUTF8
-  let (_, finalizedFork) ← lightClientPresetAndFork name.toUTF8 finalizedFork.toUTF8
+  -- The finalized block can be of Phase 0, before the light client starts at Altair.
+  let finalizedFork ← forkOf finalizedFork.toUTF8
   let config ← configWithValue name replacements
   if earlier : finalizedFork ≤ attestedFork then
     let finalized ← finalizedBlock.mapM (decodeAs (SignedBeaconBlock preset finalizedFork))
@@ -307,7 +308,7 @@ The type names the update, the finality update or the optimistic update that it 
 
 The first fork is that of the block, the second that of its parent, which the update takes.
 
-The third is the fork of the finalized block, at or before the second.
+The third is the fork of the finalized block, at or before the second, and can be Phase 0.
 
 `None` for the finalized block stands for a finalized block that the node does not know. -/
 @[export eth_consensus_create_light_client_update]
@@ -319,7 +320,7 @@ def computeForkDigestOf (args : String × Option PyValue × Root × UInt64) : Re
   let (name, replacements, genesisValidatorsRoot, epoch) := args
   let config ← configWithValue name replacements
   let digest ← toResult "root rejected" (computeForkDigest config genesisValidatorsRoot epoch)
-  return Base.packBytes digest
+  return Base.bytesOfVector digest
 
 /-- The fork digest at an epoch, on the chain with the given root of the genesis validators.
 

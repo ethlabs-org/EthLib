@@ -21,7 +21,7 @@ Other sources:
 [e1559]: https://eips.ethereum.org/EIPS/eip-1559#specification
 [e4844]: https://eips.ethereum.org/EIPS/eip-4844#gas-accounting
 [e6780]: https://eips.ethereum.org/EIPS/eip-6780#specification
-[e8246]: https://eips.ethereum.org/EIPS/eip-8246#specification
+[e8246]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8246.md#specification
 -/
 
 @[expose] public section
@@ -30,7 +30,6 @@ namespace EthLib.Execution.Transactions
 
 open EthLib.Base
 open EthLib.Execution.Evm
-open EthLib.Execution.Fees.BlobBaseFee (calculateTotalBlobGas)
 open State.TransactionState (supply balanceOf)
 
 variable {fork : Fork} {tx : Transaction}
@@ -52,19 +51,9 @@ variable {Meter : Type} [GasMeter Meter]
 /-- An authorization keeps the supply: it only sets a code and raises a nonce. -/
 theorem supply_applyAuthorization {chainId : Nat} {done done' : Delegations Meter}
     {auth : Authorization} (h : applyAuthorization fork chainId done auth = .ok done') :
-    done'.state.supply = done.state.supply := by
-  rcases applyAuthorization_cases h with rfl | ⟨authority, -, -, ⟨-, rfl⟩ |
-    ⟨-, paid, state, refund, hpay, hdelegate, rfl⟩⟩
-  · rfl
-  · exact State.TransactionState.supply_recordAccountRead _ _
-  · obtain ⟨hstate, -, -⟩ := state_payAuthorization hpay
-    rw [hstate] at hdelegate
-    obtain ⟨coded, hcode, hdelegate⟩ := bind_ok_iff.mp hdelegate
-    obtain ⟨bumped, hnonce, hdelegate⟩ := bind_ok_iff.mp hdelegate
-    cases hdelegate
-    have e1 := State.TransactionState.supply_setCode hcode
-    simp only [State.TransactionState.supply_recordAccountRead] at e1
-    exact (State.TransactionState.supply_incrementNonce hnonce).trans e1
+    done'.state.supply = done.state.supply :=
+  State.TransactionState.supply_eq_of_balanceOf fun address =>
+    congrArg BitVec.toNat (balance_applyAuthorization h address)
 
 /-- Authorizations that succeed keep the supply. -/
 theorem supply_foldlM_applyAuthorization {chainId : Nat} :
@@ -74,32 +63,27 @@ theorem supply_foldlM_applyAuthorization {chainId : Nat} :
   fun {_ _ _} => foldlM_ok_rel (fun a b : Delegations Meter => b.state.supply = a.state.supply)
     (fun _ => rfl) (fun one two => two.trans one) (fun _ _ _ h => supply_applyAuthorization h)
 
+/-- The first frame of a transaction starts with every balance of the state before it. -/
+theorem balanceOf_prepareFirstFrame {chainId : Nat} {message : Message fork}
+    {state : State.TransactionState} {substate : Substate} {auths : List Authorization}
+    {paid : Std.ExtTreeSet Address} {first : FirstFrame fork Meter}
+    -- The preparation gives the first frame `first`.
+    (h : prepareFirstFrame (Meter := Meter) chainId message state substate auths paid =
+      .ok first) (address : Address) :
+    -- Any address holds the same balance before and after.
+    first.state.balanceOf address = state.balanceOf address :=
+  prepareFirstFrame_state_of (P := fun s => s.balanceOf address = state.balanceOf address) rfl
+    (fun _ hdone => congrArg BitVec.toNat (balance_foldlM_applyAuthorization address hdone))
+    (fun _ _ held => held) h
+
 /-- The first frame of a transaction starts with the supply of the state before it. -/
 theorem supply_prepareFirstFrame {chainId : Nat} {message : Message fork}
     {state : State.TransactionState} {substate : Substate} {auths : List Authorization}
     {paid : Std.ExtTreeSet Address} {first : FirstFrame fork Meter}
     (h : prepareFirstFrame (Meter := Meter) chainId message state substate auths paid =
       .ok first) :
-    first.state.supply = state.supply := by
-  have read : ∀ (s : State.TransactionState) (address : Address),
-      (s.recordAccountRead address).supply = s.supply :=
-    State.TransactionState.supply_recordAccountRead
-  cases htarget : message.target with
-  | none =>
-    obtain ⟨-, -, -, rfl⟩ := prepareFirstFrame_create_eq_ok htarget h
-    exact read _ _
-  | some target =>
-    obtain ⟨done, hdone, read0, _, _, hread, -, -, hframe⟩ := prepareFirstFrame_call_eq_ok htarget h
-    have hauth : done.state.supply = state.supply := supply_foldlM_applyAuthorization hdone
-    -- After the authorizations, the first frame only records reads.
-    have base : read0.supply = state.supply := by
-      rw [hread]
-      split
-      · exact (read _ _).trans hauth
-      · exact hauth
-    rcases hframe with ⟨-, rfl⟩ | ⟨_, _, _, -, -, -, rfl⟩
-    · exact (read _ _).trans base
-    · exact (read _ _).trans ((read _ _).trans base)
+    first.state.supply = state.supply :=
+  State.TransactionState.supply_eq_of_balanceOf (balanceOf_prepareFirstFrame h)
 
 /-- The message of a transaction keeps or lowers the supply, at every fork.
 
@@ -110,28 +94,41 @@ theorem supplyLe_processMessageCall [LawfulGasMeter Meter] {chainId : Nat}
     (h : processMessageCall (Meter := Meter) chainId message state substate auths paid =
       .ok output) :
     SupplyLe fork state output.state := by
-  rw [processMessageCall_unfold] at h
-  split at h
-  · split at h
-    · cases h
-    · cases h
-      exact SupplyLe.of_eq rfl rfl
-  rename_i first hfirst
+  rcases processMessageCall_ok_cases h with
+    ⟨_, _, _, _, hs⟩ | ⟨first, hfirst, hcase⟩
+  · rw [hs]
+    exact SupplyLe.of_eq rfl rfl
   have start : SupplyLe fork state first.state :=
     SupplyLe.of_eq (supply_prepareFirstFrame hfirst) (createdAccounts_prepareFirstFrame hfirst)
-  split at h
-  · obtain ⟨⟨evm, used⟩, hrun, h⟩ := bind_ok_iff.mp h
-    cases h
-    rw [state_ofFrame]
+  rcases hcase with ⟨_, evm, _, hrun, hs⟩ | ⟨_, _, evm, _, hrun, hs⟩
+  · rw [hs, state_ofFrame]
     exact start.trans (supplyLe_processCreateMessage hrun)
-  · obtain ⟨⟨evm, used⟩, hrun, h⟩ := bind_ok_iff.mp h
-    cases h
-    rw [state_ofFrame]
+  · rw [hs, state_ofFrame]
     exact start.trans (supplyLe_processMessage hrun)
 
 end Meter
 
 /-! ## The purchase and the settlement of gas -/
+
+/-- Buying the gas takes the gas limit at the effective gas price and the blob fee from the sender.
+
+It keeps the balance of every other address. -/
+theorem balanceOf_buyGas {env : BlockEnvironment fork} {state bought : State.TransactionState}
+    {sender : Address}
+    -- The purchase gives the state `bought`.
+    (h : buyGas env state sender tx = .ok bought) (address : Address) :
+    -- The balance after plus what the address paid is the balance before.
+    bought.balanceOf address +
+        (if sender = address then tx.gas.toNat * effectiveGasPrice (baseFeeOf env) tx +
+          calculateTotalBlobGas tx * blobGasPriceOf env else 0) =
+      state.balanceOf address := by
+  split
+  · subst sender
+    obtain ⟨funds, paid, -⟩ := buyGas_sender rfl h
+    unfold balanceOf
+    omega
+  · exact State.TransactionState.balanceOf_eq_of_getAccountOptional
+      (sameOutside_buyGas h address (by simpa using Ne.symm ‹_›)).1
 
 /-- Buying the gas lowers the supply by the gas limit times the price per gas, plus the blob fee. -/
 theorem supply_buyGas {env : BlockEnvironment fork} {state state' : State.TransactionState}
@@ -141,7 +138,7 @@ theorem supply_buyGas {env : BlockEnvironment fork} {state state' : State.Transa
       state'.createdAccounts = state.createdAccounts := by
   have hsender := buyGas_sender rfl h
   unfold buyGas at h
-  rw [paidBaseFee_empty] at h
+  rw [paidBaseFee_empty, paidBlobGasPrice_empty] at h
   obtain ⟨mid, hnonce, hfee⟩ := bind_ok_iff.mp h
   have hmid := State.TransactionState.supply_incrementNonce hnonce
   obtain ⟨account, hf, hsum⟩ := State.TransactionState.supply_modifyState hfee
@@ -164,22 +161,16 @@ theorem supply_buyGas {env : BlockEnvironment fork} {state state' : State.Transa
 theorem supply_creditEther {state state' : State.TransactionState} {address : Address}
     {amount : Nat} (h : creditEther fork state address amount = .ok state') :
     state'.supply = state.supply + amount ∧ state'.createdAccounts = state.createdAccounts := by
-  unfold creditEther at h
-  split at h
-  · rename_i hlt
-    refine ⟨?_, State.TransactionState.createdAccounts_modifyState h⟩
-    rw [State.TransactionState.supply_createEther h, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
-  · cases h
+  obtain ⟨hlt, h⟩ := creditEther_eq_ok h
+  refine ⟨?_, State.TransactionState.createdAccounts_modifyState h⟩
+  rw [State.TransactionState.supply_createEther h, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
 
 /-- The payment of the priority fee adds the fee to the supply. -/
 theorem supply_payBeneficiary {state state' : State.TransactionState} {coinbase : Address}
     {fee : Nat} (h : payBeneficiary fork state coinbase fee = .ok state') :
     state'.supply = state.supply + fee ∧ state'.createdAccounts = state.createdAccounts := by
-  unfold payBeneficiary at h
-  split at h
+  rcases payBeneficiary_eq_ok_iff.mp h with ⟨-, -, hzero, rfl⟩ | ⟨-, h⟩
   · -- A fee of 0 to an empty beneficiary deletes it, and its balance is 0.
-    rename_i hzero
-    cases h
     have hfee : fee = 0 := by omega
     subst hfee
     split
@@ -199,14 +190,11 @@ theorem supply_settleGas {env : BlockEnvironment fork} {state state' : State.Tra
     (h : settleGas env state sender tx gasLeft refund = .ok (state', used)) :
     let s := settlement fork (baseFeeOf env) sender tx gasLeft refund
     state'.supply = state.supply + s.senderRefund + s.priorityFee := by
-  unfold settleGas at h
-  rw [paidBaseFee_empty] at h
-  obtain ⟨refunded, hrefund, h⟩ := bind_ok_iff.mp h
-  obtain ⟨paid, hpay, h⟩ := bind_ok_iff.mp h
-  cases h
+  obtain ⟨refunded, hrefund, hpay, -⟩ := settleGas_eq_ok_iff.mp h
   obtain ⟨h1, -⟩ := supply_creditEther hrefund
   obtain ⟨h2, -⟩ := supply_payBeneficiary hpay
   rw [h2, h1]
+  rfl
 
 /-! ## The deletions -/
 
@@ -218,18 +206,20 @@ From Glamsterdam, the deletions keep every balance, so they remove nothing. -/
 def deletedBalances (fork : Fork) (state : State.TransactionState) (output : CallOutput) : Nat :=
   if fork ≥ .glamsterdam then 0
   else (output.accountsToDelete.toList.map state.balanceOf).sum
-/-- Deleting distinct accounts one by one lowers the supply by their balances.
 
-It keeps the created accounts. -/
+/-- Deleting distinct accounts one by one lowers the supply by their balances. -/
 private theorem foldlM_deleteAccount {fork : Fork} :
+    -- The addresses are distinct.
     ∀ (addresses : List Address), addresses.Nodup →
+      -- Take the states before and after the deletions.
       ∀ (init final : State.TransactionState),
+      -- The deletion of each address in turn, which keeps its balance from Glamsterdam, succeeds.
       addresses.foldlM (fun state address =>
         if fork ≥ .glamsterdam then state.clearAccountPreservingBalance fork address
         else pure (state.destroyAccount address)) init = .ok final →
+      -- Before Glamsterdam, the supply drops by the balances of the addresses; else it stays.
       final.supply + (if fork ≥ .glamsterdam then 0 else
-        (addresses.map init.balanceOf).sum) = init.supply ∧
-      final.createdAccounts = init.createdAccounts := by
+        (addresses.map init.balanceOf).sum) = init.supply := by
   intro addresses
   induction addresses with
   | nil =>
@@ -240,21 +230,14 @@ private theorem foldlM_deleteAccount {fork : Fork} :
     intro distinct init final h
     obtain ⟨notMem, distinct⟩ := List.nodup_cons.mp distinct
     obtain ⟨mid, hm, h⟩ := bind_ok_iff.mp h
-    obtain ⟨tail, hc⟩ := ih distinct mid final h
+    have tail := ih distinct mid final h
     split at hm
     · rename_i hfork
       have hs := State.TransactionState.supply_clearAccountPreservingBalance hm
-      refine ⟨?_, ?_⟩
-      · simp only [hfork, ↓reduceIte, Nat.add_zero] at tail ⊢
-        exact tail.trans hs
-      · have hmc := hm
-        dsimp only at hmc
-        unfold State.TransactionState.clearAccountPreservingBalance at hmc
-        rw [hc, State.TransactionState.createdAccounts_modifyState hmc]
-        rfl
+      simp only [hfork, ↓reduceIte, Nat.add_zero] at tail ⊢
+      exact tail.trans hs
     · rename_i hfork
       cases hm
-      refine ⟨?_, hc⟩
       have hs := State.TransactionState.supply_destroyAccount init address
       have balances : rest.map (init.destroyAccount address).balanceOf =
           rest.map init.balanceOf := by
@@ -266,45 +249,15 @@ private theorem foldlM_deleteAccount {fork : Fork} :
       simp only [hfork, ↓reduceIte, List.map_cons, List.sum_cons]
       omega
 
-/-- The deletions of a transaction lower the supply by the removed balances.
-
-They keep the created accounts. -/
-private theorem deleteAccounts_facts {state state' : State.TransactionState}
-    {output : CallOutput} (h : deleteAccounts fork state output = .ok state') :
-    state'.supply + deletedBalances fork state output = state.supply ∧
-      state'.createdAccounts = state.createdAccounts := by
-  have hcreated : ∀ (touched : List Address) (s : State.TransactionState),
-      (s.destroyTouchedEmptyAccounts fork touched).createdAccounts = s.createdAccounts := by
-    intro touched s
-    unfold State.TransactionState.destroyTouchedEmptyAccounts
-    split
-    · rfl
-    · induction touched generalizing s with
-      | nil => rfl
-      | cons address rest ih =>
-        rw [List.foldl_cons, ih]
-        split <;> rfl
-  unfold deleteAccounts at h
-  obtain ⟨mid, hm, h⟩ := bind_ok_iff.mp h
-  cases h
-  rw [Std.ExtTreeSet.foldlM_eq_foldlM_toList] at hm
-  have distinct : output.accountsToDelete.toList.Nodup :=
-    (Std.ExtTreeSet.distinct_toList).imp fun hne same => hne (by simp [same])
-  obtain ⟨hs, hc⟩ := foldlM_deleteAccount _ distinct _ _ hm
-  rw [State.TransactionState.supply_destroyTouchedEmptyAccounts, hcreated]
-  exact ⟨hs, hc⟩
-
 /-- The deletions of a transaction lower the supply by exactly the balances they remove. -/
 theorem supply_deleteAccounts_eq {state state' : State.TransactionState} {output : CallOutput}
     (h : deleteAccounts fork state output = .ok state') :
-    state'.supply + deletedBalances fork state output = state.supply :=
-  (deleteAccounts_facts h).1
-
-/-- The deletions at the end of a transaction keep the created accounts. -/
-theorem createdAccounts_deleteAccounts {state state' : State.TransactionState}
-    {output : CallOutput} (h : deleteAccounts fork state output = .ok state') :
-    state'.createdAccounts = state.createdAccounts :=
-  (deleteAccounts_facts h).2
+    state'.supply + deletedBalances fork state output = state.supply := by
+  obtain ⟨mid, hm, rfl⟩ := deleteAccounts_steps h
+  have distinct : output.accountsToDelete.toList.Nodup :=
+    (Std.ExtTreeSet.distinct_toList).imp fun hne same => hne (by simp [same])
+  rw [State.TransactionState.supply_destroyTouchedEmptyAccounts]
+  exact foldlM_deleteAccount _ distinct _ _ hm
 
 /-- The deletions at the end of a transaction keep or lower the supply, and keep created accounts.
 
@@ -328,6 +281,40 @@ theorem supply_deleteAccounts {state state' : State.TransactionState} {output : 
       unfold deletedBalances
       split <;> simp [hnil]
     omega
+
+/-- From Glamsterdam, the deletions at the end of a transaction keep every balance.
+
+An account to delete keeps its balance, by step 2.2 of [EIP-8246][e8246].
+
+A touched account that goes is empty.
+
+[e8246]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8246.md#specification -/
+theorem balanceOf_deleteAccounts
+    -- The fork is Glamsterdam or later, where EIP-8246 applies.
+    (hfork : .glamsterdam ≤ fork)
+    {state final : State.TransactionState} {output : CallOutput}
+    -- The deletions give the state `final`.
+    (h : deleteAccounts fork state output = .ok final) (address : Address) :
+    -- Any address holds the same balance before and after.
+    final.balanceOf address = state.balanceOf address := by
+  have read := getAccountOptional_deleteAccounts h address
+  simp only [ge_iff_le, hfork, true_and] at read
+  have after : final.getAccount address =
+      (final.getAccountOptional address).getD State.EMPTY_ACCOUNT := rfl
+  split at read
+  · unfold balanceOf
+    split at read
+    · rw [after, read]
+      rfl
+    · rename_i spent
+      rw [after, read, Decidable.not_not.mp spent]
+      rfl
+  · split at read
+    · rename_i gone
+      unfold balanceOf
+      rw [after, read, State.TransactionState.eq_empty_of_accountExistsAndIsEmpty gone.2.2]
+      rfl
+    · exact State.TransactionState.balanceOf_eq_of_getAccountOptional read
 
 /-! ## The transaction -/
 
@@ -356,20 +343,23 @@ theorem supply_buyGas_settleGas {env : BlockEnvironment fork}
   generalize gasUsed fork sender tx gasLeft refund = g at hset conserve ⊢
   omega
 
-/-- A transaction that runs with any gas meter lowers the supply by at least its burned fees.
-
-It lowers it by exactly those fees from Glamsterdam, and from Cancun when it creates no account.
-
-Its gas limit must cover the least gas, and its price must cover the base fee. -/
-theorem runTransaction_supply {Meter : Type} [GasMeter Meter] [LawfulGasMeter Meter]
+/-- A transaction that runs with any gas meter lowers the supply by at least its burned fees. -/
+theorem runTransaction_supply
+    -- The gas meter `Meter` is lawful.
+    {Meter : Type} [GasMeter Meter] [LawfulGasMeter Meter]
+    -- Take the block, what the inclusion check gives and the output of the transaction.
     {env : BlockEnvironment fork} {block : State.BlockState} {included : Included}
     {out : TransactionOutput}
+    -- The gas limit covers the least gas of the transaction at the fork.
     (hMin : minimumGas fork included.sender tx ≤ tx.gas.toNat)
+    -- The price per gas covers the base fee.
     (hPrice : baseFeeOf env ≤ effectiveGasPrice (baseFeeOf env) tx)
+    -- The transaction runs with the gas meter `Meter` and gives `out`.
     (h : runTransaction Meter env block included tx = .ok out) :
+    -- The supply drops by at least the burned fees; before Cancun, deletions can burn more.
     out.state.supply + burnedFees env tx out.gasUsed ≤
         (State.TransactionState.ofBlock block).supply ∧
-      -- Before Cancun, SELFDESTRUCT and the deletions can burn any balance, beyond the burned fees.
+      -- From Glamsterdam, or from Cancun with no created account at the end, the drop is exact.
       (BurnsNone fork out.state →
         out.state.supply + burnedFees env tx out.gasUsed =
           (State.TransactionState.ofBlock block).supply) := by
@@ -404,20 +394,21 @@ theorem runTransaction_supply {Meter : Type} [GasMeter Meter] [LawfulGasMeter Me
         (accountsToDelete_processMessageCall hdencun houtput (by simp) address hmem)
   omega
 
-/-- A transaction that runs lowers the supply by at least its burned fees, at every fork.
-
-It lowers it by exactly those fees from Glamsterdam, and from Cancun when it creates no account.
-
-The gas limit must cover the least gas, and the price must cover the base fee.
-
-The checks of the block ensure both. -/
-theorem processTransaction_supply {env : BlockEnvironment fork} {block : State.BlockState}
+/-- A transaction that runs lowers the supply by at least its burned fees, at every fork. -/
+theorem processTransaction_supply
+    -- Take the block, what the inclusion check gives and the output of the transaction.
+    {env : BlockEnvironment fork} {block : State.BlockState}
     {included : Included} {out : TransactionOutput}
+    -- The gas limit covers the least gas of the transaction, as the checks of the block require.
     (hMin : minimumGas fork included.sender tx ≤ tx.gas.toNat)
+    -- The price per gas covers the base fee, as the checks of the block require.
     (hPrice : baseFeeOf env ≤ effectiveGasPrice (baseFeeOf env) tx)
+    -- The transaction runs to `out`.
     (h : processTransaction env block included tx = .ok out) :
+    -- The supply drops by at least the burned fees.
     out.state.supply + burnedFees env tx out.gasUsed ≤
         (State.TransactionState.ofBlock block).supply ∧
+      -- From Glamsterdam, or from Cancun with no created account at the end, the drop is exact.
       (BurnsNone fork out.state →
         out.state.supply + burnedFees env tx out.gasUsed =
           (State.TransactionState.ofBlock block).supply) := by
@@ -428,19 +419,18 @@ theorem processTransaction_supply {env : BlockEnvironment fork} {block : State.B
   · exact runTransaction_supply hMin hPrice h
   · exact runTransaction_supply hMin hPrice h
 
-/-- A transaction that runs lowers the supply by at least its burned fees, at every fork.
-
-The gas limit must cover the least gas, and the price must cover the base fee.
-
-The checks of the block ensure both. -/
-theorem processTransaction_supply_le {env : BlockEnvironment fork} {block : State.BlockState}
+/-- A transaction that runs lowers the supply by at least its burned fees, at every fork. -/
+theorem processTransaction_supply_le
+    -- Take the block, what the inclusion check gives and the output of the transaction.
+    {env : BlockEnvironment fork} {block : State.BlockState}
     {included : Included} {out : TransactionOutput}
+    -- The gas limit covers the least gas of the transaction, as the checks of the block require.
     (hMin : minimumGas fork included.sender tx ≤ tx.gas.toNat)
+    -- The price per gas covers the base fee, as the checks of the block require.
     (hPrice : baseFeeOf env ≤ effectiveGasPrice (baseFeeOf env) tx)
+    -- The transaction runs to `out`.
     (h : processTransaction env block included tx = .ok out) :
-    -- The burned fees are the base fee per gas times the gas used.
-    --
-    -- From Cancun, they add the base fee per blob gas times the blob gas.
+    -- The supply drops by at least the base fee of the gas used plus, from Cancun, the blob fee.
     out.state.supply + burnedFees env tx out.gasUsed ≤
       (State.TransactionState.ofBlock block).supply :=
   (processTransaction_supply hMin hPrice h).1
@@ -459,15 +449,18 @@ theorem processTransaction_supply_of_glamsterdam {env : BlockEnvironment fork}
       (State.TransactionState.ofBlock block).supply :=
   (processTransaction_supply hMin hPrice h).2 (.inl hfork)
 
-/-- From Cancun, a transaction that ends with no created account lowers the supply by its fees.
-
-The gas limit must cover the least gas, and the price must cover the base fee.
-
-The checks of the block ensure both. -/
-theorem processTransaction_supply_of_dencun {env : BlockEnvironment fork}
+/-- From Cancun, a transaction that ends with no created account lowers the supply by its fees. -/
+theorem processTransaction_supply_of_dencun
+    -- Take the block, what the inclusion check gives and the output of the transaction.
+    {env : BlockEnvironment fork}
     {block : State.BlockState} {included : Included} {out : TransactionOutput}
-    (hfork : .dencun ≤ fork) (hMin : minimumGas fork included.sender tx ≤ tx.gas.toNat)
+    -- The fork is Cancun or later.
+    (hfork : .dencun ≤ fork)
+    -- The gas limit covers the least gas of the transaction, as the checks of the block require.
+    (hMin : minimumGas fork included.sender tx ≤ tx.gas.toNat)
+    -- The price per gas covers the base fee, as the checks of the block require.
     (hPrice : baseFeeOf env ≤ effectiveGasPrice (baseFeeOf env) tx)
+    -- The transaction runs to `out`.
     (h : processTransaction env block included tx = .ok out)
     -- No creation of it may have passed its preparation, not even one that then reverted.
     (created : ∀ address, address ∉ out.state.createdAccounts) :

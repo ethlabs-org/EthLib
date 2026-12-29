@@ -38,7 +38,7 @@ At a charge with `d + W + 1 ≤ V + floor(V / 2)` the bucket of `s` is still hel
 
 Otherwise the run has passed the slot that emptied it, and the vector holds no slashing of `s`.
 
-Source: pq-orbit c9ff9d9a8.
+Source: PQ draft c9ff9d9a8.
 
 There `process_slashings_reset` is in phase0/beacon-chain.md and `slash_validator` in gloas.
 -/
@@ -95,13 +95,13 @@ theorem EpochStage.Edge.slashings_eq {stage : EpochStage} {s t : BeaconState pre
   · subst history
     simp only [EpochStage.Edge] at edge
     split at edge
-    · obtain ⟨-, rest⟩ := processHistoricalSummariesUpdate_eq edge
+    · obtain ⟨-, -, rest⟩ := processHistoricalSummariesUpdate_eq edge
       split at rest
       · obtain ⟨_, _, _, _, _, restored⟩ := rest
         have same := congrArg BeaconState.slashings restored
         exact same
       · rw [rest]
-    · obtain ⟨-, rest⟩ := processHistoricalRootsUpdate_eq _ edge
+    · obtain ⟨-, -, rest⟩ := processHistoricalRootsUpdate_eq _ edge
       split at rest
       · obtain ⟨_, _, _, restored⟩ := rest
         have same := congrArg BeaconState.slashings restored
@@ -182,7 +182,7 @@ theorem advanceSlotAcross_slashingsEntry {x y : ForkedBeaconState preset}
   have epochedOk := run.epochedOk
   by_cases boundary : run.next % preset.SLOTS_PER_EPOCH = 0
   · -- The slot ends the epoch: the transition runs, and the epoch moves on.
-    rw [epochIfLast_of_boundary boundary] at epochedOk
+    rw [processEpochIfLastSlot_of_boundary boundary] at epochedOk
     have remainder : (x.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 := by
       have := congrArg UInt64.toNat boundary
       rwa [UInt64.toNat_mod, nextValue] at this
@@ -201,7 +201,7 @@ theorem advanceSlotAcross_slashingsEntry {x y : ForkedBeaconState preset}
       epochCached]
     simp only [ne_eq, crossed, not_false_eq_true, true_and]
   · -- Inside the epoch nothing runs but the cache.
-    rw [epochIfLast_of_inside boundary, Except.ok.injEq] at epochedOk
+    rw [processEpochIfLastSlot_of_inside boundary, Except.ok.injEq] at epochedOk
     have same : getCurrentEpoch (AdvanceSlotRun.result run) = getCurrentEpoch x.state := by
       apply UInt64.toNat_inj.mp
       rw [epochNext, epochX, nextValue]

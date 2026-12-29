@@ -9,11 +9,11 @@ import EthLib.Consensus.Proofs.AccountableSafetyPq.WindowExits
 /-!
 # Proofs: the remaining tail balance charges from PQ, priced a priori
 
-pq-orbit-swarm task 494 prices the parts of the tail balance charges that task 459 left open.
+The tail pricing prices the parts of the tail balance charges that the penalty bound left open.
 
 A reference key slashed in the tail pays its flag and inactivity debits and its slashing falls.
 
-Task 459 prices the debits.
+The penalty bound prices the debits.
 
 A slashing operation lowers a key it newly slashes by its effective balance over the quotient.
 
@@ -60,7 +60,7 @@ theorem slot_events_pq_before {checks : SignatureChecks} {z y : ForkedBeaconStat
   have crossed := StakeFall.upgradeBalanceReplay_of_pq (config := config) (checks := checks)
     (s := ⟨z.fork, advanced⟩) pq
   subst yEq
-  rcases epochIfLast_cases run.epochedOk with ⟨last, epochOk⟩ | ⟨inside, _⟩
+  rcases processEpochIfLastSlot_cases run.epochedOk with ⟨last, epochOk⟩ | ⟨inside, _⟩
   · obtain ⟨middle, -, recorded, replayOk, -, -, -, beforeOk⟩ :=
       epochBalanceReplay_result_before run.cached run.epoched epochOk
     have stepEvents := Step.balanceEvents_epoch_slot ok run.cachedOk run.liftedNextOk last replayOk
@@ -265,7 +265,8 @@ The count is that of `j`'s new slashings over the replay. -/
 theorem Run.slashingFalls_le_countP {checks : SignatureChecks} {g x y : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (short : (getCurrentEpoch y.state).toNat + (preset.EPOCHS_PER_SLASHINGS_VECTOR / 2).toNat <
@@ -344,13 +345,14 @@ The registry is indexable at each state that splits the tail, read from the run 
 
 The tail ends short of half a slashings vector after `x`.
 
-The penalties are task 459's `n` epoch prices plus one slashing charge per position newly slashed.
+The penalties are `n` epoch prices plus one slashing charge per position newly slashed.
 
 The charge is `MAX_EFFECTIVE_BALANCE_IZAR / MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA`. -/
 theorem Run.penalties_sum_le_slashed {checks : SignatureChecks} {g x y : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -480,7 +482,7 @@ theorem replayRewards_credit_cases {f : Fork} (pq : .pq ≤ f) {state : BeaconSt
   obtain ⟨total, totalOk⟩ : ∃ total, getBaseRewardTotal config state = .ok total := by
     have read := sourceOk
     simp only [getFlagIndexDeltas, bind_ok_iff] at read
-    obtain ⟨_, _, _, _, _, _, total, totalOk, _⟩ := read
+    obtain ⟨_, _, _, _, total, totalOk, _⟩ := read
     exact ⟨total, liftAccessor_ok.mp totalOk⟩
   simp only [OrbitScaled, pq, ↓reduceDIte] at sourceScaled
   unfold scaleOrbitDeltas at sourceScaled
@@ -709,7 +711,7 @@ theorem sum_rewardCredit_eq (S : Finset Nat) (events : List (BalanceEvent preset
 open DirectSafety DirectSafety.Apriori.Internal in
 /-- **From PQ, a run's reward credits over `S`: its blocks' rewards and one price per epoch.**
 
-The premises at each state that splits the run are those of task 459's penalty debits. -/
+The premises at each state that splits the run are those of the penalty bound's penalty debits. -/
 theorem Run.rewardCredits_le {checks : SignatureChecks} {x y : ForkedBeaconState preset}
     (run : Run config checks x y) (pq : .pq ≤ x.fork)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
@@ -832,7 +834,7 @@ theorem slot_deposits_pq {checks : SignatureChecks} {m n : ForkedBeaconState pre
   have crossed := StakeFall.upgradeBalanceReplay_of_pq (config := config) (checks := checks)
     (s := ⟨m.fork, advanced⟩) pq
   subst nEq
-  rcases epochIfLast_cases run.epochedOk with ⟨last, epochOk⟩ | ⟨inside, same⟩
+  rcases processEpochIfLastSlot_cases run.epochedOk with ⟨last, epochOk⟩ | ⟨inside, same⟩
   · obtain ⟨middle, -, recorded, replayOk, -, -, -, beforeOk⟩ :=
       epochBalanceReplay_result_before run.cached run.epoched epochOk
     have stepEvents := Step.balanceEvents_epoch_slot ok run.cachedOk run.liftedNextOk last replayOk
@@ -1032,7 +1034,7 @@ theorem slot_depositCredits_le_of_unwithdrawn {checks : SignatureChecks}
   obtain ⟨credit, -, -, -, rises, processed, churnBound, -, sumBound⟩ :=
     rise_pendingDeposits_processed passOk matched
   obtain ⟨_, churn, _, _, _, _, churnOk, _⟩ := processPendingDeposits_pass passOk
-  have capped := depositChurnLimit_le_cap churnOk
+  have capped := depositChurnLimitAtFork_le_cap churnOk
   have used := churnBound churn churnOk
   have credited : ∀ j, depositCredits j events =
       actualBalanceAt ⟨m.fork, deposited⟩ j - actualBalanceAt ⟨m.fork, reset⟩ j := by
@@ -1426,7 +1428,7 @@ So a fall can start there, and a position absent at `x` pays its effective balan
 noncomputable def riseCapAt (x u : ForkedBeaconState preset) (i : Nat)
     (events : List (BalanceEvent preset)) : Nat :=
   min (StakeFall.credits i events + StakeFall.windowTerm preset + openingSurplusAt x i +
-      (if .izar ≤ x.fork then 0 else
+      (if .pq ≤ x.fork then 0 else
         min (StakeFall.capAt u i - StakeFall.capAt x i) (effectiveAt u i)))
     (if i < x.state.validators.data.size then
       (StakeFall.capAt u i - effectiveAt x i) + StakeFall.penalties i events +
@@ -1503,7 +1505,7 @@ theorem key_rise_cap {checks : SignatureChecks} {g x u : ForkedBeaconState prese
   unfold riseCapAt
   refine le_min (by omega) ?_
   set j := keyPosition u.state k
-  have izar : Fork.izar ≤ Fork.pq := by decide
+  have izar : Fork.pq ≤ Fork.pq := by decide
   -- The key sits at its position at `u`.
   have uniqueU :=
     (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.of_izar_le (Nat.le_trans
@@ -1674,7 +1676,7 @@ def CoreBalanceLawCap (checks : SignatureChecks) (balance : ForkedBeaconState pr
   PqInSharedPrefix x → (getCurrentEpoch u.state).toNat ≤ high + 1 →
     coreBalanceDrift tail ≤ balance x high + balanceChargesCap tail high
 
-/-- **The core balance law by headroom** (pq-orbit-swarm task 494).
+/-- **The core balance law by headroom**.
 
 It is `coreBalanceLaw` with each rise charged by `riseChargesCap`, through `heldKeys_rise_le_cap`.
 -/
@@ -1755,7 +1757,7 @@ noncomputable def Step.leakEpoch {checks : SignatureChecks} {z y : ForkedBeaconS
     (step : Step config checks z y) : Nat := by
   classical
   exact match step with
-  | .block .. => 0
+  | .block (fork := _fork) .. => 0
   | .slot _ => if ∃ (cached just : BeaconState preset z.fork), processSlot z.state = .ok cached ∧
       processJustificationAndFinalization cached = .ok just ∧
       isInInactivityLeak just = .ok true ∧ epochAt y = epochAt z + 1 then 1 else 0
@@ -1862,7 +1864,7 @@ theorem Run.scoresAtMost_leak {checks : SignatureChecks} {x y : ForkedBeaconStat
         intro altair
         rw [cachedEq]
         exact ih altair
-      obtain ⟨first, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+      obtain ⟨first, epochedOk⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
       swap
       · refine grow _ fun altair score member => cached altair score ?_
         simpa [AdvanceSlotRun.result, same] using member
@@ -2004,7 +2006,7 @@ def inactivityQuotient (preset : Preset) (config : Config) : Nat :=
 def Step.epochCross {checks : SignatureChecks} {z y : ForkedBeaconState preset}
     (step : Step config checks z y) : Nat :=
   match step with
-  | .block .. => 0
+  | .block (fork := _fork) .. => 0
   | .slot _ => if epochAt y = epochAt z + 1 then 1 else 0
 
 /-- **The penalty price of a run at its leak epochs.**
@@ -2210,7 +2212,8 @@ theorem Run.penalties_sum_le_slashed_leak {checks : SignatureChecks}
     {g x y : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -2318,7 +2321,8 @@ theorem Run.penalties_positions_le_of_orbit {checks : SignatureChecks}
     {g x y : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -2395,7 +2399,8 @@ It is `Run.penalties_positions_le_of_orbit` with the orbit at `ORBIT_SIZE` caps.
 theorem Run.penalties_positions_le {checks : SignatureChecks} {g x y : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -2497,7 +2502,8 @@ theorem Run.penalties_keys_le_of_orbit {checks : SignatureChecks}
     {g x y : ForkedBeaconState preset} {fork : Fork} {s : BeaconState preset fork}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -2551,7 +2557,8 @@ theorem Run.penalties_keys_le {checks : SignatureChecks} {g x y : ForkedBeaconSt
     {fork : Fork} {s : BeaconState preset fork}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -2608,7 +2615,8 @@ theorem Run.balanceChargesCap_le_priced_of_orbit {checks : SignatureChecks}
     {g x u : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x u) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -2739,7 +2747,8 @@ theorem Run.balanceChargesCap_le_priced {checks : SignatureChecks}
     {g x u : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x u) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -2784,7 +2793,8 @@ theorem Run.balanceChargesCap_le_priced_scenario {checks : SignatureChecks}
     {g x u : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x u) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -2913,7 +2923,8 @@ private theorem balanceChargesCap_le_row {checks : SignatureChecks}
     {g x u : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x u) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -3168,7 +3179,7 @@ At `U = 1,036` and an orbit balance of 32 ETH, the row fits the room up to 22 le
 
 23 exceed it.
 
-As in task 494, this bounds the budget, not necessarily a run's own price. -/
+As in the tail pricing, this bounds the budget, not necessarily a run's own price. -/
 theorem leakToleranceOrbitBalance_mainnet :
     2 * tailChargesRowMainnetAt 1036 967 22 (32 * 10 ^ 9) ≤ 1615051 * 10 ^ 9 ∧
       1615051 * 10 ^ 9 < 2 * tailChargesRowMainnetAt 1036 967 23 (32 * 10 ^ 9) := by
@@ -3236,7 +3247,7 @@ At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodR
 
 A capped key charged each epoch at the bound through that epoch pays 180.78 ETH at W = 860.
 
-Task 459's price, every epoch at the final score, is 361.13 ETH. -/
+The penalty bound's price, every epoch at the final score, is 361.13 ETH. -/
 theorem leakPerKey_mainnet :
     leakPenaltySum Preset.mainnet Config.mainnet 0
         Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat 0 860 860 = 180776366865 ∧

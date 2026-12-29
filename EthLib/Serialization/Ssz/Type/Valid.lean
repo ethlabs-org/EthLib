@@ -13,9 +13,9 @@ The core illegal types are stated in EthLib's own terms, one rule per comment.
 
 [EIP-8016][compat] defines when two types have compatible Merkleization.
 
-[eip7495]: https://github.com/ethereum/EIPs/blob/875fcf6d084c096195fec170310514444f537133/EIPS/eip-7495.md#progressivecontaineractive_fields
-[eip8016]: https://github.com/ethereum/EIPs/blob/f2a1996987ca6753f026f7265dfac9c036bcfa58/EIPS/eip-8016.md#compatibleunionselector-type
-[compat]: https://github.com/ethereum/EIPs/blob/f2a1996987ca6753f026f7265dfac9c036bcfa58/EIPS/eip-8016.md#compatible-merkleization
+[eip7495]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7495.md#progressivecontaineractive_fields
+[eip8016]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8016.md#compatibleunionselector-type
+[compat]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8016.md#compatible-merkleization
 -/
 
 @[expose] public section
@@ -26,7 +26,7 @@ namespace EthLib.Serialization.Ssz
 
 Source: [EIP-7495, the limit of the active fields][limit].
 
-[limit]: https://github.com/ethereum/EIPs/blob/875fcf6d084c096195fec170310514444f537133/EIPS/eip-7495.md#why-is-active_fields-limited-to-256-bits
+[limit]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7495.md#why-is-active_fields-limited-to-256-bits
 -/
 abbrev maxActiveFields : Nat := 256
 
@@ -54,14 +54,20 @@ def Desc.byteSequence : Desc → Option ByteShape
 def placedFields (active : List Bool) (names : List String) : List (Nat × String) :=
   (active.zipIdx.filterMap fun (present, position) => if present then some position else none).zip names
 
-/--
-The ordinal each field of a layout takes among the fields, paired with its position.
+/-- A field of a progressive container, with its place in the layout and among the fields. -/
+structure PlacedField where
+  /-- The index of the field's bit in the active fields of the layout, gaps included. -/
+  position : Nat
+  /-- The name of the field. -/
+  name : String
+  /-- The index of the field among the fields, which indexes the field names and types. -/
+  ordinal : Nat
+  deriving DecidableEq, Repr
 
-Both are needed: the position addresses the tree, and the ordinal indexes the field list.
--/
-def placedOrdinals (active : List Bool) (names : List String) : List (Nat × String × Nat) :=
+/-- Each field of a layout, with its position and its index among the fields. -/
+def placedOrdinals (active : List Bool) (names : List String) : List PlacedField :=
   (placedFields active names).zipIdx.map fun ((position, name), ordinal) =>
-    (position, name, ordinal)
+    { position, name, ordinal }
 
 mutual
 
@@ -181,18 +187,18 @@ Shared positions require the same name and compatible types.
 Distinct positions require distinct names.
 -/
 def layoutPairAgree (budget : Nat) (leftFields rightFields : List Desc)
-    (left right : Nat × String × Nat) : Bool :=
+    (left right : PlacedField) : Bool :=
   -- A position set in both layouts holds one field name, of compatible types.
-  if left.1 == right.1 then
-    left.2.1 == right.2.1 &&
-      match leftFields[left.2.2]?, rightFields[right.2.2]? with
+  if left.position == right.position then
+    left.name == right.name &&
+      match leftFields[left.ordinal]?, rightFields[right.ordinal]? with
       | some leftField, some rightField => compatibleAt budget leftField rightField
       | _, _ => false
   else
     -- EIP-8016: no other field name is shared across both types.
     --
     -- Moving a field name changes its generalized index even when its type stays the same.
-    left.2.1 != right.2.1
+    left.name != right.name
 termination_by (budget, 1, 0)
 
 
@@ -216,6 +222,8 @@ The proofs of the codec and the trees assume these rules.
 -/
 def Desc.wellFormed : Desc → Except Err Unit
   -- SSZ defines uintN for N in 8, 16, 32, 64, 128 and 256, so six byte widths and no others.
+  --
+  -- Their bit widths are the `UINT_WIDTHS` of `uint.py` in the SSZ specification.
   | .uint width =>
     if [1, 2, 4, 8, 16, 32].contains width then .ok () else .error (.uintWidth width)
   -- Illegal: a Vector[type, N] with `N = 0`, since an empty vector names no tree.

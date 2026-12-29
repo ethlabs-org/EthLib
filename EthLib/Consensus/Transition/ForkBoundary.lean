@@ -65,7 +65,7 @@ def upgradeNext (config : Config) (checks : SignatureChecks) :
       (by decide : Fork.fusaka < .glamsterdam)⟩
   | ⟨.glamsterdam, pre⟩ => do
     return ⟨⟨.hegota, ← upgradeToHeze config pre⟩, (by decide : Fork.glamsterdam < .hegota)⟩
-  -- The complete Izar state has tag `.pq`. No slot exposes an intermediate `.izar` state.
+  -- Heze upgrades directly to Izar, whose tag is `.pq`.
   | ⟨.hegota, pre⟩ => do
     return ⟨⟨.pq, ← upgradeToIzar1880 config pre⟩, (by decide : Fork.hegota < .pq)⟩
   -- PQ has no next consensus fork, and any other fork has no state of its own to upgrade.
@@ -77,7 +77,7 @@ def upgradeDue (config : Config) (forked : ForkedBeaconState preset) : Bool :=
   --
   -- That epoch is the fork epoch of the next fork; after PQ no fork is scheduled.
   forked.state.slot % preset.SLOTS_PER_EPOCH == 0 &&
-    (config.nextFork forked.fork).any fun (_, epoch) =>
+    (config.nextConsensusFork forked.fork).any fun (_, epoch) =>
       computeEpochAtSlot preset forked.state.slot == epoch
 
 /-- The state after every upgrade that is due at its slot, one fork after another. -/

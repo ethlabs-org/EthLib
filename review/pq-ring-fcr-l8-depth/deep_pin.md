@@ -2,7 +2,7 @@
 
 Output of `deep_pin.py`. ETH, exact to the Gwei, maximum-count, steady, at 80% of C0.
 
-| Row | Depth | Interim form | Margin used | With task 324's parts | Margin used |
+| Row | Depth | Interim form | Margin used | With the parts | Margin used |
 |---|---:|---:|---:|---:|---:|
 | Threshold | 5 | 397,286.252511232 | 7.89% | 396,072.462794752 | 7.87% |
 | Threshold | 6 | 616,486.199836672 | 12.25% | 602,973.823438848 | 11.98% |
@@ -10,9 +10,9 @@ Output of `deep_pin.py`. ETH, exact to the Gwei, maximum-count, steady, at 80% o
 | Free seat, light orbit (32 ETH) | 6 | 531,914.609029672 | 135.29% | 406,301.338636812 | 103.34% |
 
 Depth 6 needs stage 2's post-split queue law; its rows show the charge, not a proof.
-The free seat's slack at depth 6 with task 324's parts: −13,149.338636812.
+The free seat's slack at depth 6 with the reserve split's parts: −13,149.338636812.
 
-Stage 2 on the threshold row, with task 324's parts:
+Stage 2 on the threshold row, with the reserve split's parts:
 
 | Depth | Total | Margin used |
 |---:|---:|---:|

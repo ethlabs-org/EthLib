@@ -28,7 +28,7 @@ It admits entrants within the entry budget, and draws the orbit.
 * that set's members are registered (`AttestingSetsInRange`), so each read of a validator succeeds;
 * the finalized epoch is at most the previous one, so the leak test succeeds;
 * the entry budget fits 64 bits (`coreRoom`).
-  It is the old `coreEntryBalance` plus the core entry churn (pq-orbit 5f07d0fe8);
+  It is the old `coreEntryBalance` plus the core entry churn (PQ draft 5f07d0fe8);
 * three times the largest effective balance fits 64 bits (`costRoom`).
   That is the cost of a displacement;
 * a full core and a full orbit fit the bound of their lists (`AttestingSetFits`).
@@ -576,19 +576,36 @@ It writes the set of `w = c + 2`, where `c` is the current epoch, and reads the 
 
 The ring window holds that set, and its members are in the registry.
 
-The seed of `w` exists, the registry fits the shuffle, and the entry budget fits 64 bits. -/
+The seed of `w` exists, and the registry and the rounds fit the shuffle.
+
+The entry budget fits 64 bits. -/
 theorem processAttestingSetUpdate_exists_ok {fork : Fork} {state : BeaconState preset fork}
-    (pq : .pq ≤ fork) (window : RingWindow preset) (ring : RingHolds state (getCurrentEpoch state).toNat)
+    -- The fork is PQ or later, and the preset has the ring window.
+    (pq : .pq ≤ fork) (window : RingWindow preset)
+    -- A read of an attesting set succeeds exactly in the window of the current epoch.
+    (ring : RingHolds state (getCurrentEpoch state).toNat)
+    -- Each member of a set that is read is a registry position.
     (inRange : AttestingSetsInRange state)
+    -- The registry has at most `2^40` validators.
     (few : state.validators.data.size ≤ 2 ^ 40)
+    -- The shuffle has at most 256 rounds.
+    (rounds : preset.SHUFFLE_ROUND_COUNT.toNat ≤ 256)
+    -- The current epoch plus the least seed lookahead, one and the mix history fits in 64 bits.
     (seedRoom : (getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 +
       preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
+    -- The least seed lookahead is below the length of the mix history.
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    -- The finalized epoch is at most the previous one, and a full core and orbit fit the set limit.
     (finalized : FinalizedSettled state) (fits : AttestingSetFits preset config)
+    -- Each effective balance is at most the Izar cap.
     (cap : ∀ v ∈ state.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    -- The churn limit of core entries is `churn`.
     {churn : Gwei} (churnOk : getCoreEntryChurnLimit config state = .ok churn)
+    -- The core entry balance plus the churn fits in 64 bits.
     (coreRoom : (state.coreEntryBalance pq).toNat + churn.toNat < 2 ^ 64)
+    -- Three times the Izar cap fits in 64 bits.
     (costRoom : 3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat < 2 ^ 64) :
+    -- The update of the attesting sets succeeds.
     ∃ after, processAttestingSetUpdate config state pq = .ok after := by
   -- PQ is the last fork, so the state is at PQ.
   obtain rfl : fork = .pq := by cases fork <;> first | rfl | exact absurd pq (by decide)
@@ -629,7 +646,7 @@ theorem processAttestingSetUpdate_exists_ok {fork : Fork} {state : BeaconState p
   obtain ⟨attestingSet, setOk⟩ := computeAttestingSet_exists_ok (config := config)
     (state := { state with coreEntryBalance := fun _ => kept }) (epoch := w) (core := core)
     (candidates := candidates) (by omega) lookahead (candidatesLength.trans few)
-    coreFits (by unfold AttestingSetFits at fits; omega)
+    rounds coreFits (by unfold AttestingSetFits at fits; omega)
   have nonzero : preset.ATTESTING_SET_EPOCHS ≠ 0 := by rw [window.2]; decide
   rw [processAttestingSetUpdate_eq]
   simp only [liftArith, shiftedOk, wOk, Except.mapError, bind, Except.bind, candidatesOk]

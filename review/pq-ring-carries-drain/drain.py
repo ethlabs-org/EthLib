@@ -1,11 +1,11 @@
-"""Price pq-orbit-swarm task 339's drain horizon from task 322's measured mainnet state."""
+"""Price the drain horizon from the measured mainnet state."""
 
 # Run `python3 drain.py validators.json.gz fin-pending_consolidations.json > drain.md`.
 # That writes the committed output, at the former sizes and cap: 6,144, 2,048 and 8,192 ETH.
 # With the same arguments, `PIN_CAP=2048 PIN_CORE=7168 PIN_ORBIT=1024` writes `drain_electra.md`.
 # Those set `pinCoreTotal`, and so its churns, at the current sizes and the 2,048 ETH cap.
 # It reads the validator registry at mainnet slot 15,856,211 (epoch 495,506).
-# That registry is the task 322 asset
+# That registry is the payment envelope asset
 # https://github.com/skylenet/EthLib/releases/download/task322-provenance-15856211/validators.json.gz
 # (decompressed SHA-256 f969023a...ce4b).
 # It reads the pending consolidations of the finalized state at slot 15,857,088.

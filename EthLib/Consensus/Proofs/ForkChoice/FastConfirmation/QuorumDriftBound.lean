@@ -62,16 +62,6 @@ private theorem credited_mono {c : Prop} [Decidable c] {m n a b : ℕ} (counts :
     (deposits : a ≤ b) : (if c then 0 else m) + a ≤ (if c then 0 else n) + b := by
   split <;> omega
 
-/-- The credited count grows with the blocks, and with a guard that holds less often. -/
-private theorem credited_mono_of_imp {c c' : Prop} [Decidable c] [Decidable c'] {m n a b : ℕ}
-    (imp : c' → c) (counts : m ≤ n) (deposits : a ≤ b) :
-    (if c then 0 else m) + a ≤ (if c' then 0 else n) + b := by
-  by_cases hc : c <;> by_cases hc' : c' <;> simp only [hc, hc', ↓reduceIte]
-  · omega
-  · omega
-  · exact absurd (imp hc') hc
-  · omega
-
 /-- The deposits read before Electra grow with the count of the blocks. -/
 private theorem blockDeposits_mono {c d : Prop} [Decidable c] [Decidable d] {k m n : ℕ}
     {index : c → ℕ} (counts : m ≤ n) :
@@ -96,54 +86,51 @@ theorem quorumDrift_le_quorumReserve
     -- The call's state and the later state both follow the middle state.
     (tailP : Run config checks ⟨fork, middle⟩ ⟨fork, pulled⟩)
     (tailS : Run config checks ⟨fork, middle⟩ ⟨fork, state⟩)
-    -- The counting state's registry is within the limit.
-    --
-    -- From Gloas the type of the registry does not give it.
-    --
-    -- An assumption on the run: its fork is Altair or later.
-    --
-    -- The bounds read the epoch transition from Altair on.
-    (within : state.RegistryWithinLimit) (altair : .altair ≤ fork)
+    -- The later state's registry is within the limit, which its type does not ensure from Gloas.
+    (within : state.RegistryWithinLimit)
+    -- The least inclusion delay is positive, as on mainnet and minimal.
+    (inclusionDelay : 0 < preset.MIN_ATTESTATION_INCLUSION_DELAY.toNat)
     -- The run is before PQ; `quorumDrift_le_quorumReserve_of_pq` covers PQ.
     (early : fork < .pq)
     -- From Izar the upgrade delays fit.
-    (delays : .izar ≤ fork → config.UpgradeDelayFits)
+    (delays : .pq ≤ fork → config.UpgradeDelayFits)
+    -- The increment is positive and at most the upward band of hysteresis.
     (bands : preset.IncrementWithinUpwardBand)
+    -- The withdrawal delay is at least one epoch.
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    -- The seed lookahead covers at least one epoch.
-    --
-    -- So activity in the next epoch is fixed in the current.
-    (caps : CapOrder preset) (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- The effective-balance caps of the preset are in order.
+    (caps : CapOrder preset)
+    -- The seed lookahead covers at least one epoch, so activity in the next epoch is fixed now.
+    (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     -- The bands of hysteresis hold at the boundary state.
-    --
+    (hysteresis : Hysteresis boundary)
     -- At most one block lies between the boundary state and the middle state.
-    (hysteresis : Hysteresis boundary) (single : edge.blockCount ≤ 1)
+    (single : edge.blockCount ≤ 1)
     -- The blocks from the boundary state to the call's state number at most one per slot.
     (counted : edge.blockCount + tailP.blockCount ≤
       pulled.slot.toNat - currentEpochStart pulled + 1)
-    -- The middle state holds the queue of partial withdrawals of the ancestor.
-    --
-    -- The reserve reads the ancestor's state.
+    -- The middle state holds the ancestor's queue of partial withdrawals, which the reserve reads.
     (queue : ∀ electra : .pectra ≤ fork,
       middle.pendingPartialWithdrawals electra = anc.pendingPartialWithdrawals electra)
+    -- The middle state is in the epoch of the boundary state.
     (middleEpoch : getCurrentEpoch middle = getCurrentEpoch boundary)
-    -- The call's state is in the epoch of a boundary state.
-    --
-    -- The boundary state is right after its epoch transition.
+    -- The call's state is in the epoch of the boundary state.
     (callEpoch : getCurrentEpoch pulled = getCurrentEpoch boundary)
-    -- The later state is in the call's epoch or the next one.
+    -- The later state is in the call's epoch or after it.
     (later : getCurrentEpoch pulled ≤ getCurrentEpoch state)
+    -- The later state is at most one epoch after the call's epoch.
     (near : (getCurrentEpoch state).toNat ≤ (getCurrentEpoch pulled).toNat + 1)
     {voters : Finset ValidatorIndex} {total pulledTotal : Gwei}
     -- Take voters that are active at the call's state and not slashed at the later state.
     (voting : ∀ v ∈ voters,
       v ∈ activeVoters pulled ∧ (slashedFlagAt state v.toNat).getD false = false)
+    -- The total active balance of the later state is `total`.
     (totalOk : getTotalActiveBalance state = .ok total)
+    -- The total active balance of the call's state is `pulledTotal`.
     (pulledOk : getTotalActiveBalance pulled = .ok pulledTotal) :
-    -- Twice the later total and three times their stake at the call add up to at most a bound.
-    --
-    -- That bound is twice the total at the call, three times their later stake, and the reserve.
+    -- Twice the later total and three times the voters' stake at the call are at most a bound.
     2 * total.toNat + 3 * stake (fun v => balanceAt pulled v.toNat) voters ≤
+      -- The bound is twice the call's total, three times their later stake, and the reserve.
       2 * pulledTotal.toNat + 3 * stake (fun v => balanceAt state v.toNat) voters +
         quorumReserve config pulled anc := by
   -- The reserve reads the queue of the ancestor, which the middle state holds.
@@ -205,12 +192,7 @@ theorem quorumDrift_le_quorumReserve
   have invG : Invariant g.state := genesis.invariant
   have invR := Run.invariant invG history
   have invM := Run.invariant invG (history.append edge)
-  -- No run from genesis is at Izar before PQ, so no request moves a stored maximum.
-  have beforeIzar : fork < .izar := by
-    have other : fork ≠ .izar := history.fork_ne_izar genesis
-    clear * - other early
-    revert other early
-    cases fork <;> decide
+  have beforeIzar : fork < .pq := early
   -- Inside the epoch, the balances at the call differ from those at its start.
   --
   -- Bounded corrections cover the difference.
@@ -226,8 +208,8 @@ theorem quorumDrift_le_quorumReserve
   -- Before PQ the ledger's base rewards read the total active balance, and sync rewards count.
   --
   -- An attester's reward is then its base reward, at either epoch.
-  simp only [getBaseRewardTotal_of_lt_pq early, altair, attesterRewardAt_of_lt_pq early,
-    max_self] at creditedCard budget
+  simp only [getBaseRewardTotal_of_lt_pq early, beforeIzar, and_true,
+    attesterRewardAt_of_lt_pq early, max_self] at creditedCard budget
   have blocksLe : (edge.append tailP).blockCount ≤
       pulled.slot.toNat - currentEpochStart pulled + 1 := by
     rw [Run.blockCount_append]; exact counted
@@ -235,12 +217,12 @@ theorem quorumDrift_le_quorumReserve
   unfold quorumReserve
   -- Before PQ the cap is Electra's or earlier, no core joins and no delta is scaled.
   simp (config := { zeta := false }) only [show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt early,
-    show ¬ Fork.izar ≤ fork from Nat.not_le_of_lt beforeIzar, ↓reduceIte,
+    ↓reduceIte,
     coreJoining_of_lt_pq early, orbitScaleAt_of_lt_pq early, attesterScaleAt_of_lt_pq early,
     Nat.mul_one, Nat.zero_add]
   extract_lets epoch inc slots p positions validator effective actual cap capMax current upcoming
     before recent slashed totalGwei' total' baseTotal base num den flagWeight seatReward seats sync
-    depositChurn score delay inactivity credit penalty syncProposer proposerCredit
+    depositChurn score delay inactivity credit penalty syncProposer proposerCredit includerCredit
     whistleblower depositCredit due dueStake proposers depositRecipients recipients nP debited
     transfers depositGain slashBack syncP blockDeposits creditedP creditMax joining crossing
     headroom gain partials fall syncPMax whistleblowerP maskBudget loss
@@ -290,19 +272,19 @@ theorem quorumDrift_le_quorumReserve
         transfers + depositGain) := by
     have bound := effectiveRise_le genesis history (edge.append tailP) (edge.append tailS) caps
       withdrawDelay
-      bands maxLookahead hysteresis within altair early delays callEpoch next (.refl _)
+      bands maxLookahead hysteresis within inclusionDelay early delays callEpoch next (.refl _)
       (n := nP) debitedKeys
       (debitedCard.trans (Nat.mul_le_mul_left _ blocksLe))
       (fun v off => by
         -- Before PQ the ledger's seats are the sync committee's seats.
         have gain := (gainSide v off).trans
           (Nat.add_le_add_left (Nat.mul_le_mul_right _ blocksLe) _)
-        by_cases izar : fork < .izar
-        · simp only [altair, izar, and_self, syncSeats, ↓reduceDIte, ↓reduceIte] at gain ⊢
+        by_cases altair : Fork.altair ≤ fork
+        · simp only [altair, beforeIzar, and_self, syncSeats, ↓reduceDIte, ↓reduceIte] at gain ⊢
           exact gain
-        · -- From Izar the sync committee is gone, and the ledger has no seats.
-          simp only [izar, and_false, syncSeats, ↓reduceDIte, ↓reduceIte, Nat.zero_mul,
-            Nat.mul_zero, Nat.add_zero] at gain ⊢
+        · -- Before Altair there is no sync committee, and the ledger has no seats.
+          simp only [altair, false_and, ↓reduceDIte, ↓reduceIte, Nat.mul_zero, Nat.add_zero]
+            at gain ⊢
           exact gain)
       (capsKept beforeIzar)
     exact bound
@@ -343,16 +325,15 @@ theorem quorumDrift_le_quorumReserve
         (.refl _) single counted (fun v => pc v + deposit v)
         (fun v => (lossSide v).trans (by
           -- Before PQ the ledger's seats are the sync committee's seats.
-          by_cases izar : fork < .izar
-          · simp only [altair, izar, and_self, syncSeats, ↓reduceDIte, ↓reduceIte]
+          by_cases altair : Fork.altair ≤ fork
+          · simp only [altair, beforeIzar, and_self, syncSeats, ↓reduceDIte, ↓reduceIte]
             rw [Nat.add_assoc]
-          · simp only [izar, and_false, syncSeats, ↓reduceDIte, ↓reduceIte, Nat.zero_mul,
-              Nat.mul_zero, Nat.add_zero]
+          · simp only [altair, false_and, ↓reduceDIte, ↓reduceIte, Nat.mul_zero, Nat.add_zero]
             omega))
       -- Before PQ the base rewards read the total active balance.
       simp only [getBaseRewardTotal_of_lt_pq early,
         show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt early,
-        show ¬ Fork.izar ≤ fork from Nat.not_le_of_lt beforeIzar, capMaxAt, ↓reduceIte] at fallLe
+        capMaxAt, ↓reduceIte] at fallLe
       obtain ⟨below, owed, belowOff, belowSum, falls⟩ := fallLe
       refine ⟨below, owed, belowOff, belowSum.trans ?_, falls⟩
       -- From Electra the largest cap before Izar is Electra's.
@@ -380,7 +361,6 @@ theorem quorumDrift_le_quorumReserve
       have largest := Finset.le_sup (f := fun i => if current i = true then syncP i else 0)
         position
       simp only [active, ↓reduceIte] at largest
-      have most : syncP v.toNat ≤ syncPMax := largest
       simp only [member, ↓reduceIte]
       omega
   have voterSum := Finset.sum_le_sum each
@@ -393,15 +373,9 @@ theorem quorumDrift_le_quorumReserve
         ⟨Finset.mem_range.mpr (Array.getElem?_eq_some_iff.mp found).1, active⟩
   -- The credited voters number at most the credited validators of the branch.
   have creditedLe : creditedKeys.card ≤ creditedP := by
-    simp only [creditedP, proposerCredit, syncProposer, seatReward, altair, ↓reduceIte]
-    refine creditedCard.trans (credited_mono_of_imp (fun res => ?_)
-      ((Nat.le_add_left _ _).trans nPLe) (blockDeposits_mono ((Nat.le_add_left _ _).trans nPLe)))
-    -- From Izar the ledger pays no sync reward, so a zero reserve credit is a zero ledger credit.
-    by_cases izar : fork < .izar
-    · simp only [izar, true_and, ↓reduceIte]
-      exact res
-    · simp only [izar, and_false, ↓reduceIte, Nat.add_zero, true_and]
-      exact ⟨(Nat.add_eq_zero_iff.mp res.1).1, res.2.2⟩
+    simp only [creditedP, proposerCredit, syncProposer, seatReward]
+    exact creditedCard.trans (credited_mono ((Nat.le_add_left _ _).trans nPLe)
+      (blockDeposits_mono ((Nat.le_add_left _ _).trans nPLe)))
   have bandSum : ∑ v ∈ voters, (if v ∈ creditedKeys then
       inc + 2 * preset.downwardBand + syncPMax else 0) ≤
       creditedP * (inc + 2 * preset.downwardBand + syncPMax) := by
@@ -425,13 +399,8 @@ theorem quorumDrift_le_quorumReserve
             nonzero (by simp [(zeroOff v outside).1, (zeroOff v outside).2])).trans
           (Finset.sum_le_sum fun v _ => by rw [electraZero electra v, Nat.add_zero])
       have budget' : ∑ v ∈ creditedKeys, pc v ≤ proposerCredit + whistleblowerP := by
-        simp only [proposerCredit, syncProposer, seatReward, altair, ↓reduceIte]
-        -- From Izar the ledger pays no sync reward, and the reserve still counts one.
-        by_cases izar : fork < .izar
-        · simp only [izar, true_and, ↓reduceIte] at budget
-          exact budget
-        · simp only [izar, and_false, ↓reduceIte, Nat.add_zero] at budget
-          exact budget.trans (Nat.add_le_add_right (Nat.le_add_right _ _) _)
+        simp only [proposerCredit, syncProposer, seatReward]
+        exact budget
       have maskEq : maskBudget = min (proposerCredit + whistleblowerP)
           (preset.MAX_PENDING_PARTIALS_PER_WITHDRAWALS_SWEEP.toNat *
             (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat -
@@ -457,14 +426,6 @@ private theorem le_ceil_mul {C K : ℕ} (positive : 0 < K) : C ≤ (C + K - 1) /
   have small := Nat.mod_lt (C + K - 1) positive
   rw [Nat.mul_comm] at split
   omega
-
-/-- A floor of a base reward scaled by `C / K` is at most the base reward times `⌈C / K⌉`. -/
-private theorem scaled_le_ceil {b C K : ℕ} : b * C / K ≤ b * ((C + K - 1) / K) := by
-  rcases Nat.eq_zero_or_pos K with zero | positive
-  · simp [zero]
-  refine Nat.div_le_of_le_mul ?_
-  calc b * C ≤ b * ((C + K - 1) / K * K) := Nat.mul_le_mul_left _ (le_ceil_mul positive)
-    _ = K * (b * ((C + K - 1) / K)) := by ac_rfl
 
 /-- The orbit factor of the reserve is at least one. -/
 private theorem one_le_orbitScaleAt (state : BeaconState preset fork) (i : ℕ) :
@@ -604,7 +565,7 @@ theorem quorumDrift_le_quorumReserve_of_pq
     -- The preset has the ring window, an epoch has two slots, and a full set fits 64 bits.
     (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     -- From Izar the cap of Izar is at least that of Electra.
-    (izarCap : .izar ≤ fork →
+    (izarCap : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (fits : preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat < 2 ^ 64)
     -- The withdrawability delays fit the upgrade to PQ.
@@ -631,7 +592,7 @@ theorem quorumDrift_le_quorumReserve_of_pq
       2 * pulledTotal.toNat + 3 * stake (fun v => balanceAt state v.toNat) voters +
         quorumReserve config pulled anc := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
-  have izar : .izar ≤ fork := Nat.le_trans (by decide) pq
+  have izar : .pq ≤ fork := Nat.le_trans (by decide) pq
   have sameQueue : quorumReserve config pulled anc = quorumReserve config pulled middle := by
     unfold quorumReserve
     simp only [queue]
@@ -773,7 +734,7 @@ theorem quorumDrift_le_quorumReserve_of_pq
   have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
   have capella : .shapella ≤ fork := Nat.le_trans (by decide) pq
   have notEarly : ¬ fork < .pq := Nat.not_lt.mpr pq
-  have notIzar : ¬ fork < .izar := fun izar => notEarly (Nat.lt_trans izar (by decide))
+  have notIzar : ¬ fork < .pq := notEarly
   have notHeze : ¬ fork < .hegota := Nat.not_lt.mpr (Nat.le_trans (by decide) pq)
   have maxOrbit : ∀ i, max 1 (orbitScaleAt pulled i) = orbitScaleAt pulled i :=
     fun i => Nat.max_eq_right (one_le_orbitScaleAt pulled i)
@@ -783,7 +744,7 @@ theorem quorumDrift_le_quorumReserve_of_pq
   unfold quorumReserve
   extract_lets epoch inc slots p positions validator effective actual cap capMax current upcoming
     before recent slashed totalGwei' total' baseTotal base num den flagWeight seatReward seats sync
-    depositChurn score delay inactivity credit penalty syncProposer proposerCredit
+    depositChurn score delay inactivity credit penalty syncProposer proposerCredit includerCredit
     whistleblower depositCredit due dueStake proposers depositRecipients recipients nP debited
     transfers depositGain slashBack syncP blockDeposits creditedP creditMax joining crossing
     headroom gain partials fall syncPMax whistleblowerP maskBudget loss
@@ -829,9 +790,9 @@ theorem quorumDrift_le_quorumReserve_of_pq
         exact gain)
       capsKept
     simp only [Nat.add_zero, pq, altair, electra, capella, notIzar, and_false,
-      izar, ↓reduceIte, ↓reduceDIte, maxOrbit, maxAttester, capMaxAt, Nat.zero_mul, Nat.mul_zero]
+      ↓reduceIte, ↓reduceDIte, maxOrbit, maxAttester, capMaxAt, Nat.zero_mul, Nat.mul_zero]
       at bound
-    simp (config := { zetaDelta := true }) only [pq, izar, altair, electra, capella, notIzar,
+    simp (config := { zetaDelta := true }) only [pq, altair, electra, capella, notIzar,
       and_false, ↓reduceIte, ↓reduceDIte, Nat.zero_mul, Nat.mul_zero, Nat.add_zero]
     exact bound
   -- Across one epoch transition the total rises by at most the reserve's gain.

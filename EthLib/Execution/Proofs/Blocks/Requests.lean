@@ -3,7 +3,9 @@ module
 public import EthLib.Base.Proofs.ByteOrder
 public import EthLib.Base.Proofs.MapM
 public import EthLib.Execution.Blocks.Requests
+import EthLib.Base.Proofs.Bytes
 import EthLib.Base.Proofs.CodeInjective
+import EthLib.Cryptography.Proofs.Hash.Sha256
 
 /-!
 # Proofs: the requests of a block
@@ -13,6 +15,8 @@ A list of requests with no data, only its type byte, leaves the requests hash un
 The parser accepts a deposit log exactly when it has 576 bytes and the ten words of the layout.
 
 The deposit requests of a block succeed exactly when the parser accepts every deposit log.
+
+Each deposit log then gives its request at its own place, 192 bytes each.
 -/
 
 @[expose] public section
@@ -37,6 +41,57 @@ theorem requestsHash_cons_of_size_le {r : ByteArray} (h : r.size ≤ 1) (request
 theorem requestsHash_filter (requests : List ByteArray) :
     requestsHash (requests.filter (·.size > 1)) = requestsHash requests := by
   simp [requestsHash, List.filter_filter]
+
+/-- Two lists with one requests hash agree on their lists with data, or SHA-256 collides. -/
+theorem eq_or_collision_of_requestsHash_eq {xs ys : List ByteArray}
+    -- The two lists of request lists have one requests hash.
+    (h : requestsHash xs = requestsHash ys) :
+    -- Case 1: they agree on their lists with data, those with more than their type byte.
+    xs.filter (·.size > 1) = ys.filter (·.size > 1) ∨
+      -- Case 2: the joined digests of the lists with data differ between the two sides.
+      ((xs.filter (·.size > 1)).foldl (fun acc r => acc ++ Cryptography.Hash.sha256 r) .empty ≠
+          (ys.filter (·.size > 1)).foldl (fun acc r => acc ++ Cryptography.Hash.sha256 r) .empty ∧
+        -- The two joined digests have one SHA-256 hash, so they collide.
+        Cryptography.Hash.Sha256.hash32
+            ((xs.filter (·.size > 1)).foldl (fun acc r => acc ++ Cryptography.Hash.sha256 r)
+              .empty) =
+          Cryptography.Hash.Sha256.hash32
+            ((ys.filter (·.size > 1)).foldl (fun acc r => acc ++ Cryptography.Hash.sha256 r)
+              .empty)) ∨
+      -- Case 3: the first side holds a list `a` with data, and the second a list `b` with data.
+      ∃ a ∈ xs.filter (·.size > 1), ∃ b ∈ ys.filter (·.size > 1),
+        -- The two lists differ and have one SHA-256 digest, so they collide.
+        a ≠ b ∧ Cryptography.Hash.sha256 a = Cryptography.Hash.sha256 b := by
+  -- Distinct joined digests with one hash are the outer collision.
+  by_cases hj : (xs.filter (·.size > 1)).foldl (fun acc r => acc ++ Cryptography.Hash.sha256 r)
+      .empty =
+    (ys.filter (·.size > 1)).foldl (fun acc r => acc ++ Cryptography.Hash.sha256 r) .empty
+  case neg => exact .inr (.inl ⟨hj, h⟩)
+  -- Every digest has 32 bytes, so equal joins have equal lists of digests.
+  have hmap := map_eq_of_foldl_append_eq (by decide : 0 < 32)
+    (fun r => Cryptography.Hash.Sha256.hash_size r) hj
+  by_cases hc : ∃ a ∈ xs.filter (·.size > 1), ∃ b ∈ ys.filter (·.size > 1),
+      a ≠ b ∧ Cryptography.Hash.sha256 a = Cryptography.Hash.sha256 b
+  case pos => exact .inr (.inr hc)
+  left
+  -- With no inner collision, the digest is injective on the members of the two lists.
+  have hinj : ∀ a ∈ xs.filter (·.size > 1), ∀ b ∈ ys.filter (·.size > 1),
+      Cryptography.Hash.sha256 a = Cryptography.Hash.sha256 b → a = b := fun a ha b hb e =>
+    Classical.byContradiction fun hne => hc ⟨a, ha, b, hb, hne, e⟩
+  generalize xs.filter (·.size > 1) = X at hmap hinj ⊢
+  generalize ys.filter (·.size > 1) = Y at hmap hinj ⊢
+  induction X generalizing Y with
+  | nil =>
+    cases Y with
+    | nil => rfl
+    | cons => simp at hmap
+  | cons a X ih =>
+    cases Y with
+    | nil => simp at hmap
+    | cons b Y =>
+      simp only [List.map_cons, List.cons.injEq] at hmap
+      rw [hinj a (by simp) b (by simp) hmap.1,
+        ih Y hmap.2 fun x hx y hy => hinj x (by simp [hx]) y (by simp [hy])]
 
 /-! ## Deposit logs -/
 
@@ -74,11 +129,11 @@ private theorem check_eq_ok {ε : Type} (c : Prop) [Decidable c] (e : ε) :
 
 /-- The parser accepts a log exactly when it has 576 bytes and the words of the layout. -/
 theorem depositRequestOfEvent_eq_ok_iff (data request : ByteArray) :
+    -- The parser turns the log into the request exactly when the three facts below hold.
     depositRequestOfEvent data = .ok request ↔
+      -- The log has the length of a deposit event, 576 bytes.
       data.size = DEPOSIT_EVENT_LENGTH ∧
-      -- The parser checks ten words of the layout: five offsets in the head and five sizes.
-      --
-      -- The head gives each field its offset, and each field starts with its size.
+      -- Each of the five head words gives a field its offset, and the field starts with its size.
       (∀ p ∈ DEPOSIT_EVENT_FIELDS.zipIdx,
         wordAt data.data.toList (32 * p.2) = p.1.1 ∧ wordAt data.data.toList p.1.1 = p.1.2) ∧
       -- The request is then the five fields, one after the other.
@@ -104,15 +159,6 @@ theorem size_of_depositRequestOfEvent {data request : ByteArray}
   obtain ⟨hlen, -, rfl⟩ := (depositRequestOfEvent_eq_ok_iff data request).mp h
   have hbytes : data.data.toList.length = 576 := hlen
   simp [ByteArray.size, DEPOSIT_EVENT_FIELDS, fieldAt, hbytes]
-
-/-- Joining byte strings onto a start adds up their sizes. -/
-private theorem size_foldl_append (requests : List ByteArray) (start : ByteArray) :
-    (requests.foldl (· ++ ·) start).size = start.size + (requests.map (·.size)).sum := by
-  induction requests generalizing start with
-  | nil => simp
-  | cons r rest ih =>
-    simp only [List.foldl_cons, ih, ByteArray.size_append, List.map_cons, List.sum_cons]
-    omega
 
 /-- The deposit requests of a block succeed exactly when the parser accepts every deposit log. -/
 theorem depositRequests_isOk_iff (depositContract : Address) (logs : List Log) :
@@ -143,8 +189,34 @@ theorem size_of_depositRequests {depositContract : Address} {logs : List Log} {d
     intro r hr
     obtain ⟨log, -, hlog⟩ := mapM_ok_mem hrequests r hr
     exact size_of_depositRequestOfEvent hlog
-  rw [size_foldl_append, hsizes, ← mapM_ok_length hrequests, List.map_const']
+  rw [byteArray_size_foldl_append, hsizes, ← mapM_ok_length hrequests, List.map_const']
   simp [Nat.mul_comm]
+
+/-- When the deposit requests of a block succeed, the i-th deposit log gives their i-th 192 bytes.
+
+The requests follow the order of the logs, as [EIP-6110, Block validity][eip-6110] requires.
+
+[eip-6110]: https://eips.ethereum.org/EIPS/eip-6110#block-validity -/
+theorem depositRequestOfEvent_eq_extract_of_depositRequests
+    {depositContract : Address} {logs : List Log} {data : ByteArray} {i : Nat} {log : Log}
+    (h : depositRequests depositContract logs = .ok data)
+    (hlog : (logs.filter (isDepositLog depositContract))[i]? = some log) :
+    depositRequestOfEvent log.data = .ok (data.extract (192 * i) (192 * (i + 1))) := by
+  unfold depositRequests at h
+  obtain ⟨requests, hrequests, h⟩ := bind_ok_iff.mp h
+  simp only [pure, Except.pure, Except.ok.injEq] at h
+  subst h
+  obtain ⟨hi, rfl⟩ := List.getElem?_eq_some_iff.mp hlog
+  have hrequest := mapM_ok_getElem hrequests i hi
+  have hsizes : ∀ request ∈ requests, request.size = 192 := by
+    intro request hmem
+    obtain ⟨log, -, hparsed⟩ := mapM_ok_mem hrequests request hmem
+    exact size_of_depositRequestOfEvent hparsed
+  have hi' : i < requests.length := by simpa only [mapM_ok_length hrequests] using hi
+  have hextract := byteArray_extract_foldl_append hsizes ByteArray.empty i hi'
+  simp only [ByteArray.size_empty, Nat.zero_add] at hextract
+  rw [hextract]
+  exact hrequest
 
 /-- A log that is not a deposit adds nothing to the deposit requests, wherever it stands. -/
 theorem depositRequests_of_not_isDepositLog (depositContract : Address) (before after : List Log)

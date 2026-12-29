@@ -95,7 +95,7 @@ def PqSettledFrom {g a : ForkedBeaconState preset} (run : Run config checks g a)
 
 /-- A run that ends before Izar is settled from every epoch. -/
 theorem PqSettledFrom.of_lt_izar {g a : ForkedBeaconState preset} (run : Run config checks g a)
-    (early : a.fork < .izar) (epoch : Nat) : PqSettledFrom run epoch :=
+    (early : a.fork < .pq) (epoch : Nat) : PqSettledFrom run epoch :=
   fun _ _ _ => .inl early
 
 /-- A run settled from an epoch is settled from each later epoch. -/
@@ -199,13 +199,13 @@ Izar votes carry no signature and the Izar upgrade rewrites the keys.
 
 So a tail must stay before Izar or start at PQ. -/
 theorem PqInSharedPrefix.izarUncrossed {x a : ForkedBeaconState preset}
-    (upgraded : .izar ≤ a.fork → PqInSharedPrefix x) : IzarUncrossed x.fork a.fork :=
-  (Classical.em (a.fork < .izar)).imp id fun late =>
+    (upgraded : .pq ≤ a.fork → PqInSharedPrefix x) : IzarUncrossed x.fork a.fork :=
+  (Classical.em (a.fork < .pq)).imp id fun late =>
     Nat.le_trans (by decide) (upgraded (Nat.le_of_not_lt late))
 
 /-- Two runs that end before Izar meet the hypothesis on the Izar upgrade. -/
-theorem pqInSharedPrefix_of_lt_izar {x a b : ForkedBeaconState preset} (beforeA : a.fork < .izar)
-    (beforeB : b.fork < .izar) : .izar ≤ a.fork ∨ .izar ≤ b.fork → PqInSharedPrefix x := by
+theorem pqInSharedPrefix_of_lt_izar {x a b : ForkedBeaconState preset} (beforeA : a.fork < .pq)
+    (beforeB : b.fork < .pq) : .pq ≤ a.fork ∨ .pq ≤ b.fork → PqInSharedPrefix x := by
   rintro (later | later)
   · exact absurd later (Nat.not_le.mpr beforeA)
   · exact absurd later (Nat.not_le.mpr beforeB)
@@ -222,11 +222,11 @@ theorem pqInSharedPrefix_of_lt_pq {x a b : ForkedBeaconState preset} (beforeA : 
 /-- A run that starts at Izar derives no legacy key. -/
 theorem _root_.EthLib.Consensus.Run.legacyKeys_eq_nil_of_izar_le
     {first last : ForkedBeaconState preset} (run : Run config checks first last)
-    (late : .izar ≤ first.fork) : run.legacyKeys = [] := by
+    (late : .pq ≤ first.fork) : run.legacyKeys = [] := by
   induction run with
   | nil => rfl
   | snoc pre step ih =>
-    have middle : ¬ _ < Fork.izar := Nat.not_lt_of_le
+    have middle : ¬ _ < Fork.pq := Nat.not_lt_of_le
       (Nat.le_trans late (fork_le_of_chainSteps pre.chainSteps))
     cases step <;> simp [Run.legacyKeys, Step.legacyKeys, ih, middle]
 

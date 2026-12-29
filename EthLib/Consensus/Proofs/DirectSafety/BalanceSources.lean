@@ -146,7 +146,7 @@ private theorem debits_triangle_growing {fork : Fork} (s u t : BeaconState prese
 
 /-- Rewards and ordinary penalties are kept separate from the inactivity pass. -/
 def rewardPasses (config : Config) {fork : Fork} (s : BeaconState preset fork) :
-    Except TransitionError (List (Array Gwei × Array Gwei)) := do
+    Except TransitionError (List RewardsAndPenalties) := do
   if getCurrentEpoch s = GENESIS_EPOCH then return []
   if altair : .altair ≤ fork then
     (List.finRange PARTICIPATION_FLAG_WEIGHTS.length).mapM (getFlagIndexDeltas config s altair)
@@ -156,12 +156,18 @@ def rewardPasses (config : Config) {fork : Fork} (s : BeaconState preset fork) :
       ← getHeadDeltas s early, ← getInclusionDelayDeltas s early]
 
 /-- Both recipient credits are included, also when proposer and whistleblower coincide. -/
-theorem initial_slashing_bounds {fork : Fork} (s t : BeaconState preset fork)
+theorem initial_slashing_bounds
+    -- The states before and after, the slashed index, the optional whistleblower and a validator.
+    {fork : Fork} (s t : BeaconState preset fork)
     (i : ValidatorIndex) (whistleblower : Option ValidatorIndex) (v : Validator)
+    -- The validator at index `i` of `s` is `v`.
     (found : getValidator s i = .ok v)
+    -- Slashing that validator on `s` succeeds with the state `t`.
     (ok : slashValidator config s i whistleblower = .ok t) :
+    -- The balances fall in all by at most the effective balance of `v` over the penalty quotient.
     balanceDebits s t ≤ v.effectiveBalance.toNat /
       (EthLib.Consensus.parameters preset fork).MIN_SLASHING_PENALTY_QUOTIENT.toNat ∧
+    -- They rise in all by at most that effective balance over the whistleblower reward quotient.
     balanceCredits s t ≤ v.effectiveBalance.toNat /
       (EthLib.Consensus.parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat := by
   obtain ⟨run, final⟩ := slashValidator_ok ok
@@ -182,7 +188,7 @@ theorem initial_slashing_bounds {fork : Fork} (s t : BeaconState preset fork)
     proposerShare_le run.rewardOk
   have lo := debits_decrease run.loweredOk
   have up := credits_increase run.raisedOk
-  have tail := credits_increase run.lastOk
+  have tail := credits_increase run.whistleblowerPaidOk
   have firstCredits :=
     credits_triangle { run.marked with slashings := run.slashings } run.lowered run.raised
       (sameSizes_increaseBalance run.raisedOk).2
@@ -190,10 +196,10 @@ theorem initial_slashing_bounds {fork : Fork} (s t : BeaconState preset fork)
     debits_triangle { run.marked with slashings := run.slashings } run.lowered run.raised
       (sameSizes_decreaseBalance run.loweredOk).2.symm
   have secondCredits :=
-    credits_triangle { run.marked with slashings := run.slashings } run.raised run.last
-      (sameSizes_increaseBalance run.lastOk).2
+    credits_triangle { run.marked with slashings := run.slashings } run.raised run.whistleblowerPaid
+      (sameSizes_increaseBalance run.whistleblowerPaidOk).2
   have secondDebits :=
-    debits_triangle { run.marked with slashings := run.slashings } run.raised run.last
+    debits_triangle { run.marked with slashings := run.slashings } run.raised run.whistleblowerPaid
       ((sameSizes_increaseBalance run.raisedOk).2.trans
         (sameSizes_decreaseBalance run.loweredOk).2).symm
   have leftReward : (run.validator.effectiveBalance /
@@ -201,15 +207,15 @@ theorem initial_slashing_bounds {fork : Fork} (s t : BeaconState preset fork)
         (run.validator.effectiveBalance /
           (EthLib.Consensus.parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT).toNat -
             run.reward.toNat := UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr shareLe)
-  have bound : balanceDebits { run.marked with slashings := run.slashings } run.last ≤
+  have bound : balanceDebits { run.marked with slashings := run.slashings } run.whistleblowerPaid ≤
       (run.validator.effectiveBalance /
         (EthLib.Consensus.parameters preset fork).MIN_SLASHING_PENALTY_QUOTIENT).toNat ∧
-      balanceCredits { run.marked with slashings := run.slashings } run.last ≤
+      balanceCredits { run.marked with slashings := run.slashings } run.whistleblowerPaid ≤
       (run.validator.effectiveBalance /
         (EthLib.Consensus.parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT).toNat := by
     dsimp only at firstCredits firstDebits secondCredits secondDebits ⊢
     omega
-  have finalBalance : t.balances = run.last.balances := by
+  have finalBalance : t.balances = run.whistleblowerPaid.balances := by
     rw [final, run.balances_result]
   simpa only [balanceDebits, balanceCredits, actualBalanceAt, finalBalance, markedBalance,
     UInt64.toNat_div, exitFacts.2] using bound
@@ -356,20 +362,18 @@ theorem attestation_proposer_bound {fork : Fork} (s t : BeaconState preset fork)
   by_cases altair : .altair ≤ fork
   · rw [processAttestation_of_altair altair] at ok
     -- The proposer reward is the last write to the balances; from Gloas a payment follows.
-    obtain ⟨-, earned, _, total, attesters, updated, numerator, _, after, earnedOk, -, -,
-      totalOk, attestersOk, flagsOk, -, raised, written⟩ := processAttestationAltair_reads ok
-    have same : t.balances = after.balances := congrArg (·.balances) written
-    refine ⟨(numerator /
+    obtain ⟨run, rfl⟩ := processAttestationAltair_steps ok
+    have same : run.result.balances = run.raised.balances := congrArg (·.balances) run.result_writes
+    refine ⟨(run.numerator /
       ((WEIGHT_DENOMINATOR - PROPOSER_WEIGHT) * WEIGHT_DENOMINATOR / PROPOSER_WEIGHT)).toNat,
       ?_, ?_⟩
-    · simp only [attestationCredit, altair, ↓reduceDIte, liftAccessor, earnedOk, totalOk,
-        attestersOk, Except.mapError, bind, Except.bind, flagsOk]
+    · simp only [attestationCredit, altair, ↓reduceDIte, liftAccessor, run.earnedOk, run.totalOk,
+        run.attestersOk, Except.mapError, bind, Except.bind, run.foldedOk]
       rfl
-    · have bounds := credits_increase raised
+    · have bounds := credits_increase run.raisedOk
       have kept : (setEpochParticipation s
-          (att.data.target.epoch == getCurrentEpoch s) updated).balances = s.balances := by
-        unfold setEpochParticipation
-        split <;> rfl
+          (att.data.target.epoch == getCurrentEpoch s) run.updated).balances = s.balances := by
+        rw [setEpochParticipation_eq]
       simpa only [balanceCredits, balanceDebits, actualBalanceAt, kept, same]
         using And.intro bounds.2 bounds.1.le
   · obtain ⟨_, _, _, _, _, recorded, _⟩ :=
@@ -528,14 +532,24 @@ private theorem depositStep_bounds {fork : Fork} {s t : BeaconState preset fork}
       simp [actualBalanceAt, pushed.2, Array.getElem?_push, apart]
 
 /-- A pass whose every deposit is a deposit step raises few balances, by at most what it uses. -/
-private theorem pending_deposit_rises_of {fork : Fork} (s t : BeaconState preset fork)
-    («matches» : BalancesMatch s) (electra : .pectra ≤ fork)
+private theorem pending_deposit_rises_of
+    -- The states before and after the pass.
+    {fork : Fork} (s t : BeaconState preset fork)
+    -- The state `s` has one balance for each validator.
+    («matches» : BalancesMatch s)
+    -- The fork is Electra or later, so the state holds pending deposits.
+    (electra : .pectra ≤ fork)
     {applyOne : BeaconState preset fork → PendingDeposit →
       Except TransitionError (BeaconState preset fork)}
     (stepOk : ∀ {a b : BeaconState preset fork} {d : PendingDeposit},
       applyOne a d = .ok b → DepositStep a d b)
+    -- The pass of pending deposits on `s` succeeds with the state `t`.
     (ok : processPendingDeposits config checks s electra applyOne = .ok t) :
-    balanceDebits s t = 0 ∧ balanceCredits s t ≤ consumedDeposits s t electra ∧
+    -- No balance falls.
+    balanceDebits s t = 0 ∧
+      -- The balances rise in all by at most the amount that leaves the pending deposits.
+      balanceCredits s t ≤ consumedDeposits s t electra ∧
+      -- The positions whose balance rises number at most the limit of pending deposits per epoch.
       ((Finset.range t.balances.data.size).filter fun i =>
         actualBalanceAt ⟨fork, s⟩ i < actualBalanceAt ⟨fork, t⟩ i).card ≤
           preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat := by
@@ -695,78 +709,53 @@ theorem consolidation_transfer_bound {fork : Fork} (s t : BeaconState preset for
       cases ok
       simp [balanceCredits, balanceDebits]
     | cons c cs ih =>
-      simp only [passPendingConsolidations, bind_ok_iff, liftAccessor_ok] at ok
-      obtain ⟨v, found, ok⟩ := ok
+      obtain ⟨v, found, branch⟩ := passPendingConsolidations_steps ok
       have found' : x.validators.data[c.sourceIndex.toNat]? = some v :=
         getValidator_eq_ok_iff.mp found
-      split at ok
-      · rename_i slashed
-        simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at ok
-        obtain ⟨⟨u, n⟩, rest, rfl, rfl⟩ := ok
-        have later := ih x n slot frame rest
+      rcases branch with ⟨slashed, _, n, rest, ⟨⟩⟩ | ⟨-, -, ⟨⟩⟩ |
+        ⟨notSlashed, ready, balance, lowered, raised, _, n, -, lower, raise, rest, ⟨⟩⟩
+      · have later := ih x n slot frame rest
         simp only [List.take_succ_cons, List.map_cons, List.sum_cons,
           slashedCost frame found' slashed, Nat.zero_add]
         exact ⟨Nat.succ_le_succ later.1, later.2⟩
-      · rename_i notSlashed
-        split at ok
-        · cases ok
-          simp [balanceCredits, balanceDebits]
-        · rename_i ready
-          simp only [bind_ok_iff, liftAccessor_ok] at ok
-          obtain ⟨balance, readBalance, lowered, lower, raised, raise, ok⟩ := ok
-          have kept := (increaseBalance_validators raise).trans (decreaseBalance_validators lower)
-          have raisedSlot : raised.slot = s.slot := by
-            obtain ⟨_, setLower⟩ := decreaseBalance_ok lower
-            obtain ⟨_, setRaise⟩ := increaseBalance_ok raise
-            rw [setBalance_slot setRaise, setBalance_slot setLower, slot]
-          have raisedFrame : Frame raised := by
-            intro i
-            rw [kept]
-            exact frame i
-          -- The pass goes on from the credited state.
-          obtain ⟨y, ySlot, yBalances, yFrame, ok⟩ : ∃ y : BeaconState preset fork,
-              y.slot = s.slot ∧ y.balances = raised.balances ∧ Frame y ∧
-              ∃ r, passPendingConsolidations (getCurrentEpoch s + 1) y cs = .ok r ∧
-                r.1 = t ∧ r.2 + 1 = read := by
-            simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at ok
-            obtain ⟨r, rest, done⟩ := ok
-            exact ⟨raised, raisedSlot, rfl, raisedFrame, r, rest, done⟩
-          obtain ⟨⟨u, n⟩, rest, rfl, rfl⟩ := ok
-          have later := ih y n ySlot yFrame rest
-          dsimp only at later
-          have sameCredits : balanceCredits raised u = balanceCredits y u := by
-            simp only [balanceCredits, actualBalanceAt, yBalances]
-          have sameDebits : balanceDebits raised u = balanceDebits y u := by
-            simp only [balanceDebits, actualBalanceAt, yBalances]
-          have ySize : y.balances.data.size = raised.balances.data.size := by rw [yBalances]
-          have lo := debits_decrease lower
-          have up := credits_increase raise
-          have size1 := (sameSizes_decreaseBalance lower).2
-          have size2 := (sameSizes_increaseBalance raise).2
-          have firstCredits := credits_triangle x lowered raised size2
-          have firstDebits := debits_triangle x lowered raised size1.symm
-          have nextCredits := credits_triangle x raised u (later.2.1.trans ySize)
-          have nextDebits := debits_triangle x raised u (size2.trans size1).symm
-          have cap : (min balance v.effectiveBalance).toNat ≤ v.effectiveBalance.toNat := by
-            rw [UInt64.toNat_min]
-            exact Nat.min_le_right _ _
-          have head := movedCost frame found' notSlashed ready
-          simp only [List.take_succ_cons, List.map_cons, List.sum_cons, head]
-          exact ⟨by simpa using Nat.succ_le_succ later.1,
-            later.2.1.trans (ySize.trans (size2.trans size1)), by omega, by omega⟩
-  obtain ⟨⟨u, n⟩, processed, balances, queue⟩ := processPendingConsolidations_pass ok
-  have facts := pass _ s u n rfl (fun _ => .inl rfl) processed
-  have count : (s.pendingConsolidations electra).data.size -
-      (t.pendingConsolidations electra).data.size = n := by
-    have lengths := congrArg List.length queue
-    simp only [Array.length_toList, List.length_drop] at lengths
+      · simp [balanceCredits, balanceDebits]
+      have kept := (increaseBalance_validators raise).trans (decreaseBalance_validators lower)
+      have raisedSlot : raised.slot = s.slot := by
+        obtain ⟨_, setLower⟩ := decreaseBalance_ok lower
+        obtain ⟨_, setRaise⟩ := increaseBalance_ok raise
+        rw [setBalance_slot setRaise, setBalance_slot setLower, slot]
+      -- Transfers keep the registry, so the credited state stays framed by the start.
+      have raisedFrame : Frame raised := by
+        intro i
+        rw [kept]
+        exact frame i
+      have later := ih raised n raisedSlot raisedFrame rest
+      have lo := debits_decrease lower
+      have up := credits_increase raise
+      have size1 := (sameSizes_decreaseBalance lower).2
+      have size2 := (sameSizes_increaseBalance raise).2
+      have firstCredits := credits_triangle x lowered raised size2
+      have firstDebits := debits_triangle x lowered raised size1.symm
+      have nextCredits := credits_triangle x raised t later.2.1
+      have nextDebits := debits_triangle x raised t (size2.trans size1).symm
+      have cap : (min balance v.effectiveBalance).toNat ≤ v.effectiveBalance.toNat := by
+        rw [UInt64.toNat_min]
+        exact Nat.min_le_right _ _
+      have head := movedCost frame found' notSlashed ready
+      simp only [List.take_succ_cons, List.map_cons, List.sum_cons, head]
+      exact ⟨by simpa using Nat.succ_le_succ later.1,
+        later.2.1.trans (size2.trans size1), by omega, by omega⟩
+  obtain ⟨-, passed, read, left, pass', queue, rfl⟩ := processPendingConsolidations_eq ok
+  have facts := pass _ s passed read rfl (fun _ => .inl rfl) pass'
+  have count : (s.pendingConsolidations electra).data.size - left.data.size = read := by
     have le := facts.1
     simp only [Array.length_toList] at le
+    rw [queue, Array.size_extract]
     omega
   refine ⟨?_, ?_⟩
-  · simpa only [consumedConsolidations, count, balanceCredits, actualBalanceAt, balances]
+  · simpa only [consumedConsolidations, count, balanceCredits, actualBalanceAt]
       using facts.2.2.1
-  · simpa only [consumedConsolidations, count, balanceDebits, actualBalanceAt, balances]
+  · simpa only [consumedConsolidations, count, balanceDebits, actualBalanceAt]
       using facts.2.2.2
 
 /-! ## Validators that cannot withdraw yet, through the stages of an epoch
@@ -893,7 +882,7 @@ private theorem settledKept_updateRegistryEntryElectra {fork : Fork}
       set⟩⟩ := initiateValidatorExit_ok exitOk
     · exact .refl _
     obtain ⟨inside, rfl⟩ := setValidator_ok set
-    have same := (exitQueue_validators queue).1
+    have same := (exitEpochAndUpdateChurnAtFork_validators queue).1
     have queuedSlot : queued.slot = a.slot := by
       simpa [BeaconState.putValidator] using slot
     have epoch : getCurrentEpoch queued = getCurrentEpoch a := by
@@ -973,7 +962,7 @@ private theorem settledKept_applyPendingDeposit {fork : Fork} {deposit : Pending
       rw [getValidator_eq_ok_iff, addValidatorToRegistry_validators_eq_push added, position,
         Array.getElem?_push_size, Option.some.injEq] at read
       subst read
-      simp [getValidatorFromDeposit]) computed
+      simp [validatorOfDeposit, validatorOfRounded]) computed
 
 /-- From PQ, the pending deposits keep `ActiveNotWithdrawable`. -/
 theorem activeNotWithdrawable_processPendingDepositsAtFork {fork : Fork} (_pq : .pq ≤ fork)
@@ -1110,14 +1099,9 @@ theorem electra_upgrade_debit (s : BeaconState preset .dencun) (t : BeaconState 
     omega
   have compound (s t : BeaconState preset .pectra) (i : Nat)
       (ok : queueCompoundingExcess s (by decide) i = .ok t) : bound s t := by
-    unfold queueCompoundingExcess at ok
-    split at ok
-    · split at ok
-      · exact excess s t _ (liftAccessor_ok.mp ok)
-      · cases ok
-        simp [bound, balanceCredits, balanceDebits]
-    · cases ok
-      simp [bound, balanceCredits, balanceDebits]
+    rcases queueCompoundingExcess_cases ok with rfl | ⟨_, -, -, queueOk⟩
+    · simp [bound, balanceCredits, balanceDebits]
+    · exact excess s t _ queueOk
   have fold {α : Type} (f : BeaconState preset .pectra → α →
       Except TransitionError (BeaconState preset .pectra))
       (step : ∀ s t a, f s a = .ok t → bound s t)

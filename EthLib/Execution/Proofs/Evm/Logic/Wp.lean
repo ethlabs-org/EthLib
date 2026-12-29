@@ -110,9 +110,10 @@ def wp (fork : Fork) (runChild : MessageRunner fork Meter bound) (op : Op)
   | .mcopy => Ends evm Q (mcopyStep evm)
   | .calldataload => Ends evm Q (calldataloadStep evm)
   | .calldatasize =>
-    Ends evm Q (readFrame OPCODE_CALLDATASIZE (fun evm => BitVec.ofNat 256 evm.message.data.size)
+    Ends evm Q (readFrame OPCODE_CALLDATASIZE (fun evm =>
+      BitVec.ofNat 256 evm.message.calldata.size)
       evm)
-  | .calldatacopy => Ends evm Q (copyToMemory OPCODE_CALLDATACOPY_BASE evm.message.data evm)
+  | .calldatacopy => Ends evm Q (copyToMemory OPCODE_CALLDATACOPY_BASE evm.message.calldata evm)
   | .codesize =>
     Ends evm Q (readFrame OPCODE_CODESIZE (fun evm => BitVec.ofNat 256 evm.code.size) evm)
   | .codecopy => Ends evm Q (copyToMemory OPCODE_CODECOPY_BASE evm.code evm)
@@ -177,8 +178,8 @@ def wp (fork : Fork) (runChild : MessageRunner fork Meter bound) (op : Op)
   | .callcode => EndsBy runChild evm Q (callStep .callcode evm)
   | .delegatecall => .homestead ≤ fork ∧ EndsBy runChild evm Q (callStep .delegatecall evm)
   | .staticcall => .byzantium ≤ fork ∧ EndsBy runChild evm Q (callStep .staticcall evm)
-  | .create => EndsBy runChild evm Q (createStep false evm)
-  | .create2 => .constantinople ≤ fork ∧ EndsBy runChild evm Q (createStep true evm)
+  | .create => EndsBy runChild evm Q (createStep .create evm)
+  | .create2 => .constantinople ≤ fork ∧ EndsBy runChild evm Q (createStep .create2 evm)
 
 /-- An error ends a step in the exceptional halt, unless it aborts the run. -/
 theorem endsBy_throw {runChild : MessageRunner fork Meter bound} {evm : Evm fork Meter}

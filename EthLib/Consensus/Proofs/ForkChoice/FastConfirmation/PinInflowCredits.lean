@@ -20,7 +20,7 @@ Its deposits wait, and its rewards are zero, so an epoch credits it only consoli
 
 It does not propose, so a block credits it nothing.
 
-`pinConsolidationInflow` (pq-orbit-swarm task 349) charges what such sources can move.
+`pinConsolidationInflow` charges what such sources can move.
 
 This file proves the credit facts that its conservation over the due sources reads.
 -/

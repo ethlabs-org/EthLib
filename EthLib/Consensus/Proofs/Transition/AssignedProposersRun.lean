@@ -52,7 +52,7 @@ private theorem assignedProposers_advanceSlot {fork : Fork} {s t : BeaconState p
     rw [cachedEq]
     exact held.transfer (.of_data rfl) (fun late => ⟨late, rfl⟩)
   have epochedHeld : AssignedProposers run.epoched := by
-    obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+    obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
     · exact assignedProposers_processEpoch cachedHeld epochedOk
     · rw [same]
       exact cachedHeld
@@ -63,13 +63,13 @@ private theorem assignedProposers_upgradeNext {pre : ForkedBeaconState preset}
     (held : AssignedProposers pre.state) (ok : upgradeNext config checks pre = .ok post) :
     AssignedProposers post.val.state := by
   by_cases early : .fusaka ≤ pre.fork
-  · by_cases reached : .izar ≤ post.val.fork
-    -- The upgrades to Izar and to PQ draw the lookahead from their own registry.
+  · by_cases reached : .pq ≤ post.val.fork
+    -- The upgrade to Izar draws the lookahead from its own registry.
     · intro late i member
       exact initializeProposerLookahead_assigned
         (upgradeNext_proposerLookahead_redraw ok reached late) i member
     -- From Fulu the upgrades to Gloas and to Heze copy the lookahead.
-    · have below : post.val.fork < .izar := Nat.lt_of_not_le reached
+    · have below : post.val.fork < .pq := Nat.lt_of_not_le reached
       exact held.transfer (registryLifecycle_upgradeNext ok below)
         (fun _ => ⟨early, upgradeNext_proposerLookahead ok early below⟩)
   -- The upgrade to Fulu draws the lookahead from its registry.
@@ -105,18 +105,30 @@ private theorem assignedProposers_chainStep {x y : ForkedBeaconState preset}
       (fun late => ⟨late, congrFun (processBlock_proposerLookahead blockRun.processedOk)
         late⟩)
 
+/-- Along a chain from a state whose lookahead proposers are assigned, those of the last are too.
+
+From Fulu each entry names a validator of the registry with an assigned activation epoch. -/
+theorem assignedProposers_of_chainSteps {first last : ForkedBeaconState preset}
+    -- Each proposer of the lookahead of the first state is assigned, as before Fulu.
+    (held : AssignedProposers first.state)
+    -- A chain of steps leads from the first state to the last.
+    (steps : Relation.ReflTransGen (ChainStep config checks) first last) :
+    -- The last state holds the property as well.
+    AssignedProposers last.state := by
+  induction steps with
+  | refl => exact held
+  | tail _ step ih => exact assignedProposers_chainStep step ih
+
 /-- Along a run from a genesis of deposits, each proposer of the lookahead is assigned.
 
 From Fulu it names a validator of the registry with an assigned activation epoch. -/
 theorem Run.assignedProposers {g x : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (run : Run config checks g x) :
-    AssignedProposers x.state := by
-  induction run with
-  | nil =>
+    AssignedProposers x.state :=
+  assignedProposers_of_chainSteps
     -- Genesis is before Fulu, so it has no lookahead.
-    have before := genesis.before
-    exact fun fulu => (Nat.not_le_of_lt before (Nat.le_trans (by decide) fulu)).elim
-  | snoc pre step ih => exact assignedProposers_chainStep step.chainStep ih
+    (AssignedProposers.of_lt_fusaka (Nat.lt_of_lt_of_le genesis.before (by decide)))
+    run.chainSteps
 
 /-- From Fulu, a state that a run reaches from genesis has a proposer for its slot.
 

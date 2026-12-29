@@ -76,17 +76,18 @@ private theorem sub_eq_mul_of_eq_mul_add {R : Type} [CommRing R] {a q r d t : R}
     (h : a = q * d + r) (hd : d = t) : a - r = q * t := by
   rw [h, hd, add_sub_cancel_right]
 
-/-- **The division identity of an honest cell proof.**
-
-Let `f` be the polynomial of `a`, and let the division of `a` by `X^64 - h^64` return `q`.
-
-Here `h` is the shift of a cell below 128.
-
-Then `f(τ) - I(τ) = q(τ) (τ^64 - h^64)`, where `I` interpolates `f` on the coset of the cell. -/
-theorem eval_sub_cellInterpolant {a q : PolynomialCoeff} {cellIndex : Nat}
+/-- **The division identity of an honest cell proof.** -/
+theorem eval_sub_cellInterpolant
+    -- Two polynomials `a` and `q` in coefficient form, and a cell.
+    {a q : PolynomialCoeff} {cellIndex : Nat}
+    -- The cell is below 128, with shift `h`.
     (hci : cellIndex < CELLS_PER_EXT_BLOB)
+    -- The division of `a` by `X^64 - h^64` returns `q`.
     (hdiv : dividePolynomialcoeff a (binomialVanishing FIELD_ELEMENTS_PER_CELL
-      (cellShift cellIndex ^ FIELD_ELEMENTS_PER_CELL)) = .ok q) (τ : Fr) :
+      (cellShift cellIndex ^ FIELD_ELEMENTS_PER_CELL)) = .ok q)
+    -- A point `τ`.
+    (τ : Fr) :
+    -- Then `f(τ) - I(τ) = q(τ) (τ^64 - h^64)`, for `f` from `a` and `I` its coset interpolant.
     (coefficientPolynomial a).eval τ -
         (cellInterpolant cellIndex (cellValues (coefficientPolynomial a) cellIndex)).eval τ =
       (coefficientPolynomial q).eval τ *
@@ -156,9 +157,10 @@ theorem cellOpeningValid_computeCellsAndKzgProofs {s : TrustedSetup} {τ : Fr}
     rw [blobToKzgCommitment_eq_ok s hblob] at hC
     obtain rfl := congrArg KZGCommitment.bytes (Except.ok.inj hC)
     rw [computeCellsAndKzgProofs_ok_eq s hblob] at hP
-    set fc := polynomialEvalToCoeff poly
+    have hpsz := size_blobToPolynomial blob poly hblob
+    set fc := polynomialEvalToCoeff poly hpsz
     have hfc : fc.size = FIELD_ELEMENTS_PER_BLOB := by
-      rw [size_polynomialEvalToCoeff, size_blobToPolynomial blob poly hblob]
+      rw [size_polynomialEvalToCoeff, hpsz]
     obtain ⟨coset, hcoset, -, -⟩ := cosetForCell_ok_of_lt hj
     obtain ⟨V, q, hV, hdiv, -, -, hproof⟩ := computeCellsAndKzgProofs_blob_spec hblob hs.valid
       (fun t ht => modulus_smul_of_represents (a := τ ^ t) (by
@@ -177,7 +179,8 @@ theorem cellOpeningValid_computeCellsAndKzgProofs {s : TrustedSetup} {τ : Fr}
     -- The cells are those of the cell computation, so they form the codeword.
     have hcc : computeCells blob = .ok (fk20CellsAndProofs s fc).1 := by
       unfold computeCells
-      rw [hblob]
+      rw [hblob, fk20CellsAndProofs_fst s (by rw [hfc]; decide)]
+      simp only [bind, Except.bind, hpsz, ne_eq, not_true_eq_false, dite_false]
       rfl
     rw [computeCells_eq_codewordCell hblob] at hcc
     have hcs : (fk20CellsAndProofs s fc).1 = cells := congrArg Prod.fst (Except.ok.inj hP)
@@ -193,8 +196,9 @@ theorem cellOpeningValid_computeCellsAndKzgProofs {s : TrustedSetup} {τ : Fr}
     -- The remainder of that division takes the values of the cell on its coset.
     --
     -- It has degree below 64, so it is the polynomial that interpolates the cell.
-    refine ⟨hj, cellValues (blobPolynomial poly) j, C, _, P, _, ?_, hCv, hCr, ?_, hPr,
-      eval_sub_cellInterpolant hj hdiv τ⟩
+    have hsub := eval_sub_cellInterpolant hj hdiv τ
+    rw [← blobPolynomial_of_size hpsz] at hsub
+    refine ⟨hj, cellValues (blobPolynomial poly) j, C, _, P, _, ?_, hCv, hCr, ?_, hPr, hsub⟩
     · rw [hcell]
       exact cellToCosetEvals_codewordCell _ _
     · rw [hproof]
@@ -336,24 +340,29 @@ theorem verifyCellKzgProofBatch_of_cellOpeningValid {s : TrustedSetup}
     (by rw [hz, Polynomial.eval_zero])
   rw [hb, hroot]
 
-/-- **The batch check of cells accepts the cells and proofs of blobs.**
-
-Assume a well-formed setup of the secret `τ`.
-
-Take a batch where each entry comes from a blob.
-
-The commitment of the entry is the commitment of its blob.
-
-The cell and the proof of the entry are those of its cell index, below 128.
-
-Then the batch check of cells accepts. -/
+/-- **The batch check of cells accepts the cells and proofs of blobs.** -/
 theorem verifyCellKzgProofBatch_computeCellsAndKzgProofs
-    {s : TrustedSetup} {τ : Fr} (hs : s.WellFormed τ) {bs : Array Bytes48}
-    {cellIndices : Array CellIndex} {cells : Array Cell} {ps : Array Bytes48}
-    (h₁ : cells.size = bs.size) (h₂ : ps.size = bs.size) (h₃ : cellIndices.size = bs.size)
-    (hblobs : ∀ k < bs.size, ∃ blob cs qs, blobToKzgCommitment s blob = .ok ⟨bs[k]!⟩ ∧
-      computeCellsAndKzgProofs s blob = .ok (cs, qs) ∧ cellIndices[k]! < CELLS_PER_EXT_BLOB ∧
+    -- A setup that is well formed for the secret `τ`.
+    {s : TrustedSetup} {τ : Fr} (hs : s.WellFormed τ)
+    -- A batch of commitments, cell indices, cells and proofs.
+    {bs : Array Bytes48} {cellIndices : Array CellIndex} {cells : Array Cell} {ps : Array Bytes48}
+    -- The cells are as many as the commitments.
+    (h₁ : cells.size = bs.size)
+    -- The proofs are as many as the commitments.
+    (h₂ : ps.size = bs.size)
+    -- The cell indices are as many as the commitments.
+    (h₃ : cellIndices.size = bs.size)
+    -- Each entry `k` comes from a blob, whose cells and proofs are `cs` and `qs`.
+    (hblobs : ∀ k < bs.size, ∃ blob cs qs,
+      -- The commitment of the entry is the commitment of the blob.
+      blobToKzgCommitment s blob = .ok ⟨bs[k]!⟩ ∧
+      -- The cells and proofs of the blob are `cs` and `qs`.
+      computeCellsAndKzgProofs s blob = .ok (cs, qs) ∧
+      -- The cell index of the entry is below 128.
+      cellIndices[k]! < CELLS_PER_EXT_BLOB ∧
+      -- The cell and the proof of the entry are those of its cell index.
       cells[k]! = cs[cellIndices[k]!]! ∧ ps[k]! = qs[cellIndices[k]!]!.bytes) :
+    -- The batch check of cells accepts.
     verifyCellKzgProofBatch s bs cellIndices cells ps = .ok true := by
   refine verifyCellKzgProofBatch_of_cellOpeningValid hs h₁ h₂ h₃ fun k hk => ?_
   obtain ⟨blob, cs, qs, hC, hP, hj, hcell, hproof⟩ := hblobs k hk

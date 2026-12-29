@@ -1,7 +1,9 @@
 module
 
 import EthLib.Base.Proofs.Bytes
+import EthLib.Base.Proofs.ByteList
 public import EthLib.Serialization.Proofs.Rlp.Bytes
+public import EthLib.Serialization.Proofs.Rlp.Encode
 public import EthLib.Serialization.Proofs.Rlp.Loops
 public import EthLib.Serialization.Rlp.Decode
 public import EthLib.Serialization.Proofs.Rlp.Item
@@ -20,7 +22,8 @@ No encoding is a proper prefix of another.
 
 namespace EthLib.Serialization.Rlp
 
-open EthLib.Base (byteArray_eq_of_toList byteArray_getElem_eq_get!)
+open EthLib.Base (byteArray_eq_of_toList extract_toList_cons extract_toList_eq_append
+  extract_toList_eq_cons extract_toList_of_le)
 
 /-- The short prefix `offset + length` reads back as its kind and its length. -/
 theorem readPrefix_short (kind : PayloadKind) (length : Nat) (h : length < 56) (input : ByteArray)
@@ -65,15 +68,15 @@ theorem readPrefix_long (kind : PayloadKind) (length : Nat) (h1 : 56 ≤ length)
   obtain ⟨hMid, hBytes, -⟩ := extract_toList_eq_append hPos hStop h
   rw [hLen] at hMid hBytes
   -- The `k` bytes of the length read back as `BE(length)`, whose first byte is not zero.
-  have hHead : input.get! pos ≠ 0 := by
+  have hHead : input[pos]! ≠ 0 := by
     rw [extract_toList_cons input pos _ (by omega) (by omega)] at hBytes
     intro h0
-    exact bigEndian_head_ne_zero length (input.get! pos) (by rw [← hBytes]; rfl) h0
+    exact bigEndian_head_ne_zero length input[pos]! (by rw [← hBytes]; rfl) h0
   have hLong : readPrefix.readLongLength input pos stop (by omega) kind (bigEndian length).size
       = .ok (kind, (bigEndian length).size, length) := by
     simp only [readPrefix.readLongLength,
       readBigEndian_zero input pos (bigEndian length).size (by omega), hBytes, bigEndian_value]
-    simp [byteArray_getElem_eq_get!, hHead, show (bigEndian length).size ≠ 0 by omega,
+    simp [← getElem!_pos, hHead, show (bigEndian length).size ≠ 0 by omega,
       show ¬ stop - pos < (bigEndian length).size by omega,
       show ¬ length < 56 by omega]
   cases kind
@@ -140,19 +143,30 @@ theorem decodeItem_of_readItem {input : ByteArray} {pos stop next : Nat} {item :
     obtain ⟨rfl, rfl⟩ := h
     exact ⟨hNext', rfl⟩
 
-/-- What the decoder learns from a prefix, then a payload, then more bytes.
-
-The first byte is at least `0x80`, and the length bytes read back as the kind and the length. -/
+/-- What the decoder learns from a prefix, then a payload, then more bytes. -/
 theorem readItem_prefix {input : ByteArray} {pos stop : Nat} {first : UInt8}
-    {lengthBytes payload rest : List UInt8} {kind : PayloadKind} (hStop : stop ≤ input.size)
+    {lengthBytes payload rest : List UInt8} {kind : PayloadKind}
+    -- The bytes read end by the end of the input.
+    (hStop : stop ≤ input.size)
+    -- The first byte is at least `0x80`.
     (hFirst : 0x80 ≤ first)
+    -- Any bytes that start with the length bytes read back as the kind and the payload length.
     (hRead : ∀ (input : ByteArray) (pos stop : Nat) (rest : List UInt8), pos ≤ stop →
       ∀ hBound : stop ≤ input.size, (input.extract pos stop).data.toList = lengthBytes ++ rest →
       readPrefix input first pos stop = .ok (kind, lengthBytes.length, payload.length))
+    -- The bytes from `pos` to `stop` are the first byte, the length bytes, the payload, then more.
     (hInput : (input.extract pos stop).data.toList = first :: (lengthBytes ++ payload ++ rest)) :
-    pos < stop ∧ input.get! pos = first ∧ ¬ first < 0x80 ∧
+    -- A byte is left at `pos`.
+    pos < stop ∧
+      -- The byte at `pos` is `first`.
+      input[pos]! = first ∧
+      -- It is not below `0x80`.
+      ¬ first < 0x80 ∧
+      -- The length bytes after it read back as the kind and the length of the payload.
       readPrefix input first (pos + 1) stop = .ok (kind, lengthBytes.length, payload.length) ∧
+      -- The payload ends by `stop`.
       pos + 1 + lengthBytes.length + payload.length ≤ stop ∧
+      -- The bytes after the first byte and the length bytes are the payload.
       (input.extract (pos + 1 + lengthBytes.length)
         (pos + 1 + lengthBytes.length + payload.length)).data.toList = payload := by
   obtain ⟨hPos, hGet, hTail⟩ := extract_toList_eq_cons hStop hInput
@@ -166,12 +180,18 @@ theorem readItem_prefix {input : ByteArray} {pos stop : Nat} {first : UInt8}
 
 /-- A list reads back from its prefix and the encodings of its items, with any bytes after them. -/
 theorem readItem_list {input : ByteArray} {pos stop : Nat} {payload rest : List UInt8}
-    {items : List Item} {pre : ByteArray} (hStop : stop ≤ input.size)
+    {items : List Item} {pre : ByteArray}
+    -- The bytes read end by the end of the input.
+    (hStop : stop ≤ input.size)
+    -- `pre` is the prefix of a list whose payload has the length of `payload`.
     (h : lengthPrefix .list payload.length = .ok pre)
+    -- The bytes from `pos` to `stop` are the prefix, the payload, then more.
     (hInput : (input.extract pos stop).data.toList = pre.data.toList ++ payload ++ rest)
+    -- Wherever the payload sits in the input, the items read from it are `items`.
     (hItems : ∀ start, ∀ hBound : start + payload.length ≤ input.size,
       (input.extract start (start + payload.length)).data.toList = payload →
       decodeItems input start (start + payload.length) = .ok items) :
+    -- The item read at `pos` is the list of `items`, and it ends after the prefix and the payload.
     readItem input pos stop = .ok (.list items, pos + pre.size + payload.length) := by
   obtain ⟨first, lengthBytes, hPre, hFirst, hRead⟩ :=
     lengthPrefix_readPrefix .list payload.length pre h
@@ -181,7 +201,7 @@ theorem readItem_list {input : ByteArray} {pos stop : Nat} {payload rest : List 
     simp [← ByteArray.size_data, ← Array.length_toList, hPre]
   unfold readItem
   rw [decodeItem_eq]
-  simp only [byteArray_getElem_eq_get!, hPos, hGet, hHigh, hRP, dite_true, ite_false,
+  simp only [← getElem!_pos, hPos, hGet, hHigh, hRP, dite_true, ite_false,
     bind, Except.bind, hFit,
     hItems _ (by omega) hPayload, Except.map, Except.ok.injEq, Prod.mk.injEq, true_and]
   omega
@@ -206,7 +226,7 @@ theorem readItem_bytes {input : ByteArray} {pos stop : Nat} (data : ByteArray) {
     byteArray_eq_of_toList hPayload
   -- One byte below `0x80` would be its own encoding, which the byte string is not.
   have hOne : ¬ (data.size = 1 ∧ pos + 1 + lengthBytes.length < input.size ∧
-      input.get! (pos + 1 + lengthBytes.length) < 0x80) := by
+      input[pos + 1 + lengthBytes.length]! < 0x80) := by
     rintro ⟨hOne, -, hLow⟩
     rw [hOne, extract_toList_cons input _ _ (by omega) (by omega),
       extract_toList_of_le input _ _ (by omega)] at hPayload
@@ -215,12 +235,12 @@ theorem readItem_bytes {input : ByteArray} {pos stop : Nat} (data : ByteArray) {
     simp only [isSingleLowByte, ByteArray.size, hOne, dite_true, decide_eq_false_iff_not]
       at hNotSingle
     apply hNotSingle
-    have hl : l = [input.get! (pos + 1 + lengthBytes.length)] := hPayload.symm
+    have hl : l = [input[pos + 1 + lengthBytes.length]!] := hPayload.symm
     subst hl
     exact hLow
   unfold readItem
   rw [decodeItem_eq]
-  simp only [byteArray_getElem_eq_get!, exists_prop, hPos, hGet, hHigh, hRP, dite_true,
+  simp only [← getElem!_pos, exists_prop, hPos, hGet, hHigh, hRP, dite_true,
     ite_false, bind, Except.bind, hFit, hOne, dite_false, hData, Except.map, Except.ok.injEq,
     Prod.mk.injEq, true_and]
   omega
@@ -241,23 +261,9 @@ theorem readItem_single {input : ByteArray} {pos stop : Nat} (data : ByteArray) 
       obtain ⟨hPos, hGet, -⟩ := extract_toList_eq_cons hStop hInput
       unfold readItem
       rw [decodeItem_eq]
-      simp only [byteArray_getElem_eq_get!, hPos, dite_true, hGet, hLow', ite_true, Except.map]
+      simp only [← getElem!_pos, hPos, dite_true, hGet, hLow', ite_true, Except.map]
       rfl
   · cases h
-
-/-- What a successful encoding of a list is made of. -/
-theorem encode_list_ok (items : List Item) (e : ByteArray) (h : encode (.list items) = .ok e) :
-    ∃ payload pre, joinEncodings items = .ok payload ∧ lengthPrefix .list payload.size = .ok pre ∧
-      e = pre ++ payload := by
-  rw [encode] at h
-  cases hJoin : joinEncodings items with
-  | error err => simp [hJoin, bind, Except.bind] at h
-  | ok payload =>
-    cases hPre : lengthPrefix .list payload.size with
-    | error err => simp [hJoin, hPre, bind, Except.bind] at h
-    | ok pre =>
-      simp [hJoin, hPre, bind, Except.bind, pure, Except.pure] at h
-      exact ⟨payload, pre, by simp, hPre, h.symm⟩
 
 /-- The encoding of a list starts with a byte of at least `0xc0`.
 
@@ -275,35 +281,9 @@ theorem encode_list_head (items : List Item) (e : ByteArray) (h : encode (.list 
   unfold readPrefix readPrefix.readLongLength at hList
   simp only [UInt8.not_le] at hLow
   repeat' split at hList
-  all_goals (try simp only at hList) <;> (repeat' split at hList) <;> simp at hList
-
-/-- What a successful encoding of a byte string is made of. -/
-theorem encodeBytes_ok (data e : ByteArray) (h : encodeBytes data = .ok e) :
-    (isSingleLowByte data = true ∧ e = data) ∨
-      (isSingleLowByte data = false ∧ ∃ pre, lengthPrefix .bytes data.size = .ok pre ∧ e = pre ++ data) := by
-  unfold encodeBytes at h
-  cases hSingle : isSingleLowByte data
-  · cases hPre : lengthPrefix .bytes data.size with
-    | error err => simp [hSingle, hPre, bind, Except.bind] at h
-    | ok pre =>
-      simp [hSingle, hPre, bind, Except.bind, pure, Except.pure] at h
-      exact .inr ⟨rfl, pre, by simp, h.symm⟩
-  · simp [hSingle] at h
-    exact .inl ⟨rfl, h.symm⟩
-
-/-- What a successful encoding of a nonempty list of items is made of. -/
-theorem joinEncodings_cons_ok (item : Item) (rest : List Item) (e : ByteArray)
-    (h : joinEncodings (item :: rest) = .ok e) :
-    ∃ head tail, encode item = .ok head ∧ joinEncodings rest = .ok tail ∧ e = head ++ tail := by
-  rw [joinEncodings_cons] at h
-  cases hHead : encode item with
-  | error err => simp [hHead, bind, Except.bind] at h
-  | ok head =>
-    cases hTail : joinEncodings rest with
-    | error err => simp [hHead, hTail, bind, Except.bind] at h
-    | ok tail =>
-      simp [hHead, hTail, bind, Except.bind, pure, Except.pure] at h
-      exact ⟨head, tail, by simp, by simp, h.symm⟩
+  all_goals
+    try simp only at hList
+    (repeat' split at hList) <;> simp at hList
 
 mutual
 
@@ -391,6 +371,14 @@ theorem encode_injective (x y : Item) (b : ByteArray) (hx : encode x = .ok b) (h
   have := (decode_encode x b hx).symm.trans (decode_encode y b hy)
   cases this
   rfl
+
+/-- Two sequences of items with the same list payload are equal. -/
+theorem joinEncodings_injective (xs ys : List Item) (b : ByteArray)
+    (hx : joinEncodings xs = .ok b) (hy : joinEncodings ys = .ok b) : xs = ys := by
+  -- Both sequences decode from the whole payload, and decoding is a function.
+  have h (zs : List Item) (hz : joinEncodings zs = .ok b) : decodeItems b 0 b.size = .ok zs := by
+    simpa using decodeItems_joinEncodings zs b hz (input := b) (pos := 0) (by simp) (by simp)
+  exact Except.ok.inj ((h xs hx).symm.trans (h ys hy))
 
 /-- The parser reads an encoding from the front of the bytes it reads, and stops right after it.
 

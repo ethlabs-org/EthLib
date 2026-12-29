@@ -10,6 +10,8 @@ public import EthLib.Cryptography.Proofs.Secp256k1.Encoding
 
 Soundness and completeness of public key recovery, and the malleability of its two ids.
 
+The recovery ids are 0 and 1, so `R` has `x = r`; the case `x = r + n` of SEC 1 is left out.
+
 Source: SEC 1 v2 §4.1.6.
 -/
 
@@ -208,26 +210,26 @@ theorem verify_rebuilt {q : Point} {hash : Vector UInt8 32} {r s : Nat} (hv : ve
 theorem toZMod_ofNat (e : Nat) : Fn.toZMod (Fin.ofNat _ e) = (e : ZMod Fn.modulus) :=
   Cryptography.Ecdsa.Curve.toZMod_ofNat Fn.toZMod e
 
-/-- Verification against a key is the verifying operation of SEC 1 v2 §4.1.4, in the group.
-
-Let `e` be the hash read as a natural number.
-
-A signature `(r, s)` is valid under the key `Q` exactly when these hold:
-
-- `r` and `s` lie in `[1, n - 1]`;
-- `Q` lies on the curve and is not `O`;
-- `R = (e / s) G + (r / s) Q` is a point `(x, y)` other than `O`, with `x mod n = r`.
-
-The scalars `e / s` and `r / s` are taken modulo `n`.
-
-It is about verification against a given key; recovery, which ECRECOVER runs, is not covered. -/
-theorem verify_eq_true_iff {q : Point} {hash : Vector UInt8 32} {r s : Nat} :
+/-- Verification against a given key, not recovery, is SEC 1 v2 §4.1.4 in the group. -/
+theorem verify_eq_true_iff
+    -- The key `Q`, the hash, read as a natural number `e`, and the signature `(r, s)`.
+    {q : Point} {hash : Vector UInt8 32} {r s : Nat} :
+    -- The signature is valid under the key exactly when the following hold.
     verify q hash r s = true ↔
-      (0 < r ∧ r < Fn.modulus) ∧ (0 < s ∧ s < Fn.modulus) ∧ q ≠ .infinity ∧
+      -- The scalar `r` lies in `[1, n - 1]`.
+      (0 < r ∧ r < Fn.modulus) ∧
+        -- The scalar `s` lies in `[1, n - 1]`.
+        (0 < s ∧ s < Fn.modulus) ∧
+        -- The key is not `O`.
+        q ≠ .infinity ∧
+        -- The key lies on the curve.
         q.isOnCurve = true ∧
+        -- Some point `R = (x, y)`, other than `O`, lies on the curve.
         ∃ x y : Fp, (affine x y).isOnCurve = true ∧
+          -- In the group, `R = (e / s) G + (r / s) Q`, with the scalars taken modulo `n`.
           toPoint (affine x y) = ((hashToInt hash : ZMod Fn.modulus) / s) • toPoint generator
             + ((r : ZMod Fn.modulus) / s) • toPoint q ∧
+          -- Its `x` reduced modulo `n` is `r`.
           x.val % Fn.modulus = r :=
   laws.verify_eq_true_iff
 
@@ -376,27 +378,25 @@ private theorem toZMod_recover_scalars (e r s : Nat) (hr : r < Fn.modulus) (hs :
     div_eq_mul_inv, mul_comm, mul_comm (e : ZMod Fn.modulus)]
   exact ⟨rfl, rfl⟩
 
-/-- Recovery is the public key recovery of SEC 1 v2 §4.1.6, read in the group of the curve.
-
-Let `e` be the hash read as a natural number, and `R` the point `(r, y)` of the curve.
-
-Recovery returns the key `Q` exactly when these hold:
-
-- `r` and `s` lie in `[1, n - 1]`;
-- `R` lies on the curve, and the parity of `y` is the recovery id;
-- `Q` is a point of the curve other than `O`, and `Q = (s / r) R - (e / r) G`.
-
-The scalars `s / r` and `e / r` are taken modulo `n`.
-
-The recovery ids are 0 and 1, so `R` always has `x = r`.
-
-SEC 1 also tries `x = r + n`, for `x_R >= n`; recovery never does, so it leaves that case out. -/
-theorem recover_eq_ok_iff {hash : Vector UInt8 32} {r s : Nat} {id : Fin 2} {q : Point} :
+/-- Recovery is the public key recovery of SEC 1 v2 §4.1.6, read in the group of the curve. -/
+theorem recover_eq_ok_iff
+    -- The hash, read as a natural number `e`, the signature `(r, s)`, the recovery id and the key.
+    {hash : Vector UInt8 32} {r s : Nat} {id : Fin 2} {q : Point} :
+    -- Recovery returns the key `Q` exactly when the following hold.
     recover hash r s id = .ok q ↔
-      (0 < r ∧ r < Fn.modulus) ∧ (0 < s ∧ s < Fn.modulus) ∧ q ≠ .infinity ∧
+      -- The scalar `r` lies in `[1, n - 1]`.
+      (0 < r ∧ r < Fn.modulus) ∧
+        -- The scalar `s` lies in `[1, n - 1]`.
+        (0 < s ∧ s < Fn.modulus) ∧
+        -- The key is not `O`.
+        q ≠ .infinity ∧
+        -- The key lies on the curve.
         q.isOnCurve = true ∧
+        -- The point `R = (r, y)` lies on the curve: ids 0 and 1 give `x = r`, never `x = r + n`.
         ∃ y : Fp, (affine (Fin.ofNat _ r) y).isOnCurve = true ∧
+          -- The parity of `y` is the recovery id.
           decide (y.val % 2 = 1) = (id == 1) ∧
+          -- In the group, `Q = (s / r) R - (e / r) G`, with the scalars taken modulo `n`.
           toPoint q = ((s : ZMod Fn.modulus) / r) • toPoint (affine (Fin.ofNat _ r) y)
             - ((hashToInt hash : ZMod Fn.modulus) / r) • toPoint generator := by
   constructor
@@ -420,6 +420,55 @@ theorem recover_eq_ok_iff {hash : Vector UInt8 32} {r s : Nat} {id : Fin 2} {q :
     obtain ⟨h1, h2⟩ := toZMod_recover_scalars (hashToInt hash) r s hr.2 hs.2
     refine recover_of_decompress hr hs (decompress_eq_ok_iff.mpr ⟨y, rfl, hc, hpar⟩) hqc hqi ?_
     rw [h1, h2, hq]
+
+/-- A natural number in `[1, n - 1]` is nonzero in `ZMod n`. -/
+private theorem natCast_ne_zero {a : Nat} (h : 0 < a ∧ a < Fn.modulus) :
+    (a : ZMod Fn.modulus) ≠ 0 := by
+  rw [← toZMod_ofNat]
+  refine toZMod_ne_zero fun h0 => ?_
+  have h1 := congrArg Fin.val h0
+  rw [Fin.val_ofNat, Nat.mod_eq_of_lt h.2] at h1
+  exact absurd h1 (by simp; omega)
+
+/-- Recovery is verification that also pins the point `R`, read in the group of the curve. -/
+theorem recover_eq_ok_iff_verify
+    -- The hash, read as a natural number `e`, the signature `(r, s)`, the recovery id and the key.
+    {hash : Vector UInt8 32} {r s : Nat} {id : Fin 2} {q : Point} :
+    -- Recovery returns the key `Q` exactly when the following hold.
+    recover hash r s id = .ok q ↔
+      -- The signature `(r, s)` on the hash is a valid ECDSA signature under `Q`.
+      verify q hash r s = true ∧
+        -- The point `R = (r, y)` lies on the curve: `x = r`, where verification asks `x mod n = r`.
+        ∃ y : Fp, (affine (Fin.ofNat _ r) y).isOnCurve = true ∧
+          -- The parity of `y` is the recovery id.
+          decide (y.val % 2 = 1) = (id == 1) ∧
+          -- In the group, `R = (e / s) G + (r / s) Q`, with the scalars taken modulo `n`.
+          toPoint (affine (Fin.ofNat _ r) y) =
+            ((hashToInt hash : ZMod Fn.modulus) / s) • toPoint generator
+              + ((r : ZMod Fn.modulus) / s) • toPoint q := by
+  constructor
+  · intro h
+    refine ⟨verify_recover h, ?_⟩
+    obtain ⟨hr, hs, -, -, y, hc, hpar, hq⟩ := recover_eq_ok_iff.mp h
+    have hr0 := natCast_ne_zero hr
+    have hs0 := natCast_ne_zero hs
+    refine ⟨y, hc, hpar, ?_⟩
+    -- `(r / s) ((s / r) R - (e / r) G) = R - (e / s) G`.
+    rw [hq, smul_sub, smul_smul, smul_smul,
+      show (r : ZMod Fn.modulus) / s * (s / r) = 1 by field_simp,
+      show (r : ZMod Fn.modulus) / s * (hashToInt hash / r) = hashToInt hash / s by field_simp,
+      one_smul]
+    abel
+  · rintro ⟨hv, y, hc, hpar, hR⟩
+    obtain ⟨hr, hs, hqi, hqc, -⟩ := verify_eq_true_iff.mp hv
+    have hr0 := natCast_ne_zero hr
+    have hs0 := natCast_ne_zero hs
+    refine recover_eq_ok_iff.mpr ⟨hr, hs, hqi, hqc, y, hc, hpar, ?_⟩
+    -- `(s / r) R = (e / r) G + Q`.
+    rw [hR, smul_add, smul_smul, smul_smul,
+      show (s : ZMod Fn.modulus) / r * (hashToInt hash / s) = hashToInt hash / r by field_simp,
+      show (s : ZMod Fn.modulus) / r * (r / s) = 1 by field_simp, one_smul]
+    abel
 
 end Ecdsa
 

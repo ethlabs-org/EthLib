@@ -7,6 +7,7 @@ import EthLib.Consensus.Proofs.ForkChoice.CheckpointAncestry
 import EthLib.Consensus.Proofs.ForkChoice.CheckpointBlocks
 import EthLib.Consensus.Proofs.ForkChoice.Network
 import EthLib.Consensus.Proofs.Transition.ActiveKept
+import EthLib.Consensus.Proofs.Transition.EpochPositive
 
 /-!
 # The PQ pin's drift and ledger bridge, jointly, for the honest calls
@@ -117,7 +118,6 @@ theorem pinJointWithin_of_run {anchor : Store preset fork} {g : ForkedBeaconStat
     {horizon : Epoch} {last : ℕ} (pq : .pq ≤ fork) (genesis : Genesis config checks g)
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (initial : ∀ x ∈ J, e.start x = anchor)
-    (upgraded : config.IZAR_FORK_EPOCH < getCurrentEpoch anchorState)
     (room : AnchorRegistryRoom preset anchorState horizon)
     (bounded : HonestStoreEpochsBounded (e := e) horizon last)
     (long : 1 < preset.SLOTS_PER_EPOCH) (exitWindow : preset.SeedLookaheadAtLeastThree)
@@ -151,16 +151,14 @@ theorem pinJointWithin_of_run {anchor : Store preset fork} {g : ForkedBeaconStat
   have toFinA : Nonempty (Run config checks ⟨.pq, anchorState⟩ ⟨.pq, fin⟩) := by
     by_cases later : getCurrentEpoch anchorState < anc.finalizedCheckpoint.epoch
     · exact forward.reachable.nonempty_run_of_blockState forward.blockStatesFromParents
-        (fun next member => by simp [Config.nextFork] at member) (finHeld later)
+        (fun next member => by simp [Config.nextConsensusFork] at member) (finHeld later)
     · rw [finAnchor (UInt64.not_lt.mp later)]
       exact ⟨.nil⟩
   obtain ⟨anchorToFin⟩ := toFinA
-  have anchorSplit : getCurrentEpoch anchorState ≤ getCurrentEpoch split :=
-    currentEpoch_le_of_chainSteps (anchorToFin.append fromFin).chainSteps
   -- The split's epoch starts at a boundary state, right after its transition.
   obtain ⟨b, slotB, epochB, banded, ⟨toB⟩, ⟨toSplit⟩⟩ :=
     PinBranchDrift.boundary_of_run genesis bands caps activation (toFin.append fromFin)
-      (Nat.le_refl _) (UInt64.lt_of_lt_of_le upgraded anchorSplit)
+      (Nat.le_refl _)
   have startSlot : b.slot.toNat = (getCurrentEpoch b).toNat * preset.SLOTS_PER_EPOCH.toNat := by
     have zero : b.slot.toNat % preset.SLOTS_PER_EPOCH.toNat = 0 := by
       rw [← UInt64.toNat_mod, slotB, UInt64.toNat_zero]
@@ -197,12 +195,9 @@ theorem pinJointWithin_of_run {anchor : Store preset fork} {g : ForkedBeaconStat
         PinBranchDrift.eq_pq_of_le (fork_le_of_chainSteps run.chainSteps)
       exact Run.registryWithinLimit_of_room (anchorState := anchorState) (anchorToFin.append run)
         (UInt64.le_trans (UInt64.le_iff_toNat_le.mpr le) pulledInside) fun _ => room
-  have positive : 0 < (getCurrentEpoch fin).toNat := by
-    have past := UInt64.lt_iff_toNat_lt.mp upgraded
-    have reached := UInt64.le_iff_toNat_le.mp
-      (currentEpoch_le_of_chainSteps anchorToFin.chainSteps)
-    dsimp only at reached
-    omega
+  -- The run to the finalized state has left Phase 0, so it is past epoch 0.
+  have positive : 0 < (getCurrentEpoch fin).toNat :=
+    toFin.epoch_pos_of_altair genesis (show Fork.altair ≤ Fork.pq by decide)
   exact PinJointRun.jointDrift_le_keptEnds genesis bands (by omega) caps activation ringWindow
     delays order twoSlots exitWindow vector toB toSplit banded startSlot epochB.symm fixedB
     fixedS toFin fromFin positive finSplit pulledCounted near (by omega) (by omega) within pq'

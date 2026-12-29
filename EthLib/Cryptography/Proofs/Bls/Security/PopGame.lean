@@ -61,10 +61,11 @@ structure State (F G₁ M : Type) where
   key : Security.State F G₁
 
 /-- The empty state, at the start of the game. -/
-def State.init : State F G₁ M := ⟨Security.State.init, Security.State.init⟩
+def State.init : State F G₁ M := { msg := Security.State.init, key := Security.State.init }
 
 /-- The state after the hash of the honest key `pk` with scalar `s`, the first key hash call. -/
-def State.withKey (pk : G₁) (s : F) : State F G₁ M := ⟨Security.State.init, ⟨[(pk, s)], [], 1⟩⟩
+def State.withKey (pk : G₁) (s : F) : State F G₁ M :=
+  { msg := Security.State.init, key := { table := [(pk, s)], signed := [], calls := 1 } }
 
 variable [DecidableEq M] [DecidableEq G₁] [CommRing F] [SampleableType F]
   [AddCommGroup G₁] [Module F G₁] [AddCommGroup G₂] [Module F G₂]
@@ -83,11 +84,12 @@ def onMsg {α : Type} (step : StateT (Security.State F M) ProbComp α) :
   (fun z => (z.1, { st with msg := z.2 })) <$> step st.msg
 
 /-- The oracles of the game under the secret key `a`. -/
-def impl (g₂ : G₂) (a : F) : QueryImpl (Spec M G₁ G₂) (StateT (State F G₁ M) ProbComp)
-  | .inl n => fun st => (·, st) <$> (query (spec := unifSpec) n : ProbComp (Fin (n + 1)))
-  | .inr (.inl (.inl m)) => (onMsg (hash g₂ m) : StateT (State F G₁ M) ProbComp G₂)
-  | .inr (.inl (.inr m)) => (onMsg (sign g₂ a m) : StateT (State F G₁ M) ProbComp G₂)
-  | .inr (.inr x) => (keyHash g₂ x : StateT (State F G₁ M) ProbComp G₂)
+def impl (g₂ : G₂) (a : F) : QueryImpl (Spec M G₁ G₂) (StateT (State F G₁ M) ProbComp) where
+  toFun
+    | .inl n => fun st => (·, st) <$> (query (spec := unifSpec) n : ProbComp (Fin (n + 1)))
+    | .inr (.inl (.inl m)) => (onMsg (hash g₂ m) : StateT (State F G₁ M) ProbComp G₂)
+    | .inr (.inl (.inr m)) => (onMsg (sign g₂ a m) : StateT (State F G₁ M) ProbComp G₂)
+    | .inr (.inr x) => (keyHash g₂ x : StateT (State F G₁ M) ProbComp G₂)
 
 /-- The adversary's run, then the hash calls that verification makes.
 

@@ -78,36 +78,43 @@ theorem balanceSum_le_stakeSum {state : BeaconState preset fork} (matched : Bala
 
 /-! ## One deposit -/
 
-/-- A deposit of a block passes, when its proof leads to the deposit root at the next index.
-
-The next index plus one must fit in 64 bits.
-
-The registry, and from Electra the pending deposits, must have room for one more entry.
-
-Before Electra the sum of the balances plus the amount must be below `2^64`.
-
-Each list of the registry must have one entry for each validator, and it keeps one.
-
-The registry and the pending deposits grow by at most one.
-
-Before Electra the balances grow by at most the amount. -/
-theorem processDeposit_exists_ok (before : fork < .hegota) {state : BeaconState preset fork}
+/-- A deposit of a block passes when its proof is valid and the state has room for it. -/
+theorem processDeposit_exists_ok
+    -- The fork is before Heze.
+    (before : fork < .hegota) {state : BeaconState preset fork}
+    -- The deposit `deposit`.
     {deposit : Deposit}
+    -- The increment is not zero, so a new validator gets an effective balance.
+    (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
+    -- The proof of the deposit leads to the deposit root at the next deposit index.
     (proven : ∃ leaf, hashTreeRoot deposit.data = .ok leaf ∧
       isValidMerkleBranch leaf deposit.proof.toList (DEPOSIT_CONTRACT_TREE_DEPTH.toNat + 1)
         (state.eth1DepositIndex before).toNat (state.eth1Data before).depositRoot = true)
+    -- The next deposit index plus one fits in 64 bits.
     (indexRoom : (state.eth1DepositIndex before).toNat + 1 < 2 ^ 64)
+    -- The registry has room for one more validator.
     (registryRoom : state.validators.data.size < preset.VALIDATOR_REGISTRY_LIMIT.toNat)
+    -- From Electra, the pending deposits have room for one more entry.
     (pendingRoom : ∀ electra : .pectra ≤ fork,
       (state.pendingDeposits electra).data.size < preset.PENDING_DEPOSITS_LIMIT.toNat)
+    -- Before Electra, the sum of the balances plus the amount is below `2^64`.
     (funded : fork < .pectra → balanceSum state + deposit.data.amount.toNat < 2 ^ 64)
-    (matched : BalancesMatch state) (sized : ParticipationMatches state)
+    -- The balances have one entry per validator.
+    (matched : BalancesMatch state)
+    -- From Altair, the two lists of participation flags have one entry per validator.
+    (sized : ParticipationMatches state)
+    -- From Altair, the inactivity scores have one entry per validator.
     (scored : InactivityScoresMatch state) :
+    -- The deposit passes, with a state `after`.
     ∃ after, processDeposit config checks before state deposit = .ok after ∧
+      -- The registry grows by at most one.
       after.validators.data.size ≤ state.validators.data.size + 1 ∧
+      -- From Electra, the pending deposits grow by at most one.
       (∀ electra : .pectra ≤ fork, (after.pendingDeposits electra).data.size ≤
         (state.pendingDeposits electra).data.size + 1) ∧
+      -- Before Electra, the sum of the balances grows by at most the amount.
       (fork < .pectra → balanceSum after ≤ balanceSum state + deposit.data.amount.toNat) ∧
+      -- From Altair, the participation flags and inactivity scores keep one entry per validator.
       ParticipationMatches after ∧ InactivityScoresMatch after := by
   obtain ⟨leaf, leafOk, valid⟩ := proven
   -- The next deposit index is one more, and fits in 64 bits.
@@ -144,7 +151,7 @@ theorem processDeposit_exists_ok (before : fork < .hegota) {state : BeaconState 
       obtain ⟨pending, pendingOk⟩ : ∃ pending,
           appendWithinLimit (middle.pendingDeposits electra) deposit = .ok pending := by
         unfold appendWithinLimit
-        rw [dite_eq_left (fun _ => by omega)]
+        rw [dite_eq_left (Serialization.Ssz.withinBound_forkLimit_none fun _ => by omega)]
         exact ⟨_, rfl⟩
       refine ⟨{ middle with pendingDeposits := fun _ => pending }, ?_, rfl, ?_, id, id⟩
       · simp only [addPendingDeposit, pendingOk, bind, Except.bind, pure, Except.pure]
@@ -162,21 +169,13 @@ theorem processDeposit_exists_ok (before : fork < .hegota) {state : BeaconState 
         exact ⟨_, rfl, by simp, fun _ => by simp, fun early => absurd early notEarly, sized,
           scored⟩
       · -- A new key with a valid signature gets a validator with no balance.
-        obtain ⟨added, addedOk⟩ := addValidatorToRegistry_exists_ok
+        obtain ⟨added, addedOk⟩ := addValidatorToRegistry_exists_ok increment
           (state := { state with eth1DepositIndex := fun _ => next })
           (xmssPubkey := Validator.zeroKey) (vrfRoot := Validator.zeroKey) matched sized scored
           registryRoom deposit.data.pubkey deposit.data.withdrawalCredentials 0
         have pendingA : added.pendingDeposits = state.pendingDeposits := by
-          unfold addValidatorToRegistry at addedOk
-          split at addedOk
-          · simp only [addValidatorToRegistryAltair, liftAccessor_ok, bind_ok_iff, pure,
-              Except.pure, Except.ok.injEq] at addedOk
-            obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := addedOk
-            rfl
-          · split at addedOk
-            · cases addedOk
-              rfl
-            · cases addedOk
+          obtain ⟨_, rfl⟩ := addValidatorToRegistry_ok addedOk
+          rfl
         obtain ⟨after, pendingOk, validatorsA, pendingSize, sizedA, scoredA⟩ := appended added
           pendingA ⟨deposit.data.pubkey, deposit.data.withdrawalCredentials, deposit.data.amount,
             deposit.data.signature, GENESIS_SLOT⟩
@@ -198,7 +197,8 @@ theorem processDeposit_exists_ok (before : fork < .hegota) {state : BeaconState 
     obtain ⟨after, appliedOk⟩ := applyPendingDeposit_exists_ok config checks
       (state := { state with eth1DepositIndex := fun _ => next })
       ⟨deposit.data.pubkey, deposit.data.withdrawalCredentials, deposit.data.amount,
-        deposit.data.signature, GENESIS_SLOT⟩ matched sized scored registryRoom (funded early)
+        deposit.data.signature, GENESIS_SLOT⟩ increment matched sized scored registryRoom
+      (funded early)
       (fun pq => absurd (Nat.lt_of_lt_of_le early (Nat.le_trans (by decide) pq)) (Nat.lt_irrefl _))
     obtain ⟨sizedA, scoredA⟩ := applyPendingDeposit_matches appliedOk sized scored
     refine ⟨after, ?_, (applyPendingDeposit_validators_size_le_and_mem appliedOk).1,
@@ -209,50 +209,55 @@ theorem processDeposit_exists_ok (before : fork < .hegota) {state : BeaconState 
 
 /-! ## The deposits of a block -/
 
-/-- The deposits of a block pass, when each has a proof to the deposit root at its index.
-
-The index of a deposit is the next deposit index plus its position in the list.
-
-The next deposit index plus the number of deposits must fit in 64 bits.
-
-The registry, and from Electra the pending deposits, must have room for every deposit.
-
-Before Electra the sum of the balances plus the amounts must be below `2^64`.
-
-Each list of the registry must have one entry for each validator.
-
-The registry grows by at most one entry for each deposit. -/
-theorem foldlM_processDeposit_exists_ok (before : fork < .hegota) :
+/-- The deposits of a block pass when each proof is valid and the state has room for them. -/
+theorem foldlM_processDeposit_exists_ok
+    -- The fork is before Heze.
+    (before : fork < .hegota)
+    -- The increment is not zero.
+    (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0) :
+    -- The claim holds for any list `deposits` of deposits and any state `state`.
     ∀ {deposits : List Deposit} {state : BeaconState preset fork},
+      -- The proof of each deposit leads to the deposit root at the next index plus its position.
       (∀ (position : Nat) (inside : position < deposits.length), ∃ leaf,
         hashTreeRoot deposits[position].data = .ok leaf ∧
         isValidMerkleBranch leaf deposits[position].proof.toList
           (DEPOSIT_CONTRACT_TREE_DEPTH.toNat + 1)
           ((state.eth1DepositIndex before).toNat + position)
           (state.eth1Data before).depositRoot = true) →
+      -- The next deposit index plus the number of deposits fits in 64 bits.
       (state.eth1DepositIndex before).toNat + deposits.length < 2 ^ 64 →
+      -- The registry has room for a validator for each deposit.
       state.validators.data.size + deposits.length ≤ preset.VALIDATOR_REGISTRY_LIMIT.toNat →
+      -- From Electra, the pending deposits have room for an entry for each deposit.
       (∀ electra : .pectra ≤ fork, (state.pendingDeposits electra).data.size +
         deposits.length ≤ preset.PENDING_DEPOSITS_LIMIT.toNat) →
+      -- Before Electra, the sum of the balances plus the amounts is below `2^64`.
       (fork < .pectra →
         balanceSum state + (deposits.map (·.data.amount.toNat)).sum < 2 ^ 64) →
-      BalancesMatch state → ParticipationMatches state → InactivityScoresMatch state →
+      -- The balances have one entry per validator.
+      BalancesMatch state →
+      -- From Altair, the two lists of participation flags have one entry per validator.
+      ParticipationMatches state →
+      -- From Altair, the inactivity scores have one entry per validator.
+      InactivityScoresMatch state →
+      -- The deposits pass, with a state `after`.
       ∃ after, deposits.foldlM (processDeposit config checks before) state = .ok after ∧
+        -- The registry grows by at most one entry for each deposit.
         after.validators.data.size ≤ state.validators.data.size + deposits.length
   | [], state, _, _, _, _, _, _, _, _ => ⟨state, rfl, by simp⟩
   | deposit :: rest, state, proven, indexRoom, registryRoom, pendingRoom, funded, matched,
       sized, scored => by
     simp only [List.length_cons, List.map_cons, List.sum_cons] at *
     obtain ⟨middle, ok, grown, pended, raised, sizedM, scoredM⟩ :=
-      processDeposit_exists_ok (config := config) (checks := checks) before
+      processDeposit_exists_ok (config := config) (checks := checks) before increment
         (by simpa using proven 0 (by simp)) (by omega) (by omega)
         (fun electra => by have := pendingRoom electra; omega)
         (fun early => by have := funded early; omega) matched sized scored
     -- The next deposit index grows by one, and the deposit contract data stays.
     obtain ⟨-, indexM, _, _, applied⟩ := processDeposit_ok ok
     have dataM := (applyDeposit_eth1 applied).2
-    obtain ⟨after, folded, size⟩ := foldlM_processDeposit_exists_ok before (deposits := rest)
-      (state := middle)
+    obtain ⟨after, folded, size⟩ := foldlM_processDeposit_exists_ok before increment
+      (deposits := rest) (state := middle)
       (fun position inside => by
         have := proven (position + 1) (by simp; omega)
         rw [indexM, dataM, Nat.add_assoc, Nat.add_comm 1 position]

@@ -335,13 +335,15 @@ def write_collector(state):
     limit = int(izar.MAX_ATTESTATION_SIGNATURES_PER_BLOCK)
     epoch_slots = int(izar.SLOTS_PER_EPOCH)
     # The votes are at the eight slots of the anchor's epoch, from its first slot.
-    # On minimal an epoch has 8 slots, so the first proposal after all of them is the first slot
-    # of the next epoch: slot 24 for the anchor at slot 16, epoch 2.
+    # On minimal an epoch has 8 slots.
+    # So the first proposal after all of them is at the first slot of the next epoch.
+    # That is slot 24 for the anchor at slot 16, epoch 2.
     assert start % epoch_slots == 0 and epoch_slots == 8
     proposal = proposal_state(state, start + epoch_slots)
     vote_epoch = izar.get_current_epoch(state)
-    # Their targets are the proposal's previous epoch, so their source must be its previous
-    # justified checkpoint, which is the anchor's current one after the epoch processing.
+    # Their targets are the proposal's previous epoch.
+    # So their source must be its previous justified checkpoint.
+    # That is the anchor's current one after the epoch processing.
     assert izar.get_previous_epoch(proposal) == vote_epoch
     assert proposal.previous_justified_checkpoint == state.current_justified_checkpoint
     # Three votes of each attester of the epoch, 192 in all, over 24 attestation data.
@@ -488,15 +490,16 @@ def write_inclusion(state, write_call, stranger):
     check("committee_index_at_count", next_slot, [outside], [False], [])
     check("attester_not_in_committee", next_slot, [stranger], [False], [])
 
-    # One epoch later the target is the previous epoch, and the source must be the previous
-    # justified checkpoint of the proposal, which is the anchor's current one.
+    # One epoch later the target is the previous epoch.
+    # The source must then be the previous justified checkpoint of the proposal.
+    # That is the anchor's current one.
     assert next_epoch.previous_justified_checkpoint == state.current_justified_checkpoint
     check("valid_previous_epoch", next_epoch, [one], [True], [one.data])
     check(
         "wrong_source_previous_epoch", next_epoch, [vote(state, start, source=wrong)], [False], []
     )
-    # The same proposal with its two justified checkpoints set apart, so that a check that reads
-    # the current one for a previous-epoch target fails one of the two votes.
+    # The same proposal, with its two justified checkpoints set apart.
+    # A check that reads the current one for a previous-epoch target then fails one of the votes.
     split = next_epoch.copy()
     split.current_justified_checkpoint = izar.Checkpoint(epoch=target, root=b"\x43" * 32)
     assert split.current_justified_checkpoint != split.previous_justified_checkpoint

@@ -7,15 +7,15 @@ public import EthLib.Base.Proofs.Uint64
 public import Mathlib.Data.List.TakeWhile
 
 /-!
-# Proofs: the guide's priority order covers the source-timely singles
+# Proofs: coverage of timely votes when the proposer orders votes by class
 
-From PQ an honest proposer passes its singles to `computeBlockAttestations` in the guide's order.
+Izar leaves the packing order to the proposer and limits what fits in a block.
 
-That order is in pq `validator.md`:348–361 at 71f90794f.
+Here we consider a proposer that orders its votes by class.
 
 It puts the previous slot first, then the singles still timely for the source flag, then the rest.
 
-The guide does not order slots within one class.
+The premise leaves the order within each class open.
 
 So a bound that holds for every such order covers only what the order fixes.
 
@@ -45,7 +45,7 @@ Its inclusion delay is at most `integer_squareroot(SLOTS_PER_EPOCH)`. -/
 def timelyAt (state : BeaconState preset .pq) (single : SingleAttestationPq) : Bool :=
   state.slot.toNat ≤ single.data.slot.toNat + preset.SLOTS_PER_EPOCH.toNat.sqrt
 
-/-- The guide's priority class of a single at the slot of a state (pq `validator.md`:355–358).
+/-- The class of a single under the packing strategy studied here.
 
 Class 0 is the previous slot.
 
@@ -57,9 +57,9 @@ def guideClass (state : BeaconState preset .pq) (single : SingleAttestationPq) :
   else if timelyAt state single then 1
   else if computeEpochAtSlot preset single.data.slot < getCurrentEpoch state then 2 else 3
 
-/-- The singles follow the guide's across-slot class order: classes never decrease along the list.
+/-- The proposer orders its votes by class: classes never decrease along the list.
 
-The guide orders no slots within one class, so this is all its order fixes across slots. -/
+The proposer can break ties in any order. -/
 def GuideOrdered (state : BeaconState preset .pq) (singles : List SingleAttestationPq) : Prop :=
   singles.Pairwise fun a b => guideClass state a ≤ guideClass state b
 
@@ -84,7 +84,7 @@ theorem timelyAt_iff_guideClass_le (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     · simp only [timely, Bool.false_eq_true, ↓reduceIte, false_iff, not_le]
       split <;> omega
 
-/-- Under the guide's order, every timely single is in the timely prefix.
+/-- Under class order, every timely single is in the timely prefix.
 
 The timely singles have the two lowest classes, so none follows a single that is not timely. -/
 theorem mem_timelySingles_of_guideOrdered (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
@@ -112,7 +112,7 @@ theorem mem_timelySingles_of_guideOrdered (positive : 0 < preset.SLOTS_PER_EPOCH
       · exact headTimely timely
       · exact high (Nat.le_trans (ordered.1 single inTail) low)
 
-/-- Under the guide's order, the timely prefix is the list of all timely singles. -/
+/-- Under class order, the timely prefix is the list of all timely singles. -/
 theorem timelySingles_eq_filter_of_guideOrdered (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     {state : BeaconState preset .pq} {singles : List SingleAttestationPq}
     (ordered : GuideOrdered state singles) :
@@ -200,11 +200,11 @@ private theorem slots_le_sqrt (state : BeaconState preset .pq) (l : List SingleA
     omega
   exact (Finset.card_le_card sub).trans (by simp only [Nat.card_Ico]; omega)
 
-/-- From PQ, the block covers the timely singles of the input up to the signature budget.
+/-- From PQ, the block covers a sublist of the timely prefix up to the signature budget.
 
 The budget is the signature cap less the signatures of the block's attester slashings.
 
-The input is any list; under `GuideOrdered` its timely prefix holds every timely single.
+For a proposer that orders its votes by class (`GuideOrdered`), this prefix holds all timely votes.
 
 A sublist of the timely singles holds at least the budget of eligible pairs, or all core pairs.
 
@@ -360,8 +360,6 @@ theorem processBlock_honestBlock_gathersTimely [LawfulSszType (BeaconBlockBody p
       payment.weight.toNat + budget < 2 ^ 64)
     (pqRoom : BaseRewardRoom state)
     (positions : 0 < preset.MAX_COMMITTEES_PER_SLOT.toNat)
-    (signatureBudget : preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ≤
-      preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat)
     -- The attesting sets are well formed, the recent ones are held and meet the orbit scaling.
     (sets : AttestingSetsWellFormed state) (held : AttestingSetHeld state (getCurrentEpoch state))
     (previousHeld : AttestingSetHeld state (getPreviousEpoch state))
@@ -377,7 +375,7 @@ theorem processBlock_honestBlock_gathersTimely [LawfulSszType (BeaconBlockBody p
         preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat *
           (64 * (preset.baseRewardCeilingAt .pq * max 1 scale)) < 2 ^ 64)
     {singles : List SingleAttestationPq}
-    -- The block carries the collector's attestations of the singles, given in the guide's order.
+    -- The block carries the collector's attestations. The proposer orders its votes by class.
     --
     -- An honest block carries no attester slashing, so the collector takes none.
     (carried :
@@ -419,8 +417,7 @@ theorem processBlock_honestBlock_gathersTimely [LawfulSszType (BeaconBlockBody p
   have shares := Nat.div_le_div_right (c := 448) signers
   obtain ⟨after, processed, flagged⟩ := processBlock_honestBlock_collected apart honestBlock
     owned fresh inTree periodFits scores sized withdraws roots gloasRoots slotRoom increment
-    scaled incrementLe holds participation storedBound paymentRoom pqRoom positions signatureBudget
-    collected
+    scaled incrementLe holds participation storedBound paymentRoom pqRoom positions collected
     sets held previousHeld fitPrevious fitCurrent wide (by omega)
     (fun g gIn => by obtain ⟨m, -, eq, facts⟩ := groupData g gIn; rw [← eq]; exact facts.recent)
     (fun g gIn => by obtain ⟨m, -, eq, facts⟩ := groupData g gIn; rw [← eq]; exact facts.slotEpoch)

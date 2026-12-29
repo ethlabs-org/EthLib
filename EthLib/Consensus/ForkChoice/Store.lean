@@ -55,7 +55,9 @@ inductive PayloadStatus where
   | pending
   deriving DecidableEq, Repr, Inhabited
 
-/-- The number of a payload status, which breaks a tie between two nodes of one block. -/
+/-- The number of a payload status, which breaks a tie between two nodes of one block.
+
+The Gloas fork choice specification sets the three numbers, §Constants. -/
 def PayloadStatus.code : PayloadStatus → UInt8
   | .empty => 0
   | .full => 1
@@ -245,6 +247,10 @@ inductive ForkChoiceError where
 
   The error gives the position, then the number of seats that the votes hold. -/
   | ptcPositionOutOfRange (position size : Nat)
+  /-- From Fulu, a block of `ATTESTER_SLASHINGS_DISABLED_EPOCH` or later has an attester slashing.
+
+  The error gives the root of the block. -/
+  | attesterSlashingsDisabled (root : Root)
   deriving Repr
 
 /-- The stable code of an error, one per constructor, for the C exports.
@@ -253,7 +259,9 @@ The code ignores the arguments of the constructor, which the message carries.
 
 A new constructor takes a new code, so that each code keeps its meaning.
 
-The codes 43 to 52 are retired, and no constructor takes them again. -/
+The codes 43 to 52 are retired, and no constructor takes them again.
+
+The codes 54 to 60 are reserved, and no constructor here takes them. -/
 def ForkChoiceError.code : ForkChoiceError → UInt32
   | .anchorStateMismatch .. => 1
   | .unknownBlock _ => 2
@@ -300,6 +308,7 @@ def ForkChoiceError.code : ForkChoiceError → UInt32
   | .supportDiscountAboveMaximum _ => 53
   | .targetBeforeUpgrade .. => 54
   | .ptcPositionOutOfRange .. => 55
+  | .attesterSlashingsDisabled _ => 61
 
 /-- A root or a hash in hex, for the message of an error. -/
 def ForkChoiceError.hex {n : Nat} (bytes : Vector UInt8 n) : String :=
@@ -382,6 +391,8 @@ instance : ToString ForkChoiceError where
       s!"target epoch {epoch} is before the upgrade epoch {forkEpoch}"
     | .ptcPositionOutOfRange position size =>
       s!"the payload committee votes hold {size} seats, none at the position {position}"
+    | .attesterSlashingsDisabled root =>
+      s!"the block {hex root} carries attester slashings, which are disabled from its epoch"
 
 variable (preset : Preset) (fork : Fork)
 
@@ -447,7 +458,7 @@ def getForkchoiceStore (config : Config) (anchorState : BeaconState preset fork)
   -- Here `r` is the root of the anchor block.
   let anchorRoot ← (SszType.hashTreeRoot anchorBlock).mapError .ssz
   let anchorEpoch := getCurrentEpoch anchorState
-  let checkpoint : Checkpoint := ⟨anchorEpoch, anchorRoot⟩
+  let checkpoint : Checkpoint := { epoch := anchorEpoch, root := anchorRoot }
   -- The time of the store is the start of the slot of the anchor state, in milliseconds.
   let genesisTimeMs := secondsToMilliseconds anchorState.genesisTime
   let timeMs ← (computeTimeAtSlotMs config genesisTimeMs anchorState.slot).mapError .arith
@@ -547,7 +558,8 @@ def getAncestor (node : ForkChoiceNode) (slot : Slot) : Except ForkChoiceError F
         --
         -- A parent at a slot no lower than its block fails, so that the walk ends.
         if _lower : parent.slot < block.slot then
-          getAncestor ⟨block.parentRoot, parentPayloadStatus block parent⟩ slot
+          getAncestor
+              { root := block.parentRoot, payloadStatus := parentPayloadStatus block parent } slot
         else throw (.parentSlotNotLower node.root)
 termination_by (store.blocks[node.root]?.map (·.slot.toNat)).getD 0
 decreasing_by
@@ -572,7 +584,7 @@ def isAncestor (node ancestor : ForkChoiceNode) : Except ForkChoiceError Bool :=
 def getCheckpointBlock (root : Root) (epoch : Epoch) : Except ForkChoiceError Root := do
   -- For the epoch `e`, the root of the ancestor of the pending node at `e * SLOTS_PER_EPOCH`.
   let start ← (computeStartSlotAtEpoch preset epoch).mapError .arith
-  return (← store.getAncestor ⟨root, .pending⟩ start).root
+  return (← store.getAncestor { root } start).root
 
 end Store
 

@@ -1,0 +1,12 @@
+topic: partial_data_column_sidecar
+blocks:
+- {block: 
+    block_0x8f1ce20566d7878edda70edfc926aee9597d43b35cc355edd3cdf6b765d24cb5}
+- {block: 
+    block_0x0c4c2a98a9d68ddbd80072c47ec4034cd2ca5878c40240fedc4dcfcad393d3e4}
+messages:
+- {group_id: 
+    partial_data_column_group_id_0x7468fb06098aca445fe2806653c1e3f776220560939a362c868fc659a1882cc5,
+  column_index: 0, message: 
+    partial_data_column_sidecar_0x817f79436e74aa341211a56aa6e19e2464f803e0401ca72129d596b3a46ca2c5,
+  expected: reject, reason: number of cells does not match number of set bits}

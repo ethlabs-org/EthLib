@@ -451,7 +451,7 @@ private theorem active_of_left_false {state : BeaconState preset fork} {epoch : 
     cases h : isActiveValidator validator epoch <;> simp_all
   · cases stays
 
-/-- The ledger of `compute_core_indices_and_update_churn` (pq-orbit 5f07d0fe8).
+/-- The ledger of `compute_core_indices_and_update_churn` (PQ draft 5f07d0fe8).
 
 What it admits, plus the balance it keeps, is at most the carried balance and the churn.
 
@@ -556,7 +556,7 @@ So is what it displaces, and each displaced member weighs at most an entrant tha
 
 Jointly, what it admits, twice what it pops and the balance it keeps fit its carry and churn.
 
-That is the spend of pq-orbit 5f07d0fe8, with no departures term. -/
+That is the spend of PQ draft 5f07d0fe8, with no departures term. -/
 theorem processAttestingSetUpdate_ledger {config : Config}
     (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) {update after : BeaconState preset fork}
     {pq : .pq ≤ fork} (computed : processAttestingSetUpdate config update pq = .ok after)
@@ -763,7 +763,7 @@ abbrev coreDepartedUnslashedSum (pq : .pq ≤ fork) (updates : List (BeaconState
 
 The run contains the slot step from `mid` that runs the epoch.
 
-Its next slot starts an epoch, so `epochIfLast` ran `processEpoch` on that step.
+Its next slot starts an epoch, so `processEpochIfLastSlot` ran `processEpoch` on that step.
 
 `update` is the input of that slot's attesting-set update, and `next` its output. -/
 def Run.UpdateAt {config : Config} {checks : SignatureChecks}
@@ -862,7 +862,7 @@ structure Run.CoreLedger {config : Config} {checks : SignatureChecks} (pq : .pq 
       coreDepartedSlashedSum pq updates + coreDepartedUnslashedSum pq updates
   /-- The admitted stake, twice the popped stake and the bank left fit the bank and limits.
 
-  That is the spend of pq-orbit 5f07d0fe8, telescoped over the run.
+  That is the spend of PQ draft 5f07d0fe8, telescoped over the run.
 
   No departure funds an entrant, slashed or not. -/
   popped : coreAdmittedSum config pq updates + 2 * corePoppedSum config pq updates +
@@ -998,7 +998,8 @@ private theorem Run.coreLedgerAux {config : Config} {checks : SignatureChecks}
       have resultEpoch := getCurrentEpoch_toNat slotRun.result
       have midEpochNat := getCurrentEpoch_toNat m
       have resultSlot : slotRun.result.slot = slotRun.next := rfl
-      obtain ⟨lastSlot, epochedOk⟩ | ⟨notLast, kept⟩ := epochIfLast_cases slotRun.epochedOk
+      obtain ⟨lastSlot, epochedOk⟩ | ⟨notLast, kept⟩ :=
+        processEpochIfLastSlot_cases slotRun.epochedOk
       · have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
         obtain ⟨update, next, head, updated, tail⟩ :=
           processEpoch_cut .attestingSetUpdate epochedOk
@@ -1233,7 +1234,7 @@ theorem Run.coreLedger {config : Config} {checks : SignatureChecks}
 
 For a split state that a run from genesis reaches, the ledger holds at `coreEntryChurnCap`.
 
-The bank at the source is at most `3 * MAX_EFFECTIVE_BALANCE_IZAR` (pq-orbit 5f07d0fe8).
+The bank at the source is at most `3 * MAX_EFFECTIVE_BALANCE_IZAR` (PQ draft 5f07d0fe8).
 
 So over `d` updates the stake admitted is at most `3 * o + d · c` plus the core stake that left.
 
@@ -1244,7 +1245,8 @@ theorem Run.coreLedger_of_genesis {config : Config} {checks : SignatureChecks}
     (caps : CapOrder preset) (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     (three : preset.ATTESTING_SET_EPOCHS = 3) (pq : .pq ≤ fork) {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g)
-    (order : .izar ≤ fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (order : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     {source state : BeaconState preset fork}
     (pre : Run config checks g ⟨fork, source⟩)
@@ -1278,7 +1280,7 @@ theorem Run.coreLedger_of_genesis {config : Config} {checks : SignatureChecks}
 
 /-- The admitted stake and the bank left fit the source's bank and the limits read.
 
-No departure funds an admission (pq-orbit 5f07d0fe8). -/
+No departure funds an admission (PQ draft 5f07d0fe8). -/
 theorem Run.CoreLedger.admitted_le_spent {config : Config} {checks : SignatureChecks}
     {pq : .pq ≤ fork} {source state : BeaconState preset fork} {last : ForkedBeaconState preset}
     {run : Run config checks ⟨fork, source⟩ last} {churn : ℕ}
@@ -1291,7 +1293,7 @@ theorem Run.CoreLedger.admitted_le_spent {config : Config} {checks : SignatureCh
 
 /-- Twice the displaced stake and the bank left fit the source's bank and the limits read.
 
-No departure funds a displacement (pq-orbit 5f07d0fe8). -/
+No departure funds a displacement (PQ draft 5f07d0fe8). -/
 theorem Run.CoreLedger.displaced_le_spent {config : Config} {checks : SignatureChecks}
     {pq : .pq ≤ fork} {source state : BeaconState preset fork} {last : ForkedBeaconState preset}
     {run : Run config checks ⟨fork, source⟩ last} {churn : ℕ}

@@ -48,6 +48,16 @@ theorem laws : domain.Laws toPoint Fn.toZMod where
     · exact Or.inr (Fp.toZMod.injective (h.trans (Fp.toZMod_neg y).symm))
   toZMod_inv := Fn.toZMod_inv
 
+/-- Multiplying by `e`, then by `d`, multiplies by `d e`, for a point on the curve. -/
+theorem Point.mul_mul (d e : Fn) {p : Point} (hp : p.isOnCurve = true) :
+    mul d (mul e p) = mul (d * e) p :=
+  laws.mul_mul d e hp
+
+/-- `k P` is not `O`, for a nonzero `k` and a point `P` of the curve other than `O`. -/
+theorem Point.mul_ne_infinity {k : Fn} (hk : k ≠ 0) {p : Point} (hp : p.isOnCurve = true)
+    (hinf : p ≠ .infinity) : mul k p ≠ .infinity :=
+  laws.mul_ne_infinity hk hp hinf
+
 /-- A valid signature has `r` and `s` in `[1, n - 1]`. -/
 theorem verify_range {q : Point} {e r s : Nat} (h : verify q e r s = true) :
     (0 < r ∧ r < Fn.modulus) ∧ (0 < s ∧ s < Fn.modulus) :=
@@ -119,22 +129,22 @@ theorem verify_iff_s_eq_or_neg {q : Point} {e r s s' : Nat} (hv : verify q e r s
     verify q e r s' = true ↔ s' = s ∨ s' = Fn.modulus - s :=
   laws.verify_iff_s_eq_or_neg hv hp
 
-/-- Verification is the verifying operation of SEC 1 v2 §4.1.4, read in the group of the curve.
-
-A signature `(r, s)` is valid exactly when these hold:
-
-- `r` and `s` lie in `[1, n - 1]`;
-- the key `Q` lies on the curve and is not `O`;
-- `R = (e / s) G + (r / s) Q` is a point `(x, y)` other than `O`, with `x mod n = r`.
-
-The scalars `e / s` and `r / s` are taken modulo `n`, and `e` is any natural number. -/
+/-- Verification is the verifying operation of SEC 1 v2 §4.1.4, read in the group of the curve. -/
 theorem verify_eq_true_iff {q : Point} {e r s : Nat} :
+    -- The signature `(r, s)` of any natural number `e` is valid under `Q` exactly when these hold.
     verify q e r s = true ↔
-      (0 < r ∧ r < Fn.modulus) ∧ (0 < s ∧ s < Fn.modulus) ∧ q ≠ .infinity ∧
+      -- The scalars `r` and `s` lie in `[1, n - 1]`.
+      (0 < r ∧ r < Fn.modulus) ∧ (0 < s ∧ s < Fn.modulus) ∧
+        -- The key `Q` is not `O`.
+        q ≠ .infinity ∧
+        -- The key `Q` lies on the curve.
         q.isOnCurve = true ∧
+        -- Some affine point `(x, y)`, so other than `O`, lies on the curve.
         ∃ x y : Fp, (affine x y).isOnCurve = true ∧
+          -- It is `R = (e / s) G + (r / s) Q`, with the scalars taken modulo `n`.
           toPoint (affine x y) = ((e : ZMod Fn.modulus) / s) • toPoint generator
             + ((r : ZMod Fn.modulus) / s) • toPoint q ∧
+          -- Its coordinate `x` reduced modulo `n` is `r`.
           x.val % Fn.modulus = r :=
   laws.verify_eq_true_iff
 

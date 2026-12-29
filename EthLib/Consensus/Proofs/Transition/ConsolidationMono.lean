@@ -65,10 +65,11 @@ def bookingCharge (amount rate : Nat) : Nat := amount / rate + 1
 /-- A booking lands at most its charge past the later of the queue end and the first epoch.
 
 The charge is the amount over the churn rate of the booking, plus one. -/
-theorem churnQueue_le_charge {earliest first rate available amount epoch left : UInt64}
-    (computed : churnQueue earliest first rate available amount = .ok (epoch, left)) :
+theorem placeInChurnQueue_le_charge {earliest first rate available amount epoch left : UInt64}
+    (computed : placeInChurnQueue { epoch := earliest, churnLeft := available } first rate amount =
+      .ok { epoch := epoch, churnLeft := left }) :
     epoch.toNat ≤ (max earliest first).toNat + bookingCharge amount.toNat rate.toNat := by
-  obtain ⟨later, spent, landed⟩ := churnQueue_spend computed
+  obtain ⟨later, spent, landed⟩ := placeInChurnQueue_spend computed
   rw [UInt64.le_iff_toNat_le] at later
   unfold bookingCharge
   rcases landed with same | short
@@ -153,7 +154,7 @@ private theorem cursorKept_initiateValidatorExit {electra : .pectra ≤ fork}
     (ok : initiateValidatorExit config s index = .ok t) : CursorKept electra s t := by
   obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, _, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok ok
   · rfl
-  obtain ⟨_, _, rfl⟩ := exitQueue_eq queue
+  obtain ⟨_, _, rfl⟩ := exitEpochAndUpdateChurnAtFork_eq queue
   obtain ⟨_, rfl⟩ := setValidator_ok set
   rfl
 
@@ -225,8 +226,8 @@ private theorem cursorKept_slashValidator {electra : .pectra ≤ fork}
     rfl
   have lowered := step (x := 0) (decreaseBalance_ok run.loweredOk)
   have raised := step (x := 0) (increaseBalance_ok run.raisedOk)
-  have last := step (x := 0) (increaseBalance_ok run.lastOk)
-  have result : CursorKept electra run.last t := by
+  have last := step (x := 0) (increaseBalance_ok run.whistleblowerPaidOk)
+  have result : CursorKept electra run.whistleblowerPaid t := by
     rw [done, run.result_writes]
     rfl
   exact exited.trans (marked.trans ((lowered.trans (raised.trans last)).trans result))
@@ -302,8 +303,8 @@ theorem consolidationCharged_processConsolidationRequest {electra : .pectra ≤ 
     rw [rateOk] at this
     exact (Except.ok.inj this).symm
   have firstValue := (computeActivationExitEpoch_ok_iff.mp run.churn.firstEpochOk).2
-  have charged := churnQueue_le_charge run.churn.placed
-  have later := (churnQueue_spend run.churn.placed).1
+  have charged := placeInChurnQueue_le_charge run.churn.placed
+  have later := (placeInChurnQueue_spend run.churn.placed).1
   -- The request writes the booked epoch as the end of the queue.
   have booked : run.result.earliestConsolidationEpoch electra = run.churn.epoch := by
     obtain ⟨_, written⟩ := setValidator_ok run.writtenOk
@@ -369,7 +370,7 @@ private theorem consolidationCharged_applyParentExecutionPayload {gloas : .glams
   simp only [bind_ok_iff] at ok
   obtain ⟨settled, paid, requested, ran, bits, _, rest⟩ := ok
   -- The type of the consolidation requests bounds their count.
-  have counted := requests.consolidations.bound
+  have counted := requests.consolidations.size_le_limit
   simp only [pure, Except.pure, Except.ok.injEq] at rest
   subst rest
   have settledKept : CursorKept electra s settled := by
@@ -433,14 +434,8 @@ private theorem cursorKept_addValidatorToRegistry {electra : .pectra ≤ fork}
     {amount : Gwei} (computed : addValidatorToRegistry s pubkey credentials amount xmssPubkey
       vrfRoot = .ok t) :
     CursorKept electra s t := by
-  unfold addValidatorToRegistry at computed
-  split at computed
-  · simp only [addValidatorToRegistryAltair, bind_ok_iff, liftAccessor_ok,
-      pure, Except.pure, Except.ok.injEq] at computed
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := computed
-    rfl
-  · split at computed <;> cases computed
-    rfl
+  obtain ⟨_, rfl⟩ := addValidatorToRegistry_ok computed
+  rfl
 
 private theorem cursorKept_processDeposit {electra : .pectra ≤ fork} {before : fork < .hegota}
     {s t : BeaconState preset fork} {deposit : Deposit}
@@ -528,7 +523,7 @@ theorem consolidationCharged_processBlock (electra : .pectra ≤ fork)
     have parent : ConsolidationCharged electra
         ((getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) (blockCharge preset)
         s parented := by
-      rcases processParentExecutionPayload_cases paidOk with rfl | applied
+      rcases processParentExecutionPayload_eq_or_applied paidOk with rfl | applied
       · exact (ConsolidationCharged.refl _ _).mono (Nat.le_refl _) (Nat.zero_le _)
       · exact consolidationCharged_applyParentExecutionPayload applied
     have operations : CursorKept electra input last := by
@@ -621,7 +616,7 @@ theorem consolidationCharged_processBlock (electra : .pectra ≤ fork)
             (fun _ _ _ ok => (frame_processWithdrawalRequest ok).toFrame) withdrawalsOk)).slot]
       have booked := consolidationCharged_foldlM (config := config) consolidationsOk
       rw [frontEpoch, headEpoch] at booked
-      have counted := (block.body.executionRequests ⟨during, early⟩).consolidations.bound
+      have counted := (block.body.executionRequests ⟨during, early⟩).consolidations.size_le_limit
       refine ((ConsolidationCharged.of_kept front).trans booked).mono (Nat.le_refl _) ?_
       rw [Array.length_toList]
       unfold blockCharge
@@ -724,7 +719,7 @@ private theorem upgradeDue_of_pq {x : ForkedBeaconState preset} (pq : .pq ≤ x.
   dsimp only at pq
   cases fork <;> first
     | exact absurd pq (by decide)
-    | simp [upgradeDue, Config.nextFork]
+    | simp [upgradeDue, Config.nextConsensusFork]
 
 /-- The epoch of the next slot: one more when that slot starts an epoch, the same or more otherwise.
 -/
@@ -764,10 +759,10 @@ private theorem advanceSlot_charged {epochCharge : Nat}
       run.epoched.earliestConsolidationEpoch electra := rfl
   rw [epochBefore, epochAfter, result, before]
   refine ⟨epochs.1, ?_, ?_⟩
-  · obtain ⟨_, crossed⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+  · obtain ⟨_, crossed⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
     · exact UInt64.le_iff_toNat_le.mp (law electra crossed).1
     · exact same ▸ Nat.le_refl _
-  · obtain ⟨start, crossed⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+  · obtain ⟨start, crossed⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
     · -- The epoch reads the first epoch of the slot before, and the epoch moves on by one.
       have first : (getCurrentEpoch run.cached).toNat = (s.slot / preset.SLOTS_PER_EPOCH).toNat :=
         by rw [cached]; rfl
@@ -1008,15 +1003,16 @@ theorem EpochCharged.of_bound {charge : Nat}
 /-- One booking from a queue end one below FAR lands exactly on FAR.
 
 The queue end is `2^64 - 2`, no churn is left, and the amount is one epoch of churn. -/
-theorem churnQueue_onto_far {first : UInt64} (early : first.toNat ≤ 2 ^ 64 - 2) :
-    churnQueue (FAR_FUTURE_EPOCH - 1) first (2 ^ 35) 0 (2 ^ 35) = .ok (FAR_FUTURE_EPOCH, 0) := by
+theorem placeInChurnQueue_onto_far {first : UInt64} (early : first.toNat ≤ 2 ^ 64 - 2) :
+    placeInChurnQueue { epoch := FAR_FUTURE_EPOCH - 1, churnLeft := 0 } first (2 ^ 35) (2 ^ 35) =
+      .ok { epoch := FAR_FUTURE_EPOCH, churnLeft := 0 } := by
   have later : max (FAR_FUTURE_EPOCH - 1) first = FAR_FUTURE_EPOCH - 1 := by
     apply UInt64.toNat_inj.mp
     rw [UInt64.toNat_max]
     have far : (FAR_FUTURE_EPOCH - 1).toNat = 2 ^ 64 - 2 := rfl
     rw [far]
     omega
-  simp only [churnQueue, later]
+  simp only [placeInChurnQueue, later]
   rfl
 
 /-- Separation: the horizon premise excludes every anchor one booking below FAR.
@@ -1027,7 +1023,7 @@ Once one epoch with a positive charge is reserved, it has a horizon ceiling of a
 
 So `Run.horizon_ne_far` cannot apply to it.
 
-`churnQueue_onto_far` shows that one booking from such an anchor lands on FAR. -/
+`placeInChurnQueue_onto_far` shows that one booking from such an anchor lands on FAR. -/
 theorem horizonCeiling_far_of_anchor {epochCharge horizon blocks : Nat}
     {a : ForkedBeaconState preset} (anchor : queueEnd a = FAR_FUTURE_EPOCH.toNat - 1)
     (charged : 1 ≤ epochCharge) (reserved : 1 ≤ horizon) :
@@ -1112,8 +1108,8 @@ theorem consolidationCharged_processConsolidationRequest_capped {electra : .pect
     rw [rateOk] at this
     exact (Except.ok.inj this).symm
   have firstValue := (computeActivationExitEpoch_ok_iff.mp run.churn.firstEpochOk).2
-  have charged := churnQueue_le_charge run.churn.placed
-  have later := (churnQueue_spend run.churn.placed).1
+  have charged := placeInChurnQueue_le_charge run.churn.placed
+  have later := (placeInChurnQueue_spend run.churn.placed).1
   -- The request writes the booked epoch as the end of the queue.
   have booked : run.result.earliestConsolidationEpoch electra = run.churn.epoch := by
     obtain ⟨_, written⟩ := setValidator_ok run.writtenOk
@@ -1143,7 +1139,7 @@ private theorem capped_of_effectiveKept {s t : BeaconState preset fork}
     (step : Internal.CapStep config s t) (kept : EffectiveKept s t)
     (size : t.validators.data.size = s.validators.data.size) (capped : EffectiveBalancesCapped s) :
     EffectiveBalancesCapped t := by
-  by_cases izar : .izar ≤ fork
+  by_cases izar : .pq ≤ fork
   · intro validator member
     obtain ⟨i, inside, rfl⟩ := Array.getElem_of_mem member
     have insideS : i < s.validators.data.size := size ▸ inside
@@ -1214,7 +1210,7 @@ private theorem consolidationCharged_applyParentExecutionPayload_capped
   simp only [bind_ok_iff] at ok
   obtain ⟨settled, paid, requested, ran, bits, _, rest⟩ := ok
   -- The type of the consolidation requests bounds their count.
-  have counted := requests.consolidations.bound
+  have counted := requests.consolidations.size_le_limit
   simp only [pure, Except.pure, Except.ok.injEq] at rest
   subst rest
   have settledKept : CursorKept electra s settled := by
@@ -1342,9 +1338,9 @@ theorem consolidationCharged_processBlock_capped (pq : .pq ≤ fork) (caps : Cap
   have parent : ConsolidationCharged electra
       ((getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) (blockChargeCapped preset)
       s parented := by
-    rcases processParentExecutionPayload_cases paidOk with rfl | applied
+    rcases processParentExecutionPayload_eq_or_applied paidOk with rfl | applied
     · exact (ConsolidationCharged.refl _ _).mono (Nat.le_refl _) (Nat.zero_le _)
-    · have izar : .izar ≤ fork := Nat.le_trans (by decide) pq
+    · have izar : .pq ≤ fork := Nat.le_trans (by decide) pq
       have same : requestChargeCapped preset fork = requestChargeCapped preset .pq := by
         unfold requestChargeCapped
         rw [bidCapAt_of_izar izar, bidCapAt_of_izar (fork := .pq) (by decide)]
@@ -1454,10 +1450,10 @@ private theorem advanceSlot_chargedCapped {epochCharge : Nat}
       run.epoched.earliestConsolidationEpoch electra := rfl
   rw [epochBefore, epochAfter, result, before]
   refine ⟨epochs.1, ?_, ?_⟩
-  · obtain ⟨_, crossed⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+  · obtain ⟨_, crossed⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
     · exact UInt64.le_iff_toNat_le.mp (law electra cappedC crossed).1
     · exact same ▸ Nat.le_refl _
-  · obtain ⟨start, crossed⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+  · obtain ⟨start, crossed⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
     · -- The epoch reads the first epoch of the slot before, and the epoch moves on by one.
       have first : (getCurrentEpoch run.cached).toNat = (s.slot / preset.SLOTS_PER_EPOCH).toNat :=
         by rw [cached]; rfl

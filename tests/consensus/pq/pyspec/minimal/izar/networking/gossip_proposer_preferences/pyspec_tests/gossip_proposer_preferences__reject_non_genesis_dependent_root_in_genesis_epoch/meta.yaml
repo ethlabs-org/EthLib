@@ -1,0 +1,11 @@
+topic: proposer_preferences
+blocks:
+- {block: 
+    block_0x8f1ce20566d7878edda70edfc926aee9597d43b35cc355edd3cdf6b765d24cb5}
+- {block: 
+    block_0xba6885330d7079919da3a15efbf8841a692b7d5ebc1b19e2f89cfbad3045dd7b}
+messages:
+- {current_time_ms: 6100, message: 
+    proposer_preferences_0xb68f6364d372f1635b9f5908cadd3b774737e81f43d8837938f1af7c9c3fc301,
+  expected: reject, reason: dependent block is after the shuffling dependent 
+    slot}

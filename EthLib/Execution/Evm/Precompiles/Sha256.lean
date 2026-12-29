@@ -23,13 +23,14 @@ namespace EthLib.Execution.Evm.Precompiles.Sha256
 
 open EthLib.Execution.Evm (wordPrice)
 
-/-- The size of the output in bytes: one SHA-256 digest. -/
+/-- The size of the output in bytes: one SHA-256 digest, `o[0..31]` of `Xi_SHA256` in Appendix E.
+-/
 def OUTPUT_BYTES : Nat := Cryptography.Hash.Sha256.DIGEST_SIZE_BYTES
 
-/-- The price of every call, from Appendix E of the Yellow Paper. -/
+/-- The price of every call: the 60 of `g_r` of `Xi_SHA256` in Appendix E of the Yellow Paper. -/
 def GAS_BASE : Nat := 60
 
-/-- The price of each word of call data, from Appendix E of the Yellow Paper. -/
+/-- The price of each word of call data: the 12 of `g_r` of `Xi_SHA256` in Appendix E. -/
 def GAS_PER_WORD : Nat := 12
 
 /-- The gas a call with `size` bytes of call data is charged. -/
@@ -41,18 +42,7 @@ def gasCost (size : Nat) : Nat :=
 inductive Sha256Error where
   /-- The gas given was below the price, so the call consumes all its gas. -/
   | outOfGas (cost gas : Nat)
-  deriving DecidableEq
-
-/-- A constructor of the error, named in full, applied to its arguments. -/
-def sha256ErrorFormat (name : String) (args : List Std.Format) (prec : Nat) : Std.Format :=
-  constructorFormat ("EthLib.Execution.Evm.Precompiles.Sha256.Sha256Error." ++ name) args prec
-
-/-- The form of the error in Lean syntax, with each value named. -/
-def Sha256Error.reprPrec : Sha256Error → Nat → Std.Format
-  | .outOfGas cost gas, p =>
-    sha256ErrorFormat "outOfGas" [namedArg "cost" cost, namedArg "gas" gas] p
-
-instance : Repr Sha256Error := ⟨Sha256Error.reprPrec⟩
+  deriving DecidableEq, ErrorRepr
 
 /-- The stable code of an error, one per constructor.
 

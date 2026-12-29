@@ -13,7 +13,7 @@ import all EthLib.Consensus.Transition.ParentPayload
 /-!
 # Proofs: the consolidation chain, requested in four payloads of two
 
-A control for pq-orbit-swarm task 511, on the state of `ConsolidationChain`.
+A control for the consolidation chain, on the state of `ConsolidationChain`.
 
 Each request of the chain `S1 → S2`, …, `S8 → T` arrives in a payload's requests.
 
@@ -35,7 +35,7 @@ The epochs then run the two passes of `ConsolidationChain`.
 
 Those are `process_pending_consolidations`, then `process_effective_balance_updates`.
 
-That is their order in PQ `process_epoch` at pq-orbit ca2ef0242.
+That is their order in PQ `process_epoch` at PQ draft ca2ef0242.
 
 This is the PQ payload path and the two passes, not a full PQ run.
 -/
@@ -50,7 +50,8 @@ open Base
 def payload (k : Nat) : ExecutionRequests Preset.minimal .pq :=
   { ExecutionRequests.empty Preset.minimal .pq with
     consolidations := ⟨#[request (2 * k), request (2 * k + 1)],
-      show 2 ≤ Preset.minimal.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat by decide⟩ }
+      Serialization.Ssz.withinBound_forkLimit_same
+        (show 2 ≤ Preset.minimal.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat by decide)⟩ }
 
 /-- The state after the four payloads, at slots 801 to 804 of epoch 100. -/
 def payloads : Except TransitionError (BeaconState Preset.minimal .pq) :=

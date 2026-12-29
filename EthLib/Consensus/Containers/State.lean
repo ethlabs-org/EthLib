@@ -29,7 +29,7 @@ Heze adds the PQ data that validators and builders register, for [EIP-8483].
 
 Heze gives that data no meaning, beyond its first 32 bytes being unique.
 
-[EIP-7688]: https://eips.ethereum.org/EIPS/eip-7688#converted-types
+[EIP-7688]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7688.md#converted-types
 [EIP-8483]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8483.md#consensus-layer
 -/
 
@@ -44,32 +44,32 @@ open Base Cryptography.Bls Serialization.Ssz
 Each validator has the layout of the fork. -/
 abbrev Validators (preset : Preset) (fork : Fork) :=
   @RootedForkList .glamsterdam fork Validator (Validator.sszAt fork)
-    preset.VALIDATOR_REGISTRY_LIMIT.toNat
+    preset.VALIDATOR_REGISTRY_LIMIT.toNat none
 
 /-- The balance of each validator, in the order of the registry. -/
 abbrev Balances (preset : Preset) (fork : Fork) :=
-  ForkList .glamsterdam fork Gwei preset.VALIDATOR_REGISTRY_LIMIT.toNat
+  ForkList .glamsterdam fork Gwei preset.VALIDATOR_REGISTRY_LIMIT.toNat none
 
 /-- From Altair: the participation flags of each validator for one epoch. -/
 abbrev EpochParticipation (preset : Preset) (fork : Fork) :=
-  ForkList .glamsterdam fork ParticipationFlags preset.VALIDATOR_REGISTRY_LIMIT.toNat
+  ForkList .glamsterdam fork ParticipationFlags preset.VALIDATOR_REGISTRY_LIMIT.toNat none
 
 /-- From Altair: the inactivity score of each validator. -/
 abbrev InactivityScores (preset : Preset) (fork : Fork) :=
-  ForkList .glamsterdam fork UInt64 preset.VALIDATOR_REGISTRY_LIMIT.toNat
+  ForkList .glamsterdam fork UInt64 preset.VALIDATOR_REGISTRY_LIMIT.toNat none
 
 /-- From Electra: the deposits waiting for the churn. -/
 abbrev PendingDeposits (preset : Preset) (fork : Fork) :=
-  ForkList .glamsterdam fork PendingDeposit preset.PENDING_DEPOSITS_LIMIT.toNat
+  ForkList .glamsterdam fork PendingDeposit preset.PENDING_DEPOSITS_LIMIT.toNat none
 
 /-- From Electra: the partial withdrawals waiting to be paid. -/
 abbrev PendingPartialWithdrawals (preset : Preset) (fork : Fork) :=
   ForkList .glamsterdam fork PendingPartialWithdrawal
-    preset.PENDING_PARTIAL_WITHDRAWALS_LIMIT.toNat
+    preset.PENDING_PARTIAL_WITHDRAWALS_LIMIT.toNat none
 
 /-- From Electra: the consolidations waiting for their source to be withdrawable. -/
 abbrev PendingConsolidations (preset : Preset) (fork : Fork) :=
-  ForkList .glamsterdam fork PendingConsolidation preset.PENDING_CONSOLIDATIONS_LIMIT.toNat
+  ForkList .glamsterdam fork PendingConsolidation preset.PENDING_CONSOLIDATIONS_LIMIT.toNat none
 
 /-- The state of the beacon chain after a slot.
 
@@ -94,8 +94,8 @@ On 2026-11-03 EIP-8015 was a Draft that EIP-8081 only considers for Hegotá.
 [EIP-7251]: https://eips.ethereum.org/EIPS/eip-7251#consensus-layer-1
 [EIP-6110]: https://eips.ethereum.org/EIPS/eip-6110#consensus-layer
 [EIP-7917]: https://eips.ethereum.org/EIPS/eip-7917#specification
-[EIP-7732]: https://eips.ethereum.org/EIPS/eip-7732#modified-containers
-[EIP-8015]: https://eips.ethereum.org/EIPS/eip-8015#beaconstate-modifications
+[EIP-7732]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7732.md#modified-containers
+[EIP-8015]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8015.md#beaconstate-modifications
 -/
 structure BeaconState (preset : Preset) (fork : Fork) where
   /-- The time of the genesis, in seconds since the Unix epoch. -/
@@ -156,9 +156,9 @@ structure BeaconState (preset : Preset) (fork : Fork) where
   /-- From Altair: the inactivity score of each validator. -/
   inactivityScores : Since .altair fork (InactivityScores preset fork)
   /-- From Altair: the sync committee of the current period, with its root. -/
-  currentSyncCommittee : During .altair .izar fork (Rooted (SyncCommittee preset))
+  currentSyncCommittee : During .altair .pq fork (Rooted (SyncCommittee preset))
   /-- From Altair: the sync committee of the next period, with its root. -/
-  nextSyncCommittee : During .altair .izar fork (Rooted (SyncCommittee preset))
+  nextSyncCommittee : During .altair .pq fork (Rooted (SyncCommittee preset))
   /-- From Bellatrix to Fulu: the header of the latest execution payload. -/
   latestExecutionPayloadHeader :
     During .bellatrix .glamsterdam fork (ExecutionPayloadHeader preset fork)
@@ -210,14 +210,14 @@ structure BeaconState (preset : Preset) (fork : Fork) where
   /-- From Gloas: the payload committees of the previous, current and lookahead epochs. -/
   ptcWindow : Since .glamsterdam fork (PayloadTimelinessCommitteeWindow preset fork)
   /-- In Heze: the PQ data that validators registered. Izar removes it (EIP-8530). -/
-  validatorPqRegistrations : During .hegota .izar fork ValidatorPQRegistrations
+  validatorPqRegistrations : During .hegota .pq fork ValidatorPQRegistrations
   /-- In Heze: the PQ data that builders registered. Izar removes it (EIP-8530). -/
-  builderPqRegistrations : During .hegota .izar fork BuilderPQRegistrations
+  builderPqRegistrations : During .hegota .pq fork BuilderPQRegistrations
   /-- From PQ: the attesting sets of the previous, current and next epochs.
 
   Each sits at the position of its epoch modulo `ATTESTING_SET_EPOCHS`.
 
-  WIP mirror of pq-fast/gloas-min-ring 0272625d3. -/
+  See Izar beacon-chain.md, `AttestingSet` (PR 6044). -/
   attestingSets : Since .pq fork (Vector (AttestingSet preset) preset.ATTESTING_SET_EPOCHS.toNat)
   /-- From PQ: the effective balance that waiting core entrants have accumulated. -/
   coreEntryBalance : Since .pq fork Gwei
@@ -235,7 +235,7 @@ def names (fork : Fork) : List String :=
   ["justification_bits", "previous_justified_checkpoint", "current_justified_checkpoint",
     "finalized_checkpoint"] ++
   sinceNames .altair fork ["inactivity_scores"] ++
-  duringNames .altair .izar fork ["current_sync_committee", "next_sync_committee"] ++
+  duringNames .altair .pq fork ["current_sync_committee", "next_sync_committee"] ++
   duringNames .bellatrix .glamsterdam fork ["latest_execution_payload_header"] ++
   sinceNames .glamsterdam fork ["latest_block_hash"] ++
   sinceNames .shapella fork
@@ -250,10 +250,12 @@ def names (fork : Fork) : List String :=
     ["builders", "next_withdrawal_builder_index", "execution_payload_availability",
       "builder_pending_payments", "builder_pending_withdrawals", "latest_execution_payload_bid",
       "payload_expected_withdrawals", "ptc_window"] ++
-  duringNames .hegota .izar fork ["validator_pq_registrations", "builder_pq_registrations"] ++
+  duringNames .hegota .pq fork ["validator_pq_registrations", "builder_pq_registrations"] ++
   sinceNames .pq fork ["attesting_sets", "core_entry_balance"]
 
 /-- From Gloas: the layout of a state, forty-six places in their order.
+
+The Gloas beacon chain specification gives this layout, §BeaconState.
 
 From Heze the places of the four removed fields stay empty, and two places for PQ data follow.
 
@@ -261,14 +263,15 @@ From Izar the places of the two sync committees stay empty.
 
 So do those of the two PQ registration lists, 46 and 47 (3d396fa7a beacon-chain.md:659).
 
-The direct Izar upgrade uses `.pq`, with attesting sets and core entry balance at 48 and 49
-(1880af939, izar/beacon-chain.md:645–699).
+The direct Izar upgrade uses `.pq`, with attesting sets and core entry balance at 48 and 49.
+
+Source: 1880af939, izar/beacon-chain.md:645–699.
 -/
 def activeFields (fork : Fork) : List Bool :=
-  if .izar ≤ fork then
+  if .pq ≤ fork then
     List.replicate 8 true ++ List.replicate 3 false ++ List.replicate 11 true ++ [false, false] ++
       List.replicate 4 true ++ [false] ++ List.replicate 17 true ++
-      (if .pq ≤ fork then [false, false, true, true] else [])
+      [false, false, true, true]
   else if .hegota ≤ fork then
     List.replicate 8 true ++ List.replicate 3 false ++ List.replicate 17 true ++ [false] ++
       List.replicate 19 true
@@ -306,19 +309,59 @@ instance {preset : Preset} {fork : Fork} : SszType (BeaconState preset fork) :=
         builders, nextWithdrawalBuilderIndex, executionPayloadAvailability, builderPendingPayments,
         builderPendingWithdrawals, latestExecutionPayloadBid, payloadExpectedWithdrawals,
         ptcWindow, validatorPqRegistrations, builderPqRegistrations, attestingSets, coreEntryBalance) =>
-      ⟨genesisTime, genesisValidatorsRoot, slot, forkVersions, latestBlockHeader, blockRoots,
-        stateRoots, historicalRoots, eth1Data, eth1DataVotes, eth1DepositIndex, validators,
-        balances, randaoMixes, slashings, previousEpochAttestations, currentEpochAttestations,
-        previousEpochParticipation, currentEpochParticipation, justificationBits,
-        previousJustifiedCheckpoint, currentJustifiedCheckpoint, finalizedCheckpoint,
-        inactivityScores, currentSyncCommittee, nextSyncCommittee, latestExecutionPayloadHeader,
-        latestBlockHash, nextWithdrawalIndex, nextWithdrawalValidatorIndex, historicalSummaries,
-        depositRequestsStartIndex, depositBalanceToConsume, exitBalanceToConsume,
-        earliestExitEpoch, consolidationBalanceToConsume, earliestConsolidationEpoch,
-        pendingDeposits, pendingPartialWithdrawals, pendingConsolidations, proposerLookahead,
-        builders, nextWithdrawalBuilderIndex, executionPayloadAvailability, builderPendingPayments,
-        builderPendingWithdrawals, latestExecutionPayloadBid, payloadExpectedWithdrawals,
-        ptcWindow, validatorPqRegistrations, builderPqRegistrations, attestingSets, coreEntryBalance⟩)
+      { genesisTime
+        genesisValidatorsRoot
+        slot
+        forkVersions
+        latestBlockHeader
+        blockRoots
+        stateRoots
+        historicalRoots
+        eth1Data
+        eth1DataVotes
+        eth1DepositIndex
+        validators
+        balances
+        randaoMixes
+        slashings
+        previousEpochAttestations
+        currentEpochAttestations
+        previousEpochParticipation
+        currentEpochParticipation
+        justificationBits
+        previousJustifiedCheckpoint
+        currentJustifiedCheckpoint
+        finalizedCheckpoint
+        inactivityScores
+        currentSyncCommittee
+        nextSyncCommittee
+        latestExecutionPayloadHeader
+        latestBlockHash
+        nextWithdrawalIndex
+        nextWithdrawalValidatorIndex
+        historicalSummaries
+        depositRequestsStartIndex
+        depositBalanceToConsume
+        exitBalanceToConsume
+        earliestExitEpoch
+        consolidationBalanceToConsume
+        earliestConsolidationEpoch
+        pendingDeposits
+        pendingPartialWithdrawals
+        pendingConsolidations
+        proposerLookahead
+        builders
+        nextWithdrawalBuilderIndex
+        executionPayloadAvailability
+        builderPendingPayments
+        builderPendingWithdrawals
+        latestExecutionPayloadBid
+        payloadExpectedWithdrawals
+        ptcWindow
+        validatorPqRegistrations
+        builderPqRegistrations
+        attestingSets
+        coreEntryBalance })
 
 /-- The registry holds at most the number of validators that the preset allows.
 

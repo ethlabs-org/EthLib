@@ -33,6 +33,8 @@ That is `eligibleAtPosition_of_mem_core`, which the trace bound of the leak need
 
 So the per-validator bound of `InactivityLeakRun` applies to each absent member of the core.
 
+That is `core_effectiveBalance_le_of_leakRun`, for the core of the last epoch or the next.
+
 `twoThirds_of_leakRun_core` is the stake lemma, the PQ form of `twoThirds_of_leakRun`.
 
 It bounds the core's total by an arbitrary list of voters, read in the final state.
@@ -319,7 +321,7 @@ theorem advanceSlot_core_leak (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_L
     exact (Nat.mod_eq_of_lt size).symm
   have boundary : run.next % preset.SLOTS_PER_EPOCH = 0 := nextEq ▸ ends
   have epoch : processEpoch config checks run.cached = .ok run.epoched := by
-    rcases epochIfLast_cases run.epochedOk with ⟨-, ok⟩ | ⟨off, -⟩
+    rcases processEpochIfLastSlot_cases run.epochedOk with ⟨-, ok⟩ | ⟨off, -⟩
     · exact ok
     · exact absurd boundary off
   -- The caching keeps the slot, the finalized checkpoint, the ring and the registry.
@@ -543,25 +545,35 @@ Then `C(e + 3) ⊆ C(e + 2) ⊆ C(e + 1)`, and the state at `e + 2` is nested.
 
 Then at some transition no member of the next core is active two epochs on, before any refill.
 
-Otherwise the core read at the end is part of each visited state's previous-epoch core. -/
+Otherwise the cores of the last state are nested too.
+
+The core read at the end is then part of each visited state's previous-epoch core. -/
 theorem coreFrozen_of_kept (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     (slots : preset.ATTESTING_SET_EPOCHS = 3)
     {states slotted : Nat → BeaconState preset fork} {epochs : Nat}
+    -- The run visits a state before each of its epoch transitions.
     (ends : ∀ t < epochs, ((states t).slot + 1) % preset.SLOTS_PER_EPOCH = 0)
+    -- The slot that leaves it leads to a second state.
     (epochSlot : ∀ t < epochs, advanceSlot config checks (states t) = .ok (slotted t))
+    -- The next visited state keeps the epoch and the attesting sets of that second state.
     (kept : ∀ t < epochs, getCurrentEpoch (states (t + 1)) = getCurrentEpoch (slotted t) ∧
       ∀ e, getAttestingSet (states (t + 1)) pq e = getAttestingSet (slotted t) pq e)
+    -- Each visited state leaks.
     (leak : ∀ t < epochs, isInInactivityLeak (states t) = .ok true)
+    -- No slot that leaves one raises the finalized epoch.
     (stalled : ∀ t < epochs,
       (slotted t).finalizedCheckpoint.epoch ≤ (states t).finalizedCheckpoint.epoch)
+    -- The cores are nested at the start.
     (start : CoreNested pq (states 0)) :
+    -- Then at some transition no member of the next core is still active two epochs on.
     (∃ t < epochs, ∃ (w : Epoch) (previous : AttestingSet preset),
         w.toNat = (getCurrentEpoch (states t)).toNat + 2 ∧
         getAttestingSet (states t) pq (w - 1) = .ok previous ∧
         ∀ index ∈ previous.core.data.toList, ∀ validator,
           (slotted t).validators.data[index.toNat]? = some validator →
             isActiveValidator validator w = false) ∨
-      ∃ final : AttestingSet preset,
+      -- Or the cores of the last state are nested, and the last core is part of each earlier one.
+      CoreNested pq (states epochs) ∧ ∃ final : AttestingSet preset,
         getAttestingSet (states epochs) pq (getCurrentEpoch (states epochs)) = .ok final ∧
         ∀ t ≤ epochs, ∃ previous : AttestingSet preset,
           getAttestingSet (states t) pq (getPreviousEpoch (states t)) = .ok previous ∧
@@ -614,6 +626,7 @@ theorem coreFrozen_of_kept (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_LOOK
         subst earlierOk
         exact List.Sublist.refl _
   obtain ⟨finalNested, final⟩ := chain epochs (Nat.le_refl _)
+  refine ⟨finalNested, ?_⟩
   obtain ⟨-, last, -, -, lastOk, -, -, -⟩ := finalNested
   refine ⟨last, lastOk, fun t le => ?_⟩
   obtain ⟨⟨previous, current, -, previousOk, currentOk, -, -, currentPrevious⟩, -⟩ := chain t le
@@ -633,25 +646,35 @@ Then `C(e + 3) ⊆ C(e + 2) ⊆ C(e + 1)`, and the state at `e + 2` is nested.
 
 Then at some transition no member of the next core is active two epochs on, before any refill.
 
-Otherwise the core read at the end is part of each visited state's previous-epoch core. -/
+Otherwise the cores of the last state are nested too.
+
+The core read at the end is then part of each visited state's previous-epoch core. -/
 theorem coreFrozen_of_leakRun (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     (slots : preset.ATTESTING_SET_EPOCHS = 3) {index : Nat} {key : Cryptography.Bls.BLSPubkey}
     {states slotted : Nat → BeaconState preset fork} {epochs : Nat}
+    -- The run visits a state before each of its epoch transitions.
     (ends : ∀ t < epochs, ((states t).slot + 1) % preset.SLOTS_PER_EPOCH = 0)
+    -- The slot that leaves it leads to a second state.
     (epochSlot : ∀ t < epochs, advanceSlot config checks (states t) = .ok (slotted t))
+    -- Steps that credit nothing to the validator then lead to the next visited state.
     (quiet : ∀ t < epochs,
       Relation.ReflTransGen (QuietStep config checks index key) (slotted t) (states (t + 1)))
+    -- Each visited state leaks.
     (leak : ∀ t < epochs, isInInactivityLeak (states t) = .ok true)
+    -- No slot that leaves one raises the finalized epoch.
     (stalled : ∀ t < epochs,
       (slotted t).finalizedCheckpoint.epoch ≤ (states t).finalizedCheckpoint.epoch)
+    -- The cores are nested at the start.
     (start : CoreNested pq (states 0)) :
+    -- Then at some transition no member of the next core is still active two epochs on.
     (∃ t < epochs, ∃ (w : Epoch) (previous : AttestingSet preset),
         w.toNat = (getCurrentEpoch (states t)).toNat + 2 ∧
         getAttestingSet (states t) pq (w - 1) = .ok previous ∧
         ∀ index ∈ previous.core.data.toList, ∀ validator,
           (slotted t).validators.data[index.toNat]? = some validator →
             isActiveValidator validator w = false) ∨
-      ∃ final : AttestingSet preset,
+      -- Or the cores of the last state are nested, and the last core is part of each earlier one.
+      CoreNested pq (states epochs) ∧ ∃ final : AttestingSet preset,
         getAttestingSet (states epochs) pq (getCurrentEpoch (states epochs)) = .ok final ∧
         ∀ t ≤ epochs, ∃ previous : AttestingSet preset,
           getAttestingSet (states t) pq (getPreviousEpoch (states t)) = .ok previous ∧
@@ -665,6 +688,157 @@ theorem coreFrozen_of_leakRun (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_L
 theorem RegistryIndexable.of_within {state : BeaconState preset fork}
     (within : state.RegistryWithinLimit) : state.RegistryIndexable :=
   Nat.le_trans within (Nat.le_of_lt (UInt64.toNat_lt_size _))
+
+/-- The assumptions of a leak run on its absent validators, from PQ.
+
+They are those of `AbsentLeakRun`, less the premise that each absent validator is eligible.
+
+Instead the cores are nested at the start, so an absent member of the last core is eligible.
+
+`quiet` links the visited states for each absent validator, so an empty list links none. -/
+structure AbsentCoreLeakRun (config : Config) (checks : SignatureChecks) (pq : .pq ≤ fork)
+    (states slotted : Nat → BeaconState preset fork) (epochs threshold start : Nat)
+    (absents : List Nat) (keys : Nat → Cryptography.Bls.BLSPubkey) : Prop where
+  /-- The run visits a state before each of its epoch transitions. -/
+  ends : ∀ t < epochs, ((states t).slot + 1) % preset.SLOTS_PER_EPOCH = 0
+  /-- The slot that leaves each visited state leads to a second state. -/
+  epochSlot : ∀ t < epochs, advanceSlot config checks (states t) = .ok (slotted t)
+  /-- Steps that credit nothing to any absent validator then lead to the next visited state. -/
+  quiet : ∀ j ∈ absents, ∀ t < epochs,
+    Relation.ReflTransGen (QuietStep config checks j (keys j)) (slotted t) (states (t + 1))
+  /-- The registry stays within its limit, up to the final state. -/
+  within : ∀ t ≤ epochs, (states t).RegistryWithinLimit
+  /-- At the start, the cores of the previous, current and next epochs are nested. -/
+  nested : CoreNested pq (states 0)
+  /-- No pending deposit carries the key of an absent validator. -/
+  unnamed : ∀ j ∈ absents, ∀ t < epochs, ∀ electra : .pectra ≤ fork,
+    ∀ deposit ∈ ((states t).pendingDeposits electra).data, validatorDepositRecordPubkey fork
+      deposit.pubkey deposit.withdrawalCredentials ≠ keys j
+  /-- No pending consolidation targets an absent validator. -/
+  untargeted : ∀ t < epochs, ∀ electra : .pectra ≤ fork,
+    ∀ consolidation ∈ ((states t).pendingConsolidations electra).data,
+      consolidation.targetIndex.toNat ∉ absents
+  /-- While the effective balance of one is above the threshold, it misses the target. -/
+  missing : ∀ j ∈ absents, ∀ t < epochs, ∀ validator,
+    (states t).validators.data[j]? = some validator →
+      threshold < validator.effectiveBalance.toNat →
+      ∀ flags, ((states t).previousEpochParticipation
+        (Nat.le_trans (by decide) pq)).data[j]? = some flags →
+        hasFlag flags TIMELY_TARGET_FLAG_INDEX = false
+  /-- Each one is in the registry at the start, with its key and a balance at most `start`.
+
+  At the start its effective balance is a whole number of increments.
+
+  Its balance is at most its effective balance plus the upward band, or that is at its cap. -/
+  started : ∀ j ∈ absents, ∃ validator balance,
+    (states 0).validators.data[j]? = some validator ∧ validator.pubkey = keys j ∧
+    (states 0).balances.data[j]? = some balance ∧
+    validator.effectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0 ∧
+    (balance.toNat ≤ validator.effectiveBalance.toNat + preset.upwardBand ∨
+      maxEffectiveBalanceAtFork preset fork validator ≤ validator.effectiveBalance) ∧
+    balance.toNat ≤ start
+  /-- The stored maximum of each one is a whole number of increments at the start. -/
+  maxAligned : ∀ j ∈ absents, ∀ validator,
+    (states 0).validators.data[j]? = some validator →
+      validator.maxEffectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0
+  /-- The threshold is a whole number of increments. -/
+  thresholdAligned : threshold % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0
+  /-- With an increment, the threshold exceeds the downward band. -/
+  wide : preset.downwardBand < threshold + preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+  /-- The run lasts at least the number of epochs of the trace bound, from `start`. -/
+  long : leakEpochs (threshold + preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+    config.INACTIVITY_SCORE_BIAS.toNat
+    (config.INACTIVITY_SCORE_BIAS.toNat *
+      (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat)
+    (start + preset.downwardBand + 1 -
+      (threshold + preset.EFFECTIVE_BALANCE_INCREMENT.toNat)) ≤ epochs
+
+/-- **From PQ, a long leak brings each absent member of the core to the threshold.**
+
+The member is in the core that the final state holds for its epoch or for the next one.
+
+Or some visited state does not leak, finality rises, or a write leaves no survivor. -/
+theorem core_effectiveBalance_le_of_leakRun (pq : .pq ≤ fork)
+    -- Seeds are fixed one epoch ahead, and the ring holds three epochs.
+    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (slots : preset.ATTESTING_SET_EPOCHS = 3)
+    -- The mixes must span more than the seed lookahead plus two epochs.
+    (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    -- The increment must be positive and at most the upward band, as on mainnet.
+    (bands : preset.IncrementWithinUpwardBand)
+    -- The score bias must be positive.
+    (biasPos : 0 < config.INACTIVITY_SCORE_BIAS.toNat)
+    -- The penalty quotient must be positive.
+    (quotientPos : 0 < (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat)
+    -- The activation balance is at most the compounding cap, as in mainnet and minimal.
+    (compounding : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
+    -- The activation balance and caps are whole numbers of increments, as in mainnet and minimal.
+    (aligned : MaxEffectiveBalancesAligned preset)
+    {states slotted : Nat → BeaconState preset fork} {epochs threshold start : Nat}
+    {absents : List Nat} {keys : Nat → Cryptography.Bls.BLSPubkey}
+    -- The run meets the assumptions of a leak run on the absent validators and their keys.
+    (run : AbsentCoreLeakRun config checks pq states slotted epochs threshold start absents
+      keys) :
+    -- Then some visited state does not leak, or the finalized epoch rises in the slot leaving it.
+    (∃ t < epochs, isInInactivityLeak (states t) ≠ .ok true ∨
+      (states t).finalizedCheckpoint.epoch < (slotted t).finalizedCheckpoint.epoch) ∨
+    -- Or at some transition no member of the next epoch's core is still active two epochs on.
+    (∃ t < epochs, ∃ (w : Epoch) (previous : AttestingSet preset),
+      w.toNat = (getCurrentEpoch (states t)).toNat + 2 ∧
+      getAttestingSet (states t) pq (w - 1) = .ok previous ∧
+      ∀ index ∈ previous.core.data.toList, ∀ validator,
+        (slotted t).validators.data[index.toNat]? = some validator →
+          isActiveValidator validator w = false) ∨
+    -- Otherwise take an absent validator in the core of the last epoch or of the one after it.
+    ∀ j ∈ absents, ∀ {w : Epoch} {held : AttestingSet preset},
+      w = getCurrentEpoch (states epochs) ∨ w = getCurrentEpoch (states epochs) + 1 →
+      getAttestingSet (states epochs) pq w = .ok held → j.toUInt64 ∈ held.core.data.toList →
+      ∀ inside : j < (states epochs).validators.data.size,
+        -- Its effective balance is at most the threshold.
+        (states epochs).validators.data[j].effectiveBalance.toNat ≤ threshold := by
+  have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
+  by_cases stopped : ∃ t < epochs, isInInactivityLeak (states t) ≠ .ok true ∨
+      (states t).finalizedCheckpoint.epoch < (slotted t).finalizedCheckpoint.epoch
+  · exact .inl stopped
+  refine .inr (or_iff_not_imp_left.mpr fun emptied j member w held near heldOk inCore => ?_)
+  have going := stopped
+  simp only [not_exists, not_and, not_or, ne_eq, not_not, UInt64.not_lt] at going
+  -- The frozen core makes the absent member eligible in every epoch of the run.
+  obtain ⟨⟨_, current, next, -, currentOk, nextOk, nextSub, -⟩, last, lastOk, chain⟩ :=
+    (coreFrozen_of_leakRun pq lookahead slots run.ends run.epochSlot (run.quiet j member)
+      (fun t during => (going t during).1) (fun t during => (going t during).2)
+      run.nested).resolve_left emptied
+  have inLast : j.toUInt64 ∈ last.core.data.toList := by
+    rcases near with rfl | rfl
+    · rw [heldOk, Except.ok.injEq] at lastOk
+      exact lastOk ▸ inCore
+    · rw [heldOk, Except.ok.injEq] at nextOk
+      rw [currentOk, Except.ok.injEq] at lastOk
+      exact lastOk ▸ nextSub.subset (nextOk ▸ inCore)
+  -- So the run is a leak run on this one validator.
+  exact (absents_effectiveBalance_le_of_leakRun altair apart bands biasPos quotientPos compounding
+    aligned (absents := [j]) (keys := keys)
+    { ends := run.ends
+      epochSlot := run.epochSlot
+      within := run.within
+      thresholdAligned := run.thresholdAligned
+      wide := run.wide
+      long := run.long
+      quiet := by simpa using run.quiet j member
+      unnamed := by simpa using run.unnamed j member
+      untargeted := fun t during electra consolidation listed same =>
+        run.untargeted t during electra consolidation listed
+          (List.mem_singleton.mp same ▸ member)
+      started := by simpa using run.started j member
+      maxAligned := fun _ => by simpa using run.maxAligned j member
+      absent := by
+        intro i same t during validator found above
+        obtain rfl := List.mem_singleton.mp same
+        obtain ⟨previous, previousOk, sub⟩ := chain t (Nat.le_of_lt during)
+        exact ⟨eligibleAtPosition_of_mem_core pq
+          (RegistryIndexable.of_within (run.within t (Nat.le_of_lt during))) previousOk
+          (Array.getElem?_eq_some_iff.mp found).1 (sub.subset inLast) validator,
+          run.missing i member t during validator found above⟩ }).resolve_left stopped
+    j (List.mem_singleton.mpr rfl)
 
 /-- From PQ, the voters hold two thirds of the core's stake when the absent stake is small.
 
@@ -773,9 +947,13 @@ theorem twoThirds_of_leakRun_core (pq : .pq ≤ fork)
     -- The score bias and the penalty quotient must be positive.
     (biasPos : 0 < config.INACTIVITY_SCORE_BIAS.toNat)
     (quotientPos : 0 < (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat)
+    -- The activation balance is at most the compounding cap, as in mainnet and minimal.
+    (compounding : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
+    -- The activation balance and caps are whole numbers of increments, as in mainnet and minimal.
+    (aligned : MaxEffectiveBalancesAligned preset)
     {states slotted : Nat → BeaconState preset fork} {epochs threshold start : Nat}
     {voters : List ValidatorIndex} {absents : List Nat}
-    {keys : Nat → Cryptography.Bls.BLSPubkey} {largest : Nat → Gwei} {total voterTotal : Gwei}
+    {keys : Nat → Cryptography.Bls.BLSPubkey} {total voterTotal : Gwei}
     -- The run visits a state before each of its epoch transitions.
     (ends : ∀ t < epochs, ((states t).slot + 1) % preset.SLOTS_PER_EPOCH = 0)
     (epochSlot : ∀ t < epochs, advanceSlot config checks (states t) = .ok (slotted t))
@@ -795,10 +973,6 @@ theorem twoThirds_of_leakRun_core (pq : .pq ≤ fork)
     (untargeted : ∀ t < epochs, ∀ electra : .pectra ≤ fork,
       ∀ consolidation ∈ ((states t).pendingConsolidations electra).data,
         consolidation.targetIndex.toNat ∉ absents)
-    -- Each absent validator keeps its own key and its own largest effective balance over the run.
-    (capped : ∀ j ∈ absents, ∀ t < epochs, ∀ validator,
-      (states t).validators.data[j]? = some validator →
-        withdrawalMaxEffectiveBalance preset fork validator = largest j)
     -- While the effective balance of one is above the threshold, it misses the target.
     (missing : ∀ j ∈ absents, ∀ t < epochs, ∀ validator,
       (states t).validators.data[j]? = some validator →
@@ -812,9 +986,12 @@ theorem twoThirds_of_leakRun_core (pq : .pq ≤ fork)
       (states 0).balances.data[j]? = some balance ∧
       validator.effectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0 ∧
       (balance.toNat ≤ validator.effectiveBalance.toNat + preset.upwardBand ∨
-        largest j ≤ validator.effectiveBalance) ∧
+        maxEffectiveBalanceAtFork preset fork validator ≤ validator.effectiveBalance) ∧
       balance.toNat ≤ start)
-    (largestAligned : ∀ j ∈ absents, largest j % preset.EFFECTIVE_BALANCE_INCREMENT = 0)
+    -- The stored maximum of each one is a whole number of increments at the start.
+    (maxAligned : ∀ j ∈ absents, ∀ validator,
+      (states 0).validators.data[j]? = some validator →
+        validator.maxEffectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0)
     -- The threshold is a whole number of increments.
     --
     -- With an increment, the threshold exceeds the downward band.
@@ -878,38 +1055,17 @@ theorem twoThirds_of_leakRun_core (pq : .pq ≤ fork)
   obtain ⟨coveredFinal, inFinal⟩ := covered final finalOk
   refine twoThirds_of_coreBalance_le pq (within epochs (Nat.le_refl _)) finalOk coreTotal voting
     coveredFinal (fun j member inside => ?_) strong
-  -- The frozen core makes each absent validator eligible in every epoch of the run.
-  have frozen : ∀ t < epochs, ∃ previous : AttestingSet preset,
-      getAttestingSet (states t) pq (getPreviousEpoch (states t)) = .ok previous ∧
-        j.toUInt64 ∈ previous.core.data.toList := by
-    rcases coreFrozen_of_leakRun pq lookahead slots ends epochSlot (quiet j member) leak stalled
-        nested with stop | ⟨last, lastOk, chain⟩
-    · exact absurd stop emptied
-    rw [lastOk, Except.ok.injEq] at finalOk
-    subst finalOk
-    intro t during
-    obtain ⟨previous, previousOk, sub⟩ := chain t (Nat.le_of_lt during)
-    exact ⟨previous, previousOk, sub.subset (inFinal j member)⟩
-  obtain ⟨validator, balance, found, keyed, held, startAligned, startAbove, bounded⟩ :=
-    started j member
-  obtain ⟨now, atNow, low⟩ := effectiveBalance_le_of_leakRun altair apart bands biasPos
-    quotientPos ends epochSlot (quiet j member) (fun t during => within t (Nat.le_of_lt during))
-    leak stalled (unnamed j member)
-    (fun t during electra consolidation listed same =>
-      untargeted t during electra consolidation listed (same ▸ member))
-    (capped j member)
-    (fun t during validator found above => by
-      obtain ⟨previous, previousOk, inCore⟩ := frozen t during
-      have inside : j < (states t).validators.data.size := (Array.getElem?_eq_some_iff.mp found).1
-      exact ⟨eligibleAtPosition_of_mem_core pq
-          (RegistryIndexable.of_within (within t (Nat.le_of_lt during))) previousOk inside inCore
-          validator,
-        missing j member t during validator found above⟩)
-    found keyed held startAligned (largestAligned j member)
-    thresholdAligned startAbove wide
-    (Nat.le_trans (leakEpochs_mono (by omega)) long)
-  rw [(Array.getElem?_eq_some_iff.mp atNow).2]
-  exact low
+  -- The leak run brings each absent member of the core to the threshold.
+  have run : AbsentCoreLeakRun config checks pq states slotted epochs threshold start absents
+      keys := ⟨ends, epochSlot, quiet, within, nested, unnamed, untargeted, missing, started,
+        maxAligned, thresholdAligned, wide, long⟩
+  rcases core_effectiveBalance_le_of_leakRun pq lookahead slots apart bands biasPos quotientPos
+    compounding aligned run with ⟨t, during, stop⟩ | stop | low
+  · rcases stop with notLeak | rose
+    · exact absurd (leak t during) notLeak
+    · exact absurd rose (UInt64.not_lt.mpr (stalled t during))
+  · exact absurd stop emptied
+  · exact low j member (.inl rfl) finalOk (inFinal j member) inside
 
 /-! ## Recovery of the core's target votes -/
 
@@ -952,9 +1108,13 @@ theorem twoThirds_of_coreTarget_leakRun (pq : .pq ≤ fork)
     (bands : preset.IncrementWithinUpwardBand)
     (biasPos : 0 < config.INACTIVITY_SCORE_BIAS.toNat)
     (quotientPos : 0 < (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat)
+    -- The activation balance is at most the compounding cap, as in mainnet and minimal.
+    (compounding : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
+    -- The activation balance and caps are whole numbers of increments, as in mainnet and minimal.
+    (aligned : MaxEffectiveBalancesAligned preset)
     {states slotted : Nat → BeaconState preset fork} {epochs threshold start : Nat}
     {online : List ValidatorIndex} {offline : List Nat}
-    {keys : Nat → Cryptography.Bls.BLSPubkey} {largest : Nat → Gwei}
+    {keys : Nat → Cryptography.Bls.BLSPubkey}
     {voterKeys : ValidatorIndex → Cryptography.Bls.BLSPubkey} {stake : ValidatorIndex → Nat}
     {startSet : AttestingSet preset} {total target : Gwei}
     -- The run visits a state before each of its epoch transitions.
@@ -975,9 +1135,6 @@ theorem twoThirds_of_coreTarget_leakRun (pq : .pq ≤ fork)
     (untargeted : ∀ t < epochs, ∀ electra : .pectra ≤ fork,
       ∀ consolidation ∈ ((states t).pendingConsolidations electra).data,
         consolidation.targetIndex.toNat ∉ offline)
-    (capped : ∀ j ∈ offline, ∀ t < epochs, ∀ validator,
-      (states t).validators.data[j]? = some validator →
-        withdrawalMaxEffectiveBalance preset fork validator = largest j)
     (missing : ∀ j ∈ offline, ∀ t < epochs, ∀ validator,
       (states t).validators.data[j]? = some validator →
         threshold < validator.effectiveBalance.toNat →
@@ -989,9 +1146,12 @@ theorem twoThirds_of_coreTarget_leakRun (pq : .pq ≤ fork)
       (states 0).balances.data[j]? = some balance ∧
       validator.effectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0 ∧
       (balance.toNat ≤ validator.effectiveBalance.toNat + preset.upwardBand ∨
-        largest j ≤ validator.effectiveBalance) ∧
+        maxEffectiveBalanceAtFork preset fork validator ≤ validator.effectiveBalance) ∧
       balance.toNat ≤ start)
-    (largestAligned : ∀ j ∈ offline, largest j % preset.EFFECTIVE_BALANCE_INCREMENT = 0)
+    -- The stored maximum of each one is a whole number of increments at the start.
+    (maxAligned : ∀ j ∈ offline, ∀ validator,
+      (states 0).validators.data[j]? = some validator →
+        validator.maxEffectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0)
     (thresholdAligned : threshold % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0)
     (wide : preset.downwardBand < threshold + preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
     -- The online members, as in `twoThirds_of_leakRun_start`.
@@ -1016,7 +1176,7 @@ theorem twoThirds_of_coreTarget_leakRun (pq : .pq ≤ fork)
       (states 0).validators.data[v.toNat]? = some validator ∧ validator.pubkey = voterKeys v ∧
       (states 0).balances.data[v.toNat]? = some balance ∧
       stake v ≤ min validator.effectiveBalance.toNat
-        (cappedFloor preset (withdrawalMaxEffectiveBalance preset fork validator) balance))
+        (cappedFloor preset (maxEffectiveBalanceAtFork preset fork validator) balance))
     -- In the final state each online member is in the previous epoch's core and voted its target.
     (stays : ∀ final, getAttestingSet (states epochs) pq (getPreviousEpoch (states epochs)) =
       .ok final → ∀ v ∈ online, v ∈ final.core.data.toList)
@@ -1066,7 +1226,7 @@ theorem twoThirds_of_coreTarget_leakRun (pq : .pq ≤ fork)
   -- The steps of one online member keep the ring, so the core freezes.
   obtain ⟨first, rest, listed⟩ := List.exists_cons_of_ne_nil someOnline
   have firstOnline : first ∈ online := listed ▸ List.mem_cons_self
-  obtain ⟨last, lastOk, chain⟩ := (coreFrozen_of_kept pq lookahead slots ends epochSlot
+  obtain ⟨-, last, lastOk, chain⟩ := (coreFrozen_of_kept pq lookahead slots ends epochSlot
     (fun t during => voterSteps_keepsSets pq (steady first firstOnline t during)) leak stalled
     nested).resolve_left emptied
   -- The core target balance reads the previous epoch's participants in its core.
@@ -1113,16 +1273,15 @@ theorem twoThirds_of_coreTarget_leakRun (pq : .pq ≤ fork)
   obtain ⟨startPrevious, startPreviousOk, startSub⟩ := chain 0 (Nat.zero_le _)
   rw [startOk, Except.ok.injEq] at startPreviousOk
   subst startPreviousOk
-  have result := twoThirds_of_leakRun_core pq lookahead slots apart bands biasPos quotientPos ends
-      epochSlot (absents := absents) (voters := voters)
+  have result := twoThirds_of_leakRun_core pq lookahead slots apart bands biasPos quotientPos
+      compounding aligned ends epochSlot (absents := absents) (voters := voters)
       (fun j member => quiet j ((inAbsents j).mp member).1) within nested
       (fun j member => unnamed j ((inAbsents j).mp member).1)
       (fun t during electra consolidation listed inside =>
         untargeted t during electra consolidation listed ((inAbsents _).mp inside).1)
-      (fun j member => capped j ((inAbsents j).mp member).1)
       (fun j member => missing j ((inAbsents j).mp member).1)
       (fun j member => started j ((inAbsents j).mp member).1)
-      (fun j member => largestAligned j ((inAbsents j).mp member).1)
+      (fun j member => maxAligned j ((inAbsents j).mp member).1)
       thresholdAligned wide coreTotal voting
       (fun final finalOk => by
         rw [lastOk, Except.ok.injEq] at finalOk
@@ -1181,9 +1340,11 @@ theorem untouched_of_not_eligible (pq : .pq ≤ fork) {state scored paid : Beaco
 
 They read the constants of `Preset.mainnet` and `Config.mainnet` at PQ, not a run.
 
-Absent members start at the cap `MAX_EFFECTIVE_BALANCE_ELECTRA`, 2,048 ETH, with a score of zero.
+In these examples every member holds 2,048 ETH, below Izar's maximum of 8,192 ETH.
 
-With all members at the cap and a share `f` online, the threshold is `2048 · f / (2 - 2f)` ETH.
+Absent members start at that balance, with a score of zero.
+
+With a share `f` online, the threshold is `2048 · f / (2 - 2f)` ETH.
 
 That is 1,024 ETH from one half online and 512 ETH from one third.
 

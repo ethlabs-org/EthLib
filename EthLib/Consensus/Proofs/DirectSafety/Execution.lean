@@ -30,17 +30,29 @@ structure Parameters (preset : Preset) : Prop where
   roots : 4 * preset.SLOTS_PER_EPOCH.toNat ≤ preset.SLOTS_PER_HISTORICAL_ROOT.toNat
   lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat
 
+/-- The mainnet preset meets the conditions of the direct safety proof. -/
+theorem Parameters.mainnet : Parameters Preset.mainnet :=
+  ⟨by decide, by decide, by decide⟩
+
+/-- The minimal preset meets the conditions of the direct safety proof. -/
+theorem Parameters.minimal : Parameters Preset.minimal :=
+  ⟨by decide, by decide, by decide⟩
+
 /-- The header of a block, with the state root that the block supplies. -/
 def blockHeader {fork : Fork} (block : BeaconBlock preset fork) : Option BeaconBlockHeader := do
   let bodyRoot ← (hashTreeRoot block.body).toOption
-  pure ⟨block.slot, block.proposerIndex, block.parentRoot, block.stateRoot, bodyRoot⟩
+  pure { slot := block.slot
+         proposerIndex := block.proposerIndex
+         parentRoot := block.parentRoot
+         stateRoot := block.stateRoot
+         bodyRoot }
 
 /-- The header of the block of a step, with its supplied state root; none for a slot. -/
 def _root_.EthLib.Consensus.Step.headers {before after : ForkedBeaconState preset}
     (step : Step config checks before after) : List BeaconBlockHeader :=
   match step with
   | .slot _ => []
-  | .block _ signed _ _ => (blockHeader signed.message).toList
+  | .block (fork := fork) _ signed _ _ => (blockHeader signed.message).toList
 
 /-- The headers of the blocks of a run, in order. -/
 def _root_.EthLib.Consensus.Run.headers {first last : ForkedBeaconState preset}

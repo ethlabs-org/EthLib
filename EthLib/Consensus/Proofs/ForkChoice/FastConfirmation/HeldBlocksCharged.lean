@@ -38,7 +38,7 @@ def Step.PqFloored (config : Config) {m l : ForkedBeaconState preset}
     (step : Step config checks m l) : Prop :=
   match step with
   | .slot _ => True
-  | .block .. => TotalActiveFloor config l.state
+  | .block (fork := _fork) .. => TotalActiveFloor config l.state
 
 /-- From PQ, `TotalActiveFloor` holds at the state after each block of the run. -/
 def Run.PqBlocksFloored (config : Config) {x : ForkedBeaconState preset} :
@@ -66,11 +66,11 @@ theorem Run.pqBlocksCharged_of_floored {start : RunStart} {step : BlockStep}
       step.orbit) :
     ∀ {y : ForkedBeaconState preset} (run : Run config checks x y),
       (∀ fork, fork ≤ y.fork → step.Covers preset limits start budget epochs fork) →
-      (.izar ≤ y.fork → config.UpgradeDelayFits) →
+      (.pq ≤ y.fork → config.UpgradeDelayFits) →
       -- From Izar the stored maximum is a whole number of increments, and the increment is small.
       IzarAlignment preset y.fork →
       -- A run that crosses Izar needs Electra's largest effective balance to be at most Izar's.
-      (x.fork < .izar → .izar ≤ y.fork →
+      (x.fork < .pq → .pq ≤ y.fork →
         preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) →
       y.state.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs →
       run.DepositBudget limits step.allowance → run.SignersAtEnds →
@@ -82,6 +82,8 @@ theorem Run.pqBlocksCharged_of_floored {start : RunStart} {step : BlockStep}
   | nil => intro _ _ _ _ _ _ _ _ _; trivial
   | @snoc m _ run step ih =>
     intro covers delays izarAligned order within budgeted signers opened floored
+    have boundedBefore : run.BlocksBounded limits := (Run.blocksBounded_snoc.mp budgeted.1).1
+    have signersBefore : run.SignersAtEnds := (Run.signersAtEnds_snoc.mp signers).1
     cases step with
     | slot ok =>
       -- A slot step moves the slot on by one and keeps the fork or raises it.
@@ -91,28 +93,30 @@ theorem Run.pqBlocksCharged_of_floored {start : RunStart} {step : BlockStep}
         (fun pq => delays (Nat.le_trans pq forkLe))
         (fun izar => izarAligned (Nat.le_trans izar forkLe))
         (fun early izar => order early (Nat.le_trans izar forkLe))
-        ((Nat.div_le_div_right (by omega)).trans within) budgeted signers.1 opened.1 floored.1,
+        ((Nat.div_le_div_right (by omega)).trans within) ⟨boundedBefore, budgeted.2⟩
+          signersBefore opened.1 floored.1,
         trivial⟩
     | @block fork before after engine signed due okBlock =>
       obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps okBlock
       have processed := blockRun.processedOk
       have sameSlot := processBlock_slot processed
-      have spentLe : run.blockSpent ≤ step.allowance := by
+      have spentLe : run.spent ≤ step.allowance := by
         obtain ⟨dep, load⟩ := budgeted.2
-        simp only [Run.blockSpent, ChainSpend.add_deposits, ChainSpend.add_load] at dep load
+        simp only [Run.spent, Step.spent, ChainSpend.add_deposits, ChainSpend.add_load] at dep load
         exact ⟨by omega, by omega⟩
-      have prefixBudget : run.DepositBudget limits step.allowance := ⟨budgeted.1.1, spentLe⟩
+      have prefixBudget : run.DepositBudget limits step.allowance := ⟨boundedBefore, spentLe⟩
       have prefixWithin : before.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤
           startEpoch + epochs := by
         rw [← sameSlot]
         exact within
       have charged :=
-        ih covers delays izarAligned order prefixWithin prefixBudget signers opened floored.1
+        ih covers delays izarAligned order prefixWithin prefixBudget signersBefore opened
+          floored.1
       refine ⟨charged, fun pq => ?_⟩
       -- The prefix keeps the facts of the chain, so the state before the block keeps them.
       obtain ⟨count, beforeHolds⟩ := Run.chainHolds_of_inputs (y := ⟨fork, before⟩) conditions fits
         covers inclusion activationIncrement delays izarAligned order consensus fresh holds run
-        prefixWithin prefixBudget signers opened charged
+        prefixWithin prefixBudget signersBefore opened charged
       have cond := conditions.spend spentLe
       have time : (getCurrentEpoch before).toNat ≤ startEpoch + epochs := by
         rwa [getCurrentEpoch_toNat]

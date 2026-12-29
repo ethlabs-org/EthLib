@@ -9,8 +9,6 @@ public import EthLib.Consensus.Proofs.WeakSubjectivity
 
 It compares `compute_weak_subjectivity_period` at PQ with `accountableDriftBoundPq`.
 
-This is pq-orbit-swarm task 415.
-
 The reference set is the current core, and the total is the core's stake.
 -/
 
@@ -65,7 +63,6 @@ theorem totalCore_le_refKeys {fork : Fork} (pq : .pq ≤ fork) {s : BeaconState 
       exact (Finset.sum_filter_add_sum_filter_not _ _ _).symm
     rw [value]
     omega
-
 
 /-- From PQ a state with sized attesting sets has at most `CORE_SIZE` reference keys.
 
@@ -122,7 +119,8 @@ theorem accountable_safety_of_wsPeriodPq {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
     (possessed : shared.RegistrationsPossessed)
-    (caps : CapOrder preset) (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (caps : CapOrder preset) (raised : .pq ≤ x.fork →
     preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
@@ -191,7 +189,6 @@ theorem accountable_safety_of_wsPeriodPq {g x a b : ForkedBeaconState preset}
       omega
     · exact .inl (.inr hashes)
   · exact .inr collision
-
 
 /-! ## Mainnet figures
 
@@ -356,7 +353,8 @@ theorem accountable_share_direct_net {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
     (possessed : shared.RegistrationsPossessed)
-    (caps : CapOrder preset) (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (caps : CapOrder preset) (raised : .pq ≤ x.fork →
     preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
@@ -435,7 +433,8 @@ theorem accountable_share_direct {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
     (possessed : shared.RegistrationsPossessed)
-    (caps : CapOrder preset) (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (caps : CapOrder preset) (raised : .pq ≤ x.fork →
     preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
@@ -502,12 +501,13 @@ theorem directObservedPqAt_pinCoreTotal (x : ForkedBeaconState preset) (high : N
 
 It is `accountable_share_direct` with the departure churns and the carry read at `A`.
 
-`A` bounds each tail's window, and stays a premise until pq-orbit-swarm task 459. -/
+`A` bounds each tail's window, and stays a premise until the penalty bound. -/
 theorem accountable_share_directAt {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
     (possessed : shared.RegistrationsPossessed)
-    (caps : CapOrder preset) (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (caps : CapOrder preset) (raised : .pq ≤ x.fork →
     preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
@@ -585,12 +585,13 @@ theorem directChargesPqNetAt_pinCoreTotal (x : ForkedBeaconState preset) (high :
 
 It is `accountable_share_direct_net` with the churns and the carry read at `A`.
 
-`A` bounds each tail's window, and stays a premise until pq-orbit-swarm task 459. -/
+`A` bounds each tail's window, and stays a premise until the penalty bound. -/
 theorem accountable_share_direct_netAt {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
     (possessed : shared.RegistrationsPossessed)
-    (caps : CapOrder preset) (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (caps : CapOrder preset) (raised : .pq ≤ x.fork →
     preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
@@ -650,7 +651,6 @@ theorem accountable_share_direct_netAt {g x a b : ForkedBeaconState preset}
       omega
     · exact .inl (.inr hashes)
   · exact .inr collision
-
 
 /-! ## Mainnet figures of the two readings
 
@@ -782,7 +782,7 @@ theorem wsHeavyOrbit_control :
       churnShortfall Config.mainnet Preset.mainnet 3157333333332 = 0 :=
   ⟨by decide, churnShortfall_mainnet_reference.2.2⟩
 
-/-! ## The churn at a ceiling on the attesting stake (pq-orbit-swarm task 484)
+/-! ## The churn at a ceiling on the attesting stake
 
 The drift budget reads its departure churns at a ceiling `A` on the attesting stake.
 

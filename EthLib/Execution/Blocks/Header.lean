@@ -5,7 +5,7 @@ public import EthLib.Base.Fork
 public import EthLib.Base.Hash32
 public import EthLib.Base.U256
 public import EthLib.Cryptography.Hash.Keccak
-public import EthLib.Serialization.Rlp.Codec
+public import EthLib.Serialization.Rlp.FieldTuple
 
 /-!
 # `Blocks.Header`
@@ -22,18 +22,21 @@ Each later field names the EIP that adds it:
 - [EIP-4788][eip-4788], the parent beacon block root at Dencun
 - [EIP-7685](https://eips.ethereum.org/EIPS/eip-7685#block-header), the requests hash at Pectra
 - [EIP-7928][eip-7928], the block access list hash at Glamsterdam
-- [EIP-7843](https://eips.ethereum.org/EIPS/eip-7843#header-extension), the slot at Glamsterdam
+- [EIP-7843][eip-7843], the slot at Glamsterdam
+- [EIP-8159][eip-8159], the block access list hash after the requests hash
 
 [EIP-3675][eip-3675] fixes the ommers hash, the difficulty and the nonce from Paris.
 
 [EIP-4399][eip-4399] puts the RANDAO mix in the mix digest from Paris.
 
 [yp]: https://github.com/ethereum/yellowpaper/blob/efc5f9a1f356cba376c978eedb63cb0363c2aa85/Paper.tex
-[eip-3675]: https://github.com/ethereum/EIPs/blob/46976b2a9bf99f727fb87dc8c809e3a3cdc6b445/EIPS/eip-3675.md#block-structure
+[eip-3675]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-3675.md#block-structure
 [eip-4399]: https://eips.ethereum.org/EIPS/eip-4399#block-structure
 [eip-4788]: https://eips.ethereum.org/EIPS/eip-4788#block-structure-and-validity
 [eip-4895]: https://eips.ethereum.org/EIPS/eip-4895#new-field-in-the-execution-payload-header-withdrawals-root
 [eip-7928]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7928.md#block-structure-modification
+[eip-7843]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7843.md#header-extension
+[eip-8159]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8159.md
 -/
 
 @[expose] public section
@@ -120,123 +123,87 @@ namespace Header
 
 /-- The count of fields of a header at `fork`: the 15 of Frontier, and those added since. -/
 def fieldCount (fork : Fork) : Nat :=
-  -- The 15 fields `H_p` to `H_n` of Frontier, with the mix hash `H_m` for `H_a` before Paris.
+  -- A London header holds 16 items, a Pectra header 21 and a Glamsterdam header 23.
   --
-  -- Then `H_f` from London and `H_w` from Shapella.
-  --
-  -- Then three fields from Dencun, one from Pectra and two from Glamsterdam.
-  --
-  -- So a London header is a list of 16 items, and a Pectra header a list of 21.
-  15 + Item.sinceCount .london fork + Item.sinceCount .shapella fork
-    + 3 * Item.sinceCount .dencun fork + Item.sinceCount .pectra fork
+  -- `H_p` to `H_n` of Frontier, with the mix hash `H_m` for `H_a` before Paris.
+  15
+    -- `H_f`, from London.
+    + Item.sinceCount .london fork
+    -- `H_w`, from Shapella.
+    + Item.sinceCount .shapella fork
+    -- From Dencun: the two blob gas fields of EIP-4844, the parent beacon block root of EIP-4788.
+    + 3 * Item.sinceCount .dencun fork
+    -- The requests hash of EIP-7685, from Pectra.
+    + Item.sinceCount .pectra fork
+    -- The block access list hash of EIP-7928 and the slot of EIP-7843, from Glamsterdam.
     + 2 * Item.sinceCount .glamsterdam fork
-
-variable {fork : Fork}
-
-/-- The item of a header: the list of the fields that it holds, in order. -/
-def toItem (h : Header fork) : Item :=
-  -- Yellow Paper §4.4.3: `L_H(H)` lists `H_p, H_o, H_c, H_r, H_t, H_e, H_b, H_d`.
-  --
-  -- Then `H_i, H_l, H_g, H_s, H_x, H_a, H_n`, and `H_f` from London and `H_w` from Shapella.
-  --
-  -- Then the blob gas used and the excess blob gas of EIP-4844, from Dencun.
-  --
-  -- Then the parent beacon block root of EIP-4788, from Dencun.
-  --
-  -- Then the requests hash of EIP-7685, from Pectra.
-  --
-  -- Then the block access list hash of EIP-7928 and the slot of EIP-7843, from Glamsterdam.
-  --
-  -- EIP-8159 places the block access list hash right after the requests hash.
-  --
-  -- EIP-7685 and EIP-7843 do not place their fields: each is appended last, in order.
-  .list ([Codec.toItem h.parentHash, Codec.toItem h.ommersHash,
-    Codec.toItem h.coinbase, Codec.toItem h.stateRoot, Codec.toItem h.transactionsRoot,
-    Codec.toItem h.receiptRoot, Codec.toItem h.bloom, Codec.toItem h.difficulty,
-    Codec.toItem h.number, Codec.toItem h.gasLimit, Codec.toItem h.gasUsed,
-    Codec.toItem h.timestamp, Codec.toItem h.extraData, Codec.toItem h.prevRandao,
-    Codec.toItem h.nonce] ++ Item.ofSince h.baseFeePerGas ++ Item.ofSince h.withdrawalsRoot
-    ++ Item.ofSince h.blobGasUsed ++ Item.ofSince h.excessBlobGas
-    ++ Item.ofSince h.parentBeaconBlockRoot ++ Item.ofSince h.requestsHash
-    ++ Item.ofSince h.blockAccessListHash ++ Item.ofSince h.slotNumber)
-
-/-- The header that an item holds: a list of the fields of the fork, in order. -/
-def ofItem (item : Item) : Except RlpError (Header fork) := do
-  let n := fieldCount fork
-  -- A list with exactly the fields of the fork, read in the order of `L_H`.
-  let items ← item.fields n
-  let (parentHash, items) ← Item.readField (α := Hash32) n items
-  let (ommersHash, items) ← Item.readField (α := Hash32) n items
-  let (coinbase, items) ← Item.readField (α := Address) n items
-  let (stateRoot, items) ← Item.readField (α := Hash32) n items
-  let (transactionsRoot, items) ← Item.readField (α := Hash32) n items
-  let (receiptRoot, items) ← Item.readField (α := Hash32) n items
-  let (bloom, items) ← Item.readField (α := Bytes256) n items
-  let (difficulty, items) ← Item.readField (α := Nat) n items
-  let (number, items) ← Item.readField (α := Nat) n items
-  let (gasLimit, items) ← Item.readField (α := Nat) n items
-  let (gasUsed, items) ← Item.readField (α := Nat) n items
-  let (timestamp, items) ← Item.readField (α := U256) n items
-  let (extraData, items) ← Item.readField (α := ByteArray) n items
-  let (prevRandao, items) ← Item.readField (α := Bytes32) n items
-  let (nonce, items) ← Item.readField (α := Bytes8) n items
-  -- Each later field is read only from the fork that adds it.
-  let (baseFeePerGas, items) ← Item.readSince (f := .london) (α := Nat) n items
-  let (withdrawalsRoot, items) ← Item.readSince (f := .shapella) (α := Hash32) n items
-  let (blobGasUsed, items) ← Item.readSince (f := .dencun) (α := UInt64) n items
-  let (excessBlobGas, items) ← Item.readSince (f := .dencun) (α := UInt64) n items
-  let (parentBeaconBlockRoot, items) ← Item.readSince (f := .dencun) (α := Hash32) n items
-  let (requestsHash, items) ← Item.readSince (f := .pectra) (α := Hash32) n items
-  let (blockAccessListHash, items) ← Item.readSince (f := .glamsterdam) (α := Hash32) n items
-  let (slotNumber, _) ← Item.readSince (f := .glamsterdam) (α := UInt64) n items
-  return ⟨parentHash, ommersHash, coinbase, stateRoot, transactionsRoot, receiptRoot, bloom,
-    difficulty, number, gasLimit, gasUsed, timestamp, extraData, prevRandao, nonce,
-    baseFeePerGas, withdrawalsRoot, blobGasUsed, excessBlobGas, parentBeaconBlockRoot,
-    requestsHash, blockAccessListHash, slotNumber⟩
 
 end Header
 
-instance {fork : Fork} : Codec (Header fork) := ⟨Header.toItem, Header.ofItem⟩
+/-- Yellow Paper §4.4.3: the RLP list `L_H(H)`, each field present from the fork that adds it. -/
+instance {fork : Fork} : Codec (Header fork) := .ofFieldTuple
+  -- The 15 fields of Frontier, `H_p` to `H_n`, with the mix hash `H_m` for `H_a` before Paris.
+  (fun h => (h.parentHash, h.ommersHash, h.coinbase, h.stateRoot, h.transactionsRoot,
+    h.receiptRoot, h.bloom, h.difficulty, h.number, h.gasLimit, h.gasUsed, h.timestamp,
+    h.extraData, h.prevRandao, h.nonce,
+    -- `H_f` from London (EIP-1559), `H_w` from Shapella (EIP-4895).
+    h.baseFeePerGas, h.withdrawalsRoot,
+    -- The blob gas used and the excess blob gas, from Dencun (EIP-4844).
+    h.blobGasUsed, h.excessBlobGas,
+    -- The parent beacon block root, from Dencun (EIP-4788).
+    h.parentBeaconBlockRoot,
+    -- The requests hash, from Pectra (EIP-7685), which gives no position: appended at Pectra.
+    h.requestsHash,
+    -- The block access list hash, from Glamsterdam (EIP-7928), after the requests hash (EIP-8159).
+    h.blockAccessListHash,
+    -- The slot, from Glamsterdam (EIP-7843), which gives no position: appended last.
+    h.slotNumber))
+  (fun (parentHash, ommersHash, coinbase, stateRoot, transactionsRoot, receiptRoot, bloom,
+      difficulty, number, gasLimit, gasUsed, timestamp, extraData, prevRandao, nonce,
+      baseFeePerGas, withdrawalsRoot, blobGasUsed, excessBlobGas, parentBeaconBlockRoot,
+      requestsHash, blockAccessListHash, slotNumber) =>
+    { parentHash, ommersHash, coinbase, stateRoot, transactionsRoot, receiptRoot, bloom,
+      difficulty, number, gasLimit, gasUsed, timestamp, extraData, prevRandao, nonce,
+      baseFeePerGas, withdrawalsRoot, blobGasUsed, excessBlobGas, parentBeaconBlockRoot,
+      requestsHash, blockAccessListHash, slotNumber })
 
 namespace Header
 
 open EthLib.Cryptography.Hash.Keccak (keccak256)
 
-/-- The hash of a header: the Keccak-256 hash of its RLP form.
-
-Section 4.4.4 of the Yellow Paper finds the parent of a block by this hash.
-
-It fails only when a field has `2^64` bytes or more, since RLP cannot encode it. -/
+/-- The hash of a header: the Keccak-256 hash of its RLP form. -/
 def hash {fork : Fork} (h : Header fork) : Except RlpError Hash32 := do
   -- Yellow Paper §4.4.4: the parent `P(H)` is the block whose header hashes to `H_p`.
   --
   -- That hash is `KEC(RLP(L_H(H)))`, of the header in its entirety.
-  let bytes ← Codec.encode h
-  return keccak256 bytes
+  --
+  -- RLP fails when the payload of a field, or of the whole header, has `2^64` bytes or more.
+  return keccak256 (← Codec.encode h)
 
-/-- The index of the number among the fields of a header, at every fork. -/
+/-- The index of `H_i` in `L_H(H)` of §4.4.3 of the [Yellow Paper][yp], from 0, at every fork.
+
+The eight fields `H_p` to `H_d` come before it, and each fork after Frontier appends fields.
+
+[yp]: https://github.com/ethereum/yellowpaper/blob/efc5f9a1f356cba376c978eedb63cb0363c2aa85/Paper.tex -/
 def NUMBER_FIELD : Nat := 8
 
-/-- The number that the item of a header holds, read before the header is decoded at a fork.
-
-The number is the ninth field at every fork, and every fork has at least 15 fields. -/
+/-- The number `H_i` that the item of a header holds, read before its fork is known. -/
 def numberOfItem (item : Item) : Except RlpError Nat := do
-  -- The header is a list, and its number `H_i` is at the same index of `L_H` at every fork.
+  -- `L_H(H)` is a list, so any other item holds no header.
   let items ← item.toItems
+  -- `H_i` is the ninth field at every fork, since each fork only appends fields.
   match items[NUMBER_FIELD]? with
+  -- The ninth item, read as a scalar.
   | some field => Item.field NUMBER_FIELD field
-  -- A list too short for the number is shorter than any header.
+  -- A list too short for `H_i` is shorter than any header, which has at least 15 fields.
   | none => .error (.wrongFieldCount (fieldCount .frontier) items.length)
 
-/-- The header that an item holds, with its fork: the fork of its own number on the chain.
-
-The chain gives the fork of each block number.
-
-An ommer decodes this way, so it can hold the header form of an earlier fork. -/
+/-- The header that an item holds, at the fork that the chain gives to its own number. -/
 def ofItemAtNumber (forkOf : Nat → Fork) (item : Item) :
     Except RlpError ((f : Fork) × Header f) := do
-  -- Read the number first, since the fork of the header decides its field count.
+  -- The fork decides the field count, so the number is read first.
   let f := forkOf (← numberOfItem item)
+  -- An ommer decodes this way, so it can hold the header form of an earlier fork.
   return ⟨f, ← Codec.ofItem item⟩
 
 end Header

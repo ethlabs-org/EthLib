@@ -89,43 +89,6 @@ theorem FlagsAttesting.flagsActive_at (holds : FlagsAttesting state) (pq : .pq �
 
 /-! ## The upgrade to PQ -/
 
-/-- The upgrade to PQ carries both lists of flags, and starts the fork at the current epoch. -/
-private theorem upgradeToPq_flagsFork {pre : BeaconState preset .izar}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
-    (post.previousEpochParticipation (by decide)).data =
-        (pre.previousEpochParticipation (by decide)).data ∧
-      (post.currentEpochParticipation (by decide)).data =
-        (pre.currentEpochParticipation (by decide)).data ∧
-      post.forkVersions.epoch = getCurrentEpoch pre ∧ post.slot = pre.slot := by
-  obtain ⟨-, -, previous, current, -, -, -, -, slot, -, -, -, -, -, -, versions, -⟩ :=
-    upgradeToPq_carry ok
-  exact ⟨previous, current, by rw [versions], slot⟩
-
-/-- The upgrade to PQ keeps the flags attesting.
-
-The epoch transition before it must have cleared the current flags.
-
-The previous flags are from before the fork epoch, so they do not count yet.
-
-That needs the fork epoch to be after genesis: at epoch 0 the previous epoch is the fork epoch. -/
-theorem FlagsAttesting.of_upgradeToPq {pre : BeaconState preset .izar}
-    {post : BeaconState preset .pq}
-    (fresh : ∀ flags ∈ (pre.currentEpochParticipation (by decide)).data, flags = 0)
-    (started : 0 < (getCurrentEpoch pre).toNat)
-    (computed : upgradeToPq config pre = .ok post) : FlagsAttesting post := by
-  obtain ⟨-, current, forkEpoch, slot⟩ := upgradeToPq_flagsFork computed
-  have epoch : getCurrentEpoch post = getCurrentEpoch pre := by
-    simp only [getCurrentEpoch, slot]
-  intro pq i flags _ nonzero _
-  refine ⟨fun _ late => ?_, fun found => ?_⟩
-  · -- The previous epoch comes before the fork epoch.
-    rw [forkEpoch, getPreviousEpoch, epoch] at late
-    have := UInt64.le_iff_toNat_le.mp late
-    rw [Uint64.toNat_saturatingSub, UInt64.toNat_one] at this
-    omega
-  · rw [current] at found
-    exact absurd (fresh _ (Array.mem_of_getElem? found)) nonzero
-
 /-! ## Blocks -/
 
 /-- Setting the flags of attesters changes only the positions of the attesters. -/
@@ -319,7 +282,7 @@ theorem FlagsAttesting.of_advanceSlot (holds : FlagsAttesting state) (pq : .pq �
   have sum : run.next.toNat = state.slot.toNat + 1 := run.next_toNat
   -- The caching of the slot writes no flag, set, validator or slot.
   have cachedHolds : FlagsAttesting (writes.apply state) := holds
-  obtain ⟨boundary, epochOk⟩ | ⟨notBoundary, same⟩ := epochIfLast_cases epochOk
+  obtain ⟨boundary, epochOk⟩ | ⟨notBoundary, same⟩ := processEpochIfLastSlot_cases epochOk
   · have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
     -- The epoch moves the current flags to the previous epoch and unsets the current ones.
     have moved {j : Nat} {flags : ParticipationFlags} (nonzero : flags ≠ 0)
@@ -386,7 +349,7 @@ theorem ChainStep.flagsAttesting {forked after : ForkedBeaconState preset}
         obtain ⟨fork, _⟩ := forked
         cases fork <;> first
           | exact absurd pq (by dsimp only; decide)
-          | simp [upgradeDue, Config.nextFork]
+          | simp [upgradeDue, Config.nextConsensusFork]
       rw [processUpgrades_of_not_due notDue] at upgraded
       cases upgraded
       exact holds.of_advanceSlot pq window advancedOk
@@ -439,7 +402,7 @@ theorem ChainStep.flagsAttesting {forked after : ForkedBeaconState preset}
     · exact absurd preDue (by
         obtain ⟨fork, _⟩ := pre
         cases fork <;> first | exact absurd latePre (by dsimp only; decide) |
-          simp [upgradeDue, Config.nextFork])
+          simp [upgradeDue, Config.nextConsensusFork])
     -- Only the upgrade from Heze reaches Izar, whose states have the tag `.pq`.
     obtain ⟨fork, state⟩ := pre
     cases fork

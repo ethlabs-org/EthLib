@@ -38,7 +38,6 @@ theorem gindexRebase_splice (outer index : Nat) (named : 1 ≤ index) :
   -- The index sits at or above its own leading bit, and below the next one up.
   obtain ⟨lower, upper⟩ := gindexDepth_bounds named
   -- So what the splice put below that bit is strictly narrower than the bit itself.
-  have width : 2 ^ (Nat.log2 index + 1) = 2 ^ Nat.log2 index * 2 := by rw [Nat.pow_succ]
   -- Which means the outer position, shifted up past it, leaves no trace in the remainder.
   have below : (outer * 2 ^ Nat.log2 index + (index - 2 ^ Nat.log2 index)) % 2 ^ Nat.log2 index
       = index - 2 ^ Nat.log2 index := Nat.mul_add_mod_of_lt (by omega)
@@ -77,12 +76,6 @@ theorem gindexSibling_odd {index : Nat} (odd : index % 2 = 1) :
   have parity := gindexSibling_parity index
   omega
 
-/-- Climbing one more level is halving what the level below reached. -/
-theorem shiftRight_succ (index level : Nat) : index >>> (level + 1) = index >>> level / 2 := by
-  -- Shifting by a sum is shifting twice, and the last shift by one is a halving.
-  rw [Nat.shiftRight_add]
-  simp [Nat.shiftRight_eq_div_pow]
-
 /-- The turn taken at one level is the parity of what the walk has reached there. -/
 theorem gindexBit_parity (index level : Nat) :
     gindexBit index level = decide (index >>> level % 2 = 1) := by
@@ -93,7 +86,6 @@ theorem gindexBit_parity (index level : Nat) :
 theorem shiftRight_depth {index : Nat} (named : 1 ≤ index) : index >>> Nat.log2 index = 1 := by
   -- The index sits at or above its own leading bit, and below the next one up.
   obtain ⟨lower, upper⟩ := gindexDepth_bounds named
-  have doubled : 2 ^ (Nat.log2 index + 1) = 2 ^ Nat.log2 index * 2 := by rw [Nat.pow_succ]
   -- One leading bit is therefore all that is left once everything below it is shifted away.
   rw [Nat.shiftRight_eq_div_pow]
   exact Nat.div_eq_of_lt_le (by omega) (by omega)
@@ -107,6 +99,17 @@ theorem gindexLength_root : gindexLength 1 = .error .rootHasNoBranch :=
 theorem gindexDepth_zero : gindexDepth 0 = .error (.notAGindex 0) :=
   -- Zero cannot name a tree node because it carries no leading root bit.
   rfl
+
+/-- An index of two or more has its level as its branch length. -/
+theorem gindexLength_of_two {index : Nat} (two : 2 ≤ index) :
+    gindexLength index = .ok (Nat.log2 index) := by
+  -- Neither refusal applies: the index names a node, and that node is below the root.
+  have upper := (gindexDepth_bounds (index := index) (by omega)).2
+  have positive : Nat.log2 index ≠ 0 := by
+    intro zero
+    rw [zero] at upper
+    omega
+  simp [gindexLength, gindexDepth, show ¬ index < 1 by omega, positive, bind, Except.bind]
 
 /-- A request naming no index is refused, since it would check nothing. -/
 theorem rejectRelated_empty : rejectRelated [] = .error .emptyRequest :=

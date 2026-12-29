@@ -40,7 +40,7 @@ It does not check that the fork defines the version. -/
 def requestDesc (preset : Preset) (config : Config) (fork : Fork) (id : ProtocolId) :
     Option Desc :=
   match id.protocol with
-  | .status => (statusFork id.version).map fun f => SszType.desc (Status f)
+  | .status => (statusForkOfVersion id.version).map fun f => SszType.desc (Status f)
   | .goodbye | .ping => some (SszType.desc UInt64)
   | .beaconBlocksByRange => some (SszType.desc BeaconBlocksByRangeRequest)
   | .beaconBlocksByRoot => some (SszType.desc (BeaconBlocksByRootRequest config fork))
@@ -60,7 +60,7 @@ def requestDesc (preset : Preset) (config : Config) (fork : Fork) (id : Protocol
 
 /-- The length bounds of the request payload of a protocol version at a fork, if it has one. -/
 def requestBounds (preset : Preset) (config : Config) (fork : Fork) (id : ProtocolId) :
-    Option (UInt64 × UInt64) :=
+    Option Networking.ReqResp.LengthBounds :=
   (requestDesc preset config fork id).map (Networking.ReqResp.payloadBounds config.MAX_PAYLOAD_SIZE)
 
 /-- Why a protocol, a topic or a response chunk has no length bound. -/
@@ -114,7 +114,7 @@ instance : ToString BoundsError where
     | .forkNotSpecified fork => s!"message types are not specified for {fork.name}"
 
 /-- The code and the message of an error, as the C exports return them. -/
-def BoundsError.fault (error : BoundsError) : UInt32 × String :=
+def BoundsError.codeAndMessage (error : BoundsError) : UInt32 × String :=
   (error.code, toString error)
 
 /-- The fork whose types decode a message that carries a digest.
@@ -124,7 +124,7 @@ It is the fork of the first epoch with the digest, below the far future epoch.
 Only callers with a defined PQ wire type opt in to PQ digests. -/
 def forkOfScheduledDigest (config : Config) (genesisValidatorsRoot : Root)
     (digest : ForkDigest) (allowPq : Bool := false) : Except BoundsError Fork :=
-  match forkOfDigest config genesisValidatorsRoot digest with
+  match firstEpochOfDigest config genesisValidatorsRoot digest with
   -- On a chain whose digests identify their forks, it is the fork of the digest's epoch.
   --
   -- A slot or the clock gives the epoch of a message, and neither reaches the far future epoch.
@@ -132,9 +132,9 @@ def forkOfScheduledDigest (config : Config) (genesisValidatorsRoot : Root)
   -- So no message has a digest that only the far future epoch has.
   | some start =>
     if start = FAR_FUTURE_EPOCH then throw (.unscheduledDigest digest)
-    else if .pq ≤ config.forkAtEpoch start ∧ allowPq = false then
-      throw (.forkNotSpecified (config.forkAtEpoch start))
-    else pure (config.forkAtEpoch start)
+    else if .pq ≤ config.consensusForkAtEpoch start ∧ allowPq = false then
+      throw (.forkNotSpecified (config.consensusForkAtEpoch start))
+    else pure (config.consensusForkAtEpoch start)
   -- No epoch of the chain has the digest, so it names no type and no bounds.
   | none => throw (.unknownDigest digest)
 

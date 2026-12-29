@@ -24,7 +24,7 @@ FILES = Path(__file__).resolve().parents[4] / "tests/consensus/fork_choice/minim
 SLOTS_PER_EPOCH = 8
 SECONDS_PER_SLOT = 6
 
-# The number of reads of the head up to which a case checks every pair of reads.
+# Cases with at most this many reads of the head also check each interval in a separate replay.
 SHORT = 20
 
 # The API names of the payload statuses that a Gloas check records by code.
@@ -38,6 +38,8 @@ CHAIN_CASES = [
     ("capella", "fork_choice/ex_ante/pyspec_tests/ex_ante_vanilla"),
     ("electra", "fork_choice/reorg/pyspec_tests/delayed_justification_previous_epoch"),
     ("fulu", f"fast_confirmation/variables/pyspec_tests/{REORG}"),
+    # An invalid payload removes the old head block, so the head moves to another branch.
+    ("bellatrix", "sync/optimistic/pyspec_tests/from_syncing_to_invalid"),
     ("gloas", "fork_choice/ex_ante/pyspec_tests/ex_ante_vanilla"),
     (
         "gloas",
@@ -86,6 +88,20 @@ class Case(NamedTuple):
             **self.options,
         )
         return [_event(record) for record in records]
+
+    def batches(
+        self, counts: Sequence[int], optimistic: Sequence[str] = ()
+    ) -> list[list[dict[str, Any]]]:
+        """The events between successive step counts in one replay."""
+        batches = consensus.api_chain_event_batches(
+            *self.store,
+            self.steps,
+            counts=counts,
+            genesis_root=_hex(self.genesis),
+            optimistic_roots=[_hex(root) for root in optimistic],
+            **self.options,
+        )
+        return [[_event(record) for record in batch] for batch in batches]
 
 
 def _event(record: tuple[str, str]) -> dict[str, Any]:
@@ -192,8 +208,9 @@ def _expected(fork: str, case: Case, before: Check, after: Check) -> list[dict[s
                     },
                 }
             )
-    checkpoint = after["finalized_checkpoint"]
-    if before["finalized_checkpoint"] != checkpoint:
+    # Some checks leave out the finalized checkpoint, so it is compared only when both give it.
+    checkpoint = after.get("finalized_checkpoint")
+    if checkpoint is not None and before.get("finalized_checkpoint", checkpoint) != checkpoint:
         events.append(
             {
                 "event": "finalized_checkpoint",
@@ -212,18 +229,56 @@ def _expected(fork: str, case: Case, before: Check, after: Check) -> list[dict[s
 def test_chain_events(fork: str, path: str) -> None:
     case = _case(fork, path)
     seen: set[str] = set()
-    quiet_after_events = False
-    for (first, before), (end, after) in pairwise(case.reads()):
+    reads = case.reads()
+    batches = case.batches([count for count, _ in reads])
+    for ((first, before), (end, after)), batch in zip(pairwise(reads), batches, strict=True):
         expected = _expected(fork, case, before, after)
-        # Each call replays the case twice, so a long case checks the pairs with events.
-        # It also checks the first pair without events after them.
-        if not expected and len(case.reads()) > SHORT and not quiet_after_events:
-            continue
-        quiet_after_events = bool(expected)
-        assert case.events(first, end) == expected
+        assert batch == expected
+        # Each single call repeats the steps up to the second read.
+        # A long case still checks it where the finalized checkpoint moves.
+        finalized = any(event["event"] == "finalized_checkpoint" for event in expected)
+        if len(reads) <= SHORT or finalized:
+            assert case.events(first, end) == expected
         seen.update(event["event"] for event in expected)
     # A case that gives no event would check nothing.
     assert "head_v2" in seen
+
+
+def test_chain_events_at_replay_boundaries() -> None:
+    fork, path = CHAIN_CASES[0]
+    case = _case(fork, path)
+    reads = case.reads()
+    end, after = reads[-1]
+    # The first read shows the anchor as head and as finalized checkpoint.
+    # The store after zero steps has the same head and checkpoint.
+    expected = _expected(fork, case, reads[0][1], after)
+    assert expected
+    assert case.events(0, end) == expected
+    # A prefix that takes all the steps leaves no change to report.
+    assert case.events(end, end) == []
+    assert case.events(end + 1, end) == []
+
+
+def test_event_batch_boundaries() -> None:
+    case = _case(*CHAIN_CASES[0])
+    end = len(case.steps)
+    assert case.batches([]) == []
+    assert case.batches([end]) == []
+    assert case.batches([0, end]) == [case.events(0, end)]
+    # The first two steps are ticks, so the head and finalized checkpoint stay those of the anchor.
+    assert case.batches([0, 2, end]) == [[], case.events(2, end)]
+
+
+@pytest.mark.parametrize("counts", [[2, 2], [2, 1], [0, None], [None]])
+def test_event_batch_invalid_counts(counts: list[int | None]) -> None:
+    case = _case(*CHAIN_CASES[0])
+    # None stands for the first count past the end.
+    past_end = len(case.steps) + 1
+    with raises(
+        consensus.ForkChoiceError, "step counts must increase strictly and stay within the replay"
+    ) as error:
+        case.batches([past_end if count is None else count for count in counts])
+    assert error.value.code == 0
 
 
 def test_chain_cases_cover_each_event() -> None:
@@ -258,9 +313,11 @@ def test_chain_events_optimistic() -> None:
     optimistic[0]["data"]["data"]["execution_optimistic"] = True
     optimistic[1]["data"]["execution_optimistic"] = True
     assert case.events(first, end, [new_head]) == optimistic
+    assert case.batches([first, end], [new_head]) == [optimistic]
     # The old head and the anchor are not read.
     old_head = expected[1]["data"]["old_head_block"]
     assert case.events(first, end, [old_head, case.genesis]) == expected
+    assert case.batches([first, end], [old_head, case.genesis]) == [expected]
 
 
 def test_chain_events_optimistic_node() -> None:
@@ -272,6 +329,7 @@ def test_chain_events_optimistic_node() -> None:
             continue
         head = heads[0]["data"]["data"]
         events = case.events(first, end, [head["block"]])
+        assert case.batches([first, end], [head["block"]]) == [events]
         assert events[0]["event"] == "head_v2"
         # The head block alone is optimistic: only its full node reads that payload.
         # Its empty node reads the payload of its parent, which is verified.

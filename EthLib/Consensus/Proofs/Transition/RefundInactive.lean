@@ -13,7 +13,7 @@ From PQ a deposit that names a BLS key and finds no validator with its bound key
 
 That validator exits at the current epoch (`apply_pending_deposit`, pq/beacon-chain.md:1963–1997).
 
-It is withdrawable `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` epochs later (pq-orbit b4a00e5ab).
+It is withdrawable `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` epochs later (PQ draft b4a00e5ab).
 
 It is never active at any epoch, so it is never an attesting candidate.
 
@@ -210,7 +210,7 @@ theorem legacyRefund_neverActive {s : BeaconState preset .pq}
   obtain ⟨pushed, -⟩ := exitAtOnce_spec addedOk position read written
   have epochAdded : getCurrentEpoch added = getCurrentEpoch u := by
     simp only [getCurrentEpoch, addValidatorToRegistry_slot addedOk]
-  set refund : Validator := { getValidatorFromDeposit preset .pq
+  set refund : Validator := { validatorOfDeposit preset .pq
       (validatorDepositRecordPubkey .pq d.pubkey d.withdrawalCredentials) d.withdrawalCredentials
       d.amount (depositRecordKeys .pq d).1 (depositRecordKeys .pq d).2 with
     exitEpoch := getCurrentEpoch added, withdrawableEpoch := withdrawable } with refundEq
@@ -266,8 +266,7 @@ This is eligibility for a full withdrawal at a fixed record, not an executed swe
 theorem isFullyWithdrawableValidator_of_not_execution {validator : Validator} {balance : Gwei}
     (notExecution : hasExecutionAddress validator = false) (epoch : Epoch) :
     isFullyWithdrawableValidator .pq validator balance epoch = false := by
-  have izar : Fork.izar ≤ Fork.pq := by decide
-  simp [isFullyWithdrawableValidator, hasWithdrawalAddress, izar, notExecution]
+  simp [isFullyWithdrawableValidator, hasWithdrawalAddress, notExecution]
 
 /-- **A refund record with an execution address is fully withdrawable after the delay.**
 
@@ -280,8 +279,7 @@ theorem isFullyWithdrawableValidator_of_execution {validator : Validator} {balan
     {epoch : Epoch} (execution : hasExecutionAddress validator = true)
     (due : validator.withdrawableEpoch ≤ epoch) (positive : 0 < balance) :
     isFullyWithdrawableValidator .pq validator balance epoch = true := by
-  have izar : Fork.izar ≤ Fork.pq := by decide
-  simp [isFullyWithdrawableValidator, hasWithdrawalAddress, izar, execution, due, positive]
+  simp [isFullyWithdrawableValidator, hasWithdrawalAddress, execution, due, positive]
 
 /-- **A later deposit to an exited validator waits until it is withdrawable, then is credited.**
 

@@ -15,20 +15,20 @@ Version 2 follows version 1 with two numbered additions, as in version 2, additi
 
 The Engine API calls the execution side of Glamsterdam by the name Amsterdam.
 
-Sources, at commit `1ca0818` of execution-apis:
+Sources, at commit `074c220` of execution-apis:
 
 - [`ExecutionPayloadBodyV1`][body-v1] and [`ExecutionPayloadBodyV2`][body-v2]
 - [`engine_getPayloadBodiesByHashV1`][hash-v1] and [`engine_getPayloadBodiesByRangeV1`][range-v1]
 - [`engine_getPayloadBodiesByHashV2`][hash-v2] and [`engine_getPayloadBodiesByRangeV2`][range-v2]
 - the table of [errors][errors] in `common.md`
 
-[body-v1]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/shanghai.md#executionpayloadbodyv1
-[body-v2]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/amsterdam.md#executionpayloadbodyv2
-[hash-v1]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/shanghai.md#engine_getpayloadbodiesbyhashv1
-[range-v1]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/shanghai.md#engine_getpayloadbodiesbyrangev1
-[hash-v2]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/amsterdam.md#engine_getpayloadbodiesbyhashv2
-[range-v2]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/amsterdam.md#engine_getpayloadbodiesbyrangev2
-[errors]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/common.md#errors
+[body-v1]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/shanghai.md#executionpayloadbodyv1
+[body-v2]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/amsterdam.md#executionpayloadbodyv2
+[hash-v1]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/shanghai.md#engine_getpayloadbodiesbyhashv1
+[range-v1]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/shanghai.md#engine_getpayloadbodiesbyrangev1
+[hash-v2]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/amsterdam.md#engine_getpayloadbodiesbyhashv2
+[range-v2]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/amsterdam.md#engine_getpayloadbodiesbyrangev2
+[errors]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/common.md#errors
 -/
 
 @[expose] public section
@@ -42,7 +42,14 @@ open EthLib.Engine.Json
 open EthLib.Serialization.JsonRpc
 open EthLib.Execution.Rpc (withdrawal withdrawalJson)
 
-/-- The fewest bodies that every node must take in one request. -/
+/-- The fewest bodies that every node must take in one request.
+
+Step 3 of [by hash][hash] asks for "at least 32 block hashes".
+
+Step 2 of [by range][range] asks for `count` values "of at least 32 blocks".
+
+[hash]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/shanghai.md#engine_getpayloadbodiesbyhashv1
+[range]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/shanghai.md#engine_getpayloadbodiesbyrangev1 -/
 def MIN_BODIES_REQUEST_LIMIT : Nat := 32
 
 /-- The body of a block that the store holds, with the fields of the block's fork. -/
@@ -111,7 +118,7 @@ def toV1 (b : StoredBody) : ExecutionPayloadBodyV1 :=
   -- By hash, version 1, step 5, and by range, version 1, step 5.
   --
   -- The withdrawals are `null` for a block before Shanghai, here Shapella.
-  ⟨b.transactions, sinceValue b.withdrawals⟩
+  { transactions := b.transactions, withdrawals := sinceValue b.withdrawals }
 
 /-- The body as version 2 answers it. -/
 def toV2 (b : StoredBody) : ExecutionPayloadBodyV2 :=
@@ -185,7 +192,7 @@ def bodiesByHashParams (params : Json) : Decode (List Hash32) := do
   let params ← paramsArray params
   match params with
   -- By hash, request: one parameter, an `Array of DATA` of 32 bytes each.
-  | [hashes] => array "hashes" (fixed "block hash" 32) hashes
+  | [hashes] => array "hashes" (fixedBytes "block hash" 32 (upper := true)) hashes
   -- Any other parameters are `-32602`, invalid params, by the table of errors.
   | _ => invalid s!"params: got {params.length}, expected 1"
 
@@ -196,12 +203,23 @@ def bodiesByHashParamsJson (hashes : List Hash32) : Json :=
   -- By hash, request: the array of block hashes as its one parameter.
   .arr #[listJson (dataJson ·.toList) hashes]
 
-/-- The parameters of a request by range: `start` and `count`, two 64-bit numbers. -/
-def bodiesByRangeParams (params : Json) : Decode (UInt64 × UInt64) := do
+/-- The parameters of a request by range: the first block number and the number of blocks. -/
+structure BodiesByRangeParams where
+  /-- The number of the first block of the range. -/
+  start : UInt64
+  /-- The number of blocks that the request asks for; the answer can have fewer. -/
+  count : UInt64
+  deriving DecidableEq, Repr
+
+/-- Reads the parameters of a request by range from JSON: two 64-bit quantities. -/
+def bodiesByRangeParams (params : Json) : Decode BodiesByRangeParams := do
   let params ← paramsArray params
   match params with
   -- By range, request: `start` and `count`, each a `QUANTITY` of 64 bits.
-  | [start, count] => return (← uint64 "start" start, ← uint64 "count" count)
+  | [start, count] =>
+    return {
+      start := ← uint64 "start" start (upper := true)
+      count := ← uint64 "count" count (upper := true) }
   -- Any other parameters are `-32602`, invalid params, by the table of errors.
   | _ => invalid s!"params: got {params.length}, expected 2"
 
@@ -233,10 +251,16 @@ def bodyV2Json (b : ExecutionPayloadBodyV2) : Json :=
     -- `blockAccessList`, `DATA|null`: the RLP form of the list of EIP-7928.
     ("blockAccessList", optionJson (dataJson ·.data.toList) b.blockAccessList)]
 
-/-- The fields of a body of version 1. -/
+/-- The fields of a body of version 1, those of [`ExecutionPayloadBodyV1`][b1].
+
+[b1]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/shanghai.md#executionpayloadbodyv1 -/
 def bodyFieldsV1 : List String := ["transactions", "withdrawals"]
 
-/-- The fields of a body of version 2: version 1 and the block access list. -/
+/-- The fields of a body of version 2: version 1 and the block access list.
+
+They are those of [`ExecutionPayloadBodyV2`][b2].
+
+[b2]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/amsterdam.md#executionpayloadbodyv2 -/
 def bodyFieldsV2 : List String := bodyFieldsV1 ++ ["blockAccessList"]
 
 /-- A body of version 1: transactions, and withdrawals that may be `null` or absent.
@@ -250,9 +274,11 @@ def bodyV1OfJson (j : Json) : Read ExecutionPayloadBodyV1 := do
   -- So a field that the structure does not list is never dropped in silence.
   unless hasOnly fs bodyFieldsV1 do reject "body: a field of no body of version 1"
   return {
-    transactions := ← array "transactions" (bytes "transaction") (← field "body" fs "transactions")
+    transactions := ← array "transactions" (bytes "transaction" (upper := true))
+      (← field "body" fs "transactions")
     -- Version 1, step 5, by hash and by range: `null` withdrawals, for a block before Shanghai.
-    withdrawals := ← (fs.lookup "withdrawals").mapM (array "withdrawals" withdrawal) }
+    withdrawals :=
+      ← (fs.lookup "withdrawals").mapM (array "withdrawals" (withdrawal (upper := true))) }
 
 /-- A body of version 2: version 1, and a block access list that may be `null` or absent.
 
@@ -265,10 +291,13 @@ def bodyV2OfJson (j : Json) : Read ExecutionPayloadBodyV2 := do
   -- So a field that the structure does not list is never dropped in silence.
   unless hasOnly fs bodyFieldsV2 do reject "body: a field of no body of version 2"
   return {
-    transactions := ← array "transactions" (bytes "transaction") (← field "body" fs "transactions")
-    withdrawals := ← (fs.lookup "withdrawals").mapM (array "withdrawals" withdrawal)
+    transactions := ← array "transactions" (bytes "transaction" (upper := true))
+      (← field "body" fs "transactions")
+    withdrawals :=
+      ← (fs.lookup "withdrawals").mapM (array "withdrawals" (withdrawal (upper := true)))
     -- Version 2, additions 1 and 2: a `null` block access list, before Amsterdam or once pruned.
-    blockAccessList := ← (fs.lookup "blockAccessList").mapM (bytes "blockAccessList") }
+    blockAccessList :=
+      ← (fs.lookup "blockAccessList").mapM (bytes "blockAccessList" (upper := true)) }
 
 /-- The answer of version 1, by hash or by range, as JSON: a body or `null` for each entry. -/
 def payloadBodiesV1Json (bodies : List (Option ExecutionPayloadBodyV1)) : Json :=

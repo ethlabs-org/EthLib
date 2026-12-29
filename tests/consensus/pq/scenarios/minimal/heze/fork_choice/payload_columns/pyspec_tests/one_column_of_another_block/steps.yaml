@@ -1,0 +1,66 @@
+- {tick: 6}
+- checks:
+    time: 6
+    head:
+      slot: 0
+      root: '0x5e70580ad4c6619b630385af093d2ebefa693d87080962d9598ac54b6ff9e1bc'
+      payload_status: 0
+    justified_checkpoint:
+      epoch: 0
+      root: '0x5e70580ad4c6619b630385af093d2ebefa693d87080962d9598ac54b6ff9e1bc'
+    finalized_checkpoint:
+      epoch: 0
+      root: '0x5e70580ad4c6619b630385af093d2ebefa693d87080962d9598ac54b6ff9e1bc'
+    proposer_boost_root: '0x0000000000000000000000000000000000000000000000000000000000000000'
+- {block: 
+    block_0x60038c89f2494c4bd1ad2d1feb79fa10b97c3084935230f35a21bcb030fab9e9, 
+    valid: true}
+- checks:
+    time: 6
+    head:
+      slot: 1
+      root: '0x60038c89f2494c4bd1ad2d1feb79fa10b97c3084935230f35a21bcb030fab9e9'
+      payload_status: 0
+    justified_checkpoint:
+      epoch: 0
+      root: '0x5e70580ad4c6619b630385af093d2ebefa693d87080962d9598ac54b6ff9e1bc'
+    finalized_checkpoint:
+      epoch: 0
+      root: '0x5e70580ad4c6619b630385af093d2ebefa693d87080962d9598ac54b6ff9e1bc'
+    proposer_boost_root: '0x60038c89f2494c4bd1ad2d1feb79fa10b97c3084935230f35a21bcb030fab9e9'
+- execution_payload: 
+    execution_payload_envelope_0x1f2652bb71270003bcb23034af78e9bfcd16c0966468f4c80a45c138823b2569
+  sampled: [6, 23, 26, 27, 44, 52, 93, 117]
+  columns: [
+      column_0xf3cdba44385831ff8541c941da9554e3ee7b85d407a72f44f9b530ac560656c2, 
+      column_0xf55f51f88cb8fef1d53ffb89e84ec89bcda1fd3d4c6f535daf0b94ec2bd8ad85, 
+      column_0x4d7d7afc354690c41773c5e1121fee65e2253ffcb9f9bdadc712c48793e9dea9, 
+      column_0xc029cadec9074fc04ae5f86c422daae941cd48814b09c02020c8a45f9053c68a, 
+      column_0x2ebc12be9a10d96e405d7557cddc42fa5b748906732e7d669306d0bbb9adf841, 
+      column_0xc0a07936f5c3fbd56220675e83bf9d5be74ccd87eb93f0824a29c5259b3ccede, 
+      column_0x263df41b20e07aa4fdb4ca063343d90f446ea79c51f0f49179bdde97f967aecc, 
+      column_0xefa7d85df7cfe5ec8f9fbe3d7be6ab2968302c57433b80549ea0c209000516d8]
+  valid: false
+- checks:
+    head:
+      slot: 1
+      root: '0x60038c89f2494c4bd1ad2d1feb79fa10b97c3084935230f35a21bcb030fab9e9'
+      payload_status: 0
+- execution_payload: 
+    execution_payload_envelope_0x1f2652bb71270003bcb23034af78e9bfcd16c0966468f4c80a45c138823b2569
+  sampled: [6, 23, 26, 27, 44, 52, 93, 117]
+  columns: [
+      column_0x802573b3cc1a0893ef0dd6270e8a13febc3952e3d3496b7d895ae5f1147aaaea, 
+      column_0xf55f51f88cb8fef1d53ffb89e84ec89bcda1fd3d4c6f535daf0b94ec2bd8ad85, 
+      column_0x4d7d7afc354690c41773c5e1121fee65e2253ffcb9f9bdadc712c48793e9dea9, 
+      column_0xc029cadec9074fc04ae5f86c422daae941cd48814b09c02020c8a45f9053c68a, 
+      column_0x2ebc12be9a10d96e405d7557cddc42fa5b748906732e7d669306d0bbb9adf841, 
+      column_0xc0a07936f5c3fbd56220675e83bf9d5be74ccd87eb93f0824a29c5259b3ccede, 
+      column_0x263df41b20e07aa4fdb4ca063343d90f446ea79c51f0f49179bdde97f967aecc, 
+      column_0xefa7d85df7cfe5ec8f9fbe3d7be6ab2968302c57433b80549ea0c209000516d8]
+  valid: true
+- checks:
+    head:
+      slot: 1
+      root: '0x60038c89f2494c4bd1ad2d1feb79fa10b97c3084935230f35a21bcb030fab9e9'
+      payload_status: 1

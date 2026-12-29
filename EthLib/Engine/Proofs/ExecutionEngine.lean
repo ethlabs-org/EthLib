@@ -35,18 +35,18 @@ variable {preset : Consensus.Preset} {fork : Fork}
 theorem size_pos_of_decodeTransactions {f : Fork} {index : Nat} {bytes : List ByteArray}
     {txs : List Transaction} (h : decodeTransactions f index bytes = .ok txs) :
     ∀ b ∈ bytes, 0 < b.size := by
-  induction bytes generalizing index txs with
-  | nil => simp
-  | cons bytes rest ih =>
-    simp only [decodeTransactions, bind_ok_iff, mapError_ok_iff] at h
-    obtain ⟨tx, decoded, txs', rest_ok, -⟩ := h
-    intro b mem
-    rcases List.mem_cons.mp mem with rfl | mem
-    · unfold decodeTransaction at decoded
-      split at decoded
-      · assumption
-      · cases decoded
-    · exact ih rest_ok b mem
+  -- Each transaction decodes; its index only labels the error of its step.
+  obtain ⟨_, each⟩ := (eq_ok_iff_of_indexed_recursion
+    (step := fun index bytes =>
+      (decodeTransaction f bytes).mapError (.invalidTransaction index))
+    (fun _ => rfl) fun _ _ _ => rfl).mp h
+  intro b mem
+  obtain ⟨k, inside, rfl⟩ := List.getElem_of_mem mem
+  have decoded := mapError_ok_iff.mp (each k inside)
+  unfold decodeTransaction at decoded
+  split at decoded
+  · assumption
+  · cases decoded
 
 /-- The transactions of the block of a payload are those of the payload, decoded at its fork. -/
 theorem decodeTransactions_of_toBlock {f : Fork}
@@ -78,30 +78,39 @@ theorem common_transactions {p : Consensus.ExecutionPayload preset fork} {any : 
     rfl
   · cases h
 
-/-- A payload of the beacon chain has a block exactly when each of its steps succeeds.
-
-The structure of the payload gives a payload at the active fork, which the version must take.
-
-The root, the requests, the access list and the slot decode at that fork.
-
-The block of that payload, with them, must then decode. -/
-theorem payloadBlock_eq_some_iff {config : ChainConfig}
+/-- A payload of the beacon chain has a block exactly when each of its steps succeeds. -/
+theorem payloadBlock_eq_some_iff
+    -- A chain configuration, a payload `p`, its parent beacon root and its request lists.
+    {config : ChainConfig}
     {p : Consensus.ExecutionPayload preset fork} {root : Since .dencun fork Consensus.Root}
-    {requests : Since .pectra fork (List ByteArray)} {f : Fork}
+    {requests : Since .pectra fork (List ByteArray)}
+    -- A fork `f` of the execution layer and a block `b` at that fork.
+    {f : Fork}
     {b : Execution.Blocks.Block f Execution.Transactions.Transaction} :
+    -- The block of the payload is `b`, at the fork `f`.
     payloadBlock config p root requests = some ⟨f, b⟩ ↔
+      -- The payload has a structure `any` of the Engine API.
       ∃ any, anyPayloadOf p = some any ∧
+        -- The active fork of the configuration at the number and timestamp of `p` is `f`.
         config.activeFork p.blockNumber.toNat p.timestamp.toNat = some f ∧
-        acceptsFork (newPayloadVersion fork) f = true ∧
+        -- The version of the method that the beacon chain calls takes payloads of `f`.
+        acceptsNewPayloadFork (newPayloadVersion fork) f = true ∧
+        -- Some payload, root, request lists, access list and slot at `f` exist.
         ∃ (payload : ExecutionPayload f) (beacon : Since .dencun f Hash32)
           (lists : Since .pectra f (List ByteArray)) (accessList : Since .glamsterdam f ByteArray)
           (slot : Since .glamsterdam f UInt64),
+          -- The structure has exactly the fields of `f`, and reads as `payload`.
           any.atFork f = .ok payload ∧
-          Json.since "parentBeaconBlockRoot" (sinceValue root) = .ok beacon ∧
-          Json.since "executionRequests" (sinceValue requests) = .ok lists ∧
-          Json.since "blockAccessList"
+          -- The parent beacon root is present exactly when `f` is Dencun or later, as `beacon`.
+          Json.sinceOfOption "parentBeaconBlockRoot" (sinceValue root) = .ok beacon ∧
+          -- The request lists are present exactly when `f` is Pectra or later, as `lists`.
+          Json.sinceOfOption "executionRequests" (sinceValue requests) = .ok lists ∧
+          -- The access list is present exactly when `f` is Glamsterdam or later, as `accessList`.
+          Json.sinceOfOption "blockAccessList"
             ((sinceValue p.blockAccessList).map fun list => ⟨list.data⟩) = .ok accessList ∧
-          Json.since "slotNumber" (sinceValue p.slotNumber) = .ok slot ∧
+          -- The slot is present exactly when `f` is Glamsterdam or later, as `slot`.
+          Json.sinceOfOption "slotNumber" (sinceValue p.slotNumber) = .ok slot ∧
+          -- With those values, the payload builds `b`, and its header hashes to its block hash.
           payload.toBlock beacon lists accessList slot = .ok b := by
   unfold payloadBlock
   constructor
@@ -166,21 +175,22 @@ theorem hasEmptyTransaction_of_payloadBlock {config : ChainConfig}
   simp only [Array.isEmpty_iff_size_eq_zero] at empty
   omega
 
-/-- The execution layer accepts a payload request exactly when the payload has a block.
-
-The request lists must be well formed, and the block of the payload must exist.
-
-From Deneb, the blob transactions of the block must carry the versioned hashes of the request.
-
-The block must pass the state transition of the chain. -/
-theorem executionEngine_accepts_iff {chain : BlockChain}
+/-- The execution layer accepts a payload request exactly when the payload has a block. -/
+theorem executionEngine_accepts_iff
+    -- A chain of the execution layer and a payload request of the beacon chain.
+    {chain : BlockChain}
     {request : Consensus.NewPayloadRequest preset fork} :
+    -- The execution layer of the beacon chain on that chain accepts the request.
     (executionEngine chain).verifyAndNotifyNewPayload request = .ok true ↔
+      -- The request lists are well formed, as `requests`, and some fork `f` and block `b` exist.
       ∃ requests, request.requestsList = .ok requests ∧ ∃ f b,
+        -- The block of the payload, at the active fork of the chain, is `b` at `f`.
         payloadBlock chain.config request.executionPayload request.parentBeaconBlockRoot
           requests = some ⟨f, b⟩ ∧
+        -- From Dencun, the blob transactions of `b` carry the versioned hashes of the request.
         (∀ deneb : .dencun ≤ fork, b.blobVersionedHashes =
           (request.versionedHashes deneb).data.toList) ∧
+        -- The block passes the state transition of the chain, without the seal check.
         ∃ post, stateTransition chain b (checkSeal := false) = .ok post := by
   unfold executionEngine
   rw [Consensus.ExecutionEngine.verifyAndNotifyNewPayload_default,
@@ -204,33 +214,31 @@ theorem executionEngine_accepts_iff {chain : BlockChain}
     · simp [found, hBlock, sinceValue, deneb, hashes deneb]
     · simp [hBlock, transition, Except.toBool]
 
-/-- From Bellatrix to Fulu, the execution layer of a chain accepts a block's request as follows.
-
-From Electra, the request lists of the requests of the block must be well formed.
-
-The payload of the block must have a block at the active fork of the chain.
-
-From Deneb, that block reads the parent root of the latest block header of the state.
-
-From Deneb, its blob transactions carry the versioned hashes of the commitments of the block.
-
-They are the hashes of those commitments, in the order of the commitments.
-
-The block must pass the state transition of the chain. -/
-theorem executionEngine_accepts_newPayloadRequest_iff {chain : BlockChain}
+/-- From Bellatrix to Fulu, the execution layer of a chain accepts a block's request as follows. -/
+theorem executionEngine_accepts_newPayloadRequest_iff
+    -- A chain of the execution layer, a beacon state and the body of a beacon block.
+    {chain : BlockChain}
     {state : Consensus.BeaconState preset fork} {body : Consensus.BeaconBlockBody preset fork}
+    -- The fork is Bellatrix or later, and before Glamsterdam.
     {bellatrix : .bellatrix ≤ fork ∧ fork < .glamsterdam} :
+    -- The execution layer of the beacon chain accepts the payload request of the body.
     (executionEngine chain).verifyAndNotifyNewPayload (body.newPayloadRequest state bellatrix) =
         .ok true ↔
+      -- Some request lists `requests` exist, from Pectra.
       ∃ requests : Since .pectra fork (List ByteArray),
+        -- From Pectra, the requests of the body make the well-formed lists `requests`.
         (∀ electra : .pectra ≤ fork,
           Consensus.getExecutionRequestsList (body.executionRequests ⟨electra, bellatrix.2⟩) =
             .ok (requests electra)) ∧
+        -- The payload of the body has a block `b` at a fork `f`, the active one of the chain.
         ∃ f b, payloadBlock chain.config (body.executionPayload bellatrix)
+            -- From Dencun, the block reads the parent root of the state's latest block header.
             (fun _ => state.latestBlockHeader.parentRoot) requests = some ⟨f, b⟩ ∧
+          -- From Dencun, the versioned hashes of `b` are those of the commitments, in their order.
           (∀ deneb : .dencun ≤ fork, b.blobVersionedHashes =
             (body.blobKzgCommitments ⟨deneb, bellatrix.2⟩).data.toList.map
               Consensus.commitmentVersionedHash) ∧
+          -- The block passes the state transition of the chain, without the seal check.
           ∃ post, stateTransition chain b (checkSeal := false) = .ok post := by
   rw [executionEngine_accepts_iff]
   simp only [Consensus.NewPayloadRequest.requestsList_eq_ok_iff]
@@ -240,8 +248,8 @@ theorem executionEngine_accepts_newPayloadRequest_iff {chain : BlockChain}
     simp [Consensus.BeaconBlockBody.newPayloadRequest]
 
 /-- From Bellatrix to Gloas, the version of the method at a fork takes some fork. -/
-theorem exists_acceptsFork_newPayloadVersion (h : .bellatrix ≤ fork ∧ fork < .hegota) :
-    ∃ f, acceptsFork (newPayloadVersion fork) f = true := by
+theorem exists_acceptsNewPayloadFork_newPayloadVersion (h : .bellatrix ≤ fork ∧ fork < .hegota) :
+    ∃ f, acceptsNewPayloadFork (newPayloadVersion fork) f = true := by
   obtain ⟨low, high⟩ := h
   cases fork <;> first
     | exact absurd low (by decide)
@@ -259,18 +267,20 @@ theorem payloadBlock_of_hegota_le (h : .hegota ≤ fork) {config : ChainConfig}
   have zero : newPayloadVersion fork = 0 := by simp [newPayloadVersion, h]
   unfold payloadBlock
   cases anyPayloadOf p <;> cases config.activeFork p.blockNumber.toNat p.timestamp.toNat <;>
-    simp [zero, acceptsFork]
+    simp [zero, acceptsNewPayloadFork]
 
 /-- A payload with a block has it at a fork that the version of the method takes. -/
-theorem acceptsFork_of_payloadBlock {config : ChainConfig}
+theorem acceptsNewPayloadFork_of_payloadBlock {config : ChainConfig}
     {p : Consensus.ExecutionPayload preset fork} {root : Since .dencun fork Consensus.Root}
     {requests : Since .pectra fork (List ByteArray)} {f : Fork} {b : Block f Transaction}
     (h : payloadBlock config p root requests = some ⟨f, b⟩) :
-    acceptsFork (newPayloadVersion fork) f = true :=
+    acceptsNewPayloadFork (newPayloadVersion fork) f = true :=
   let ⟨_, _, _, accepted, _⟩ := payloadBlock_eq_some_iff.mp h
   accepted
 
-/-- From Gloas, a payload with a block has a block of Amsterdam. -/
+/-- From Gloas, a payload with a block has a block of Amsterdam.
+
+From Heze no payload has a block. -/
 theorem fork_of_payloadBlock_of_gloas (gloas : .glamsterdam ≤ fork) {config : ChainConfig}
     {p : Consensus.ExecutionPayload preset fork}
     {root : Since .dencun fork Consensus.Root} {requests : Since .pectra fork (List ByteArray)}
@@ -281,9 +291,9 @@ theorem fork_of_payloadBlock_of_gloas (gloas : .glamsterdam ≤ fork) {config : 
   · rw [payloadBlock_of_hegota_le heze] at h
     cases h
   have version : newPayloadVersion fork = 5 := by simp [newPayloadVersion, heze, gloas]
-  have accepted := acceptsFork_of_payloadBlock h
+  have accepted := acceptsNewPayloadFork_of_payloadBlock h
   rw [version] at accepted
-  simpa [acceptsFork] using accepted
+  simpa [acceptsNewPayloadFork] using accepted
 
 /-- The block of a payload of the beacon chain has the parent hash of the payload.
 
@@ -331,8 +341,8 @@ theorem header_of_payloadBlock_of_gloas (gloas : .glamsterdam ≤ fork) {config 
         Cryptography.Hash.Keccak.keccak256 ⟨(p.blockAccessList gloas).data⟩ := by
   obtain ⟨-, -, -, -, payload, beacon, lists, accessList, slot, -, -, -, hAcc, hSlot, hBlock⟩ :=
     payloadBlock_eq_some_iff.mp h
-  have acc := Json.sinceValue_of_since hAcc
-  have sl := Json.sinceValue_of_since hSlot
+  have acc := Json.sinceValue_of_sinceOfOption hAcc
+  have sl := Json.sinceValue_of_sinceOfOption hSlot
   have pa : sinceValue p.blockAccessList = some (p.blockAccessList gloas) := by
     simp [sinceValue, gloas]
   have ps : sinceValue p.slotNumber = some (p.slotNumber gloas) := by simp [sinceValue, gloas]
@@ -344,21 +354,24 @@ theorem header_of_payloadBlock_of_gloas (gloas : .glamsterdam ≤ fork) {config 
   exact ⟨(ExecutionPayload.toBlock_slotNumber hBlock (Nat.le_refl _)).trans sl',
     (ExecutionPayload.toBlock_accessList hBlock (Nat.le_refl _)).2.trans (congrArg _ acc')⟩
 
-/-- From Gloas, the execution layer accepts exactly the requests whose Amsterdam block passes.
-
-The request lists must be well formed, and the block of the payload must exist.
-
-The blob transactions of that block must carry the versioned hashes of the request, in order.
-
-The block must pass the state transition of the chain. -/
-theorem executionEngine_accepts_iff_of_gloas (gloas : .glamsterdam ≤ fork) {chain : BlockChain}
+/-- From Gloas, the execution layer accepts exactly the requests whose Amsterdam block passes. -/
+theorem executionEngine_accepts_iff_of_gloas
+    -- The fork is Glamsterdam or later.
+    (gloas : .glamsterdam ≤ fork)
+    -- A chain of the execution layer and a payload request of the beacon chain.
+    {chain : BlockChain}
     {request : Consensus.NewPayloadRequest preset fork} :
+    -- The execution layer of the beacon chain on that chain accepts the request.
     (executionEngine chain).verifyAndNotifyNewPayload request = .ok true ↔
+      -- The request lists are well formed, as `requests`, and some Glamsterdam block `b` exists.
       ∃ requests, request.requestsList = .ok requests ∧ ∃ b : Block .glamsterdam Transaction,
+        -- The block of the payload is `b` at Glamsterdam.
         payloadBlock chain.config request.executionPayload request.parentBeaconBlockRoot
           requests = some ⟨.glamsterdam, b⟩ ∧
+        -- The blob transactions of `b` carry the versioned hashes of the request, in order.
         b.blobVersionedHashes =
           (request.versionedHashes (Nat.le_trans (by decide) gloas)).data.toList ∧
+        -- The block passes the state transition of the chain, without the seal check.
         ∃ post, stateTransition chain b (checkSeal := false) = .ok post := by
   rw [executionEngine_accepts_iff]
   constructor
@@ -387,12 +400,12 @@ theorem exists_atFork_iff {p : Json.AnyPayload} :
   · rintro ⟨q, h⟩
     simp only [Json.AnyPayload.atFork, bind_ok_iff] at h
     obtain ⟨w, hw, b, hb, e, he, -⟩ := h
-    exact ⟨Json.exists_since_iff.mp ⟨w, hw⟩, Json.exists_since_iff.mp ⟨b, hb⟩,
-      Json.exists_since_iff.mp ⟨e, he⟩⟩
+    exact ⟨Json.exists_sinceOfOption_iff.mp ⟨w, hw⟩, Json.exists_sinceOfOption_iff.mp ⟨b, hb⟩,
+      Json.exists_sinceOfOption_iff.mp ⟨e, he⟩⟩
   · rintro ⟨h1, h2, h3⟩
-    obtain ⟨w, hw⟩ := Json.exists_since_iff (what := "withdrawals") |>.mpr h1
-    obtain ⟨b, hb⟩ := Json.exists_since_iff (what := "blobGasUsed") |>.mpr h2
-    obtain ⟨e, he⟩ := Json.exists_since_iff (what := "excessBlobGas") |>.mpr h3
+    obtain ⟨w, hw⟩ := Json.exists_sinceOfOption_iff (what := "withdrawals") |>.mpr h1
+    obtain ⟨b, hb⟩ := Json.exists_sinceOfOption_iff (what := "blobGasUsed") |>.mpr h2
+    obtain ⟨e, he⟩ := Json.exists_sinceOfOption_iff (what := "excessBlobGas") |>.mpr h3
     simp only [Json.AnyPayload.atFork, hw, hb, he, bind, Except.bind, pure, Except.pure]
     exact ⟨_, rfl⟩
 
@@ -404,7 +417,8 @@ theorem sinceValue_of_atFork {p : Json.AnyPayload} {q : ExecutionPayload fork}
   simp only [Json.AnyPayload.atFork, bind_ok_iff] at h
   obtain ⟨w, hw, b, hb, e, he, h⟩ := h
   cases h
-  exact ⟨Json.sinceValue_of_since hw, Json.sinceValue_of_since hb, Json.sinceValue_of_since he⟩
+  exact ⟨Json.sinceValue_of_sinceOfOption hw, Json.sinceValue_of_sinceOfOption hb,
+      Json.sinceValue_of_sinceOfOption he⟩
 
 /-- Two structures that give one payload at some fork give the same result at every fork.
 
@@ -520,18 +534,24 @@ theorem exists_atFork_of_anyPayloadOf {p : Consensus.ExecutionPayload preset for
   obtain ⟨-, hw, hb, he⟩ := facts_of_anyPayloadOf h
   exact exists_atFork_iff.mpr ⟨hw, hb, he⟩
 
-/-- From Gloas, the block hash that gossip computes for an envelope is the hash of its block header.
-
-The block is the one that the execution layer builds from the payload, before its hash check. -/
+/-- From Gloas, the block hash gossip computes for an envelope is the hash of its block header. -/
 theorem envelopeBlockHash_eq_of_toBlockUnchecked
+    -- An envelope, the structure and payload it converts to, its request lists and a block.
     {envelope : Consensus.ExecutionPayloadEnvelope preset fork} {any : Json.AnyPayload}
     {payload : ExecutionPayload fork} {requests : List ByteArray} {block : Block fork Transaction}
-    (gloas : .glamsterdam ≤ fork) (converted : anyPayloadOf envelope.payload = some any)
+    -- The fork is Glamsterdam or later.
+    (gloas : .glamsterdam ≤ fork)
+    -- The payload of the envelope has the structure `any` of the Engine API.
+    (converted : anyPayloadOf envelope.payload = some any)
+    -- That structure has exactly the fields of the fork, and reads as `payload`.
     (shaped : any.atFork fork = .ok payload)
+    -- The requests of the envelope make the request lists `requests`.
     (listed : Consensus.getExecutionRequestsList envelope.executionRequests = .ok requests)
+    -- The execution layer builds `block` from the payload, before its block hash check.
     (built : payload.toBlockUnchecked (fun _ => envelope.parentBeaconBlockRoot) (fun _ => requests)
       (fun _ => ⟨(envelope.payload.blockAccessList gloas).data⟩)
       (fun _ => envelope.payload.slotNumber gloas) = .ok block) :
+    -- The block hash of the envelope is that of the header of `block`, or none if that fails.
     envelopeBlockHash envelope = block.header.hash.toOption := by
   simp only [ExecutionPayload.toBlockUnchecked, bind_ok_iff] at built
   obtain ⟨_, _, root, rooted, hashes, hashed, header, headed, result⟩ := built
@@ -548,18 +568,24 @@ theorem envelopeBlockHash_eq_of_toBlockUnchecked
   simp only [converted, shaped, listed, hr, sinceValue, gloas, ↓reduceDIte, Except.toOption,
     bind, Option.bind, headed]
 
-/-- From Gloas, a payload that passes the block hash check of the execution layer passes gossip's.
-
-The block hash that gossip computes for its envelope is then the block hash of the payload. -/
+/-- From Gloas, a payload passing the block hash check of the execution layer passes gossip's. -/
 theorem envelopeBlockHash_eq_of_toBlock
+    -- An envelope, the structure and payload it converts to, its request lists and a block.
     {envelope : Consensus.ExecutionPayloadEnvelope preset fork} {any : Json.AnyPayload}
     {payload : ExecutionPayload fork} {requests : List ByteArray} {block : Block fork Transaction}
-    (gloas : .glamsterdam ≤ fork) (converted : anyPayloadOf envelope.payload = some any)
+    -- The fork is Glamsterdam or later.
+    (gloas : .glamsterdam ≤ fork)
+    -- The payload of the envelope has the structure `any` of the Engine API.
+    (converted : anyPayloadOf envelope.payload = some any)
+    -- That structure has exactly the fields of the fork, and reads as `payload`.
     (shaped : any.atFork fork = .ok payload)
+    -- The requests of the envelope make the request lists `requests`.
     (listed : Consensus.getExecutionRequestsList envelope.executionRequests = .ok requests)
+    -- The execution layer builds `block` from the payload, and its block hash check passes.
     (built : payload.toBlock (fun _ => envelope.parentBeaconBlockRoot) (fun _ => requests)
       (fun _ => ⟨(envelope.payload.blockAccessList gloas).data⟩)
       (fun _ => envelope.payload.slotNumber gloas) = .ok block) :
+    -- The block hash that gossip computes for the envelope is the block hash of the payload.
     envelopeBlockHash envelope = some envelope.payload.blockHash := by
   simp only [ExecutionPayload.toBlock, bind_ok_iff] at built
   obtain ⟨unchecked, unbuilt, _, checked, -⟩ := built
@@ -610,23 +636,28 @@ private theorem hasEmptyTransaction_eq_false_iff {p : Consensus.ExecutionPayload
     obtain ⟨tx, htx, he⟩ := ht
     exact h ⟨tx.data⟩ (List.mem_map_of_mem htx) (Array.isEmpty_iff_size_eq_zero.1 he)
 
-/-- From Gloas, an envelope has a block hash exactly when its requests and transactions allow it.
-
-Its requests must make a list, and no transaction may be empty.
-
-The preset gives the logs Bloom filter 256 bytes, and limits extra data to fewer than `2^32` bytes.
-
-The payload has fewer than `2^32` transactions and withdrawals, and bytes in each transaction. -/
+/-- From Gloas, an envelope has a block hash exactly when its requests and transactions allow it. -/
 theorem envelopeBlockHash_isSome_iff
-    {envelope : Consensus.ExecutionPayloadEnvelope preset fork} (gloas : .glamsterdam ≤ fork)
+    -- An envelope of a payload.
+    {envelope : Consensus.ExecutionPayloadEnvelope preset fork}
+    -- The fork is Glamsterdam or later.
+    (gloas : .glamsterdam ≤ fork)
+    -- The preset gives the logs Bloom filter 256 bytes.
     (bloom : preset.BYTES_PER_LOGS_BLOOM.toNat = 256)
+    -- The preset limits extra data to fewer than `2^32` bytes.
     (extra : preset.MAX_EXTRA_DATA_BYTES.toNat < 2 ^ 32)
+    -- The payload has fewer than `2^32` transactions.
     (fewTransactions : envelope.payload.transactions.data.size < 2 ^ 32)
+    -- Each transaction of the payload has fewer than `2^32` bytes.
     (shortTransactions : ∀ tx ∈ envelope.payload.transactions.data, tx.data.size < 2 ^ 32)
+    -- The payload has fewer than `2^32` withdrawals.
     (fewWithdrawals :
       (envelope.payload.withdrawals (Nat.le_trans (by decide) gloas)).data.size < 2 ^ 32) :
+    -- The envelope has a block hash.
     (envelopeBlockHash envelope).isSome ↔
+      -- The requests of the envelope make a list of requests.
       (∃ requests, Consensus.getExecutionRequestsList envelope.executionRequests = .ok requests) ∧
+        -- No transaction of the payload is empty.
         envelope.payload.hasEmptyTransaction = false := by
   -- SSZ encodes no list of `2^32` bytes or more, since its offsets have four bytes.
   --
@@ -826,16 +857,20 @@ theorem envelopeBlockHash_isSome_iff_of_serialize
     (SszType.serialize_exists_ok_of_representable requests)]
 
 open Serialization.Ssz in
-/-- From Gloas, on mainnet and minimal, the block hash of a signed envelope read from bytes.
-
-It exists exactly when no transaction is empty, a check that gossip makes before the hash. -/
+/-- From Gloas, a decoded envelope has a block hash exactly when no transaction is empty. -/
 theorem envelopeBlockHash_isSome_iff_of_deserialize
+    -- The preset is mainnet or minimal.
     (presets : preset = .mainnet ∨ preset = .minimal)
+    -- A signed envelope and bytes.
     {signed : Consensus.SignedExecutionPayloadEnvelope preset fork} {data : ByteArray}
+    -- The fork is Glamsterdam or later.
     (gloas : .glamsterdam ≤ fork)
+    -- The bytes decode by SSZ as the signed envelope.
     (read : SszType.deserialize (Consensus.SignedExecutionPayloadEnvelope preset fork) data =
       .ok signed) :
+    -- The envelope of the signed envelope has a block hash.
     (envelopeBlockHash signed.message).isSome ↔
+      -- No transaction is empty, a check that gossip makes before the hash.
       signed.message.payload.hasEmptyTransaction = false := by
   have bloom : preset.BYTES_PER_LOGS_BLOOM.toNat = 256 := by
     rcases presets with rfl | rfl <;> decide
@@ -851,16 +886,25 @@ theorem envelopeBlockHash_isSome_iff_of_deserialize
   exact envelopeBlockHash_isSome_iff_of_serialize presets gloas
     (SszType.serialize_exists_ok_of_representable message)
 
-/-- From Gloas, on mainnet and minimal, the execution layer accepts no payload without a block hash.
-
-It does not accept the request that the envelope makes, for any blob commitments. -/
+/-- On mainnet and minimal, the execution layer accepts no payload without a block hash. -/
 theorem verifyAndNotifyNewPayload_ne_of_envelopeBlockHash_eq_none
+    -- The preset is mainnet or minimal.
     (presets : preset = .mainnet ∨ preset = .minimal)
-    {envelope : Consensus.ExecutionPayloadEnvelope preset fork} (gloas : .glamsterdam ≤ fork)
+    -- An envelope of a payload.
+    {envelope : Consensus.ExecutionPayloadEnvelope preset fork}
+    -- The fork is Glamsterdam or later.
+    (gloas : .glamsterdam ≤ fork)
+    -- The payload of the envelope encodes by SSZ.
     (encoded : ∃ bytes, Serialization.Ssz.SszType.serialize envelope.payload = .ok bytes)
-    (noHash : envelopeBlockHash envelope = none) {chain : Execution.Blocks.BlockChain}
+    -- The envelope has no block hash.
+    (noHash : envelopeBlockHash envelope = none)
+    -- A chain of the execution layer.
+    {chain : Execution.Blocks.BlockChain}
+    -- Any blob commitments.
     (commitments : Array Cryptography.Kzg.KZGCommitment)
+    -- There are at most as many commitments as the preset allows in a block.
     (bound : commitments.size ≤ preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat) :
+    -- The execution layer does not accept the request that the envelope makes with them.
     (executionEngine chain).verifyAndNotifyNewPayload
       (envelope.newPayloadRequest commitments bound) ≠ .ok true := by
   intro accepted

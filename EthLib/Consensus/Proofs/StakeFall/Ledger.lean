@@ -163,7 +163,7 @@ theorem block_level {fork : Fork} (pq : .pq ≤ fork) (i : Nat) {s t : BeaconSta
   have heze : .hegota ≤ fork := Nat.le_trans (by decide) pq
   have notHeze : ¬ fork < .hegota := Nat.not_lt_of_le heze
   have notBefore : ¬ fork < .pq := Nat.not_lt_of_le pq
-  have notIzar : ¬ fork < .izar := fun izar => notBefore (Nat.lt_trans izar (by decide))
+  have notIzar : ¬ fork < .pq := notBefore
   unfold gloasBlockBalanceReplay at replayed
   simp only [bind_ok_iff, notHeze, notIzar, ↓reduceDIte] at replayed
   obtain ⟨p1, p1ok, p2, p2ok, p3, p3ok, p4, p4ok, p5, p5ok, p6, p6ok, p7, p7ok, p8, p8ok,
@@ -217,7 +217,7 @@ theorem upgradeBalanceReplay_of_pq {s : ForkedBeaconState preset} (pq : .pq ≤ 
     dsimp only at pq
     cases fork <;> first
       | exact absurd pq (by decide)
-      | simp [upgradeDue, Config.nextFork]
+      | simp [upgradeDue, Config.nextConsensusFork]
   unfold upgradeBalanceReplay
   simp [due, pure, Except.pure]
 
@@ -238,7 +238,7 @@ theorem slot_level {z y : ForkedBeaconState preset}
   have cachedBalance : actualBalanceAt z i = actualBalanceAt ⟨z.fork, run.cached⟩ i := by
     rw [cachedEq]
     rfl
-  rcases epochIfLast_cases run.epochedOk with ⟨last, epochOk⟩ | ⟨inside, same⟩
+  rcases processEpochIfLastSlot_cases run.epochedOk with ⟨last, epochOk⟩ | ⟨inside, same⟩
   · obtain ⟨middle, -, recorded, replayOk, -, -, balancesEq, beforeOk⟩ :=
       epochBalanceReplay_result_before run.cached run.epoched epochOk
     have stepEvents := Step.balanceEvents_epoch_slot ok run.cachedOk run.liftedNextOk last replayOk

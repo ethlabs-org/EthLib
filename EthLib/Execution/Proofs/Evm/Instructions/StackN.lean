@@ -130,6 +130,13 @@ theorem exchangeItems_isSome {stack : Stack} {i j : Nat} :
     intro hi hj
     exact hne _ _ (List.getElem?_eq_getElem hi) (List.getElem?_eq_getElem hj)
 
+/-- With the item `a` at depth `i` and `b` at depth `j`, the exchange succeeds and swaps them. -/
+theorem exchangeItems_of_getElem? {stack : Stack} {i j : Nat} {a b : U256}
+    (ha : stack.val[i]? = some a) (hb : stack.val[j]? = some b) :
+    exchangeItems stack i j =
+      some ⟨(stack.val.set i b).set j a, by simpa using stack.property⟩ := by
+  simp [exchangeItems, ha, hb]
+
 variable {fork : Fork} {Meter : Type} [GasMeter Meter]
 
 /-- Successful SWAPN exchanges stack items, updates gas and advances the PC by two. -/
@@ -199,41 +206,100 @@ theorem dupnStep_stack {evm after : Evm fork Meter} {n : Nat}
   cases Option.some.inj (hd.symm.trans hn)
   exact ⟨x, hx, hs⟩
 
+namespace ContextRules
+
+variable {R : Evm fork Meter → Evm fork Meter → Prop}
+
+/-- DUPN keeps the relation. -/
+theorem dupnStep_keeps (rules : ContextRules R) {evm after : Evm fork Meter}
+    (h : dupnStep evm = .ok after) : R evm after := by
+  obtain ⟨_, h1, h⟩ := Base.bind_ok_iff.mp h
+  split at h
+  · split at h
+    · cases h
+    · obtain ⟨_, h2, h⟩ := Base.bind_ok_iff.mp h
+      cases h
+      exact rules.post (rules.trans (rules.charge h1) (rules.pushWord_keeps h2))
+  · cases h
+
+/-- SWAPN keeps the relation. -/
+theorem swapnStep_keeps (rules : ContextRules R) {evm after : Evm fork Meter}
+    (h : swapnStep evm = .ok after) : R evm after := by
+  obtain ⟨_, h1, h⟩ := Base.bind_ok_iff.mp h
+  split at h <;> (try split at h) <;> cases h
+  exact rules.post (rules.charge h1)
+
+/-- EXCHANGE keeps the relation. -/
+theorem exchangeStep_keeps (rules : ContextRules R) {evm after : Evm fork Meter}
+    (h : exchangeStep evm = .ok after) : R evm after := by
+  obtain ⟨_, h1, h⟩ := Base.bind_ok_iff.mp h
+  split at h <;> (try split at h) <;> cases h
+  exact rules.post (rules.charge h1)
+
+end ContextRules
+
 /-- DUPN keeps the message, the state, the substate and the code. -/
 theorem dupnStep_sameContext {evm after : Evm fork Meter} (h : dupnStep evm = .ok after) :
-    SameContext evm after := by
-  obtain ⟨_, _, _, _, -, -, -, rfl⟩ := dupnStep_eq_ok h
-  exact ⟨rfl, rfl, rfl, rfl⟩
+    SameContext evm after :=
+  ContextRules.sameContext.dupnStep_keeps h
 
 /-- SWAPN keeps the message, the state, the substate and the code. -/
 theorem swapnStep_sameContext {evm after : Evm fork Meter} (h : swapnStep evm = .ok after) :
-    SameContext evm after := by
-  obtain ⟨_, _, _, -, rfl⟩ := swapnStep_eq_ok h
-  exact ⟨rfl, rfl, rfl, rfl⟩
+    SameContext evm after :=
+  ContextRules.sameContext.swapnStep_keeps h
 
 /-- EXCHANGE keeps the message, the state, the substate and the code. -/
 theorem exchangeStep_sameContext {evm after : Evm fork Meter} (h : exchangeStep evm = .ok after) :
-    SameContext evm after := by
-  obtain ⟨_, _, _, _, -, rfl⟩ := exchangeStep_eq_ok h
-  exact ⟨rfl, rfl, rfl, rfl⟩
+    SameContext evm after :=
+  ContextRules.sameContext.exchangeStep_keeps h
 
 /-- DUPN keeps memory. -/
 theorem memory_dupnStep {evm after : Evm fork Meter} (h : dupnStep evm = .ok after) :
-    after.memory = evm.memory := by
-  obtain ⟨_, _, _, _, -, -, -, rfl⟩ := dupnStep_eq_ok h
-  rfl
+    after.memory = evm.memory :=
+  ContextRules.sameMemory.dupnStep_keeps h
 
 /-- SWAPN keeps memory. -/
 theorem memory_swapnStep {evm after : Evm fork Meter} (h : swapnStep evm = .ok after) :
-    after.memory = evm.memory := by
-  obtain ⟨_, _, _, -, rfl⟩ := swapnStep_eq_ok h
-  rfl
+    after.memory = evm.memory :=
+  ContextRules.sameMemory.swapnStep_keeps h
 
 /-- EXCHANGE keeps memory. -/
 theorem memory_exchangeStep {evm after : Evm fork Meter} (h : exchangeStep evm = .ok after) :
-    after.memory = evm.memory := by
-  obtain ⟨_, _, _, _, -, rfl⟩ := exchangeStep_eq_ok h
-  rfl
+    after.memory = evm.memory :=
+  ContextRules.sameMemory.exchangeStep_keeps h
+
+/-! ## The steps that pass their checks -/
+
+/-- DUPN at depth `n`, with the item `x` at that depth and room for a word: pay, then push `x`. -/
+theorem dupnStep_of_getElem? {evm : Evm fork Meter} {n : Nat} {x : U256}
+    (hn : decodeSingle (immediateByte evm.code evm.pc) = some n)
+    (hx : evm.stack.val[n - 1]? = some x) (room : evm.stack.val.length < STACK_LIMIT) :
+    dupnStep evm = (GasMeter.charge evm.gas OPCODE_DUPN).map fun gas =>
+      { evm with stack := ⟨x :: evm.stack.val, room⟩, gas, pc := evm.pc + 2 } := by
+  have full : ¬evm.stack.val.length = STACK_LIMIT := Nat.ne_of_lt room
+  rcases hc : GasMeter.charge evm.gas OPCODE_DUPN with _ | _ <;>
+    simp [hc, dupnStep, chargeGas, bind, Except.bind, pure, Except.pure, Except.map, hn, hx,
+      pushWord, Stack.push, full, advance]
+
+/-- SWAPN at depth `n`, whose exchange gives `stack`: pay, then take that stack. -/
+theorem swapnStep_of_exchangeItems {evm : Evm fork Meter} {n : Nat} {stack : Stack}
+    (hn : decodeSingle (immediateByte evm.code evm.pc) = some n)
+    (hs : exchangeItems evm.stack 0 n = some stack) :
+    swapnStep evm = (GasMeter.charge evm.gas OPCODE_SWAPN).map fun gas =>
+      { evm with stack, gas, pc := evm.pc + 2 } := by
+  rcases hc : GasMeter.charge evm.gas OPCODE_SWAPN with _ | _ <;>
+    simp [hc, swapnStep, chargeGas, bind, Except.bind, pure, Except.pure, Except.map, hn, hs,
+      advance]
+
+/-- EXCHANGE at depths `n` and `m`, whose exchange gives `stack`: pay, then take that stack. -/
+theorem exchangeStep_of_exchangeItems {evm : Evm fork Meter} {n m : Nat} {stack : Stack}
+    (hnm : decodePair (immediateByte evm.code evm.pc) = some (n, m))
+    (hs : exchangeItems evm.stack n m = some stack) :
+    exchangeStep evm = (GasMeter.charge evm.gas OPCODE_EXCHANGE).map fun gas =>
+      { evm with stack, gas, pc := evm.pc + 2 } := by
+  rcases hc : GasMeter.charge evm.gas OPCODE_EXCHANGE with _ | _ <;>
+    simp [hc, exchangeStep, chargeGas, bind, Except.bind, pure, Except.pure, Except.map, hnm, hs,
+      advance]
 
 /-! ## The order of the failures -/
 
@@ -258,21 +324,27 @@ theorem exchangeStep_of_charge_eq_error {evm : Evm fork Meter} {e : EvmError}
     (hc : GasMeter.charge evm.gas OPCODE_EXCHANGE = .error e) : exchangeStep evm = .error e := by
   simp [exchangeStep, chargeGas, hc, bind, Except.bind]
 
-/-- After DUPN pays its gas, it fails in exactly three cases, which it checks in this order.
-
-Its immediate byte encodes no depth, and the error is an invalid parameter.
-
-Or the byte encodes a depth `n`, and the stack has fewer than `n` items, so it underflows.
-
-Or the stack has at least `n` items but is full, so the push overflows it. -/
+/-- After DUPN pays its gas, it fails in exactly three cases, which it checks in this order. -/
 theorem dupnStep_eq_error_iff {evm : Evm fork Meter} {g : Meter} {e : EvmError}
+    -- The frame pays the 3 gas of DUPN and keeps `g`.
     (hc : GasMeter.charge evm.gas OPCODE_DUPN = .ok g) :
+    -- DUPN fails with `e` exactly in one of the three cases below.
     dupnStep evm = .error e ↔
+      -- In the first case, its immediate byte encodes no depth.
       (decodeSingle (immediateByte evm.code evm.pc) = none ∧
+        -- The error is then an invalid parameter.
         e = .invalidParameter (immediateByte evm.code evm.pc)) ∨
+      -- Otherwise the byte encodes a depth `n`, and one of the two other cases holds.
       ∃ n, decodeSingle (immediateByte evm.code evm.pc) = some n ∧
-        ((evm.stack.val.length < n ∧ e = .stackUnderflow) ∨
-          (n ≤ evm.stack.val.length ∧ evm.stack.val.length = STACK_LIMIT ∧
+        -- In the second case, the stack has fewer than `n` items.
+        ((evm.stack.val.length < n ∧
+            -- The error is then a stack underflow.
+            e = .stackUnderflow) ∨
+          -- In the third case, the stack has at least `n` items.
+          (n ≤ evm.stack.val.length ∧
+            -- The stack is full.
+            evm.stack.val.length = STACK_LIMIT ∧
+            -- The error is then a stack overflow, as the push does not fit.
             e = .stackOverflow)) := by
   simp only [dupnStep, chargeGas, hc, bind, Except.bind, pure, Except.pure]
   cases hd : decodeSingle (immediateByte evm.code evm.pc) with
@@ -366,5 +438,89 @@ theorem swapnStep_of_gas_lt {evm : Evm fork Nat} (h : evm.gas < OPCODE_SWAPN) :
 theorem exchangeStep_of_gas_lt {evm : Evm fork Nat} (h : evm.gas < OPCODE_EXCHANGE) :
     exchangeStep evm = .error .outOfGas :=
   exchangeStep_of_charge_eq_error (by simp [GasMeter.charge, h])
+
+/-! ## Repeating an exchange -/
+
+/-- Exchanging the same two depths again restores the original stack. -/
+theorem exchangeItems_twice {s s' : Stack} {i j : Nat} (h : exchangeItems s i j = some s') :
+    exchangeItems s' i j = some s := by
+  cases ha : s.val[i]? with
+  | none => simp [exchangeItems, ha] at h
+  | some a =>
+  cases hb : s.val[j]? with
+  | none => simp [exchangeItems, ha, hb] at h
+  | some b =>
+    simp only [exchangeItems, ha, hb] at h
+    cases h
+    obtain ⟨hi, hai⟩ := List.getElem?_eq_some_iff.mp ha
+    obtain ⟨hj, hbj⟩ := List.getElem?_eq_some_iff.mp hb
+    have e1 : ((s.val.set i b).set j a)[i]? = some b := by
+      by_cases hij : i = j
+      · subst hij
+        have : a = b := by rw [← hai, ← hbj]
+        simp [hi, this]
+      · simp [hi, Ne.symm hij]
+    have e2 : ((s.val.set i b).set j a)[j]? = some a := by
+      simp [hj]
+    unfold exchangeItems
+    simp only [e1, e2]
+    congr 1
+    apply Subtype.ext
+    apply List.ext_getElem?
+    intro k
+    simp only [List.getElem?_set, List.length_set]
+    by_cases hkj : j = k
+    · subst hkj
+      simp [hj, ← hbj]
+    · by_cases hki : i = k
+      · subst hki
+        simp [hi, hkj, ← hai]
+      · simp [hkj, hki]
+
+/-- A second SWAPN with the same immediate byte restores the original stack.
+
+The second frame starts with the stack from the first step, and its meter must pay for its step. -/
+theorem swapnStep_twice {evm mid next : Evm fork Meter} {gas : Meter}
+    (first : swapnStep evm = .ok mid) (stack : next.stack = mid.stack)
+    (byte : immediateByte next.code next.pc = immediateByte evm.code evm.pc)
+    (charge : GasMeter.charge next.gas OPCODE_SWAPN = .ok gas) :
+    swapnStep next = .ok (advance { next with gas, stack := evm.stack } 2) := by
+  obtain ⟨_, charged, rest⟩ := Base.bind_ok_iff.mp first
+  obtain ⟨_, _, rfl⟩ := chargeGas_eq_ok_iff_charge.mp charged
+  split at rest
+  · rename_i depth decoded
+    split at rest
+    · rename_i swapped exchanged
+      cases rest
+      have back : exchangeItems next.stack 0 depth = some evm.stack := by
+        rw [stack]
+        exact exchangeItems_twice exchanged
+      simp only [swapnStep, chargeGas, charge, bind, Except.bind, pure, Except.pure,
+        byte, decoded, back]
+    · cases rest
+  · cases rest
+
+/-- A second EXCHANGE with the same immediate byte restores the original stack.
+
+The second frame starts with the stack from the first step, and its meter must pay for its step. -/
+theorem exchangeStep_twice {evm mid next : Evm fork Meter} {gas : Meter}
+    (first : exchangeStep evm = .ok mid) (stack : next.stack = mid.stack)
+    (byte : immediateByte next.code next.pc = immediateByte evm.code evm.pc)
+    (charge : GasMeter.charge next.gas OPCODE_EXCHANGE = .ok gas) :
+    exchangeStep next = .ok (advance { next with gas, stack := evm.stack } 2) := by
+  obtain ⟨_, charged, rest⟩ := Base.bind_ok_iff.mp first
+  obtain ⟨_, _, rfl⟩ := chargeGas_eq_ok_iff_charge.mp charged
+  split at rest
+  · rename_i firstDepth secondDepth decoded
+    split at rest
+    · rename_i swapped exchanged
+      cases rest
+      have back : exchangeItems next.stack firstDepth secondDepth = some evm.stack := by
+        rw [stack]
+        exact exchangeItems_twice exchanged
+      simp only [exchangeStep, chargeGas, charge, bind, Except.bind, pure, Except.pure,
+        byte, decoded, back]
+    · cases rest
+  · cases rest
 
 end EthLib.Execution.Evm

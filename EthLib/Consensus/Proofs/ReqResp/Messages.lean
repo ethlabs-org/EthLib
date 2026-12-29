@@ -58,7 +58,7 @@ theorem find?_name (protocol : ReqRespProtocol) (digits : List Char) :
 /-- A protocol ID with a positive version below `2^64` parses back to its protocol and version. -/
 theorem parse?_toString (protocol : ReqRespProtocol) {version : Nat} (positive : 0 < version)
     (small : version < 2 ^ 64) :
-    ProtocolId.parse? (ProtocolId.toString ⟨protocol, version⟩) = some ⟨protocol, version⟩ := by
+    ProtocolId.parse? (ProtocolId.toString { protocol, version }) = some { protocol, version } := by
   have back : version.toUInt64.toNat = version := by
     rw [Nat.toUInt64_eq, UInt64.toNat_ofNat', Nat.mod_eq_of_lt small]
   have nonzero : version.toUInt64 ≠ 0 := by
@@ -74,8 +74,8 @@ theorem parse?_toString (protocol : ReqRespProtocol) {version : Nat} (positive :
   have digits : parseSubnetId (Nat.toDigits 10 version) = some version.toUInt64 := by
     have := parseSubnetId_toDigits version.toUInt64
     rwa [back] at this
-  rw [ProtocolId.parse?, toList_toString, dropPrefix?_append]
-  simp only [Option.bind_eq_bind, Option.bind_some, dropSuffix?_append, find?_name, drop, digits,
+  rw [ProtocolId.parse?, toList_toString, isPrefixOf?_append]
+  simp only [Option.bind_eq_bind, Option.bind_some, isSuffixOf?_append, find?_name, drop, digits,
     nonzero, ite_false, back]
 
 /-- Every protocol ID of a fork parses back to itself. -/
@@ -96,7 +96,7 @@ theorem parse?_protocolIds {fork : Fork} {id : ProtocolId} (mem : id ∈ protoco
 
 Izar removes the light client protocols (`lightClientProtocols`). -/
 theorem mem_protocolIds_of_le {fork later : Fork} (le : fork ≤ later) {id : ProtocolId}
-    (mem : id ∈ protocolIds fork) (kept : id.protocol ∉ lightClientProtocols ∨ later < .izar) :
+    (mem : id ∈ protocolIds fork) (kept : id.protocol ∉ lightClientProtocols ∨ later < .pq) :
     id ∈ protocolIds later := by
   unfold protocolIds at mem ⊢
   simp only [List.mem_flatMap, List.mem_map] at mem ⊢
@@ -113,7 +113,7 @@ theorem mem_protocolIds_of_le {fork later : Fork} (le : fork ≤ later) {id : Pr
 /-- **Izar removes `light_client_bootstrap/1`, which Heze serves, so the ID does not persist.** -/
 theorem lightClientBootstrap_izar :
     (⟨.lightClientBootstrap, 1⟩ : ProtocolId) ∈ protocolIds .hegota ∧
-      (⟨.lightClientBootstrap, 1⟩ : ProtocolId) ∉ protocolIds .izar ∧
+      (⟨.lightClientBootstrap, 1⟩ : ProtocolId) ∉ protocolIds .pq ∧
       (⟨.lightClientBootstrap, 1⟩ : ProtocolId) ∉ protocolIds .pq := by
   decide
 
@@ -127,9 +127,10 @@ theorem toString_injective {fork : Fork} {a b : ProtocolId} (left : a ∈ protoc
 /-- The metadata of a version is that of the first fork from Phase 0 whose metadata protocol has it.
 
 The successive metadata versions start at Phase 0, Altair, Fulu and Izar.
--/
-theorem metadataFork_eq_some_iff {version : Nat} {fork : Fork} :
-    metadataFork version = some fork ↔
+
+The Phase 0, Altair and Fulu networking specifications define them, §GetMetaData v1, v2 and v3. -/
+theorem metadataForkOfVersion_eq_some_iff {version : Nat} {fork : Fork} :
+    metadataForkOfVersion version = some fork ↔
       .phase0 ≤ fork ∧ version ∈ ReqRespProtocol.metadata.versions fork ∧
         ∀ other, .phase0 ≤ other → version ∈ ReqRespProtocol.metadata.versions other →
           fork ≤ other := by
@@ -137,7 +138,7 @@ theorem metadataFork_eq_some_iff {version : Nat} {fork : Fork} :
   · intro named
     match version, named with
     | 1, named | 2, named | 3, named | 4, named =>
-      simp only [metadataFork, Option.some.injEq] at named
+      simp only [metadataForkOfVersion, Option.some.injEq] at named
       subst named
       refine ⟨by decide, by decide, fun other => ?_⟩
       cases other <;> decide
@@ -145,13 +146,19 @@ theorem metadataFork_eq_some_iff {version : Nat} {fork : Fork} :
     have phase0 := first .phase0 (by decide)
     have altair := first .altair (by decide)
     have fulu := first .fusaka (by decide)
-    have izar := first .izar (by decide)
     have listed : version = 1 ∨ version = 2 ∨ version = 3 ∨ version = 4 := by
       simp only [ReqRespProtocol.versions] at member
       repeat' split at member
-      all_goals simp at member <;> omega
+      all_goals (simp at member; omega)
+    -- One hypothesis at a time, since Lean finds no instance for the whole implication.
     rcases listed with rfl | rfl | rfl | rfl <;> cases fork <;>
-      revert started member phase0 altair fulu izar <;> decide
+      first
+        | rfl
+        | exact absurd started (by decide)
+        | exact absurd member (by decide)
+        | exact absurd phase0 (by decide)
+        | exact absurd altair (by decide)
+        | exact absurd fulu (by decide)
 
 /-- A goodbye code is recovered from the reason it names. -/
 theorem GoodbyeReason.toCode_ofCode (code : UInt64) :
@@ -178,7 +185,7 @@ instance {fork : Fork} : LawfulSszType (Status fork) :=
 
 /-- The field names of the metadata are distinct at every fork. -/
 theorem MetaData.names_nodup (fork : Fork) :
-    (["seq_number", "attnets"] ++ duringNames .altair .izar fork ["syncnets"] ++
+    (["seq_number", "attnets"] ++ duringNames .altair .pq fork ["syncnets"] ++
       sinceNames .fusaka fork ["custody_group_count"]).Nodup := by
   have all : (["seq_number", "attnets", "syncnets", "custody_group_count"] :
       List String).Nodup := by decide
@@ -193,7 +200,7 @@ instance {config : Config} {fork : Fork} [NeZero config.ATTESTATION_SUBNET_COUNT
   .container
     ⟨by
       by_cases altair : Fork.altair ≤ fork <;> by_cases fulu : Fork.fusaka ≤ fork <;>
-        by_cases izar : fork < Fork.izar <;>
+        by_cases izar : fork < Fork.pq <;>
         simp [sinceNames, duringNames, SszFields.descs, altair, fulu, izar],
      by simp,
      MetaData.names_nodup fork⟩
@@ -219,19 +226,19 @@ instance : LawfulSszType BeaconBlocksByHeadRequest :=
 instance : LawfulSszType ExecutionPayloadEnvelopesByRangeRequest :=
   .container (by decide) (fun _ => rfl) (fun _ => rfl)
 
-/--
-The fewest epochs over which a node serves blocks, when the checked arithmetic succeeds.
-
-It is then the same formula on natural numbers, so no sum or product wrapped.
--/
+/-- The fewest epochs over which a node serves blocks, when the checked arithmetic succeeds. -/
 theorem computeMinEpochsForBlockRequests_toNat {config : Config} {fork : Fork} {epochs : Epoch}
+    -- The checked arithmetic gives the count `epochs`.
     (h : config.computeMinEpochsForBlockRequests fork = .ok epochs) :
+    -- The count is the withdrawability delay plus a churn term, with no wrapped sum or product.
     epochs.toNat = config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat +
+      -- From Gloas, the churn term is `3 * g * c / (2 * c + 3 * g) / 2` for the two quotients.
       if .glamsterdam ≤ fork then
         3 * config.CHURN_LIMIT_QUOTIENT_GLOAS.toNat *
               config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat /
             (2 * config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat +
               3 * config.CHURN_LIMIT_QUOTIENT_GLOAS.toNat) / 2
+      -- Before Gloas, the churn term is half the churn limit quotient.
       else config.CHURN_LIMIT_QUOTIENT.toNat / 2 := by
   unfold Config.computeMinEpochsForBlockRequests at h
   split at h

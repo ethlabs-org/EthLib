@@ -14,8 +14,8 @@ namespace EthLib.Serialization.Ssz
 /-- The climb of a branch with SHA-256 is the Merkle climb that joins nodes with SHA-256. -/
 theorem climbBranch_eq_climb (index level : Nat) (node : Bytes) (branch : List Bytes) :
     climbBranch index level node branch =
-      (Cryptography.Merkle.climb (m := Id) (fun _ => combine) ⟨level, index >>> level⟩ node
-        branch).run :=
+      (Cryptography.Merkle.climb (m := Id) (fun _ => combine)
+        { level, index := index >>> level } node branch).run :=
   rfl
 
 /-- A branch with no node left is the node already reached. -/
@@ -69,16 +69,10 @@ theorem climbBranch_step {node : Nat → Bytes} (tree : MerkleTree node) (index 
       else combine (node (index >>> level)) (node (gindexSibling (index >>> level))))
       = node (index >>> (level + 1)) := by
   -- Climbing one level is halving, and the turn taken is the parity of what is halved.
-  rw [shiftRight_succ] at named ⊢
+  rw [Nat.shiftRight_succ] at named ⊢
   rw [gindexBit_parity]
   simp only [decide_eq_true_eq]
   exact combine_sibling tree (index >>> level) named
-
-/-- A node shifted further up is no larger than the same node shifted less. -/
-theorem shiftRight_le (index level : Nat) : index >>> level ≤ index := by
-  -- Shifting is dividing by a power of two, which never grows a number.
-  rw [Nat.shiftRight_eq_div_pow]
-  exact Nat.div_le_self index (2 ^ level)
 
 /--
 Climbing a branch of a Merkle tree arrives at the node above every level it climbed.
@@ -106,7 +100,7 @@ theorem climbBranch_folds {node : Nat → Bytes} (tree : MerkleTree node) :
       rwa [Nat.add_assoc, Nat.add_comm 1]
     -- One level of the climb is a node joined with its sibling, which is the node above.
     have above : 1 ≤ index >>> (level + 1) :=
-      Nat.le_trans onward (by rw [Nat.shiftRight_add]; exact shiftRight_le _ _)
+      Nat.le_trans onward (by rw [Nat.shiftRight_add]; exact Nat.shiftRight_le _ _)
     rw [climbBranch_step tree index level above]
     simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using ih index (level + 1) onward
 
@@ -137,13 +131,18 @@ theorem getBranchIndices_eq {index : Nat} {branch : List Nat}
   exact ⟨built.symm, positive, deep⟩
 
 /-- A climb reaches its last ancestor when each step agrees with its parent. -/
-theorem climbBranch_folds_on_path (node : Nat → Bytes) (index : Nat) :
+theorem climbBranch_folds_on_path
+    -- `node` reads the nodes by generalized index, and `index` is the index climbed from.
+    (node : Nat → Bytes) (index : Nat) :
+    -- This holds for every count of steps and every starting level.
     ∀ count level,
+      -- Each step from `level` before `level + count` hashes ancestor and sibling to the parent.
       (∀ step, level ≤ step → step < level + count →
         (if gindexBit index step then
           combine (node (gindexSibling (index >>> step))) (node (index >>> step))
         else combine (node (index >>> step)) (node (gindexSibling (index >>> step))))
           = node (index >>> (step + 1))) →
+      -- The climb from the ancestor at `level` past `count` siblings ends `count` levels higher.
       climbBranch index level (node (index >>> level))
         ((List.range count).map fun step => node (gindexSibling (index >>> (level + step))))
         = node (index >>> (level + count)) := by

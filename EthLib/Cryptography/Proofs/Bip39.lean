@@ -8,6 +8,7 @@ public import EthLib.Cryptography.Bip39
 public import EthLib.Cryptography.Proofs.Hash.Pbkdf2
 public import EthLib.Cryptography.Proofs.Hash.Sha256
 public import EthLib.Cryptography.Proofs.Unicode
+import EthLib.Base.Proofs.CodeInjective
 
 /-!
 # Proofs: BIP-39 mnemonics and seeds
@@ -475,8 +476,6 @@ theorem entropyToMnemonic_of_mnemonicToEntropy {mnemonic : String} {entropy : By
         have read : ofBE E.toList = ofIndices digits / 2 ^ cs := by
           rw [← hE, Base.toList_eq_data_toList]
           exact Base.ByteOrder.ofBE_toBE_of_lt high_lt
-        have valid : validEntropyBits (8 * E.size) = true := by
-          rw [size]; exact ((Bool.and_eq_true _ _).mp guard).2
         simp only [size, hcs, read, ← beq_iff_eq.mp agree, Nat.div_add_mod']
         -- The sentence has `n` words again, and they are the words of the digits.
         have count : wordCount (32 * n / 3) = n := by
@@ -521,5 +520,12 @@ theorem seed_eq_of_nfkd_eq {mnemonic mnemonic' passphrase passphrase' : String}
     seed mnemonic passphrase = seed mnemonic' passphrase' := by
   unfold seed password
   rw [salt_eq, salt_eq, sentences, passphrases]
+
+/-! ## Error codes -/
+
+/-- Two errors with one code come from one constructor. -/
+theorem MnemonicError.code_injective (e₁ e₂ : MnemonicError) (h : e₁.code = e₂.code) :
+    e₁.ctorIdx = e₂.ctorIdx := by
+  code_injective MnemonicError.code
 
 end EthLib.Cryptography.Bip39

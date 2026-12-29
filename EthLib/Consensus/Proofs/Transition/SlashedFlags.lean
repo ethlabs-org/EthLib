@@ -61,7 +61,7 @@ private theorem slashFlags_addValidator {state after : BeaconState preset fork}
   · simp [Array.getElem?_push, before, Nat.ne_of_lt before]
   · by_cases atEnd : i = state.validators.data.size
     · subst i
-      simp [getValidatorFromDeposit]
+      simp [validatorOfDeposit, validatorOfRounded]
     · simp [Array.getElem?_push, before, atEnd]
 
 /-- The existing epoch traversal preserves default-false positional slashing flags. -/
@@ -141,7 +141,7 @@ theorem slashedFlagAt_advanceSlot {config : Config} {checks : SignatureChecks}
   have first := slashFlags_of_validators (state := s) (after := run.cached) (by rw [cachedEq])
   have middle : ∀ i, (slashedFlagAt run.epoched i).getD false =
       (slashedFlagAt run.cached i).getD false := by
-    obtain ⟨_, epochOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+    obtain ⟨_, epochOk⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
     · exact slashFlags_processEpoch epochOk
     · rw [same]
       exact fun _ => rfl
@@ -192,17 +192,9 @@ A position past the end of the registry reads as not slashed. -/
 theorem slashedFlagAt_processSlots {config : Config} {checks : SignatureChecks}
     {state after : BeaconState preset fork} {slot : Slot}
     (run : processSlots config checks state slot = .ok after) :
-    ∀ i, (slashedFlagAt after i).getD false = (slashedFlagAt state i).getD false := by
-  have steps {count : Nat} {s t : BeaconState preset fork}
-      (ok : advanceSlots config checks count s = .ok t) :
-      ∀ i, (slashedFlagAt t i).getD false = (slashedFlagAt s i).getD false := by
-    induction count generalizing s with
-    | zero => cases ok; exact fun _ => rfl
-    | succ count ih =>
-      obtain ⟨_, first, rest⟩ := bind_ok_iff.mp ok
-      exact fun i => (ih rest i).trans (slashedFlagAt_advanceSlot first i)
-  simp only [processSlots, bind_ok_iff, ensure_ok_iff] at run
-  obtain ⟨_, _, advanced⟩ := run
-  exact steps advanced
+    ∀ i, (slashedFlagAt after i).getD false = (slashedFlagAt state i).getD false :=
+  relation_of_processSlots
+    (fun s t => ∀ i, (slashedFlagAt t i).getD false = (slashedFlagAt s i).getD false)
+    (fun _ _ => rfl) (fun one two i => (two i).trans (one i)) slashedFlagAt_advanceSlot run
 
 end EthLib.Consensus

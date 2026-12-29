@@ -52,7 +52,7 @@ During a leak no one enters a nonempty core, so it stays exactly while it is act
 
 Once the slashed stake falls to a third, that obstruction ends; justification still needs votes.
 
-Source: pq-orbit c9ff9d9a8.
+Source: PQ draft c9ff9d9a8.
 
 There `process_slashings` and `compute_exit_epoch_and_update_churn` are in electra/beacon-chain.md.
 
@@ -78,11 +78,12 @@ The queue opens at `max(earliest_exit_epoch, f)`, for the first exit epoch `f`.
 There it has the full churn `C` when it opens a new epoch, and else `exit_balance_to_consume`.
 
 Each later epoch up to `L` adds one churn. -/
-theorem churnQueue_epoch_le_iff {E f C R X x l : UInt64}
-    (computed : churnQueue E f C R X = .ok (x, l)) (L : Nat) :
+theorem placeInChurnQueue_epoch_le_iff {E f C R X x l : UInt64}
+    (computed : placeInChurnQueue { epoch := E, churnLeft := R } f C X =
+      .ok { epoch := x, churnLeft := l }) (L : Nat) :
     x.toNat ≤ L ↔ (max E f).toNat ≤ L ∧
       X.toNat ≤ (if E < max E f then C else R).toNat + (L - (max E f).toNat) * C.toNat := by
-  obtain ⟨placed, spent, tight⟩ := churnQueue_spend computed
+  obtain ⟨placed, spent, tight⟩ := placeInChurnQueue_spend computed
   have placed := UInt64.le_iff_toNat_le.mp placed
   have tight : x.toNat = (max E f).toNat ∨ l.toNat < C.toNat :=
     tight.imp (congrArg UInt64.toNat) id
@@ -105,10 +106,10 @@ theorem churnQueue_epoch_le_iff {E f C R X x l : UInt64}
 /-- Amounts booked in turn: the last leaves by epoch `L` exactly when the churn covers their sum.
 
 The churn is counted from the queue's fields before the first amount. -/
-theorem churnQueue_foldlM_epoch_le_iff {f C : UInt64} :
+theorem placeInChurnQueue_foldlM_epoch_le_iff {f C : UInt64} :
     ∀ {amounts : List UInt64} {E R x l : UInt64}, amounts ≠ [] →
-      amounts.foldlM (fun (queue : UInt64 × UInt64) amount =>
-          churnQueue queue.1 f C queue.2 amount) (E, R) = .ok (x, l) →
+      amounts.foldlM (fun (queue : ChurnQueue) amount => placeInChurnQueue queue f C amount)
+          { epoch := E, churnLeft := R } = .ok { epoch := x, churnLeft := l } →
       ∀ L : Nat, x.toNat ≤ L ↔ (max E f).toNat ≤ L ∧
         (amounts.map UInt64.toNat).sum ≤
           (if E < max E f then C else R).toNat + (L - (max E f).toNat) * C.toNat
@@ -118,14 +119,14 @@ theorem churnQueue_foldlM_epoch_le_iff {f C : UInt64} :
     obtain ⟨⟨middle, middleLeft⟩, step, done⟩ := computed
     rw [Except.ok.injEq] at done
     cases done
-    simpa using churnQueue_epoch_le_iff step L
+    simpa using placeInChurnQueue_epoch_le_iff step L
   | amount :: next :: rest, E, R, x, l, _, computed, L => by
     rw [List.foldlM_cons] at computed
     obtain ⟨⟨middle, middleLeft⟩, step, folded⟩ := bind_ok_iff.mp computed
-    have later := churnQueue_foldlM_epoch_le_iff (amounts := next :: rest)
+    have later := placeInChurnQueue_foldlM_epoch_le_iff (amounts := next :: rest)
       (List.cons_ne_nil _ _) folded L
-    obtain ⟨placed, spent, -⟩ := churnQueue_spend step
-    have first := churnQueue_epoch_le_iff step L
+    obtain ⟨placed, spent, -⟩ := placeInChurnQueue_spend step
+    have first := placeInChurnQueue_epoch_le_iff step L
     -- After the first amount the queue is open at its epoch, with what that one left.
     have opened : max middle f = middle := by
       apply UInt64.toNat_inj.mp
@@ -243,10 +244,12 @@ theorem charge_heavyOrbit_heavyChurn_unrefilled :
 theorem exitChurn :
     roundToIncrement Preset.mainnet (max Config.mainnet.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA
         ((coreStake + lightOrbitStake).toUInt64 / Config.mainnet.CHURN_LIMIT_QUOTIENT_GLOAS)) =
-      (449 * 10 ^ 9 : Nat).toUInt64 ∧
+      .ok (449 * 10 ^ 9 : Nat).toUInt64 ∧
     roundToIncrement Preset.mainnet (max Config.mainnet.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA
         ((coreStake + heavyOrbitStake).toUInt64 / Config.mainnet.CHURN_LIMIT_QUOTIENT_GLOAS)) =
-      (512 * 10 ^ 9 : Nat).toUInt64 := by decide
+      .ok (512 * 10 ^ 9 : Nat).toUInt64 := by
+  simp only [roundToIncrement_ok_iff]
+  decide
 
 /-- The exit stake that may wait ahead of the third with all of it retained, at 449 ETH:
 
@@ -258,12 +261,13 @@ theorem stakeAhead : 12027 * (449 * 10 ^ 9) = 2390 * memberBalance + 505403 * 10
 It leaves by epoch `L` exactly when that epoch's churn covers `k` members. -/
 theorem member_exit_le_iff {f C E R x l : UInt64} {k : Nat} (positive : 0 < k)
     (computed : (List.replicate k Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA).foldlM
-      (fun (queue : UInt64 × UInt64) amount => churnQueue queue.1 f C queue.2 amount) (E, R) =
-        .ok (x, l)) (L : Nat) :
+      (fun (queue : ChurnQueue) amount => placeInChurnQueue queue f C amount)
+        { epoch := E, churnLeft := R } = .ok { epoch := x, churnLeft := l }) (L : Nat) :
     x.toNat ≤ L ↔ (max E f).toNat ≤ L ∧
       k * memberBalance ≤
         (if E < max E f then C else R).toNat + (L - (max E f).toNat) * C.toNat := by
-  rw [churnQueue_foldlM_epoch_le_iff (by simpa using Nat.pos_iff_ne_zero.mp positive) computed L]
+  rw [placeInChurnQueue_foldlM_epoch_le_iff (by simpa using Nat.pos_iff_ne_zero.mp positive)
+    computed L]
   simp [List.map_replicate, List.sum_replicate, memberBalance]
 
 /-- On a fresh queue at 449 ETH, from `f = s + 5`, member `k` exits at `f + ⌈2,048 k / 449⌉ - 1`.
@@ -276,15 +280,22 @@ Its charge is at `s + 4,096` exactly when `k ≤ 1,738`: then `x + W ≤ s + V`.
 
 Every member is retained, the delay to its exit at most 12,031. -/
 theorem freshQueue {s : Nat} {f C E R x l : UInt64} {k : Nat} (positive : 0 < k)
+    -- The first exit epoch `f` is `s + 1 + MAX_SEED_LOOKAHEAD`.
     (first : f.toNat = s + 1 + Preset.mainnet.MAX_SEED_LOOKAHEAD.toNat)
+    -- The churn is 449 ETH per epoch, and the queue starts at an epoch `E` before `f`.
     (churn : C.toNat = 449 * 10 ^ 9) (fresh : E < f)
+    -- Placing `k` members of 2,048 ETH in the queue, in turn, leaves it at the epoch `x`.
     (computed : (List.replicate k Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA).foldlM
-      (fun (queue : UInt64 × UInt64) amount => churnQueue queue.1 f C queue.2 amount) (E, R) =
-        .ok (x, l)) :
+      (fun (queue : ChurnQueue) amount => placeInChurnQueue queue f C amount)
+        { epoch := E, churnLeft := R } = .ok { epoch := x, churnLeft := l }) :
+    -- Member 2,390 exits at `s + 10,906`, and member 1 at `s + 9`.
     (k = 2390 → x.toNat = s + 10906) ∧ (k = 1 → x.toNat = s + 9) ∧
+      -- Member `k` exits by `s + 4,096` exactly when `k` is at most `exitedByCharge`.
       (x.toNat ≤ s + 4096 ↔ k ≤ exitedByCharge) ∧
+      -- It is withdrawable by `s + EPOCHS_PER_SLASHINGS_VECTOR` exactly when `k ≤ 1,738`.
       (x.toNat + Config.mainnet.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
           s + Preset.mainnet.EPOCHS_PER_SLASHINGS_VECTOR.toNat ↔ k ≤ 1738) ∧
+      -- Up to member 2,390, the delay to the exit is at most the retention bound.
       (k ≤ 2390 → x.toNat ≤ s + slashingRetentionBound Preset.mainnet Config.mainnet) := by
   have opened : max E f = f := by
     apply UInt64.toNat_inj.mp
@@ -324,12 +335,17 @@ So member `k` has exited by the first charge, `s + 4,096`, exactly when `k ≤ 1
 
 Its charge is at `s + 4,096` exactly when `k ≤ 1,983`. -/
 theorem freshQueue_heavy {s : Nat} {f C E R x l : UInt64} {k : Nat} (positive : 0 < k)
+    -- The first exit epoch `f` is `s + 1 + MAX_SEED_LOOKAHEAD`.
     (first : f.toNat = s + 1 + Preset.mainnet.MAX_SEED_LOOKAHEAD.toNat)
+    -- The churn is 512 ETH per epoch, and the queue starts at an epoch `E` before `f`.
     (churn : C.toNat = 512 * 10 ^ 9) (fresh : E < f)
+    -- Placing `k` members of 2,048 ETH in the queue, in turn, leaves it at the epoch `x`.
     (computed : (List.replicate k Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA).foldlM
-      (fun (queue : UInt64 × UInt64) amount => churnQueue queue.1 f C queue.2 amount) (E, R) =
-        .ok (x, l)) :
+      (fun (queue : ChurnQueue) amount => placeInChurnQueue queue f C amount)
+        { epoch := E, churnLeft := R } = .ok { epoch := x, churnLeft := l }) :
+    -- Member `k` exits at `s + 4 + 4 * k`, by `s + 4,096` exactly up to `exitedByChargeHeavy`.
     x.toNat = s + 4 + 4 * k ∧ (x.toNat ≤ s + 4096 ↔ k ≤ exitedByChargeHeavy) ∧
+      -- It is withdrawable by `s + EPOCHS_PER_SLASHINGS_VECTOR` exactly when `k ≤ 1,983`.
       (x.toNat + Config.mainnet.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
           s + Preset.mainnet.EPOCHS_PER_SLASHINGS_VECTOR.toNat ↔ k ≤ 1983) := by
   have opened : max E f = f := by
@@ -362,17 +378,26 @@ Then it fits when `(E + 1 - f) · 449 ETH - R ≤ 505,403 ETH`, the exit stake a
 
 That form needs `R ≤ C`, which holds unless the churn fell since the queue was last booked. -/
 theorem third_retained_iff {s : Nat} {f C E R x l : UInt64}
+    -- The first exit epoch `f` is `s + 1 + MAX_SEED_LOOKAHEAD`.
     (first : f.toNat = s + 1 + Preset.mainnet.MAX_SEED_LOOKAHEAD.toNat)
+    -- The churn is 449 ETH per epoch.
     (churn : C.toNat = 449 * 10 ^ 9)
+    -- Placing 2,390 members of 2,048 ETH in the queue, in turn, leaves it at the epoch `x`.
     (computed : (List.replicate 2390 Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA).foldlM
-      (fun (queue : UInt64 × UInt64) amount => churnQueue queue.1 f C queue.2 amount) (E, R) =
-        .ok (x, l)) :
+      (fun (queue : ChurnQueue) amount => placeInChurnQueue queue f C amount)
+        { epoch := E, churnLeft := R } = .ok { epoch := x, churnLeft := l }) :
+    -- The delay to `x` is within the retention bound exactly when the two facts below hold.
     (x.toNat ≤ s + slashingRetentionBound Preset.mainnet Config.mainnet ↔
+      -- The queue opens for the members by `s + 12,031`.
       (max E f).toNat ≤ s + 12031 ∧
+        -- The balance of that epoch and the churn of the later ones cover the 2,390 members.
         2390 * memberBalance ≤ (if E < max E f then C else R).toNat +
           (s + 12031 - (max E f).toNat) * C.toNat) ∧
+    -- Assume that the queue starts at `f` or later, with at most one churn left.
     (f ≤ E → R.toNat ≤ C.toNat →
+      -- Then the delay is within the bound exactly when the inequality below holds.
       (x.toNat ≤ s + slashingRetentionBound Preset.mainnet Config.mainnet ↔
+        -- The churn of the epochs from `f` to `E` is at most 505,403 ETH plus the balance left.
         (E.toNat + 1 - f.toNat) * (449 * 10 ^ 9) ≤ 505403 * 10 ^ 9 + R.toNat)) := by
   have exitIff := member_exit_le_iff (by decide) computed
   rw [slashingRetentionBound_mainnet]
@@ -403,14 +428,15 @@ theorem third_retained_iff {s : Nat} {f C E R x l : UInt64}
     omega
 
 /-- The last exit epoch and the churn left after booking the third, from a queue's fields. -/
-def bookThird (f C E R : UInt64) : Except ArithError (UInt64 × UInt64) :=
+def bookThird (f C E R : UInt64) : Except ArithError ChurnQueue :=
   (List.replicate 2390 Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA).foldlM
-    (fun (queue : UInt64 × UInt64) amount => churnQueue queue.1 f C queue.2 amount) (E, R)
+    (fun (queue : ChurnQueue) amount => placeInChurnQueue queue f C amount)
+    { epoch := E, churnLeft := R }
 
 /-- Whether a booking succeeded with a given last exit epoch and churn left. -/
-def bookedAt (booked : Except ArithError (UInt64 × UInt64)) (epoch left : UInt64) : Bool :=
+def bookedAt (booked : Except ArithError ChurnQueue) (epoch left : UInt64) : Bool :=
   match booked with
-  | .ok (x, l) => x == epoch && l == left
+  | .ok queue => queue.epoch == epoch && queue.churnLeft == left
   | .error _ => false
 
 /-- Controls of the fold, at `s = 10`, `f = 15` and 449 ETH: the queue is computed in the kernel.

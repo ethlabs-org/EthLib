@@ -54,7 +54,7 @@ theorem CheckpointStakeCeiling.of_run_of_pq {anchor : Store preset fork} {cap la
     (genesis : Genesis config checks g) (pre : Run config checks g ⟨fork, anchorState⟩)
     (pq : .pq ≤ fork) (caps : CapOrder preset)
     -- From Izar the cap of Izar is at least that of Electra.
-    (izarCap : .izar ≤ fork →
+    (izarCap : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (fits : (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
       preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat ≤ cap) :

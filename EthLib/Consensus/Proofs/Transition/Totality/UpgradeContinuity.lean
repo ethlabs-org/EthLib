@@ -1,6 +1,6 @@
 module
 
-public import EthLib.Consensus.Proofs.Transition.Schedule
+public import EthLib.Consensus.Proofs.Transition.OnForkSchedule
 public import EthLib.Consensus.Proofs.Transition.Totality.CandidateDraws
 public import EthLib.Consensus.Proofs.Transition.Totality.ChainRun
 import EthLib.Consensus.Proofs.Transition.ActiveKept
@@ -124,12 +124,6 @@ def RegisteredActiveAtUpgrade (config : Config) (checks : SignatureChecks)
           ∀ offset, preset.MIN_SEED_LOOKAHEAD.toNat < offset →
             offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat + 3 → RegisteredActiveAfter pre offset
 
-/-- `SLOTS_PER_EPOCH` positions hold unslashed validators active in `epoch`. -/
-private def LiveAt {fork : Fork} (epoch : Epoch) (state : BeaconState preset fork) : Prop :=
-  ∃ indices : List Nat, indices.Nodup ∧ preset.SLOTS_PER_EPOCH.toNat ≤ indices.length ∧
-    ∀ i ∈ indices, ∃ w : Validator, state.validators.data[i]? = some w ∧
-      isActiveValidator w epoch = true ∧ w.slashed = false
-
 /-- After the upgrade to Izar a registered validator holds the key of its last applied record. -/
 private theorem upgradeToIzar_registeredKey {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post) {i : Nat}
@@ -197,10 +191,10 @@ private theorem upgradeToIzar_registeredKey {pre : BeaconState preset .hegota}
     all_goals exact key
 
 /-- The upgrade to Izar keeps the dates and the slashed flag of each registered validator. -/
-private theorem upgradeToIzar_liveAt {pre : BeaconState preset .hegota}
+private theorem upgradeToIzar_enoughActiveAt {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post) {offset : Nat}
     (enough : RegisteredActiveAfter pre offset) :
-    LiveAt (getCurrentEpoch pre + offset.toUInt64) post := by
+    EnoughActiveAt post (getCurrentEpoch pre + offset.toUInt64) := by
   obtain ⟨indices, nodup, many, each⟩ := enough
   refine ⟨indices, nodup, many, fun i member => ?_⟩
   obtain ⟨v, r, found, clean, live, last, different⟩ := each i member
@@ -228,26 +222,33 @@ private theorem UpgradesPass.snoc' {first reached : ForkedBeaconState preset}
   | step stepDue stepOk rest ih => exact .step stepDue stepOk (ih due computed)
 
 /-- A slot that upgrades to Izar leaves enough validators active at an offset from its epoch. -/
-private theorem advanceSlotAcross_liveAt {first after : ForkedBeaconState preset} {offset : Nat}
-    (ok : advanceSlotAcross config checks first = .ok after) (early : first.fork ≠ .pq)
+private theorem advanceSlotAcross_enoughActiveAt {first after : ForkedBeaconState preset}
+    {offset : Nat}
+    -- One slot and its upgrades take `first` to `after`.
+    (ok : advanceSlotAcross config checks first = .ok after)
+    -- The state before is not from PQ.
+    (early : first.fork ≠ .pq)
+    -- The state after is from PQ.
     (pq : after.fork = .pq)
+    -- A Heze state on the way with an upgrade due has enough validators active `offset` epochs on.
     (enough : ∀ advanced, advanceSlot config checks first.state = .ok advanced →
       ∀ upgrading, UpgradesPass config checks ⟨first.fork, advanced⟩ upgrading →
         upgradeDue config upgrading = true →
         ∀ pre : BeaconState preset .hegota, upgrading = ⟨.hegota, pre⟩ →
           RegisteredActiveAfter pre offset) :
-    LiveAt (config.IZAR_FORK_EPOCH + offset.toUInt64) after.state := by
+    -- Enough validators are active `offset` epochs after `IZAR_FORK_EPOCH`.
+    EnoughActiveAt after.state (config.IZAR_FORK_EPOCH + offset.toUInt64) := by
   obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
   have held := processUpgrades_induction_due (forked := ⟨first.fork, advanced⟩)
     (property := fun z =>
       UpgradesPass config checks ⟨first.fork, advanced⟩ z ∧
-      (z.fork = .pq → LiveAt (config.IZAR_FORK_EPOCH + offset.toUInt64) z.state))
+      (z.fork = .pq → EnoughActiveAt z.state (config.IZAR_FORK_EPOCH + offset.toUInt64)))
     (fun {pre post} due ⟨pass, _⟩ stepOk => by
       refine ⟨pass.snoc' due stepOk, fun reached => ?_⟩
       obtain ⟨heze, upgraded, rfl, same, upgradeOk⟩ :=
         upgradeNext_toPq stepOk (by rw [reached]; decide)
       rw [same, ← upgradeDue_izar_epoch due]
-      exact upgradeToIzar_liveAt upgradeOk (enough advanced slotOk _ pass due heze rfl))
+      exact upgradeToIzar_enoughActiveAt upgradeOk (enough advanced slotOk _ pass due heze rfl))
     ⟨.refl _, fun same => absurd same early⟩ upgrades
   exact held.2 pq
 
@@ -278,26 +279,6 @@ private theorem slashedFlagAt_advanceSlotsAcross :
     obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp ok
     exact (slashedFlagAt_advanceSlotsAcross rest i).trans (slashedFlagAt_advanceSlotAcross nextOk i)
 
-/-- From PQ, the candidates to propose are at least the distinct live positions of an epoch. -/
-private theorem length_le_size_pqProposerCandidates {fork : Fork} {state : BeaconState preset fork}
-    (pq : .pq ≤ fork) {epoch : Epoch} {candidates : Array ValidatorIndex}
-    (computed : pqProposerCandidates state pq epoch = .ok candidates) {indices : List Nat}
-    (nodup : indices.Nodup)
-    (each : ∀ i ∈ indices, ∃ v, state.validators.data[i]? = some v ∧
-      isActiveValidator v epoch = true ∧ v.slashed = false) :
-    indices.length ≤ candidates.size := by
-  have members := computed
-  simp only [pqProposerCandidates, bind_ok_iff, liftArith, mapError_ok_iff, pure, Except.pure,
-    Except.ok.injEq] at members
-  obtain ⟨values, converted, rfl⟩ := members
-  obtain ⟨small, rfl⟩ := mapM_ofNatChecked_eq_ok_iff.mp converted
-  simp only [List.size_toArray, List.length_map]
-  refine nodup.length_le_of_subset fun i member => ?_
-  obtain ⟨v, found, active, unslashed⟩ := each i member
-  refine List.mem_filterMap.mpr ⟨(v, i), ?_, ?_⟩
-  · exact List.mem_zipIdx_iff_getElem?.mpr (by simpa using found)
-  · simp [active, unslashed]
-
 /-- On mainnet the longest seed lookahead, 4, is at least the shortest, 1, plus three. -/
 theorem seedLookaheadExits_mainnet :
     Preset.mainnet.MIN_SEED_LOOKAHEAD.toNat + 3 ≤ Preset.mainnet.MAX_SEED_LOOKAHEAD.toNat := by
@@ -323,7 +304,7 @@ A slot books an exit after its epoch plus `MAX_SEED_LOOKAHEAD`, after `F + 4` wi
 A slot slashes no validator, so they stay candidates. -/
 theorem CandidatesFillAtEnds.of_upgradeToPq {pre : BeaconState preset .hegota}
     (ordered : config.ForkEpochsOrdered)
-    (on : OnSchedule config (⟨.hegota, pre⟩ : ForkedBeaconState preset))
+    (on : OnForkSchedule config (⟨.hegota, pre⟩ : ForkedBeaconState preset))
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     -- An exit that a slot of `F` books lands after `F + 4`.
     (exits : preset.MIN_SEED_LOOKAHEAD.toNat + 3 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
@@ -338,7 +319,7 @@ theorem CandidatesFillAtEnds.of_upgradeToPq {pre : BeaconState preset .hegota}
   have reachedSlot := advanceSlotsAcross_slot steps reachedOk
   simp only at reachedSlot
   -- The reached state is at Izar, so it is in `F` or later.
-  have reachedOn := advanceSlotsAcross_onSchedule ordered on reachedOk
+  have reachedOn := advanceSlotsAcross_onForkSchedule ordered on reachedOk
   have maximal : ∀ f : Fork, .pq ≤ f → f = .pq := by
     intro f
     cases f <;> decide
@@ -365,8 +346,8 @@ theorem CandidatesFillAtEnds.of_upgradeToPq {pre : BeaconState preset .hegota}
   have firstSlot := advanceSlotsAcross_slot _ stepOk
   simp only at lastSlot firstSlot
   -- The last Heze slot is before `F`, and the first slot of `F` is at Izar.
-  have lastOn := advanceSlotsAcross_onSchedule ordered on lastOk
-  have firstOn := advanceSlotsAcross_onSchedule ordered lastOn stepOk
+  have lastOn := advanceSlotsAcross_onForkSchedule ordered on lastOk
+  have firstOn := advanceSlotsAcross_onForkSchedule ordered lastOn stepOk
   have lastEarly : last.fork ≠ .pq := by
     rw [lastOn, Ne, Config.forkAtEpoch_eq_pq_iff, UInt64.le_iff_toNat_le]
     simp only [computeEpochAtSlot, UInt64.toNat_div]
@@ -414,7 +395,7 @@ theorem CandidatesFillAtEnds.of_upgradeToPq {pre : BeaconState preset .hegota}
     have small : offset.toUInt64.toNat = offset := Nat.mod_eq_of_lt (by omega)
     rw [drawNat, UInt64.toNat_add, small, Nat.mod_eq_of_lt (by omega)]
     omega
-  obtain ⟨indices, nodup, many, each⟩ := advanceSlotAcross_liveAt stepOk' lastEarly firstPq
+  obtain ⟨indices, nodup, many, each⟩ := advanceSlotAcross_enoughActiveAt stepOk' lastEarly firstPq
     fun advanced slotOk upgrading pass due pre same =>
       registered _ (by omega) last lastOk advanced slotOk upgrading pass due pre same offset
         (by omega) (by omega)
@@ -455,7 +436,7 @@ theorem ChainHolds.processSlotsAcross_upgradeToPq
     (fits : startEpoch + epochs ≤ lastEpoch) (delays : config.UpgradeDelayFits)
     (orbit : preset.SLOTS_PER_EPOCH.toNat ≤ config.ORBIT_SIZE.toNat)
     (ordered : config.ForkEpochsOrdered)
-    (on : OnSchedule config (⟨.hegota, pre⟩ : ForkedBeaconState preset))
+    (on : OnForkSchedule config (⟨.hegota, pre⟩ : ForkedBeaconState preset))
     (holds : ChainHolds config start step budget startEpoch blocks pre)
     -- An exit that a slot of `F` books lands after `F + 4`, as on both presets.
     (exits : preset.MIN_SEED_LOOKAHEAD.toNat + 3 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
@@ -517,7 +498,7 @@ theorem ChainHolds.processSlotsAcross_upgradeToPq
     (fun _ _ _ _ _ => izarAligned (by decide))
   refine ⟨after, ok, ?_, afterHolds⟩
   -- The run stays on the schedule, and its last slot is in `F` or later.
-  have scheduled := processSlotsAcross_onSchedule ordered on ok
+  have scheduled := processSlotsAcross_onForkSchedule ordered on ok
   have reached : after.state.slot = slot := by
     simp only [processSlotsAcross, bind_ok_iff, ensure_ok_iff] at ok
     obtain ⟨_, _, advanced⟩ := ok

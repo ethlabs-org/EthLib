@@ -91,7 +91,7 @@ def specValuePy : BeaconApi.SpecValue → Json
   | .bytes value => hexString value
   | .text value => .str value
   | .list items => .arr (items.map specValuePy).toArray
-  | .entry fields => Json.mkObj (fields.map fun (name, value) => (name, toJson value))
+  | .epochEntry fields => Json.mkObj (fields.map fun (name, value) => (name, toJson value))
 
 /-- The values of a preset or a configuration, each under its name, with numbers as numbers. -/
 def entriesJson (entries : List (String × BeaconApi.SpecValue)) : Json :=
@@ -106,26 +106,33 @@ def nameOf (bytes : ByteArray) : Result String := do
   let some name := String.fromUTF8? bytes | rejectArgument none "name is not UTF-8"
   return name
 
-/-- The preset of a name. -/
-def presetOf : String → Result Preset
-  -- A preset is named by `mainnet` or `minimal`.
-  | "mainnet" => return .mainnet
-  | "minimal" => return .minimal
-  -- No error type covers an unknown name, so it has code 0 and a message.
-  | name => rejectArgument none s!"no preset is named {name}"
-
 /-- The configuration of a name. -/
 def configOf : String → Result Config
-  -- A configuration is named by `mainnet` or `minimal`.
+  -- A configuration is named by `mainnet`, `minimal`, `sepolia` or `hoodi`.
   | "mainnet" => return .mainnet
   | "minimal" => return .minimal
+  | "sepolia" => return .sepolia
+  | "hoodi" => return .hoodi
   -- No error type covers an unknown name, so it has code 0 and a message.
   | name => rejectArgument none s!"no configuration is named {name}"
 
+/-- The preset of a name: the one that the configuration of the name uses. -/
+def presetOf (name : String) : Result Preset :=
+  match configOf name with
+  -- Each configuration names its preset; every test network uses that of mainnet.
+  | .ok config =>
+    match config.PRESET_BASE with
+    | "mainnet" => return .mainnet
+    | "minimal" => return .minimal
+    -- No configuration names another preset, so this only guards a future one.
+    | base => rejectArgument none s!"no preset is named {base}"
+  -- No error type covers an unknown name, so it has code 0 and a message.
+  | .error _ => rejectArgument none s!"no preset is named {name}"
+
 /-- A configuration, if its blob schedule and its gas limit schedule meet the rules of their forks.
 
-The specification forbids a schedule that breaks them, so such a configuration fails with code 0. -/
-def checkSchedules (preset : Preset) (config : Config) : Result Config := do
+The specification forbids a blob or gas limit schedule that breaks them, so the error has code 0. -/
+def checkBlobAndGasLimitSchedules (preset : Preset) (config : Config) : Result Config := do
   unless config.blobScheduleValid preset do
     rejectArgument none ("configuration: a blob schedule needs distinct epochs, " ++
       "each at least FULU_FORK_EPOCH, and limits of at most MAX_BLOB_COMMITMENTS_PER_BLOCK")
@@ -133,6 +140,16 @@ def checkSchedules (preset : Preset) (config : Config) : Result Config := do
     rejectArgument none
       "configuration: a gas limit schedule needs distinct epochs, each at least GLOAS_FORK_EPOCH"
   return config
+
+/-- Refuse a replacement under a former name, and one of the subnet count that is not 1.
+
+The number of attestation subnets from Izar is a constant here, so only its own value passes. -/
+def checkReplacementNames (replacements : Json) : Result Unit := do
+  if (replacements.getObjVal? "SUBNETS_PER_NODE_PQ").toOption.isSome then
+    rejectArgument none "configuration: SUBNETS_PER_NODE_PQ is now SUBNETS_PER_NODE_IZAR"
+  if let .ok count := replacements.getObjVal? "ATTESTATION_SUBNET_COUNT_IZAR" then
+    unless (fromJson? (α := UInt64) count).toOption = some ATTESTATION_SUBNET_COUNT_IZAR do
+      rejectArgument none "configuration: ATTESTATION_SUBNET_COUNT_IZAR is always 1"
 
 /-- The configuration of a name, with some of its values replaced by those of a JSON object. -/
 def configWith (name replacements : ByteArray) : Result Config := do
@@ -144,10 +161,11 @@ def configWith (name replacements : ByteArray) : Result Config := do
   -- The object names its values as the configuration file does.
   let replaced ← toResult none ((Base.Json.ofText text).mapError fun e =>
     UnreadArgument.mk s!"configuration: {e}")
+  checkReplacementNames replaced
   let replaced ← toResult none ((fromJson? ((toJson config).mergeObj replaced)).mapError fun e =>
     UnreadArgument.mk s!"configuration: {e}")
-  -- A schedule that breaks the rules of its fork has code 0.
-  checkSchedules (← presetOf name) replaced
+  -- A blob schedule or a gas limit schedule that breaks the rules of its fork has code 0.
+  checkBlobAndGasLimitSchedules (← presetOf name) replaced
 
 /-- The configuration of a name, with some of its values replaced by those of a `dict`. -/
 def configWithValue (name : String) (replacements : Option PyValue) : Result Config := do
@@ -159,13 +177,14 @@ def configWithValue (name : String) (replacements : Option PyValue) : Result Con
     --
     -- Each value replaces its key in the JSON form of the configuration, bytes as `0x` and hex.
     | some (.dict entries) =>
-      toResult none
-        ((fromJson? ((toJson base).mergeObj (PyValue.dict entries).toJson)).mapError fun e =>
-          UnreadArgument.mk s!"configuration: {e}")
+      let replacements := (PyValue.dict entries).toJson
+      checkReplacementNames replacements
+      toResult none ((fromJson? ((toJson base).mergeObj replacements)).mapError fun e =>
+        UnreadArgument.mk s!"configuration: {e}")
     -- Any other value than a `dict` has code 0.
     | some _ => rejectArgument none "configuration: expected a dict"
-  -- A schedule that breaks the rules of its fork has code 0 as well.
-  checkSchedules (← presetOf name) config
+  -- A blob schedule or a gas limit schedule that breaks the rules of its fork has code 0 too.
+  checkBlobAndGasLimitSchedules (← presetOf name) config
 
 /-- The consensus fork in force at the fork of a name, for the forks from Phase 0 to `last`. -/
 def consensusForkUpTo (last : Fork) (name : ByteArray) : Result Fork := do
@@ -177,19 +196,13 @@ def consensusForkUpTo (last : Fork) (name : ByteArray) : Result Fork := do
   if .phase0 ≤ fork then return fork.consensus
   else rejectArgument none s!"{fork.name} is not a fork of the beacon chain"
 
-/-- The consensus fork in force at the fork of a name, for the forks from Phase 0 to Izar.
+/-- The consensus fork in force at the fork of a name, for the forks from Phase 0 to Heze.
 
-Each export that reads its fork with `forkOf` holds Izar, and runs the rules of Izar.
+The name `izar` is refused, as `EthLib.Exports.forkOfName` explains.
 
-The gossip message exports (`Gossip.lean`) and the req/resp exports (`ReqResp.lean`) reach Izar too.
-
-They read their fork with `forkUpTo .izar`.
-
-From Izar the gossip messages carry XMSS signatures, as in stage 2 of pq-orbit-swarm task 525.
-
-Gossip validation (`gossipValidationOf`) reads its fork with `forkOf`. -/
+So an export that reads its fork with `forkOf` or `forkUpTo .hegota` reaches Heze. -/
 def forkOf (name : ByteArray) : Result Fork :=
-  consensusForkUpTo .izar name
+  consensusForkUpTo .hegota name
 
 /-- The configuration of a name, as JSON. -/
 def configJson (config : Config) : Json := entriesJson (BeaconApi.configEntries config)

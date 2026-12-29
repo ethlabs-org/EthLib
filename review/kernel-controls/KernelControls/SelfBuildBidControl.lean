@@ -4,7 +4,7 @@ import EthLib.Consensus.Transition.Payload
 /-!
 # Control: the kernel checks the empty signature of a PQ self-built bid cheaply
 
-Control for pq-orbit-swarm task 469.
+Control for the vector comparison.
 
 A PQ self-built bid carries a leanXMSS signature of 2,264 zero bytes.
 

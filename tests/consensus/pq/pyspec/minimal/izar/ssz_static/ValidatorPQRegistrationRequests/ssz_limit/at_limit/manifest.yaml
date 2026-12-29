@@ -1,0 +1,6 @@
+preset: minimal
+fork: izar
+runner: ssz_static
+handler: ValidatorPQRegistrationRequests
+suite: ssz_limit
+case: at_limit

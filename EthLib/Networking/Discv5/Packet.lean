@@ -8,7 +8,7 @@ public import EthLib.Networking.Discv5.Distance
 # `Networking.Discv5.Packet`
 
 The packets of discv5, from the section Packet Encoding of `discv5-wire.md` in `ethereum/devp2p`:
-<https://github.com/ethereum/devp2p/blob/277ceb399c15df86efb17d51eb58200c26879784/discv5/discv5-wire.md>
+<https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/discovery/discv5/discv5-wire.md>
 
 A packet is a masking IV of 16 bytes, the masked header, then the encrypted message.
 
@@ -23,19 +23,41 @@ namespace EthLib.Networking.Discv5
 
 open EthLib.Cryptography
 
-/-- The protocol ID at the start of every header, "discv5" in ASCII. -/
+/-- The protocol ID at the start of every header, "discv5" in ASCII.
+
+It is `protocol-id = "discv5"` of [§Protocol Header][header].
+
+[header]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/discovery/discv5/discv5-wire.md#protocol-header -/
 def PROTOCOL_ID : List UInt8 := [0x64, 0x69, 0x73, 0x63, 0x76, 0x35]
 
-/-- The protocol version of the header, `0x0001`. -/
+/-- The protocol version of the header, `0x0001`.
+
+It is `version = 0x0001` of [§Protocol Header][header].
+
+[header]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/discovery/discv5/discv5-wire.md#protocol-header -/
 def VERSION : List UInt8 := [0x00, 0x01]
 
-/-- The size of the header before the authdata: 6 + 2 + 1 + 12 + 2 bytes. -/
+/-- The size of the header before the authdata: 6 + 2 + 1 + 12 + 2 bytes.
+
+The terms are the protocol ID, `version`, `flag`, the `uint96` nonce and `authdata-size`.
+
+They are the fields of `static-header` in [§Protocol Header][header].
+
+[header]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/discovery/discv5/discv5-wire.md#protocol-header -/
 def STATIC_HEADER_SIZE : Nat := 23
 
-/-- The smallest packet, in bytes. -/
+/-- The smallest packet, in bytes.
+
+It is the minimum size of 63 bytes of [§UDP Communication][udp].
+
+[udp]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/discovery/discv5/discv5-wire.md#udp-communication -/
 def MIN_PACKET_SIZE : Nat := 63
 
-/-- The largest packet, in bytes. -/
+/-- The largest packet, in bytes.
+
+It is the maximum size of 1280 bytes of [§UDP Communication][udp].
+
+[udp]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/discovery/discv5/discv5-wire.md#udp-communication -/
 def MAX_PACKET_SIZE : Nat := 1280
 
 /-- The authdata of a packet, one form for each flag. -/
@@ -119,7 +141,7 @@ def encode : Authdata → List UInt8
   | .message srcId => srcId.toList
   -- Flag 1: `authdata = id-nonce || enr-seq`, with `enr-seq` a `uint64` in 8 bytes.
   --
-  -- The source gives no byte order for `enr-seq`; EthLib writes it big-endian.
+  -- The section Notation writes a `uintN` as N/8 bytes in big-endian order.
   | .whoareyou idNonce enrSeq => idNonce.toList ++ (Base.ByteOrder.toBE 8 enrSeq.toNat).toList
   -- Flag 2: `authdata = authdata-head || id-signature || eph-pubkey || record`.
   --
@@ -148,7 +170,7 @@ def decode (flag : UInt8) (bytes : List UInt8) : Except PacketError Authdata :=
     | none => .error (.authdata flag bytes.length)
   -- Flag 1: `authdata = id-nonce || enr-seq`, with `authdata-size = 24`.
   --
-  -- `id-nonce` is a `uint128`, and `enr-seq` a `uint64`, which EthLib reads big-endian.
+  -- `id-nonce` is a `uint128`, and `enr-seq` a `uint64`, which Notation writes big-endian.
   else if flag = 1 then
     match vectorOf 16 (bytes.take 16) with
     | some idNonce =>
@@ -197,7 +219,13 @@ def maskingKey (destId : NodeId) : Aes.Key .aes128 :=
 
 /-- AES-128-CTR under the masking key, from the masking IV as the first counter block.
 
-The counter is the whole 128-bit block. -/
+The counter is the whole 128-bit block.
+
+The wire spec fixes only the 16-byte key and IV; SP 800-38A Appendix B.1 leaves the width open.
+
+A counter of fewer bits gives the same bytes as long as its low bits do not wrap.
+
+They wrap only when the IV is within the header's block count of the top of that range. -/
 def mask (destId : NodeId) (maskingIv : Vector UInt8 16) (data : List UInt8) : List UInt8 :=
   -- AES/CTR of the data under `masking-key`, from `masking-iv`; decryption is the same map.
   (Aes.ctr (Aes.ciph .aes128 (maskingKey destId)) 128 maskingIv ⟨data.toArray⟩).data.toList
@@ -206,9 +234,14 @@ def mask (destId : NodeId) (maskingIv : Vector UInt8 16) (data : List UInt8) : L
 
 It fails when a field is too long for its size field.
 
-It fails with the size when the packet has more than 1280 bytes, which the decoder rejects. -/
+It fails when a WHOAREYOU packet carries a message or the packet has more than 1280 bytes.
+
+The decoder rejects both. -/
 def Packet.encode (destId : NodeId) (p : Packet) : Except PacketError ByteArray := do
   let header ← p.header.encode
+  -- WHOAREYOU Packet: the `message` part is always empty.
+  if p.header.authdata.flag = 1 ∧ p.message.size ≠ 0 then
+    throw (.whoareyouMessage p.message.size)
   -- `packet = masking-iv || masked-header || message`.
   --
   -- And `masked-header` is `header` under AES/CTR, with `masking-key` and `masking-iv`.
@@ -244,7 +277,7 @@ def Packet.decode (destId : NodeId) (bytes : ByteArray) : Except PacketError Pac
   -- `nonce`, a `uint96`.
   let some nonce := Authdata.vectorOf 12 ((plain.drop 9).take 12)
     | throw (.headerTruncated STATIC_HEADER_SIZE rest.length)
-  -- `authdata-size`, a `uint16`; the source gives no byte order, and EthLib reads it big-endian.
+  -- `authdata-size`, a `uint16`, which is 2 bytes in big-endian order.
   let authdataSize := Base.ByteOrder.ofBE ((plain.drop 21).take 2)
   -- `header = static-header || authdata`, so the header has `23 + authdata-size` bytes.
   if rest.length < STATIC_HEADER_SIZE + authdataSize then
@@ -255,14 +288,22 @@ def Packet.decode (destId : NodeId) (bytes : ByteArray) : Except PacketError Pac
   let message := rest.drop (STATIC_HEADER_SIZE + authdataSize)
   -- WHOAREYOU Packet: the `message` part is always empty.
   if flag = 1 ∧ message ≠ [] then throw (.whoareyouMessage message.length)
-  return ⟨maskingIv, ⟨nonce, authdata⟩, ⟨message.toArray⟩⟩
+  return { maskingIv, header := { nonce, authdata }, message := ⟨message.toArray⟩ }
 
 /-- The additional data of the message: the masking IV, then the unmasked header. -/
 def Packet.messageAd (p : Packet) : Except PacketError ByteArray := do
   -- `message-ad = masking-iv || header`.
   return ⟨(p.maskingIv.toList ++ (← p.header.encode)).toArray⟩
 
-/-- The size of the GCM tag that follows the ciphertext, in bytes. -/
+/-- The size of the GCM tag that follows the ciphertext, in bytes.
+
+The wire text names AES-GCM but not its tag length.
+
+The 16 byte MAC is stated in [§Encryption/Decryption][vectors] of the discv5 test vectors.
+
+A 128-bit tag is one of the lengths that NIST SP 800-38D, §5.2.1.2 allows.
+
+[vectors]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/discovery/discv5/discv5-wire-test-vectors.md#encryptiondecryption -/
 def TAG_SIZE : Nat := 16
 
 /-- The encrypted message: AES-128-GCM of the plaintext, then its 16-byte tag. -/
@@ -288,18 +329,20 @@ def decryptMessage (key : Aes.Key .aes128) (nonce : Vector UInt8 12) (message ad
 
 The two functions give the error of the caller, for the packet and for the encryption.
 
-It fails when a field is too long for its size field, or the packet would exceed 1280 bytes.
+It fails when a field is too long, on a WHOAREYOU header, or above 1280 bytes.
 
 It fails with the cipher error when the encryption rejects the plaintext. -/
 def sealPacket {ε : Type} (packetError : PacketError → ε) (encryptionError : Aes.Gcm.Error → ε)
     (key : Aes.Key .aes128) (destId : NodeId) (maskingIv : Vector UInt8 16) (header : Header)
     (plaintext : ByteArray) : Except ε ByteArray := do
   -- `message-ad = masking-iv || header`.
-  let ad ← (Packet.messageAd ⟨maskingIv, header, .empty⟩).mapError packetError
+  let ad ← (Packet.messageAd { maskingIv, header, message := .empty }).mapError packetError
   -- `message` is AES-GCM of `message-pt` and `message-ad`, under `key` and the header's nonce.
   let message ← (encryptMessage key header.nonce plaintext ad).mapError encryptionError
   -- `packet = masking-iv || masked-header || message`.
-  (Packet.encode destId ⟨maskingIv, header, message⟩).mapError packetError
+  --
+  -- The message has at least its 16-byte tag, so a WHOAREYOU header fails here.
+  (Packet.encode destId { maskingIv, header, message }).mapError packetError
 
 /-- The plaintext of a decoded message packet, decrypted under `key`.
 

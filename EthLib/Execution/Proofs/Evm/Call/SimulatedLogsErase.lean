@@ -138,23 +138,41 @@ private theorem exceptionalHalt_prepend (evm : Evm fork Meter) (e : EvmError) :
 omit [GasMeter Meter] in
 /-- Each part of the frame but its simulated logs stays as it was. -/
 private theorem prepend_proj (evm : Evm fork Meter) :
+    -- The program counter stays.
     (evm.prependSimulatedLogs logs).pc = evm.pc ∧
+    -- The stack stays.
     (evm.prependSimulatedLogs logs).stack = evm.stack ∧
+    -- The memory stays.
     (evm.prependSimulatedLogs logs).memory = evm.memory ∧
+    -- The code stays.
     (evm.prependSimulatedLogs logs).code = evm.code ∧
+    -- The valid jump destinations stay.
     (evm.prependSimulatedLogs logs).validJumpDestinations = evm.validJumpDestinations ∧
+    -- The gas meter stays.
     (evm.prependSimulatedLogs logs).gas = evm.gas ∧
+    -- The running flag stays.
     (evm.prependSimulatedLogs logs).running = evm.running ∧
+    -- The message stays.
     (evm.prependSimulatedLogs logs).message = evm.message ∧
+    -- The output stays.
     (evm.prependSimulatedLogs logs).output = evm.output ∧
+    -- The return data stays.
     (evm.prependSimulatedLogs logs).returnData = evm.returnData ∧
+    -- The transaction state stays.
     (evm.prependSimulatedLogs logs).state = evm.state ∧
+    -- The error stays.
     (evm.prependSimulatedLogs logs).error = evm.error ∧
+    -- The accounts to delete stay.
     (evm.prependSimulatedLogs logs).substate.accountsToDelete = evm.substate.accountsToDelete ∧
+    -- The logs of the frame stay.
     (evm.prependSimulatedLogs logs).substate.logs = evm.substate.logs ∧
+    -- The touched accounts stay.
     (evm.prependSimulatedLogs logs).substate.touchedAccounts = evm.substate.touchedAccounts ∧
+    -- The refund counter stays.
     (evm.prependSimulatedLogs logs).substate.refundCounter = evm.substate.refundCounter ∧
+    -- The accessed addresses stay.
     (evm.prependSimulatedLogs logs).substate.accessedAddresses = evm.substate.accessedAddresses ∧
+    -- The accessed storage keys stay.
     (evm.prependSimulatedLogs logs).substate.accessedStorageKeys =
       evm.substate.accessedStorageKeys :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
@@ -167,8 +185,9 @@ private theorem prepend_simulatedLogs (evm : Evm fork Meter) :
 
 omit [GasMeter Meter] in
 /-- The code of an account reads the same. -/
-private theorem accountCode_prepend (evm : Evm fork Meter) (address : Address) :
-    accountCode (evm.prependSimulatedLogs logs) address = accountCode evm address := rfl
+private theorem getAccountCode_prepend (evm : Evm fork Meter) (address : Address) :
+    ((evm.prependSimulatedLogs logs).state.getAccountCode address).mapError EvmError.state =
+        (evm.state.getAccountCode address).mapError EvmError.state := rfl
 
 /-- The check of the gas left reads the same. -/
 private theorem checkGas_prepend (evm : Evm fork Meter) (amount : Nat) :
@@ -201,11 +220,14 @@ private theorem keepReads_prepend {α : Type} (g : α → α) (halted halted' : 
 omit [GasMeter Meter] in
 /-- A frame built with the substate of a frame with logs in front has those logs in front. -/
 private theorem prepend_mk (evm : Evm fork Meter) (pc : Nat) (stack : Stack)
+    -- The parts of a frame other than its substate.
     (memory code : ByteArray) (valid : Array Bool) (gas : Meter) (running : Bool)
     (message : Message fork) (output returnData : ByteArray) (state : TransactionState)
     (error : Option EvmError) :
+    -- Take the frame built from these parts and the substate with the logs in front.
     (Evm.mk pc stack memory code valid gas running message output returnData state
         (evm.prependSimulatedLogs logs).substate error) =
+      -- It is the frame built from these parts and the plain substate, with the logs put in front.
       (Evm.mk pc stack memory code valid gas running message output returnData state
         evm.substate error).prependSimulatedLogs logs := rfl
 
@@ -236,7 +258,7 @@ macro_rules
                  chargeStateGas_prepend, chargeGasAndMemory_prepend, popTopics_prepend,
                  accessAddress_prepend, accessStorageKey_prepend, recordAccountRead_prepend,
                  recordStorageRead_prepend, refillStateGas_prepend, advance_prepend,
-                 exceptionalHalt_prepend, accountCode_prepend, checkGas_prepend, prepend_proj,
+                 exceptionalHalt_prepend, getAccountCode_prepend, checkGas_prepend, prepend_proj,
                  prepend_simulatedLogs, prepend_mk, incorporateChild_prepend,
                  pushSimulatedTransferLog_append, bind_map_left, map_bind, map_pure, bind_assoc,
                  pure_bind, Functor.map_map, $extra,*]
@@ -248,7 +270,7 @@ macro_rules
                    chargeStateGas_prepend, chargeGasAndMemory_prepend, popTopics_prepend,
                    accessAddress_prepend, accessStorageKey_prepend, recordAccountRead_prepend,
                    recordStorageRead_prepend, refillStateGas_prepend, advance_prepend,
-                   exceptionalHalt_prepend, accountCode_prepend, checkGas_prepend, prepend_proj,
+                   exceptionalHalt_prepend, getAccountCode_prepend, checkGas_prepend, prepend_proj,
                    prepend_simulatedLogs, prepend_mk, incorporateChild_prepend,
                    pushSimulatedTransferLog_append, bind_map_left, map_bind, map_pure, bind_assoc,
                    pure_bind, Functor.map_map, $extra,*]
@@ -258,348 +280,26 @@ macro_rules
 private def Keeps (run : Evm fork Meter → Except EvmError (Evm fork Meter)) : Prop :=
   ∀ logs evm, run (evm.prependSimulatedLogs logs) = (·.prependSimulatedLogs logs) <$> run evm
 
-private theorem unaryOp_keeps (cost : Nat) (f : U256 → U256) :
-    Keeps (unaryOp (fork := fork) (Meter := Meter) cost f) := by
-  intro logs evm
-  simp only [unaryOp]
-  prepend_free
+/-- Show that each instruction of one dispatcher keeps the logs in front.
 
-private theorem binaryOp_keeps (cost : Nat) (f : U256 → U256 → U256) :
-    Keeps (binaryOp (fork := fork) (Meter := Meter) cost f) := by
-  intro logs evm
-  simp only [binaryOp]
-  prepend_free
+It takes the opcode, the hypothesis that the dispatcher gives the instruction, then the dispatcher.
 
-private theorem ternaryOp_keeps (cost : Nat) (f : U256 → U256 → U256 → U256) :
-    Keeps (ternaryOp (fork := fork) (Meter := Meter) cost f) := by
-  intro logs evm
-  simp only [ternaryOp]
-  prepend_free
+A case where the dispatcher gives no instruction closes at once.
 
-private theorem readFrame_keeps (cost : Nat) (value : Evm fork Meter → U256)
-    (hvalue : ∀ logs evm, value (evm.prependSimulatedLogs logs) = value evm) :
-    Keeps (readFrame cost value) := by
-  intro logs evm
-  simp only [readFrame]
-  prepend_free
-  simp only [hvalue]
+Each other case unfolds the listed definitions and moves the logs through each part. -/
+local syntax "keep_dispatch " ident ppSpace ident ppSpace ident
+  " [" Lean.Parser.Tactic.simpLemma,* "]" : tactic
 
-private theorem readNumber_keeps (cost : Nat) (value : Evm fork Meter → Nat)
-    (hvalue : ∀ logs evm, value (evm.prependSimulatedLogs logs) = value evm) :
-    Keeps (readNumber cost value) := by
-  intro logs evm
-  simp only [readNumber, hvalue]
-  split
-  · exact readFrame_keeps cost _ (fun _ _ => rfl) logs evm
-  · prepend_free
-
-private theorem expStep_keeps : Keeps (expStep (Meter := Meter) fork) := by
-  intro logs evm
-  simp only [expStep]
-  prepend_free
-
-private theorem keccak256Step_keeps :
-    Keeps (keccak256Step (fork := fork) (Meter := Meter)) := by
-  intro logs evm
-  simp only [keccak256Step]
-  prepend_free
-
-private theorem popStep_keeps : Keeps (popStep (fork := fork) (Meter := Meter)) := by
-  intro logs evm
-  simp only [popStep]
-  prepend_free
-
-private theorem pushN_keeps (n : Fin 33) :
-    Keeps (pushN (fork := fork) (Meter := Meter) n) := by
-  intro logs evm
-  simp only [pushN]
-  prepend_free
-
-private theorem dupN_keeps (n : Fin 16) :
-    Keeps (dupN (fork := fork) (Meter := Meter) n) := by
-  intro logs evm
-  simp only [dupN]
-  prepend_free
-
-private theorem swapN_keeps (n : Fin 16) :
-    Keeps (swapN (fork := fork) (Meter := Meter) n) := by
-  intro logs evm
-  simp only [swapN]
-  prepend_free
-
-private theorem dupnStep_keeps : Keeps (dupnStep (fork := fork) (Meter := Meter)) := by
-  intro logs evm
-  simp only [dupnStep]
-  prepend_free
-
-private theorem swapnStep_keeps : Keeps (swapnStep (fork := fork) (Meter := Meter)) := by
-  intro logs evm
-  simp only [swapnStep]
-  prepend_free
-
-private theorem exchangeStep_keeps :
-    Keeps (exchangeStep (fork := fork) (Meter := Meter)) := by
-  intro logs evm
-  simp only [exchangeStep]
-  prepend_free
-
-omit [GasMeter Meter] in
-private theorem stopStep_keeps : Keeps (stopStep (fork := fork) (Meter := Meter)) := by
-  intro logs evm
-  simp only [stopStep]
-  prepend_free
-
-private theorem jumpStep_keeps : Keeps (jumpStep (fork := fork) (Meter := Meter)) := by
-  intro logs evm
-  simp only [jumpStep]
-  prepend_free
-
-private theorem jumpiStep_keeps : Keeps (jumpiStep (fork := fork) (Meter := Meter)) := by
-  intro logs evm
-  simp only [jumpiStep]
-  prepend_free
-
-private theorem jumpdestStep_keeps :
-    Keeps (jumpdestStep (fork := fork) (Meter := Meter)) := by
-  intro logs evm
-  simp only [jumpdestStep]
-  prepend_free
-
-private theorem mloadStep_keeps : Keeps (mloadStep (fork := fork) (Meter := Meter)) := by
-  intro logs evm
-  simp only [mloadStep]
-  prepend_free
-
-private theorem mstoreStep_keeps : Keeps (mstoreStep (fork := fork) (Meter := Meter)) := by
-  intro logs evm
-  simp only [mstoreStep]
-  prepend_free
-
-private theorem mstore8Step_keeps :
-    Keeps (mstore8Step (fork := fork) (Meter := Meter)) := by
-  intro logs evm
-  simp only [mstore8Step]
-  prepend_free
-
-private theorem mcopyStep_keeps : Keeps (mcopyStep (fork := fork) (Meter := Meter)) := by
-  intro logs evm
-  simp only [mcopyStep]
-  prepend_free
-
-private theorem calldataloadStep_keeps :
-    Keeps (calldataloadStep (fork := fork) (Meter := Meter)) := by
-  intro logs evm
-  simp only [calldataloadStep]
-  prepend_free
-
-private theorem copyToMemory_keeps (base : Nat) (source : Evm fork Meter → ByteArray)
-    (hsource : ∀ logs evm, source (evm.prependSimulatedLogs logs) = source evm) :
-    Keeps (fun evm => copyToMemory base (source evm) evm) := by
-  intro logs evm
-  simp only [copyToMemory, hsource]
-  prepend_free
-
-private theorem returndatacopyStep_keeps :
-    Keeps (returndatacopyStep (fork := fork) (Meter := Meter)) := by
-  intro logs evm
-  simp only [returndatacopyStep]
-  prepend_free
-
-private theorem returnStep_keeps : Keeps (returnStep (fork := fork) (Meter := Meter)) := by
-  intro logs evm
-  simp only [returnStep, haltWithOutput]
-  prepend_free
-
-private theorem revertStep_keeps : Keeps (revertStep (fork := fork) (Meter := Meter)) := by
-  intro logs evm
-  simp only [revertStep, haltWithOutput]
-  prepend_free
-
-private theorem blockhashStep_keeps :
-    Keeps (blockhashStep (fork := fork) (Meter := Meter)) := by
-  intro logs evm
-  simp only [blockhashStep]
-  prepend_free
-
-private theorem blobhashStep_keeps (h : .dencun ≤ fork) :
-    Keeps (blobhashStep (Meter := Meter) h) := by
-  intro logs evm
-  simp only [blobhashStep]
-  prepend_free
-
-private theorem logStep_keeps (n : Nat) :
-    Keeps (logStep (fork := fork) (Meter := Meter) n) := by
-  intro logs evm
-  simp only [logStep]
-  prepend_free
-
-private theorem stackOnlyStep_keeps {op : Op}
-    {run : Evm fork Meter → Except EvmError (Evm fork Meter)}
-    (hstep : stackOnlyStep fork op = some run) : Keeps run := by
-  cases op <;> simp only [stackOnlyStep, Option.some.injEq, reduceCtorEq] at hstep
-  all_goals (try split at hstep) <;> (try simp only [Option.some.injEq, reduceCtorEq] at hstep) <;>
-    (try subst hstep)
-  all_goals first
-    | cases hstep
-    | with_reducible exact unaryOp_keeps _ _
-    | with_reducible exact binaryOp_keeps _ _
-    | with_reducible exact ternaryOp_keeps _ _
-    | with_reducible exact expStep_keeps
-    | with_reducible exact keccak256Step_keeps
-    | with_reducible exact popStep_keeps
-    | with_reducible exact pushN_keeps _
-    | with_reducible exact dupN_keeps _
-    | with_reducible exact swapN_keeps _
-    | with_reducible exact dupnStep_keeps
-    | with_reducible exact swapnStep_keeps
-    | with_reducible exact exchangeStep_keeps
-
-private theorem controlFlowStep_keeps {op : Op}
-    {run : Evm fork Meter → Except EvmError (Evm fork Meter)}
-    (hstep : controlFlowStep op = some run) : Keeps run := by
-  cases op <;> simp only [controlFlowStep, Option.some.injEq, reduceCtorEq] at hstep <;>
-    subst hstep
-  · exact stopStep_keeps
-  · exact jumpStep_keeps
-  · exact jumpiStep_keeps
-  · exact readFrame_keeps _ _ fun _ _ => rfl
-  · exact readFrame_keeps _ _ fun _ _ => rfl
-  · exact jumpdestStep_keeps
-
-private theorem memoryDataStep_keeps {op : Op}
-    {run : Evm fork Meter → Except EvmError (Evm fork Meter)}
-    (hstep : memoryDataStep op = some run) : Keeps run := by
-  cases op <;> simp only [memoryDataStep, Option.some.injEq, reduceCtorEq] at hstep <;>
-    subst hstep
-  all_goals first
-    | with_reducible exact mloadStep_keeps
-    | with_reducible exact mstoreStep_keeps
-    | with_reducible exact mstore8Step_keeps
-    | with_reducible exact mcopyStep_keeps
-    | with_reducible exact calldataloadStep_keeps
-    | with_reducible exact returndatacopyStep_keeps
-    | with_reducible exact readFrame_keeps _ _ fun _ _ => rfl
-    | with_reducible exact copyToMemory_keeps _ (fun evm => evm.message.data) fun _ _ => rfl
-    | with_reducible exact copyToMemory_keeps _ (fun evm => evm.code) fun _ _ => rfl
-
-private theorem returnOpStep_keeps {op : Op}
-    {run : Evm fork Meter → Except EvmError (Evm fork Meter)}
-    (hstep : returnOpStep fork op = some run) : Keeps run := by
-  cases op <;> simp only [returnOpStep, Option.some.injEq, reduceCtorEq] at hstep
-  · subst hstep
-    exact returnStep_keeps
-  · split at hstep
-    · cases hstep
-      exact revertStep_keeps
-    · cases hstep
-
-private theorem environmentStep_keeps {op : Op}
-    {run : Evm fork Meter → Except EvmError (Evm fork Meter)}
-    (hstep : environmentStep fork op = some run) : Keeps run := by
-  cases op <;> simp only [environmentStep, Option.some.injEq, reduceCtorEq] at hstep
-  all_goals (try split at hstep) <;> (try simp only [Option.some.injEq, reduceCtorEq] at hstep) <;>
-    (try subst hstep)
-  all_goals first
-    | cases hstep
-    | with_reducible exact blockhashStep_keeps
-    | with_reducible exact blobhashStep_keeps _
-    | with_reducible exact readFrame_keeps _ _ fun _ _ => rfl
-    | with_reducible exact readNumber_keeps _ _ fun _ _ => rfl
-
-private theorem logOpStep_keeps {op : Op}
-    {run : Evm fork Meter → Except EvmError (Evm fork Meter)}
-    (hstep : logOpStep op = some run) : Keeps run := by
-  cases op <;> simp only [logOpStep, Option.some.injEq, reduceCtorEq] at hstep
-  subst hstep
-  exact logStep_keeps _
-
-
-/-- BALANCE keeps the logs in front. -/
-private theorem balanceStep_keeps : Keeps (balanceStep (fork := fork) (Meter := Meter)) := by
-  intro logs evm
-  simp only [balanceStep]
-  prepend_free
-
-/-- EXTCODESIZE keeps the logs in front. -/
-private theorem extcodesizeStep_keeps :
-    Keeps (extcodesizeStep (fork := fork) (Meter := Meter)) := by
-  intro logs evm
-  simp only [extcodesizeStep]
-  prepend_free
-
-/-- EXTCODECOPY keeps the logs in front. -/
-private theorem extcodecopyStep_keeps :
-    Keeps (extcodecopyStep (fork := fork) (Meter := Meter)) := by
-  intro logs evm
-  simp only [extcodecopyStep]
-  prepend_free
-
-/-- EXTCODEHASH keeps the logs in front. -/
-private theorem extcodehashStep_keeps :
-    Keeps (extcodehashStep (fork := fork) (Meter := Meter)) := by
-  intro logs evm
-  simp only [extcodehashStep]
-  prepend_free
-
-/-- Each instruction that reads another account keeps the logs in front. -/
-private theorem accountStep_keeps {op : Op}
-    {run : Evm fork Meter → Except EvmError (Evm fork Meter)}
-    (hstep : accountStep fork op = some run) : Keeps run := by
-  cases op <;> simp only [accountStep, Option.some.injEq, reduceCtorEq] at hstep
-  all_goals (try split at hstep) <;> (try simp only [Option.some.injEq, reduceCtorEq] at hstep) <;>
-    (try subst hstep)
-  all_goals first
-    | cases hstep
-    | exact balanceStep_keeps
-    | exact extcodesizeStep_keeps
-    | exact extcodecopyStep_keeps
-    | exact extcodehashStep_keeps
-    | (intro logs evm
-       simp only [prepend_proj, recordAccountRead_prepend]
-       exact readFrame_keeps _ _ (fun _ _ => rfl) _ _)
-
-/-- SLOAD keeps the logs in front. -/
-private theorem sloadStep_keeps : Keeps (sloadStep (fork := fork) (Meter := Meter)) := by
-  intro logs evm
-  simp only [sloadStep]
-  prepend_free
-
-/-- SSTORE keeps the logs in front. -/
-private theorem sstoreStep_keeps : Keeps (sstoreStep (fork := fork) (Meter := Meter)) := by
-  intro logs evm
-  simp only [sstoreStep]
-  prepend_free
-
-/-- Each instruction of storage keeps the logs in front. -/
-private theorem storageStep_keeps {op : Op}
-    {run : Evm fork Meter → Except EvmError (Evm fork Meter)}
-    (hstep : storageStep op = some run) : Keeps run := by
-  cases op <;> simp only [storageStep, Option.some.injEq, reduceCtorEq] at hstep <;> subst hstep
-  · exact sloadStep_keeps
-  · exact sstoreStep_keeps
-
-/-- TLOAD keeps the logs in front. -/
-private theorem tloadStep_keeps : Keeps (tloadStep (fork := fork) (Meter := Meter)) := by
-  intro logs evm
-  simp only [tloadStep]
-  prepend_free
-
-/-- TSTORE keeps the logs in front. -/
-private theorem tstoreStep_keeps : Keeps (tstoreStep (fork := fork) (Meter := Meter)) := by
-  intro logs evm
-  simp only [tstoreStep]
-  prepend_free
-
-/-- Each instruction of transient storage keeps the logs in front. -/
-private theorem transientStorageStep_keeps {op : Op}
-    {run : Evm fork Meter → Except EvmError (Evm fork Meter)}
-    (hstep : transientStorageStep fork op = some run) : Keeps run := by
-  cases op <;> simp only [transientStorageStep, reduceCtorEq] at hstep
-  all_goals split at hstep <;> simp only [Option.some.injEq, reduceCtorEq] at hstep
-  · subst hstep
-    exact tloadStep_keeps
-  · subst hstep
-    exact tstoreStep_keeps
+macro_rules
+  | `(tactic| keep_dispatch $op $hstep $dispatch [$defs,*]) =>
+    `(tactic| (
+      cases $op:ident <;>
+        simp only [$dispatch:ident, reduceCtorEq] at $hstep:ident
+      all_goals (try split at $hstep:ident) <;> cases $hstep:ident
+      all_goals
+        intro logs evm
+        simp only [$defs,*]
+        prepend_free))
 
 omit [GasMeter Meter] in
 /-- The end of SELFDESTRUCT puts its transfer log after the logs in front. -/
@@ -629,25 +329,21 @@ private theorem selfdestructOpStep_keeps {op : Op}
 private theorem instruction_keeps {op : Op}
     {run : Evm fork Meter → Except EvmError (Evm fork Meter)}
     (hrun : instruction fork op = some run) : Keeps run := by
-  unfold instruction at hrun
-  rcases orElse_eq_some hrun with hf | hrun
-  · exact stackOnlyStep_keeps hf
-  rcases orElse_eq_some hrun with hf | hrun
-  · exact controlFlowStep_keeps hf
-  rcases orElse_eq_some hrun with hf | hrun
-  · exact memoryDataStep_keeps hf
-  rcases orElse_eq_some hrun with hf | hrun
-  · exact returnOpStep_keeps hf
-  rcases orElse_eq_some hrun with hf | hrun
-  · exact environmentStep_keeps hf
-  rcases orElse_eq_some hrun with hf | hrun
-  · exact accountStep_keeps hf
-  rcases orElse_eq_some hrun with hf | hrun
-  · exact storageStep_keeps hf
-  rcases orElse_eq_some hrun with hf | hrun
-  · exact transientStorageStep_keeps hf
-  rcases orElse_eq_some hrun with hf | hf
-  · exact logOpStep_keeps hf
+  apply instruction_cases hrun <;> intro hf
+  · keep_dispatch op hf stackOnlyStep
+      [unaryOp, binaryOp, ternaryOp, expStep, keccak256Step, popStep, pushN, dupN, swapN, dupnStep,
+        swapnStep, exchangeStep]
+  · keep_dispatch op hf controlFlowStep [stopStep, jumpStep, jumpiStep, jumpdestStep, readFrame]
+  · keep_dispatch op hf memoryDataStep
+      [mloadStep, mstoreStep, mstore8Step, mcopyStep, calldataloadStep, returndatacopyStep,
+        copyToMemory, readFrame]
+  · keep_dispatch op hf returnOpStep [returnStep, revertStep, haltWithOutput]
+  · keep_dispatch op hf environmentStep [blockhashStep, blobhashStep, readFrame, readNumber]
+  · keep_dispatch op hf accountStep
+      [balanceStep, extcodesizeStep, extcodecopyStep, extcodehashStep, readFrame]
+  · keep_dispatch op hf storageStep [sloadStep, sstoreStep]
+  · keep_dispatch op hf transientStorageStep [tloadStep, tstoreStep]
+  · keep_dispatch op hf logOpStep [logStep]
   · exact selfdestructOpStep_keeps hf
 
 /-! ## Calls and creations keep the logs in front -/
@@ -755,50 +451,38 @@ private theorem callStep_keeps (kind : CallKind) :
 
 omit [GasMeter Meter] in
 /-- The pop of the salt keeps the logs in front. -/
-private theorem popSalt_prepend (logs : Array Blocks.Log) (create2 : Bool)
+private theorem popScheme_prepend (logs : Array Blocks.Log) (kind : CreateKind)
     (evm : Evm fork Meter) :
-    popSalt create2 (evm.prependSimulatedLogs logs) =
-      (fun p => (p.1, p.2.prependSimulatedLogs logs)) <$> popSalt create2 evm := by
-  simp only [popSalt]
+    kind.popScheme (evm.prependSimulatedLogs logs) =
+      (fun p => (p.1, p.2.prependSimulatedLogs logs)) <$> kind.popScheme evm := by
+  simp only [CreateKind.popScheme]
   prepend_free
 
 /-- A creation once it has paid keeps the logs in front. -/
 private theorem launchCreate_prepend (logs : Array Blocks.Log) (evm : Evm fork Meter)
-    (value : U256) (initCode : ByteArray) (salt : Option U256) :
-    launchCreate (evm.prependSimulatedLogs logs) value initCode salt =
-      StepResult.prependSimulatedLogs logs <$> launchCreate evm value initCode salt := by
+    (value : U256) (initCode : ByteArray) (scheme : CreateScheme) :
+    launchCreate (evm.prependSimulatedLogs logs) value initCode scheme =
+      StepResult.prependSimulatedLogs logs <$> launchCreate evm value initCode scheme := by
   simp only [launchCreate, launchCreateUsing]
   prepend_free [skipCall_prepend, resumeCreate_prepend', Base.map_ok,
     StepResult.prependSimulatedLogs]
 
 /-- Each creation keeps the logs in front. -/
-private theorem createStep_keeps (create2 : Bool) :
-    StepKeeps (createStep (fork := fork) (Meter := Meter) create2) := by
+private theorem createStep_keeps (kind : CreateKind) :
+    StepKeeps (createStep (fork := fork) (Meter := Meter) kind) := by
   intro logs evm
   have launchPrepend := launchCreate_prepend (fork := fork) (Meter := Meter) logs
   simp only [launchCreate] at launchPrepend
   simp only [createStep, createStepUsing, genericCreateUsing]
-  prepend_free [popSalt_prepend, launchPrepend]
+  prepend_free [popScheme_prepend, launchPrepend]
 
 /-- Each instruction that may send a message keeps the logs in front. -/
 private theorem messageInstruction_keeps {op : Op}
     {run : Evm fork Meter → Except EvmError (StepResult fork Meter)}
     (hrun : messageInstruction fork op = some run) : StepKeeps run := by
-  unfold messageInstruction at hrun
-  rcases orElse_eq_some hrun with hrun | hrun
-  · cases op <;> simp only [callInstruction, callInstructionFor,
-    Option.some.injEq, reduceCtorEq] at hrun
-    all_goals (try split at hrun) <;> (try simp only [Option.some.injEq, reduceCtorEq] at hrun)
-    all_goals first
-      | exact callStep_keeps _
-      | (subst hrun; exact callStep_keeps _)
-      | cases hrun
-  · cases op <;> simp only [createInstruction, Option.some.injEq, reduceCtorEq] at hrun
-    all_goals (try split at hrun) <;> (try simp only [Option.some.injEq, reduceCtorEq] at hrun)
-    all_goals first
-      | exact createStep_keeps _
-      | (subst hrun; exact createStep_keeps _)
-      | cases hrun
+  rcases messageInstruction_eq_some hrun with ⟨_, rfl⟩ | ⟨_, rfl⟩
+  · exact callStep_keeps _
+  · exact createStep_keeps _
 
 /-- A step from a frame with `logs` in front of its simulated logs gives the same result.
 
@@ -822,8 +506,8 @@ theorem step_prependSimulatedLogs (logs : Array Blocks.Log) (evm : Evm fork Mete
         · exact messageInstruction_keeps hm logs evm
       · simp only [instruction_keeps hi logs evm, Functor.map_map]
         rfl
-  · simp only [prepend_proj, h, dite_false, stopStep_keeps logs evm, Functor.map_map]
-    rfl
+  · simp only [prepend_proj, h, dite_false, stopStep]
+    prepend_free
 
 /-! ## Runs keep the logs in front -/
 
@@ -833,17 +517,21 @@ private def prependEnded (logs : Array Blocks.Log) {bound : Nat}
     { after : Evm fork Meter // GasMeter.gasHeld after.gas ≤ bound } :=
   ⟨after.val.prependSimulatedLogs logs, after.property⟩
 
-/-- A run of a frame with the logs in front ends with them in front.
-
-Each message that a step sends must run alike from callers that differ only in those logs. -/
+/-- A run of a frame with the logs in front ends with them in front. -/
 private theorem runFrameWith_prepend [LawfulGasMeter Meter] (logs : Array Blocks.Log)
+    -- The gas bound, and the runner of the messages that the steps send.
     {bound : Nat} (runChild : MessageRunner fork Meter bound)
+    -- Each message runs alike from callers that differ only in the logs in front.
     (children : ∀ caller message lt,
       runChild (caller.prependSimulatedLogs logs) message lt = runChild caller message lt)
+    -- The start frame, which holds at most the gas bound.
     (evm : Evm fork Meter) (within : GasMeter.gasHeld evm.gas ≤ bound)
+    -- The frame with the logs in front holds at most the gas bound too.
     (within' : GasMeter.gasHeld (evm.prependSimulatedLogs logs).gas ≤ bound) :
+    -- Take the run of the frame with the logs in front.
     runFrameWith (fun _ => pure ()) (step fork) (step_decreases fork) bound runChild
         (evm.prependSimulatedLogs logs) within' =
+      -- It ends as the run of the plain frame, with the logs put in front.
       prependEnded logs <$>
         runFrameWith (fun _ => pure ()) (step fork) (step_decreases fork) bound runChild evm
           within := by
@@ -898,12 +586,15 @@ private theorem runFrameWith_prepend [LawfulGasMeter Meter] (logs : Array Blocks
 omit [GasMeter Meter] in
 /-- The frame of a message starts with the logs in front when its substate does. -/
 private theorem startFrame_mk (logs : Array Blocks.Log) (message : Message fork)
+    -- The state, and the parts of the substate with `logs` in front of `rest`, and the meter.
     (state : TransactionState) (accountsToDelete : Std.ExtTreeSet Address)
     (logs' rest : Array Blocks.Log) (touched : Std.ExtTreeSet Address) (refund : Int)
     (addresses : Std.ExtTreeSet Address)
     (keys : Std.ExtTreeMap Address (Std.ExtTreeSet Bytes32)) (meter : Meter) :
+    -- Take the frame of the message from the substate with `logs` in front of `rest`.
     startFrame message state
         (Substate.mk accountsToDelete logs' (logs ++ rest) touched refund addresses keys) meter =
+      -- It is the frame from the substate with `rest` alone, with `logs` put in front.
       (startFrame message state
         (Substate.mk accountsToDelete logs' rest touched refund addresses keys)
         meter).prependSimulatedLogs logs := rfl
@@ -924,7 +615,8 @@ private theorem rollbackOnError_prepend (logs : Array Blocks.Log) (snapshot : Tr
       (rollbackOnError snapshot evm).prependSimulatedLogs logs := by
   unfold rollbackOnError
   by_cases h : evm.error.isSome = true <;>
-    simp only [prepend_proj, h, ite_true, ite_false, Bool.false_eq_true] <;> rfl
+    simp only [prepend_proj, h, ite_true, ite_false, Bool.false_eq_true]
+  rfl
 
 /-- A precompile keeps the logs in front. -/
 private theorem runPrecompile_prepend (logs : Array Blocks.Log) (address : Nat)
@@ -1053,15 +745,17 @@ private theorem processMessage_erase_empty [LawfulGasMeter Meter] (logs : Array 
   rw [h, Functor.map_map]
   rfl
 
-/-- A creation that starts with some simulated logs ends as the creation that starts with none.
-
-The frames are equal once their simulated logs are erased. -/
+/-- A creation that starts with some simulated logs ends as the creation that starts with none. -/
 private theorem processCreateMessage_erase_empty [LawfulGasMeter Meter]
+    -- The logs to start with, the message, and the state.
     (logs : Array Blocks.Log) (message : Message fork) (state : TransactionState)
+    -- The substate, and a meter that holds at most the gas of the message.
     (substate : Substate) (meter : Meter) (held : GasMeter.gasHeld meter ≤ message.gas) :
+    -- The creation from the simulated logs `logs` gives an error, or a frame with them erased.
     (fun ended => ended.val.eraseSimulatedLogs) <$>
         processCreateMessage fork message state { substate with simulatedLogs := logs } meter
           held =
+      -- It gives the same as the creation from no simulated logs.
       (fun ended => ended.val.eraseSimulatedLogs) <$>
         processCreateMessage fork message state { substate with simulatedLogs := #[] } meter
           held := by
@@ -1084,15 +778,17 @@ theorem processMessage_eraseSimulatedLogs [LawfulGasMeter Meter] (logs : Array B
   rw [processMessage_erase_empty]
   exact (processMessage_erase_empty substate.simulatedLogs message state substate meter held).symm
 
-/-- Two creations that differ only in their simulated logs at the start differ only in them.
-
-Both fail with the same error, or both end with frames equal but for their simulated logs. -/
+/-- Two creations that differ only in their simulated logs at the start differ only in them. -/
 theorem processCreateMessage_eraseSimulatedLogs [LawfulGasMeter Meter]
+    -- The logs to start with, the message, and the state.
     (logs : Array Blocks.Log) (message : Message fork) (state : TransactionState)
+    -- The substate, and a meter that holds at most the gas of the message.
     (substate : Substate) (meter : Meter) (held : GasMeter.gasHeld meter ≤ message.gas) :
+    -- The creation from the simulated logs `logs` gives an error, or a frame with them erased.
     (fun ended => ended.val.eraseSimulatedLogs) <$>
         processCreateMessage fork message state { substate with simulatedLogs := logs } meter
           held =
+      -- It gives the same as the creation from the simulated logs of `substate`.
       (fun ended => ended.val.eraseSimulatedLogs) <$>
         processCreateMessage fork message state substate meter held := by
   rw [processCreateMessage_erase_empty]

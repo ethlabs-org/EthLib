@@ -34,7 +34,7 @@ theorem advanceSlot_inside {s c : BeaconState Preset.minimal .pq} {next : Slot}
     (cachedOk : processSlot s = .ok c) (nextOk : addChecked s.slot 1 = .ok next)
     (inside : next % Preset.minimal.SLOTS_PER_EPOCH ≠ 0) :
     advanceSlot config .acceptAll s = .ok { c with slot := next } :=
-  advanceSlot_eq_result ⟨next, nextOk, c, cachedOk, c, epochIfLast_of_inside inside⟩
+  advanceSlot_eq_result ⟨next, nextOk, c, cachedOk, c, processEpochIfLastSlot_of_inside inside⟩
 
 /-- A slot that ends an epoch: the cached state after the epoch transition, at the next slot. -/
 theorem advanceSlot_boundary {s c e : BeaconState Preset.minimal .pq} {next : Slot}
@@ -43,6 +43,6 @@ theorem advanceSlot_boundary {s c e : BeaconState Preset.minimal .pq} {next : Sl
     (boundary : next % Preset.minimal.SLOTS_PER_EPOCH = 0) :
     advanceSlot config .acceptAll s = .ok { e with slot := next } :=
   advanceSlot_eq_result
-    ⟨next, nextOk, c, cachedOk, e, (epochIfLast_of_boundary boundary).trans epochOk⟩
+    ⟨next, nextOk, c, cachedOk, e, (processEpochIfLastSlot_of_boundary boundary).trans epochOk⟩
 
 end EthLib.Consensus.LeakWitness

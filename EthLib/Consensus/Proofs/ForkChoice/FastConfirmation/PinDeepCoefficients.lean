@@ -5,7 +5,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointCoeffi
 /-!
 # Proofs: the PQ pin past depth 4, on membership bits
 
-Two finite separators show that the depth 4 laws do not extend to depth 5 (pq-orbit-swarm task 198).
+Two finite separators show that the depth 4 laws do not extend to depth 5.
 
 The first: the counted branch keeps a split member that the call's branch displaced early.
 

@@ -91,10 +91,6 @@ No orbit member is assumed honest.
 
   `double_vote` proves that premise for two different checkpoints of one epoch.
 - **The span.** The intended application is one epoch or two consecutive epochs.
-  Commit 9c6061a83 (on branch work/pari/pq-ring-accountable) records that ruling.
-  It wrote the wording after a cross-family recheck.
-  Commit 6211075a5 copied the file byte-for-byte from ae1021002 onto pq-ring.
-  That copy preserves the span wording.
 
   A3's two epochs are not restricted.
 - **Keys.** Both branches' PQ segments run from one common PQ state `X` (`KChain`).
@@ -116,7 +112,7 @@ No orbit member is assumed honest.
   That is `KChain.legacy_not_active`, from `LegacyExited L₀ F` at `X`.
 - **Across the upgrade.** The first PQ core is the upgrade's core filtered by the candidates.
 
-  That is pq-orbit 0067c1d0b; the upgrade has no entry budget, so A2′ does not read it.
+  That is PQ draft 0067c1d0b; the upgrade has no entry budget, so A2′ does not read it.
 
 ## The bridge to FFG finality is open
 
@@ -128,7 +124,7 @@ Phase0 beacon-chain.md :1974–2002 finalizes older checkpoints through the just
 
 So the certificate's supermajority of its own core is not the spec's test.
 
-A GPT reviewer's separation over cores: previous target 60 of total 120, current total 90.
+A separation over cores: previous target 60 of total 120, current total 90.
 
 It passes the spec and fails the certificate.
 
@@ -150,7 +146,7 @@ The direct upgrade uses `IZAR_FORK_EPOCH` instead.
 
 Nothing else ends that exclusion.
 
-From pq-orbit 895561cf3 the upgrade drops each registration written after the finalized slot.
+From PQ draft 895561cf3 the upgrade drops each registration written after the finalized slot.
 
 So such a validator takes its derived key on that branch, which no one can sign with.
 

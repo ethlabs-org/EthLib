@@ -16,7 +16,7 @@ That bounds a withdrawable epoch: a slashing also needs the validator unslashed 
 
 An accountable key that exited after its votes may be withdrawable by then.
 
-The exit and consolidation churns bound those keys at their booked prices (pq-orbit-swarm task 488).
+The exit and consolidation churns bound those keys at their booked prices.
 -/
 
 @[expose] public section
@@ -98,7 +98,8 @@ theorem accountable_unwithdrawn_share {g x a b : ForkedBeaconState preset}
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
     (possessed : shared.RegistrationsPossessed)
     (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
@@ -154,7 +155,7 @@ The last two read it at every state of the window, as `derivedDrift` does.
 
 There, an exited key's departure is in the left drift, and 1 is necessary in the instance below.
 
-With the drift charged a priori, 1 suffices with a one-epoch term (pq-orbit-swarm task 490). -/
+With the drift charged a priori, 1 suffices with a one-epoch term. -/
 
 /-- **The three-key control: the exited stake needs a constant above 0, and here 3.**
 
@@ -489,7 +490,8 @@ It needs no collision among the legacy keys of the shared run, and `E` below the
 theorem exitedAccountable_le {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (delays : config.UpgradeDelayFits)
@@ -524,7 +526,7 @@ theorem exitedAccountable_le {g x a b : ForkedBeaconState preset}
   by_cases empty : X = ∅
   · rw [empty, Finset.sum_empty]
     exact Nat.zero_le _
-  obtain ⟨k0, inX0⟩ := Finset.nonempty_iff_ne_empty.mpr empty
+  obtain ⟨k0, inX0⟩ := Finset.ne_empty_iff_nonempty.mp empty
   obtain ⟨-, old0, -⟩ := each k0 inX0
   have : Nonempty Validator := ⟨old0⟩
   have : Nonempty DepartureCharge := ⟨⟨0, 0, 0⟩⟩
@@ -592,7 +594,7 @@ A key held at its booking falls to its exit price by at most its fall to its lea
 
 The drift bound spends those terms there, so this term is charged on its own.
 
-It stays unpriced until pq-orbit-swarm task 459. -/
+It stays unpriced until the penalty bound. -/
 noncomputable def exitedFall {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a)
     (right : Run config checks x b) (E : Nat) : Nat :=
@@ -616,7 +618,8 @@ theorem accountable_unwithdrawn_share_exited {g x a b : ForkedBeaconState preset
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
     (possessed : shared.RegistrationsPossessed)
     (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
@@ -754,7 +757,7 @@ At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodR
 
 The bound at 967 epochs would not.
 
-The a priori form at c = 1 adds a one-epoch term (pq-orbit-swarm task 490).
+The a priori form at c = 1 adds a one-epoch term.
 
 The bound would be 24.19% at 860 epochs and 23.00% at 967. -/
 theorem unwithdrawnShare_c1_mainnet :

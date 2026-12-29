@@ -295,12 +295,12 @@ theorem ghash_replicate_zeroBlock_append (H : Block) (k : Nat) (xs : List Block)
 
 So the blocks read in place are the blocks read from the array. -/
 theorem blocksOf_eq_getD (data : ByteArray) :
-    blocksOf data = (List.range ((data.size + 15) / 16)).map fun j =>
+    blocksOf data = (List.range (data.size.ceilDiv 16)).map fun j =>
       Vector.ofFn fun i : Fin 16 => data.data.getD (16 * j + i.val) 0 := by
   simp only [blocksOf, EthLib.Base.byteAtOrZero_eq_getD]
 
-/-- A byte string of `n` bytes has `(n + 15) / 16` blocks. -/
-theorem length_blocksOf (data : ByteArray) : (blocksOf data).length = (data.size + 15) / 16 := by
+/-- A byte string of `n` bytes has `ceil(n / 16)` blocks. -/
+theorem length_blocksOf (data : ByteArray) : (blocksOf data).length = data.size.ceilDiv 16 := by
   simp [blocksOf]
 
 /-- Two byte strings of one length with the same blocks are equal.
@@ -312,7 +312,7 @@ theorem blocksOf_inj {a b : ByteArray} (hs : a.size = b.size) (h : blocksOf a = 
   apply Array.ext hs
   intro k hkA hkB
   have hk : k < a.size := hkA
-  have hj : k / 16 < (a.size + 15) / 16 := by omega
+  have hj : k / 16 < a.size.ceilDiv 16 := by unfold Nat.ceilDiv; omega
   have hr : k % 16 < 16 := Nat.mod_lt _ (by decide)
   have hblock := congrArg (fun l : List Block => l[k / 16]?) h
   simp only [blocksOf_eq_getD, List.getElem?_map, List.getElem?_range, hj, hs ▸ hj,
@@ -370,16 +370,25 @@ theorem ghashInput_inj {aad c aad' c' : ByteArray}
   obtain ⟨hA, hC⟩ := List.append_inj hbc hlenA
   exact Prod.ext (blocksOf_inj hlen.1 hA) (blocksOf_inj hlen.2 hC)
 
-/-- Two different pairs give two different padded lists after the shorter one grows by zero blocks.
-
-The common length is the longer of the two lists, and both still end with their length block. -/
-theorem ghashInput_pad_ne {aad c aad' c' : ByteArray}
-    (haad : 8 * aad.size < 2 ^ 64) (hc : 8 * c.size < 2 ^ 64)
-    (haad' : 8 * aad'.size < 2 ^ 64) (hc' : 8 * c'.size < 2 ^ 64)
+/-- Two different pairs give different lists after the shorter one grows by zero blocks. -/
+theorem ghashInput_pad_ne
+    -- Two pairs of additional data and ciphertext.
+    {aad c aad' c' : ByteArray}
+    -- The bit length of the first additional data is below `2^64`.
+    (haad : 8 * aad.size < 2 ^ 64)
+    -- The bit length of the first ciphertext is below `2^64`.
+    (hc : 8 * c.size < 2 ^ 64)
+    -- The bit length of the second additional data is below `2^64`.
+    (haad' : 8 * aad'.size < 2 ^ 64)
+    -- The bit length of the second ciphertext is below `2^64`.
+    (hc' : 8 * c'.size < 2 ^ 64)
+    -- The two pairs differ.
     (hne : (aad, c) ≠ (aad', c')) :
+    -- Zero blocks in front grow the first list to the longer of the two lengths.
     List.replicate
         (max (ghashInput aad c).length (ghashInput aad' c').length - (ghashInput aad c).length)
         zeroBlock ++ ghashInput aad c ≠
+      -- The result differs from the second list, grown in front to that length.
       List.replicate
         (max (ghashInput aad c).length (ghashInput aad' c').length - (ghashInput aad' c').length)
         zeroBlock ++ ghashInput aad' c' := by
@@ -396,6 +405,7 @@ theorem ghashInput_pad_ne {aad c aad' c' : ByteArray}
             zeroBlock ++ (blocksOf aad' ++ blocksOf c')) ++
           [blockOfNat (8 * aad'.size * 2 ^ 64 + 8 * c'.size)] := by
     simpa only [ghashInput, List.append_assoc] using heq
+  -- Both lists still end with their length block.
   have hlast := (List.append_inj' hexpand (by simp)).2
   have hlen := blockOfNat_bitLengths_inj haad hc haad' hc' (List.singleton_injective hlast)
   have hm : (ghashInput aad c).length = (ghashInput aad' c').length := by

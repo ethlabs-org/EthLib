@@ -1,6 +1,6 @@
 module
 
-public import EthLib.Execution.Proofs.Evm.Call.Parent
+public import EthLib.Execution.Proofs.Evm.Call.BlockState
 public import EthLib.Execution.Proofs.State.Frame
 
 /-!
@@ -35,7 +35,8 @@ variable {fork : Fork} {Meter : Type} [GasMeter Meter]
 
 Each account of the second has no code, a written code, or the code hash it had in the first. -/
 def KeepsCodeOrigin (tx tx' : TransactionState) : Prop :=
-  tx'.parent = tx.parent ∧ (∀ codeHash, codeHash ∈ tx.codeWrites → codeHash ∈ tx'.codeWrites) ∧
+  tx'.blockState = tx.blockState ∧ (∀ codeHash,
+    codeHash ∈ tx.codeWrites → codeHash ∈ tx'.codeWrites) ∧
     ∀ address, (tx'.getAccount address).codeHash = EMPTY_CODE_HASH ∨
       (tx'.getAccount address).codeHash ∈ tx'.codeWrites ∨
       (tx'.getAccount address).codeHash = (tx.getAccount address).codeHash
@@ -102,11 +103,8 @@ theorem codeWrites_touchAccount (tx : TransactionState) (address : Address) :
 theorem codeWrites_setStorage {tx tx' : TransactionState} {address : Address} {key : Bytes32}
     {value : U256} (h : tx.setStorage address key value = .ok tx') :
     tx'.codeWrites = tx.codeWrites := by
-  unfold TransactionState.setStorage at h
-  split at h
-  · cases h
-  · cases h
-    rfl
+  obtain ⟨-, rfl⟩ := (TransactionState.setStorage_eq_ok_iff ..).1 h
+  rfl
 
 /-- A write of code keeps the written codes, or adds the code under one hash. -/
 theorem codeWrites_setCode {tx tx' : TransactionState} {address : Address} {code : ByteArray}
@@ -129,7 +127,7 @@ theorem KeepsCodeOrigin.modifyState {tx tx' : TransactionState} {address : Addre
     (h : tx.modifyState fork address f = .ok tx') : KeepsCodeOrigin tx tx' := by
   obtain ⟨updated, hupd, hself, hother⟩ := TransactionState.modifyState_eq_ok h
   have hw := codeWrites_modifyState h
-  refine ⟨TransactionState.parent_modifyState h, fun _ hc => hw ▸ hc, fun x => ?_⟩
+  refine ⟨TransactionState.blockState_modifyState h, fun _ hc => hw ▸ hc, fun x => ?_⟩
   rw [hw]
   by_cases hx : x = address
   · subst hx
@@ -177,26 +175,18 @@ private theorem KeepsCodeOrigin.selfdestructTransfer {tx tx' : TransactionState}
     {originator beneficiary : Address}
     (h : selfdestructTransfer fork tx originator beneficiary = .ok tx') :
     KeepsCodeOrigin tx tx' := by
-  unfold Evm.selfdestructTransfer at h
-  split at h
-  · obtain ⟨mid, h1, h⟩ := Base.bind_ok_iff.mp h
-    split at h
-    · exact (KeepsCodeOrigin.moveEther h1).trans (KeepsCodeOrigin.setAccountBalance h)
-    · cases h
-      exact KeepsCodeOrigin.moveEther h1
-  · obtain ⟨mid, h1, h⟩ := Base.bind_ok_iff.mp h
-    exact (KeepsCodeOrigin.modifyState_of_keeps (fun _ _ hf => codeHash_credit hf) h1).trans
+  rcases selfdestructTransfer_eq_ok h with ⟨-, mid, h1, ⟨-, h⟩ | ⟨-, rfl⟩⟩ | ⟨-, mid, h1, h⟩
+  · exact (KeepsCodeOrigin.moveEther h1).trans (KeepsCodeOrigin.setAccountBalance h)
+  · exact KeepsCodeOrigin.moveEther h1
+  · exact (KeepsCodeOrigin.modifyState_of_keeps (fun _ _ hf => codeHash_credit hf) h1).trans
       (KeepsCodeOrigin.setAccountBalance h)
 
 /-- A write of storage keeps the origin of the code hashes. -/
 private theorem KeepsCodeOrigin.setStorage {tx tx' : TransactionState} {address : Address}
     {key : Bytes32} {value : U256} (h : tx.setStorage address key value = .ok tx') :
     KeepsCodeOrigin tx tx' := by
-  unfold TransactionState.setStorage at h
-  split at h
-  · cases h
-  · cases h
-    exact KeepsCodeOrigin.refl tx
+  obtain ⟨-, rfl⟩ := (TransactionState.setStorage_eq_ok_iff ..).1 h
+  exact KeepsCodeOrigin.refl tx
 
 /-- A write of code keeps the origin of the code hashes.
 
@@ -213,9 +203,9 @@ theorem KeepsCodeOrigin.setCode {tx tx' : TransactionState} {address : Address}
     refine KeepsCodeOrigin.trans ?_ hk
     exact ⟨rfl, fun _ hx => Std.ExtTreeMap.mem_insert.mpr (.inr hx), fun _ => .inr (.inr rfl)⟩
 
-/-- A rollback to a snapshot on the same block keeps the snapshot's origin of the code hashes. -/
+/-- A rollback to a snapshot on the same block state keeps the snapshot's origin of each hash. -/
 private theorem KeepsCodeOrigin.restoreTxState {tx snapshot : TransactionState}
-    (hp : tx.parent = snapshot.parent) :
+    (hp : tx.blockState = snapshot.blockState) :
     KeepsCodeOrigin snapshot (tx.restoreTxState snapshot) := by
   -- The written codes never shrink, since a rollback restores those of its snapshot.
   have hs := sameWrites_restoreTxState tx snapshot
@@ -226,7 +216,7 @@ private theorem KeepsCodeOrigin.restoreTxState {tx snapshot : TransactionState}
 private theorem KeepsCodeOrigin.touchAccount (tx : TransactionState) (address : Address) :
     KeepsCodeOrigin tx (tx.touchAccount address) := by
   have hw := codeWrites_touchAccount tx address
-  refine ⟨TransactionState.parent_touchAccount tx address, fun _ hc => hw ▸ hc,
+  refine ⟨TransactionState.blockState_touchAccount tx address, fun _ hc => hw ▸ hc,
     fun x => .inr (.inr ?_)⟩
   by_cases hne : x = address
   · subst hne
@@ -238,8 +228,8 @@ omit [GasMeter Meter] in
 private theorem keepsCodeOrigin_finishSelfdestruct {beneficiary : Address} {refund : Nat}
     {evm after : Evm fork Meter} (h : finishSelfdestruct fork beneficiary refund evm = .ok after) :
     KeepsCodeOrigin evm.state after.state := by
-  obtain ⟨-, st, hst, rfl⟩ := finishSelfdestruct_eq_ok h
-  exact .selfdestructTransfer hst
+  obtain ⟨run, rfl⟩ := finishSelfdestruct_steps h
+  exact .selfdestructTransfer run.stateOk
 
 /-! ## Steps of a frame -/
 
@@ -251,7 +241,8 @@ theorem stepRules_keepsCodeOrigin :
   trans := KeepsCodeOrigin.trans
   static h := by
     have hw := h.tracker.rest
-    refine ⟨h.parent, fun _ hc => ?_, fun x => .inr (.inr (by rw [getAccount_of_staticStep h x]))⟩
+    refine ⟨h.blockState, fun _ hc => ?_,
+      fun x => .inr (.inr (by rw [getAccount_of_staticStep h x]))⟩
     rw [hw]
     exact hc
   sstore _ _ _ _ h := .setStorage h
@@ -269,8 +260,7 @@ theorem keepsCodeOrigin_entered {message : Message fork}
     (hentry : Entered fork message state substate entry entrySubstate) :
     KeepsCodeOrigin state entry := by
   have hstart : KeepsCodeOrigin state (startState fork message state) := by
-    unfold startState
-    split
+    rcases startState_cases message state with ⟨-, hs⟩ | ⟨-, hs⟩ <;> rw [hs]
     · exact .touchAccount state message.currentTarget
     · exact .refl state
   rcases hentry with ⟨-, rfl, -⟩ | ⟨-, hm, -⟩
@@ -281,9 +271,8 @@ theorem keepsCodeOrigin_entered {message : Message fork}
 private theorem keepsCodeOrigin_rollbackOnError {snapshot : TransactionState}
     {ended : Evm fork Meter} (hk : KeepsCodeOrigin snapshot ended.state) :
     KeepsCodeOrigin snapshot (rollbackOnError snapshot ended).state := by
-  unfold rollbackOnError
-  split
-  -- A rollback restores a snapshot with the same block.
+  rcases rollbackOnError_cases snapshot ended with ⟨-, hr⟩ | ⟨-, hr⟩ <;> rw [hr]
+  -- A rollback restores a snapshot with the same block state.
   · exact .restoreTxState hk.1
   · exact hk
 
@@ -294,11 +283,9 @@ theorem keepsCodeOrigin_prepareCreation {state prepared : TransactionState}
   have hwipe :
       KeepsCodeOrigin state ((state.destroyStorage address).markAccountCreated address) :=
     ⟨rfl, fun _ hc => hc, fun _ => .inr (.inr rfl)⟩
-  unfold prepareCreation at hp
-  split at hp
-  · exact hwipe.trans (.incrementNonce (Base.mapError_ok_iff.mp hp))
-  · cases hp
-    exact hwipe
+  rcases prepareCreation_eq_ok hp with ⟨-, hp⟩ | ⟨-, rfl⟩
+  · exact hwipe.trans (.incrementNonce hp)
+  · exact hwipe
 
 /-- A deposit of code keeps the origin of the code hashes of the state before the creation. -/
 private theorem keepsCodeOrigin_depositCode {state prepared : TransactionState}
@@ -316,14 +303,28 @@ private theorem keepsCodeOrigin_depositCode {state prepared : TransactionState}
   · exact (hprep.trans hk).trans (.setCode hs)
 
 /-- By induction on gas, calls and creations keep the origin of the code hashes. -/
-private theorem keepsCodeOrigin_induction [LawfulGasMeter Meter] (n : Nat) :
+private theorem keepsCodeOrigin_induction [LawfulGasMeter Meter]
+    -- The gas of the message.
+    (n : Nat) :
+    -- The first part covers every call, with any message, state, substate and meter.
     (∀ (message : Message fork) (state : TransactionState) (substate : Substate) (meter : Meter)
-      (held : GasMeter.gasHeld meter ≤ message.gas), message.gas = n →
+      -- The meter holds at most the gas of the message.
+      (held : GasMeter.gasHeld meter ≤ message.gas),
+      -- The message has the gas `n`.
+      message.gas = n →
+      -- The call ends with `ended`, whether its frame ends with an error or not.
       ∀ ended, processMessage fork message state substate meter held = .ok ended →
+        -- The end state keeps the block state, the written codes and the origin of each hash.
         KeepsCodeOrigin state ended.val.state) ∧
+    -- The second part covers every creation, with any message, state, substate and meter.
     (∀ (message : Message fork) (state : TransactionState) (substate : Substate) (meter : Meter)
-      (held : GasMeter.gasHeld meter ≤ message.gas), message.gas = n →
+      -- The meter holds at most the gas of the message.
+      (held : GasMeter.gasHeld meter ≤ message.gas),
+      -- The message has the gas `n`.
+      message.gas = n →
+      -- The creation ends with `ended`, whether its frame ends with an error or not.
       ∀ ended, processCreateMessage fork message state substate meter held = .ok ended →
+        -- The end state keeps the block state, the written codes and the origin of each hash.
         KeepsCodeOrigin state ended.val.state) :=
   stepRules_keepsCodeOrigin.processMessage
     (M := fun _ state _ _ ended => KeepsCodeOrigin state ended.state)

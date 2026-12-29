@@ -2,17 +2,16 @@ import PqRing.OrbitRedrawDraws
 import EthLib.Consensus.Proofs.ForkSchedule
 
 /-!
-# Control: a configuration with a schedule below the sentinel meets `upgraded`, mainnet does not
+# Control: an epoch can be past the Izar fork epoch of a scheduled configuration, not of mainnet
 
-Kernel-checked control for `Config.ScheduledFrom`, pq-orbit-swarm task 436.
+Kernel-checked control for `Config.ScheduledFrom`.
 
 - `minimal_never_upgraded` and `mainnet_never_upgraded`: no epoch is past the disabled default.
-  So the old premise `upgraded` fails under them.
   That no genesis run reaches PQ follows from the slot bound in `upgradeDue`, not from this check.
 - `member_scheduled`: `member` is minimal with the forks at epochs 1 to 8 and PQ at epoch 10.
   It is in the family of `Config.minimal`.
 - `member_keeps_minimal`: it keeps minimal's core, orbit, churn floor and slot duration.
-- `anchor_upgraded`: the PQ state `OrbitRedrawControl.source`, at epoch 11, meets `upgraded`.
+- `anchor_upgraded`: the PQ state `OrbitRedrawControl.source`, is past `member`'s, at epoch 11.
   It is a constructed state, not a run from genesis.
 -/
 

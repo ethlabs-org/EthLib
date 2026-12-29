@@ -1,0 +1,8 @@
+topic: beacon_block
+blocks:
+- {block: 
+    block_0x8f1ce20566d7878edda70edfc926aee9597d43b35cc355edd3cdf6b765d24cb5}
+messages:
+- {current_time_ms: 6500, message: 
+    block_0x609f5809313cda6b42126cdb7214695453a2113c352f245a28fbfc73bac11e98, 
+    expected: reject, reason: attestation has the wrong number of signatures}

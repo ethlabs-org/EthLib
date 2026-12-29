@@ -11,11 +11,11 @@ The chain view of a node: the blocks that it holds when it answers a query, with
 
 Sources:
 
-- [`block.yaml`][block], at commit `1ca0818` of execution-apis: the tags that name a block
+- [`block.yaml`][block], at commit `074c220` of execution-apis: the tags that name a block
 - [EIP-1898][eip1898]: a query by hash that may require the block to be canonical
 
-[block]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/schemas/block.yaml
-[eip1898]: https://github.com/ethereum/EIPs/blob/46976b2a9bf99f727fb87dc8c809e3a3cdc6b445/EIPS/eip-1898.md#specification
+[block]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/schemas/block.yaml
+[eip1898]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-1898.md#specification
 -/
 
 @[expose] public section
@@ -25,7 +25,7 @@ namespace EthLib.Execution.Rpc
 open EthLib.Base
 open EthLib.Execution.Blocks
 open EthLib.Execution.State (State stateRoot)
-open EthLib.Execution.Transactions (Transaction)
+open EthLib.Execution.Transactions (Transaction TxType)
 open EthLib.Cryptography.Hash.Keccak (keccak256)
 open EthLib.Serialization.JsonRpc (RpcError)
 
@@ -38,9 +38,9 @@ structure BlockRecord where
   /-- The hash of its header. -/
   hash : Hash32
   /-- The state after the block. -/
-  state : State
+  postState : State
   /-- The receipts of its transactions, in order, each with the type of its transaction. -/
-  receipts : List (UInt8 × Receipt fork)
+  receipts : List (TxType × Receipt fork)
   /-- The logs of its transactions, in order. -/
   logs : List Log
   /-- The retained block access list, or none when it is unavailable or pruned. -/
@@ -57,7 +57,8 @@ def BlockRecord.ofRun (chain : BlockChain) {fork : Fork} (block : Block fork Tra
     (hash : Hash32) (state : State) : Except BlockError BlockRecord := do
   let result ← runBody chain block
   -- The block access list of EIP-7928, for a block whose header commits to one.
-  let accessList := result.output.accessListHash.map fun _ => result.output.body.builder.build
+  let accessList := result.output.accessListHash.map
+    fun _ => result.output.body.accessListBuilder.build
   return ⟨fork, block, hash, state, result.output.receipts, result.output.logs, accessList⟩
 
 /-- The fork-ID context that a block gives: its hash and its timestamp if it is block zero.
@@ -74,11 +75,19 @@ def namedBlock (hash : Hash32) : Option Hash32 :=
   -- Engine API of Paris: the safe and finalized hashes may be zero until the transition is final.
   if hash = Vector.replicate 32 0 then none else some hash
 
-/-- The body observer that stops a transaction when BLOCKHASH reads a hash that its block lacks.
+/-- The body observer that stops a frame when BLOCKHASH reads a hash that its block lacks.
 
 The run then aborts with an unknown block hash. -/
-def hashGuardedBody {fork : Fork} : BodyObserver (Except Evm.EvmError) (Except BlockError) fork :=
-  .ofRun Evm.hashGuard (·.mapError .aborted) fun _ _ _ _ => pure ()
+def hashGuardedBody {fork : Fork} :
+    BodyObserver (Except Evm.EvmError) (Except BlockError) fork where
+  -- Each step of a system call passes the guard.
+  observeSystemCall := Evm.hashGuard
+  -- Each step of a transaction passes the guard.
+  observeTransaction := Evm.hashGuard
+  -- An error of a frame, an unknown block hash among them, aborts the body.
+  abort := fun frameRun => frameRun.mapError .aborted
+  -- It does nothing with a transaction.
+  onTransaction := fun _transactionIndex _included _tx _output => pure ()
 
 /-- The error of a block hash that BLOCKHASH reads and the node does not hold.
 
@@ -119,13 +128,17 @@ structure ChainView where
   /-- The KZG trusted setup against which the proofs of a submitted blob transaction are checked.
 
   The exports pass the embedded setup. -/
-  setup : Cryptography.Kzg.TrustedSetup
+  kzgSetup : Cryptography.Kzg.TrustedSetup
 
 namespace ChainView
 
 /-- The head: the last canonical block. -/
 def head (v : ChainView) : BlockRecord :=
   v.canonical.getLast v.nonempty
+
+/-- The index of the head in the canonical chain. -/
+def headIndex (v : ChainView) : Fin v.canonical.length :=
+  ⟨v.canonical.length - 1, by have := List.length_pos_iff.mpr v.nonempty; omega⟩
 
 /-- The lowest block that the node holds: the first canonical block. -/
 def lowest (v : ChainView) : BlockRecord :=
@@ -136,8 +149,17 @@ def lowest (v : ChainView) : BlockRecord :=
 Its recent blocks are the blocks of the history, then the canonical blocks up to index `i`. -/
 def chainAt (v : ChainView) (i : Nat) (h : i < v.canonical.length) : BlockChain where
   config := v.config
-  state := v.canonical[i].state
+  state := v.canonical[i].postState
   recent := v.history ++ (v.canonical.take (i + 1)).map BlockRecord.recent
+
+/-- The view with a record appended to its canonical chain as the new head.
+
+A block off the canonical chain with the same hash leaves the side blocks.
+
+The pending block sat on the old head, so the new view has none. -/
+def pushHead (v : ChainView) (r : BlockRecord) : ChainView :=
+  { v with canonical := v.canonical ++ [r], nonempty := by simp,
+           side := v.side.filter (·.hash != r.hash), pending := none }
 
 /-- A record that the state transition gives: its block, run on a chain, gives its state.
 
@@ -145,10 +167,10 @@ The body gives its receipts, its logs and any retained block access list.
 
 When the seal is not checked, the proof of work is left out. -/
 def Follows (chain : BlockChain) (checkSeal : Bool) (r : BlockRecord) : Prop :=
-  stateTransition chain r.block checkSeal = .ok r.state ∧
+  stateTransition chain r.block checkSeal = .ok r.postState ∧
     ∃ result, runBody chain r.block = .ok result ∧
       result.output.receipts = r.receipts ∧ result.output.logs = r.logs ∧
-      ∀ bal, r.accessList = some bal → bal = result.output.body.builder.build
+      ∀ bal, r.accessList = some bal → bal = result.output.body.accessListBuilder.build
 
 /-- A view that the state transition gives, from its lowest block on.
 
@@ -164,7 +186,7 @@ structure Valid (v : ChainView) (checkSeal : Bool) : Prop where
   /-- The last block of the history is the parent of the lowest block. -/
   history : ∀ b ∈ v.history.getLast?, b.header.hash = .ok v.lowest.block.header.parentHash
   /-- The state of the lowest block has the state root of its header. -/
-  lowest : stateRoot keccak256 v.lowest.state = .ok v.lowest.block.header.stateRoot
+  lowest : stateRoot keccak256 v.lowest.postState = .ok v.lowest.block.header.stateRoot
   /-- Each other canonical block follows the block before it by the state transition.
 
   When the seal is not checked, the proof of work is left out. -/

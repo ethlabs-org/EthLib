@@ -20,10 +20,18 @@ namespace EthLib.Execution.Evm.Precompiles.Blake2f
 
 open EthLib.Cryptography.Hash
 
-/-- The input length in bytes, `4 + 64 + 128 + 8 + 8 + 1`, EIP-152 Specification. -/
+/-- The input length in bytes, `4 + 64 + 128 + 8 + 8 + 1`.
+
+The specification of [EIP-152][eip-152] takes exactly 213 bytes.
+
+[eip-152]: https://eips.ethereum.org/EIPS/eip-152#specification -/
 def INPUT_BYTES : Nat := 213
 
-/-- The output length in bytes: the 8 words of the new state. -/
+/-- The output length in bytes: the 8 words of the new state `h`.
+
+The specification of [EIP-152][eip-152] returns `h` in the encoding of its input, 64 bytes.
+
+[eip-152]: https://eips.ethereum.org/EIPS/eip-152#specification -/
 def OUTPUT_BYTES : Nat := 64
 
 /-- An input of the right length. -/
@@ -37,22 +45,7 @@ inductive Blake2fError where
   | invalidFlag (flag : UInt8)
   /-- The gas given was below the price, so the call consumes all its gas. -/
   | outOfGas (cost gas : Nat)
-  deriving DecidableEq
-
-/-- A constructor of the error, named in full, applied to its arguments. -/
-def blake2fErrorFormat (name : String) (args : List Std.Format) (prec : Nat) : Std.Format :=
-  constructorFormat ("EthLib.Execution.Evm.Precompiles.Blake2f.Blake2fError." ++ name) args prec
-
-/-- The form of the error in Lean syntax, with each value named. -/
-def Blake2fError.reprPrec : Blake2fError → Nat → Std.Format
-  | .invalidInputLength size, p => blake2fErrorFormat "invalidInputLength"
-      [namedArg "size" size] p
-  | .invalidFlag flag, p => blake2fErrorFormat "invalidFlag"
-      [namedArg "flag" flag] p
-  | .outOfGas cost gas, p => blake2fErrorFormat "outOfGas"
-      [namedArg "cost" cost, namedArg "gas" gas] p
-
-instance : Repr Blake2fError := ⟨Blake2fError.reprPrec⟩
+  deriving DecidableEq, ErrorRepr
 
 /-- The stable code of an error, one per constructor.
 
@@ -132,7 +125,9 @@ def output (data : ByteArray) : Except Blake2fError (Vector UInt8 OUTPUT_BYTES) 
 
 /-! ## The price -/
 
-/-- The price of each round, from EIP-152. -/
+/-- `GFROUND = 1` of [EIP-152][eip-152]: the price of each round.
+
+[eip-152]: https://eips.ethereum.org/EIPS/eip-152#gas-costs-and-benchmarks -/
 def GAS_PER_ROUND : Nat := 1
 
 /-- The gas a call is charged: one gas per round, for a 213-byte input.

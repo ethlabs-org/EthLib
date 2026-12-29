@@ -1,0 +1,2 @@
+{get_proposer_reorg_cutoff_ms: 2000, get_attestation_due_ms: 3001, get_payload_due_ms: 9007,
+get_payload_attestation_due_ms: 9010}

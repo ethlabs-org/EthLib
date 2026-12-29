@@ -26,11 +26,7 @@ So every window of a known head reads, once each behind source advances.
 
 That is `ShufflingSourcesAdvance`, an input of the readers of a window.
 
-From PQ `HeldHeadAdvanceInputs.shufflingSourcesAdvance` supplies it.
-
-That theorem takes `forkWindow`, PQ, an honest member and a time up to the limit.
-
-It also needs the epoch of the window's last slot within the horizon.
+From PQ `HonestHeadsAdvance.shufflingSourcesAdvance` supplies it for the head of an honest store.
 -/
 
 @[expose] public section
@@ -90,7 +86,8 @@ theorem getSlotCommittee_exists_of_source (pq : .pq ≤ fork)
     have below : index.toUInt64 <
         getCommitteeCountPerSlot shuffled (computeEpochAtSlot preset slot) :=
       Base.Uint64.toUInt64_lt_of_lt (List.mem_range.mp inside)
-    obtain ⟨committee, committeeOk⟩ := getBeaconCommittee_exists seedRoom fit.lookahead few
+    obtain ⟨committee, committeeOk⟩ :=
+      getBeaconCommittee_exists seedRoom fit.lookahead few fit.rounds
       committeeRoom fit.positive held sets.nodup sets.inRange below
     exact ⟨committee.foldl (·.insert ·) acc,
       by simp only [committeeOk, ok_bind, pure, Except.pure], trivial⟩
@@ -102,15 +99,9 @@ From PQ, processing that state to the epoch's start succeeds.
 
 From PQ its registry also stays within the limit.
 
-`HeldHeadAdvanceInputs.shufflingSourcesAdvance` proves it from PQ, given `forkWindow`.
+`HonestHeadsAdvance.shufflingSourcesAdvance` proves it from PQ, for the head of an honest store.
 
-It covers an honest store held at a time up to the limit, on a window within the horizon.
-
-That proof is conditional on the open fields of `HeldHeadAdvanceInputs`.
-
-They are `floor`, `draws`, `anchorChain`, `depositBudget`, `charged` and `epochsOpen`.
-
-It also rests on `conditions`, proved only on mainnet for one choice of the chain's parameters. -/
+The window ends there at most two epochs after a block at or below the head. -/
 def ShufflingSourcesAdvance (store : Store preset fork) (config : Config) (head : Root)
     (first last : Slot) : Prop :=
   ∀ slot, first ≤ slot → slot ≤ last → ∀ (ancestor : ForkChoiceNode) source start,
@@ -165,7 +156,8 @@ theorem Reachable.getSlotCommittee_exists_of_pq (pq : .pq ≤ fork) (window : Ri
   obtain ⟨source, sourceFound, -, -⟩ := reachable.blockStatesFromParents ancestorFound
   have sourceSlot := reachable.blockState_slot_eq anchorSlot ancestorFound sourceFound
   have ring := reachable.ringHolds_of_blockState window anchorRing sourceFound
-  have sets := reachable.attestingSetsWellFormed_of_blockState window.seedRoom anchorSets sourceFound
+  have sets :=
+    reachable.attestingSetsWellFormed_of_blockState window.seedRoom anchorSets sourceFound
   have epochLe : (getCurrentEpoch source).toNat ≤ (computeEpochAtSlot preset slot).toNat := by
     rw [getCurrentEpoch_toNat, sourceSlot]
     exact epoch_le_of_slot_le _ _ (UInt64.le_iff_toNat_le.mp ancestorLe)

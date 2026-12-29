@@ -165,10 +165,11 @@ abbrev PermCache (A : Type) := List (A × A)
 abbrev PermComp (A : Type) := OracleComp (unifSpec + PermSpec A)
 
 /-- The permutation `π` as an oracle: `π` and its inverse. -/
-def permOracle (π : Equiv.Perm A) : QueryImpl (PermSpec A) ProbComp
+def permOracle (π : Equiv.Perm A) : QueryImpl (PermSpec A) ProbComp where
   -- The adversary asks for `π a`, and for the inverse `π⁻¹ b`.
-  | .inl a => (pure (π a) : ProbComp A)
-  | .inr b => (pure (π.symm b) : ProbComp A)
+  toFun
+    | .inl a => (pure (π a) : ProbComp A)
+    | .inr b => (pure (π.symm b) : ProbComp A)
 
 /-- The oracles with the permutation `π`: coins, passed through, then `π` and its inverse. -/
 abbrev permImpl (π : Equiv.Perm A) : QueryImpl (unifSpec + PermSpec A) ProbComp :=
@@ -363,15 +364,16 @@ A query answered before gets its answer again.
 A new forward query gets a uniform value that is no cached image.
 
 A new inverse query gets a uniform value that is no cached preimage. -/
-def lazyPermOracle : QueryImpl (PermSpec A) (StateT (PermCache A) ProbComp)
-  | .inl a => fun c =>
-    match c.lookup a with
-    | some b => pure (b, c)
-    | none => (fun b => (b, (a, b) :: c)) <$> (uniformOutside (c.map Prod.snd) a : ProbComp A)
-  | .inr b => fun c =>
-    match (c.map Prod.swap).lookup b with
-    | some a => pure (a, c)
-    | none => (fun a => (a, (a, b) :: c)) <$> (uniformOutside (c.map Prod.fst) b : ProbComp A)
+def lazyPermOracle : QueryImpl (PermSpec A) (StateT (PermCache A) ProbComp) where
+  toFun
+    | .inl a => fun c =>
+      match c.lookup a with
+      | some b => pure (b, c)
+      | none => (fun b => (b, (a, b) :: c)) <$> (uniformOutside (c.map Prod.snd) a : ProbComp A)
+    | .inr b => fun c =>
+      match (c.map Prod.swap).lookup b with
+      | some a => pure (a, c)
+      | none => (fun a => (a, (a, b) :: c)) <$> (uniformOutside (c.map Prod.fst) b : ProbComp A)
 
 /-- The lazy oracles: coins, passed through, then the permutation sampled one answer at a time. -/
 abbrev lazyPermImpl : QueryImpl (unifSpec + PermSpec A) (StateT (PermCache A) ProbComp) :=
@@ -575,11 +577,6 @@ private theorem extensions_cons_nonempty_inverse {c : PermCache A} (hc : (extens
 
 /-! ## The lazy oracle stays a partial bijection -/
 
-omit [FinEnum A] in
-/-- A permutation query goes to the permutation oracle. -/
-private theorem permImpl_inr (π : Equiv.Perm A) (t : (PermSpec A).Domain) :
-    permImpl π (.inr t) = permOracle π t := rfl
-
 /-- A permutation query goes to the lazy permutation oracle. -/
 theorem lazyPermImpl_inr (t : (PermSpec A).Domain) :
     (lazyPermImpl (.inr t) : StateT (PermCache A) ProbComp _) = lazyPermOracle t := rfl
@@ -744,7 +741,7 @@ private theorem mem_extensions_of_mem_support_uniformExtension {c : PermCache A}
     (hc : (extensions c).Nonempty)
     {π : Equiv.Perm A} (hπ : π ∈ support (uniformExtension c)) : π ∈ extensions c :=
   Finset.mem_toList.1 (mem_of_mem_support_uniformFrom
-    (by simpa using Finset.nonempty_iff_ne_empty.1 hc) _ hπ)
+    (by simpa using Finset.ne_empty_iff_nonempty.2 hc) _ hπ)
 
 /-- The joint law of lazy sampling, with the permutation paired to the output on both sides. -/
 private theorem uniformExtension_bind_map_evalDistEq {α : Type}
@@ -759,7 +756,7 @@ private theorem uniformExtension_bind_map_evalDistEq {α : Type}
     rcases t with n | a | b
     · simp [permImpl, lazyPermImpl, StateT.run]
       exact (EvalDistEq.bind_bind_swap _ _ _).trans (EvalDistEq.bind_right _ fun u => ih u hc)
-    · simp [permImpl_inr, lazyPermImpl_inr, permOracle, lazyPermOracle, StateT.run]
+    · simp [permOracle, lazyPermOracle, StateT.run]
       cases hl : c.lookup a with
       | some b =>
         dsimp only
@@ -785,7 +782,7 @@ private theorem uniformExtension_bind_map_evalDistEq {α : Type}
             List.mem_cons_self
         rw [this]
         rfl
-    · simp [permImpl_inr, lazyPermImpl_inr, permOracle, lazyPermOracle, StateT.run]
+    · simp [permOracle, lazyPermOracle, StateT.run]
       cases hl : (c.map Prod.swap).lookup b with
       | some a =>
         dsimp only
@@ -815,22 +812,22 @@ private theorem uniformExtension_bind_map_evalDistEq {α : Type}
         rw [this]
         rfl
 
-/-- Drawing a permutation that agrees with the cache and running with it is the lazy run.
-
-The lazy run starts from the cache, and draws the permutation at the end from its final cache.
-
-The joint law of the output and the permutation is the same.
-
-The cache must have a permutation that agrees with it. -/
+/-- Drawing a permutation that agrees with the cache and running with it is the lazy run. -/
 theorem uniformExtension_bind_simulateQ_permImpl_evalDistEq {α : Type}
-    (oa : OracleComp (unifSpec + PermSpec A) α) {c : PermCache A}
-    (hc : (extensions c).Nonempty) :
+    -- A computation with uniform draws and queries to a permutation and its inverse.
+    (oa : OracleComp (unifSpec + PermSpec A) α)
+    -- A cache of pairs, with a permutation that agrees with it.
+    {c : PermCache A} (hc : (extensions c).Nonempty) :
+    -- Run with a uniform permutation that agrees with the cache, and keep output and permutation.
     (do
       let π ← uniformExtension c
       let a ← simulateQ (permImpl π) oa
       pure (a, π)) =ᵈ
+    -- It equals in law the lazy run from the cache, then a draw that agrees with the final cache.
     (do
+      -- The lazy run starts from the cache `c` and returns the output and a final cache `c'`.
       let (a, c') ← (simulateQ lazyPermImpl oa).run c
+      -- The draw is uniform among the permutations that agree with `c'`, the identity if none does.
       let π ← uniformExtension c'
       pure (a, π)) := by
   refine (EvalDistEq.of_eq ?_).trans
@@ -845,17 +842,20 @@ theorem uniformSample_evalDistEq_uniformExtension_nil :
     rw [Finset.length_toList, extensions,
       Finset.filter_true_of_mem fun _ _ _ hp => absurd hp List.not_mem_nil, Finset.card_univ]
 
-/-- Run with a uniform permutation drawn up front, and keep the output and the permutation.
-
-The lazy run from the empty cache, with the permutation drawn at the end, has the same law. -/
+/-- A uniform permutation drawn up front gives the joint law of the lazy run from no cache. -/
 theorem uniformSample_bind_simulateQ_permImpl_joint_evalDistEq {α : Type}
+    -- A computation with uniform draws and queries to a permutation and its inverse.
     (oa : OracleComp (unifSpec + PermSpec A) α) :
+    -- Run with a uniform permutation drawn up front, and keep the output and the permutation.
     (do
       let π ← $ᵗ (Equiv.Perm A)
       let a ← simulateQ (permImpl π) oa
       pure (a, π)) =ᵈ
+    -- This joint law is that of the lazy run from the empty cache, with the permutation drawn last.
     (do
+      -- The lazy run starts from the empty cache and returns the output and a final cache `c'`.
       let (a, c') ← (simulateQ lazyPermImpl oa).run []
+      -- The draw is uniform among the permutations that agree with `c'`, the identity if none does.
       let π ← uniformExtension c'
       pure (a, π)) :=
   (uniformSample_evalDistEq_uniformExtension_nil.bind_left _).trans

@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.Transition.EffectiveFall
+public import EthLib.Consensus.Proofs.Transition.PartialWithdrawalQueueBound
 public import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 public import EthLib.Consensus.Proofs.Transition.ValidatorStep
 -- Reuse the queue frames of the block operations.
@@ -15,7 +16,7 @@ import all EthLib.Consensus.Proofs.Transition.DepartureQueue.Frames
 
 A withdrawal request is accepted only from an active validator, so the entry it queues names one.
 
-Later steps keep the queue's entries or drop them, and keep each assigned activation: task 496.
+Later steps keep the queue's entries or drop them, and keep each assigned activation.
 -/
 
 @[expose] public section
@@ -70,9 +71,9 @@ theorem PartialsActivated.of_subset {f h : Fork} {s : BeaconState preset f}
 
 It is active now, and its exit is the far future, so its activation is not. -/
 theorem canRequest_activated {fork : Fork} {s : BeaconState preset fork} {v : Validator}
-    (allowed : canRequest config s v = .ok true) :
+    (allowed : canRequestWithdrawal config s v = .ok true) :
     v.activationEpoch ≠ FAR_FUTURE_EPOCH ∧ v.activationEpoch ≤ getCurrentEpoch s := by
-  unfold canRequest at allowed
+  unfold canRequestWithdrawal at allowed
   simp only [bind, Except.bind, pure, Except.pure] at allowed
   split at allowed
   · cases allowed
@@ -157,7 +158,7 @@ private theorem requestPartialWithdrawal_queue {fork : Fork} {s t : BeaconState 
 
 /-- **A withdrawal request keeps the invariant.**
 
-An entry it appends names the validator the request names, which `canRequest` finds active. -/
+An added entry names the validator of the request, which `canRequestWithdrawal` finds active. -/
 private theorem keeps_processWithdrawalRequest {fork : Fork} {s t : BeaconState preset fork}
     {electra : .pectra ≤ fork} {request : WithdrawalRequest}
     (ok : processWithdrawalRequest config s electra request = .ok t) : Keeps s t := by
@@ -380,46 +381,6 @@ private theorem upgradeToElectra_partials {pre : BeaconState preset .dencun}
     one compounded
   simpa [departureQueues] using two
 
-/-- The merged upgrade to Izar carries the queue of the Heze state. -/
-private theorem upgradeToIzarMerged_partials {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .izar} (ok : upgradeToIzarMerged config pre = .ok post) :
-    (post.pendingPartialWithdrawals (by decide)).data =
-      (pre.pendingPartialWithdrawals (by decide)).data := by
-  obtain ⟨_, _, midOk, -, rfl⟩ := upgradeToIzarMerged_redraw ok
-  clear ok
-  unfold upgradeToIzarMergedLookahead at midOk
-  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp midOk
-  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
-  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
-  dsimp only at ok
-  split at ok
-  case isFalse => simp [liftSsz, Except.mapError, bind, Except.bind] at ok
-  simp only [pure, Except.pure, bind, Except.bind] at ok
-  split at ok
-  · cases ok
-  simp only [Except.ok.injEq] at ok
-  subst ok
-  rfl
-
-/-- The upgrade to Izar only removes entries from the queue of partial withdrawals. -/
-private theorem upgradeToIzar1880_partials {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post)
-    {entry : PendingPartialWithdrawal}
-    (member : entry ∈ (post.pendingPartialWithdrawals (by decide)).data.toList) :
-    entry ∈ (pre.pendingPartialWithdrawals (by decide)).data.toList := by
-  simp only [upgradeToIzar1880, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
-    Except.ok.injEq] at ok
-  obtain ⟨_, -, _, -, ⟨_, _, _⟩, -, _, -, _, -, _, -, partials, filtered, _, -, updated, updatedOk,
-    sets, setsOk, _, -, _, -, rfl⟩ := ok
-  have queue : (sets.pendingPartialWithdrawals (by decide)).data = partials := by
-    rw [upgradeAttestingSets_frame setsOk, processEffectiveBalanceUpdates_frame updatedOk]
-  change entry ∈ (sets.pendingPartialWithdrawals (by decide)).data.toList at member
-  rw [queue] at member
-  rw [← Array.toArray_toList (xs := (pre.pendingPartialWithdrawals (by decide)).data),
-    List.filterM_toArray] at filtered
-  obtain ⟨_, kept, rfl⟩ := map_ok_iff.mp filtered
-  exact mem_of_filterM_ok kept member
-
 /-- **Each upgrade carries the queue, or starts an empty one at Electra.**
 
 So no upgrade appends to the queue. -/
@@ -448,14 +409,9 @@ private theorem carried_upgradeNext {pre : ForkedBeaconState preset}
     intro et entry member
     exact ⟨(by decide : Fork.pectra ≤ .pectra), by simpa [carryFields, carryList] using member⟩
   · obtain ⟨_, upgraded, rfl⟩ := ok
-    unfold upgradeToGloas at upgraded
-    obtain ⟨root, -, upgraded⟩ := bind_ok_iff.mp upgraded
-    obtain ⟨window, -, onboarded⟩ := bind_ok_iff.mp upgraded
-    obtain ⟨⟨builders, deposits, rfl⟩, -⟩ := onboardBuildersFromPendingDeposits_spec onboarded
     intro et entry member
     refine ⟨(by decide : Fork.pectra ≤ .fusaka), ?_⟩
-    have carried := (upgradeFields_lists (config := config) state root).2.2.2.1
-    simpa [carried] using member
+    simpa only [upgradeToGloas_pendingPartialWithdrawals upgraded] using member
   · obtain ⟨_, upgraded, rfl⟩ := ok
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     intro et entry member
@@ -464,7 +420,8 @@ private theorem carried_upgradeNext {pre : ForkedBeaconState preset}
     simpa [carried] using member
   · obtain ⟨_, upgraded, rfl⟩ := ok
     intro et entry member
-    exact ⟨(by decide : Fork.pectra ≤ .hegota), upgradeToIzar1880_partials upgraded member⟩
+    exact ⟨(by decide : Fork.pectra ≤ .hegota),
+      (upgradeToIzar1880_pendingPartialWithdrawals upgraded).subset member⟩
 
 /-- **A slot keeps the invariant, across any upgrade due at it.** -/
 private theorem advanceSlotAcross_partialsActivated {x y : ForkedBeaconState preset}
@@ -481,7 +438,6 @@ private theorem advanceSlotAcross_partialsActivated {x y : ForkedBeaconState pre
     (fun before stepOk => before.trans (carried_upgradeNext stepOk)) slot upgrades
   exact held.of_carried rest (RegistryLifecycleTo.chainStep (.slot ok))
     (currentEpoch_le_of_chainSteps (.single (.slot ok)))
-
 
 end PartialLedger
 

@@ -4,15 +4,25 @@ public import EthLib.Execution.Proofs.Evm.Call.ChildGas
 public import EthLib.Execution.Proofs.Evm.Call.StepRules
 public import EthLib.Execution.Proofs.Rpc.Trace
 import EthLib.Execution.Proofs.Evm.Call.Observe
+import EthLib.Execution.Proofs.Evm.Gas.StateGas
+import EthLib.Execution.Proofs.Evm.Instructions.SelfDestruct
+import EthLib.Execution.Proofs.Evm.Instructions.Storage
+import EthLib.Execution.Proofs.Evm.Machine.Frame
+import EthLib.Execution.Proofs.Evm.OpTables.Covers
+import EthLib.Execution.Proofs.Evm.Step
 
 /-!
-# Proofs: the gas of consecutive entries of the opcode trace
+# Proofs: the gas of the entries of the opcode trace
 
 Before Glamsterdam, take two consecutive entries at one depth.
 
 The gas falls by the cost of the first, unless it is a call or a creation, or fails.
 
-From Glamsterdam, the meter also holds a reservoir of state gas, which these proofs leave out.
+From Glamsterdam, the cost counts no state gas, though state gas can spill into the gas left.
+
+A refill can also give it back to the gas left.
+
+With the meter of Glamsterdam, SSTORE and SELFDESTRUCT that complete cost their price alone.
 -/
 
 @[expose] public section
@@ -51,14 +61,9 @@ private theorem step_child {evm caller : Evm fork Meter} {message : Message fork
           have hstep : stepOp evm = some op := by simp [stepOp, hpc, hop]
           rw [hstep]
           refine ⟨?_, by omega, ?_⟩
-          · cases op <;> simp [messageInstruction, callInstruction, callInstructionFor,
-              createInstruction, HOrElse.hOrElse, OrElse.orElse, Option.orElse] at hrun
-            all_goals first
-              | (subst hrun; first | exact callStep_child_depth h | exact createStep_child_depth h)
-              | (obtain ⟨-, rfl⟩ := hrun; exact createStep_child_depth h)
-              | (split at hrun <;> rename_i heq <;> split at heq <;> simp at heq hrun
-                 subst heq hrun
-                 exact callStep_child_depth h)
+          · rcases messageInstruction_eq_some hrun with ⟨_, rfl⟩ | ⟨_, rfl⟩
+            · exact callStep_child_depth h
+            · exact createStep_child_depth h
           · intro byte
             cases op <;> simp [messageInstruction, callInstruction, callInstructionFor,
               createInstruction, HOrElse.hOrElse, OrElse.orElse, Option.orElse, mnemonicOf,
@@ -85,9 +90,255 @@ private theorem stepCost_plain {evm after : Evm fork Nat} {byte : UInt8}
     (err : stepError (.ok (.next after) : Except EvmError (StepResult fork Nat)) = none) :
     stepCost evm (.ok (.next after)) = evm.gas - after.gas := by
   simp only [stepCost, err, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
-  split <;> simp_all [mnemonicOf, opMnemonic, GasMeter.gasLeft]
+  split <;> simp_all [mnemonicOf, opMnemonic, GasMeter.gasHeld]
 
 end Cost
+
+section StateGas
+
+variable {fork : Fork}
+
+/-- A step that completes, and is no call or creation, costs the gas held that it takes.
+
+The gas held counts the state gas paid from the gas left, so moves of state gas keep it. -/
+theorem stepCost_next {Meter : Type} [GasMeter Meter] {evm after : Evm fork Meter} {op : Op}
+    (hop : stepOp evm = some op)
+    (plain : op ∉ [.call, .callcode, .delegatecall, .staticcall, .create, .create2])
+    (ok : stepError (.ok (.next after) : Except EvmError (StepResult fork Meter)) = none) :
+    stepCost evm (.ok (.next after)) = GasMeter.gasHeld evm.gas - GasMeter.gasHeld after.gas := by
+  simp only [stepCost, ok, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, hop]
+  split <;> simp_all
+
+/-- Two frames with the same substate find a slot equally cold. -/
+private theorem accessStorageKey_fst_of_substate {Meter : Type} [GasMeter Meter]
+    {a b : Evm fork Meter} (h : a.substate = b.substate) (address : Address) (key : Bytes32) :
+    (accessStorageKey a address key).1 = (accessStorageKey b address key).1 := by
+  unfold accessStorageKey
+  split <;> simp [h]
+
+/-- Two frames with the same substate find an address equally cold. -/
+private theorem accessAddress_fst_of_substate {Meter : Type} [GasMeter Meter]
+    {a b : Evm fork Meter} (h : a.substate = b.substate) (address : Address) :
+    (accessAddress a address).1 = (accessAddress b address).1 := by
+  unfold accessAddress
+  split <;> simp [h]
+
+/-- With the meter of Glamsterdam, an SSTORE that completes lowers the gas held by its price. -/
+theorem gasHeld_sstoreStep
+    -- Take the frames before and after, the key, the new value and the rest of the stack.
+    {evm after : Evm fork StateGasMeter} {key new : U256} {rest : List U256}
+    -- The stack starts with the key, then the new value.
+    (stack : evm.stack.val = key :: new :: rest)
+    -- The SSTORE completes with the frame `after`.
+    (h : sstoreStep evm = .ok after)
+    -- The frame `after` holds no error.
+    (ok : after.error = none) :
+    -- The gas held falls by the price for the slot, as the frame finds it, and the new value.
+    GasMeter.gasHeld after.gas + sstoreCost fork
+        (evm.state.getStorageOriginal evm.message.currentTarget (U256.toBeBytes key))
+        (evm.state.getStorage evm.message.currentTarget (U256.toBeBytes key)) new
+        (accessStorageKey evm evm.message.currentTarget (U256.toBeBytes key)).1 =
+      GasMeter.gasHeld evm.gas := by
+  -- Charged or refilled, from the reservoir or spilled, a new slot's state gas keeps the gas held.
+  obtain ⟨-, k, e1, n, e2, h1, h2, -, h⟩ := sstoreStep_eq_ok h
+  obtain ⟨rfl, s1, -, -⟩ := popWord_of_stack stack h1
+  obtain ⟨rfl, -, -, -⟩ := popWord_of_stack s1 h2
+  have c2 := (popWord_sameContext h1).trans (popWord_sameContext h2)
+  have g2 : e2.gas = evm.gas := (gas_popWord h2).trans (gas_popWord h1)
+  -- A halt sets an error, so the write ran to its end.
+  rcases h with ⟨e4, e5, st, h4, h5, -, -, rfl⟩ | ⟨e, -, rfl⟩
+  rotate_left
+  · simp [exceptionalHalt] at ok
+  obtain ⟨m4, hm4, rfl⟩ := chargeGas_eq_ok_iff_charge.mp h4
+  obtain ⟨m5, hm5, h5'⟩ := Base.bind_ok_iff.mp h5
+  cases h5'
+  have hc : (accessStorageKey e2 evm.message.currentTarget (U256.toBeBytes key)).1 =
+      (accessStorageKey evm evm.message.currentTarget (U256.toBeBytes key)).1 :=
+    accessStorageKey_fst_of_substate c2.substate _ _
+  simp only [refillStateGas, recordStorageRead, gas_accessStorageKey, g2, c2.state, c2.message,
+    hc] at hm4
+  simp only at hm5
+  simp only [advance]
+  -- The refill, then the charge of the price, then the charge of state gas.
+  change StateGasMeter.charge (StateGasMeter.refill evm.gas _) _ = .ok m4 at hm4
+  change StateGasMeter.chargeState m4 _ = .ok m5 at hm5
+  obtain ⟨_, rfl⟩ := StateGasMeter.charge_eq_ok_iff.mp hm4
+  have b5 := StateGasMeter.budget_chargeState hm5
+  have br := StateGasMeter.budget_refill evm.gas
+    (sstoreStateRefill fork (evm.state.getStorageOriginal evm.message.currentTarget key.toBeBytes)
+      (evm.state.getStorage evm.message.currentTarget key.toBeBytes) new)
+  simp only [GasMeter.gasHeld, StateGasMeter.gasHeld] at b5 br ⊢
+  omega
+
+/-- With the meter of Glamsterdam, the cost of an SSTORE that completes is its price. -/
+theorem stepCost_sstore
+    -- Take the frames before and after, the key, the new value and the rest of the stack.
+    {evm after : Evm fork StateGasMeter} {key new : U256} {rest : List U256}
+    -- The stack starts with the key, then the new value.
+    (stack : evm.stack.val = key :: new :: rest)
+    -- The step of the frame `evm` runs SSTORE.
+    (op : stepOp evm = some .sstore)
+    -- The SSTORE completes with the frame `after`.
+    (h : sstoreStep evm = .ok after)
+    -- The frame `after` holds no error.
+    (ok : after.error = none) :
+    -- The cost is the price alone, without the state gas that the write charges or refills.
+    stepCost evm (.ok (.next after)) = sstoreCost fork
+      (evm.state.getStorageOriginal evm.message.currentTarget (U256.toBeBytes key))
+      (evm.state.getStorage evm.message.currentTarget (U256.toBeBytes key)) new
+      (accessStorageKey evm evm.message.currentTarget (U256.toBeBytes key)).1 := by
+  have held := gasHeld_sstoreStep stack h ok
+  rw [stepCost_next op (by simp) (by simp [stepError, ok])]
+  omega
+
+/-- From Glamsterdam, the cost of an SSTORE that sets a new slot is the access and 10000. -/
+theorem stepCost_sstore_fill
+    -- The fork is Glamsterdam or later.
+    (glamsterdam : fork ≥ .glamsterdam)
+    -- Take the frames before and after, the key, the new value and the rest of the stack.
+    {evm after : Evm fork StateGasMeter} {key new : U256} {rest : List U256}
+    -- The stack starts with the key, then the new value.
+    (stack : evm.stack.val = key :: new :: rest)
+    -- The step of the frame `evm` runs SSTORE.
+    (op : stepOp evm = some .sstore)
+    -- The SSTORE completes with the frame `after`.
+    (h : sstoreStep evm = .ok after)
+    -- The frame `after` holds no error.
+    (ok : after.error = none)
+    -- The slot held 0 at the start of the transaction.
+    (original : evm.state.getStorageOriginal evm.message.currentTarget (U256.toBeBytes key) = 0)
+    -- The slot holds 0 now.
+    (current : evm.state.getStorage evm.message.currentTarget (U256.toBeBytes key) = 0)
+    -- The new value is not 0.
+    (set : new ≠ 0) :
+    -- The cost is the access of EIP-8038, 2100 when cold and 100 when warm, plus the write, 10000.
+    stepCost evm (.ok (.next after)) =
+      (if (accessStorageKey evm evm.message.currentTarget (U256.toBeBytes key)).1 = .cold then
+        GasCosts.COLD_STORAGE_ACCESS else GasCosts.WARM_ACCESS) + GasCosts.STORAGE_WRITE := by
+  -- The state gas of the new slot does not count, even when it spills into the gas left.
+  have writes : (0 : U256) = 0 ∧ (0 : U256) ≠ new := ⟨rfl, Ne.symm set⟩
+  rw [stepCost_sstore stack op h ok, sstoreCost_eq, ite_eq_left glamsterdam, original, current,
+    ite_eq_left writes]
+
+/-- From Glamsterdam, the cost of a warm SSTORE that clears a slot new in the transaction is 100. -/
+theorem stepCost_sstore_refill
+    -- The fork is Glamsterdam or later.
+    (glamsterdam : fork ≥ .glamsterdam)
+    -- Take the frames before and after, the key, the new value and the rest of the stack.
+    {evm after : Evm fork StateGasMeter} {key new : U256} {rest : List U256}
+    -- The stack starts with the key, then the new value.
+    (stack : evm.stack.val = key :: new :: rest)
+    -- The step of the frame `evm` runs SSTORE.
+    (op : stepOp evm = some .sstore)
+    -- The SSTORE completes with the frame `after`.
+    (h : sstoreStep evm = .ok after)
+    -- The frame `after` holds no error.
+    (ok : after.error = none)
+    -- The slot held 0 at the start of the transaction.
+    (original : evm.state.getStorageOriginal evm.message.currentTarget (U256.toBeBytes key) = 0)
+    -- The slot does not hold 0 now.
+    (current : evm.state.getStorage evm.message.currentTarget (U256.toBeBytes key) ≠ 0)
+    -- The new value is 0.
+    (cleared : new = 0)
+    -- The access to the slot is warm, as the earlier write that set it makes it in a run.
+    (warm : (accessStorageKey evm evm.message.currentTarget (U256.toBeBytes key)).1 = .warm) :
+    -- The cost is the warm access, 100, without the state gas that the write refills.
+    stepCost evm (.ok (.next after)) = GasCosts.WARM_ACCESS := by
+  have dirty :
+      ¬((0 : U256) = evm.state.getStorage evm.message.currentTarget (U256.toBeBytes key) ∧
+        evm.state.getStorage evm.message.currentTarget (U256.toBeBytes key) ≠ 0) :=
+    fun same => current same.1.symm
+  rw [stepCost_sstore stack op h ok, sstoreCost_eq, ite_eq_left glamsterdam, original, cleared,
+    warm, ite_eq_right dirty]
+  rfl
+
+/-- With the meter of Glamsterdam, a completed SELFDESTRUCT lowers the gas held by its price. -/
+theorem gasHeld_selfdestructStep
+    -- Take the frames before and after, the word of the beneficiary and the rest of the stack.
+    {evm after : Evm fork StateGasMeter} {word : U256} {rest : List U256}
+    -- The stack starts with the word of the beneficiary.
+    (stack : evm.stack.val = word :: rest)
+    -- The SELFDESTRUCT completes with the frame `after`.
+    (h : selfdestructStep fork evm = .ok after)
+    -- The frame `after` holds no error.
+    (ok : after.error = none) :
+    -- The gas held falls by the price for the beneficiary, as the frame finds it.
+    GasMeter.gasHeld after.gas + selfdestructCost fork
+        (accessAddress evm (toAddressMasked word)).1
+        (selfdestructCreatesAccount fork evm.state evm.message.currentTarget
+          (toAddressMasked word)) =
+      GasMeter.gasHeld evm.gas := by
+  -- The state gas of a new account for the beneficiary keeps the gas held, even when it spills.
+  unfold selfdestructStep at h
+  by_cases hs : fork ≥ .glamsterdam ∧ evm.message.isStatic = true
+  · simp only [hs, and_self, ↓reduceIte] at h
+    cases h
+  simp only [hs, ↓reduceIte] at h
+  obtain ⟨⟨w, e1⟩, h1, h⟩ := Base.bind_ok_iff.mp h
+  obtain ⟨rfl, -, -, -⟩ := popWord_of_stack stack h1
+  have c1 := popWord_sameContext h1
+  have g1 : e1.gas = evm.gas := gas_popWord h1
+  dsimp only at h
+  obtain ⟨_, -, h⟩ := Base.bind_ok_iff.mp h
+  -- A halt sets an error, so the instruction ran to its end.
+  rcases keepReads_eq_ok h with h | ⟨e, rfl⟩
+  rotate_left
+  · simp [exceptionalHalt] at ok
+  obtain ⟨e2, h2, h⟩ := Base.bind_ok_iff.mp h
+  obtain ⟨e3, h3, h⟩ := Base.bind_ok_iff.mp h
+  obtain ⟨run, rfl⟩ := finishSelfdestruct_steps h
+  obtain ⟨m2, hm2, rfl⟩ := chargeGas_eq_ok_iff_charge.mp h2
+  obtain ⟨m3, hm3, h3'⟩ := Base.bind_ok_iff.mp h3
+  cases h3'
+  have hc : (accessAddress e1 (toAddressMasked word)).1 =
+      (accessAddress evm (toAddressMasked word)).1 :=
+    accessAddress_fst_of_substate c1.substate _
+  -- The record of the read leaves the accounts that decide a new account as they were.
+  have hca : selfdestructCreatesAccount fork
+      (recordAccountRead (accessAddress e1 (toAddressMasked word)).2 (toAddressMasked word)).state
+      (recordAccountRead (accessAddress e1 (toAddressMasked word)).2
+        (toAddressMasked word)).message.currentTarget (toAddressMasked word) =
+      selfdestructCreatesAccount fork evm.state evm.message.currentTarget
+        (toAddressMasked word) := by
+    obtain ⟨_, ha⟩ := accessAddress_snd e1 (toAddressMasked word)
+    rw [ha, ← c1.state, ← c1.message]
+    rfl
+  have hg : (recordAccountRead (accessAddress e1 (toAddressMasked word)).2
+      (toAddressMasked word)).gas = evm.gas := by
+    simp only [recordAccountRead, gas_accessAddress, g1]
+  rw [hca, hg, hc] at hm2
+  simp only at hm3
+  simp only
+  -- The charge of the price, then the charge of state gas.
+  change StateGasMeter.charge evm.gas _ = .ok m2 at hm2
+  change StateGasMeter.chargeState m2 _ = .ok m3 at hm3
+  obtain ⟨_, rfl⟩ := StateGasMeter.charge_eq_ok_iff.mp hm2
+  have b3 := StateGasMeter.budget_chargeState hm3
+  simp only [GasMeter.gasHeld, StateGasMeter.gasHeld] at b3 ⊢
+  omega
+
+/-- With the meter of Glamsterdam, the cost of a SELFDESTRUCT that completes is its price. -/
+theorem stepCost_selfdestruct
+    -- Take the frames before and after, the word of the beneficiary and the rest of the stack.
+    {evm after : Evm fork StateGasMeter} {word : U256} {rest : List U256}
+    -- The stack starts with the word of the beneficiary.
+    (stack : evm.stack.val = word :: rest)
+    -- The step of the frame `evm` runs SELFDESTRUCT.
+    (op : stepOp evm = some .selfdestruct)
+    -- The SELFDESTRUCT completes with the frame `after`.
+    (h : selfdestructStep fork evm = .ok after)
+    -- The frame `after` holds no error.
+    (ok : after.error = none) :
+    -- The cost is the price alone, without the state gas of a new account for the beneficiary.
+    stepCost evm (.ok (.next after)) = selfdestructCost fork
+      (accessAddress evm (toAddressMasked word)).1
+      (selfdestructCreatesAccount fork evm.state evm.message.currentTarget
+        (toAddressMasked word)) := by
+  have held := gasHeld_selfdestructStep stack h ok
+  rw [stepCost_next op (by simp) (by simp [stepError, ok])]
+  omega
+
+end StateGas
 
 /-- Between two consecutive entries at one depth, the first plain, the gas falls by its cost. -/
 private def Chained (logs : Array StructLog) : Prop :=
@@ -143,14 +394,30 @@ section Record
 variable {fork : Fork} (config : TraceConfig)
 
 /-- The logger either keeps its state, for a frame with no code or once full, or adds one entry. -/
-private theorem record_cases (evm : Evm fork Nat) (result : Except EvmError (StepResult fork Nat))
+private theorem record_cases
+    -- Take the frame, the result of its step and the logger.
+    (evm : Evm fork Nat) (result : Except EvmError (StepResult fork Nat))
     (tracer : Tracer) :
+    -- In the first case, the logger stays as it is.
     (Tracer.record config evm result tracer = tracer ∧
+      -- The frame has no code, or the logger is full.
       (evm.code.size = 0 ∨ Full config tracer)) ∨
-    (evm.code.size ≠ 0 ∧ ¬Full config tracer ∧ ∃ entry : StructLog,
+    -- In the second case, the frame has code.
+    (evm.code.size ≠ 0 ∧
+      -- The logger is not full.
+      ¬Full config tracer ∧
+      -- The logger adds one entry at the end of its entries.
+      ∃ entry : StructLog,
       (Tracer.record config evm result tracer).logs = tracer.logs.push entry ∧
-      entry.gas = evm.gas ∧ entry.gasCost = stepCost evm result ∧
-      entry.depth = evm.message.depth + 1 ∧ entry.error = stepError result ∧
+      -- The entry holds the gas of the frame.
+      entry.gas = evm.gas ∧
+      -- The entry holds the cost of the step.
+      entry.gasCost = stepCost evm result ∧
+      -- The entry holds the depth of the message plus 1.
+      entry.depth = evm.message.depth + 1 ∧
+      -- The entry holds the error of the step.
+      entry.error = stepError result ∧
+      -- The entry holds the mnemonic of the step.
       entry.op = mnemonicOf fork (stepByte evm) (stepOp evm)) := by
   unfold Tracer.record
   split
@@ -258,23 +525,31 @@ section Run
 
 variable {fork : Fork} (config : TraceConfig)
 
-/-- A logged run of a frame leaves the logger as after the end of that frame.
-
-The logger must be ready for the step of the frame.
-
-Each message that the frame sends must leave a fresh logger as after the end of the message. -/
+/-- A logged run of a frame leaves the logger as after the end of that frame. -/
 private theorem runFrameWith_after
+    -- Each step of a running frame lowers its measure.
     {decreases : ∀ {evm : Evm fork Nat} {result : StepResult fork Nat}, evm.running = true →
       step fork evm = .ok result → result.Decreases evm}
+    -- Take the bound on the gas of the messages, and a logged runner of the messages under it.
     {bound : Nat} {runChild : MessageRunnerIn (StateT Tracer (Except EvmError)) fork Nat bound}
+    -- Each logged run of a message by the runner leaves a fresh logger as after the message ends.
     (children : ∀ caller message lt tracer r tracer',
       runChild caller message lt tracer = .ok (r, tracer') → Fresh config tracer →
         After config tracer' message.depth)
-    (evm : Evm fork Nat) (within : GasMeter.gasHeld evm.gas ≤ bound) (tracer : Tracer)
+    -- Take the frame.
+    (evm : Evm fork Nat)
+    -- The frame holds at most the gas `bound`.
+    (within : GasMeter.gasHeld evm.gas ≤ bound)
+    -- Take the logger before the run.
+    (tracer : Tracer)
+    -- Take the frame that ends the run, and the logger after it.
     {r : { after : Evm fork Nat // GasMeter.gasHeld after.gas ≤ bound }} {tracer' : Tracer}
+    -- The logged run of the frame gives `r` and the logger `tracer'`.
     (h : runFrameWith (fun event => modify (Tracer.observe config event)) (step fork)
       decreases bound runChild evm within tracer = .ok (r, tracer'))
+    -- The logger is ready for the step of the frame, with its gas and whether it has code.
     (pre : Before config tracer evm.message.depth evm.gas (evm.code.size ≠ 0)) :
+    -- The logger after the run is as after the end of the frame.
     After config tracer' evm.message.depth := by
   induction hm : measure evm using Nat.strongRecOn generalizing evm tracer with
   | _ n ih =>
@@ -389,16 +664,19 @@ private theorem deposit_state {β : Type} {x : Except EvmError (Evm fork Nat)}
       (.ok a) h_1 h_2 = h_2 a rfl from rfl, hv] at h
     exact pure_ok h
 
-/-- A logged run of a message or a creation leaves a fresh logger as after its end.
-
-The message has gas `n`, the measure of the induction. -/
-private theorem process_after (n : Nat) :
+/-- A logged run of a message or a creation leaves a fresh logger as after its end. -/
+private theorem process_after
+    -- Take the gas of the message, the measure of the induction.
+    (n : Nat) :
+    -- The message has the gas `n`.
     ∀ message : Message fork, message.gas = n →
+      -- A logged run of the message leaves a fresh logger as after the end of the message.
       (∀ state substate (meter : Nat) held tracer r tracer',
         processMessageWith (M := StateT Tracer (Except EvmError)) fork
           (fun event => modify (Tracer.observe config event)) message state substate
           meter held tracer = .ok (r, tracer') →
         Fresh config tracer → After config tracer' message.depth) ∧
+      -- A logged run of the creation leaves a fresh logger as after the end of the creation.
       (∀ state substate (meter : Nat) held tracer r tracer',
         processCreateMessageWith (M := StateT Tracer (Except EvmError)) fork
           (fun event => modify (Tracer.observe config event)) message state substate
@@ -451,14 +729,21 @@ private theorem process_after (n : Nat) :
   exact post
 
 /-- A logged message of a transaction keeps the chain of a fresh logger. -/
-private theorem processMessageCallWith_chained (chainId : Nat) (message : Message fork)
+private theorem processMessageCallWith_chained
+    -- Take the chain id, the message, the state, the substate and the authorizations.
+    (chainId : Nat) (message : Message fork)
     (state : State.TransactionState) (substate : Substate) (auths : List Authorization)
+    -- Take the accounts whose first write is paid, the loggers before and after, and the output.
     (paid : Std.ExtTreeSet Address) {tracer tracer' : Tracer} {output : CallOutput}
+    -- The logged message gives the output and the logger `tracer'`.
     (h : processMessageCallWith (Meter := Nat) (M := StateT Tracer (Except EvmError))
       (fun event => modify (Tracer.observe config event)) chainId message state
       substate auths paid (fun refund => modify (Tracer.authorize refund)) tracer =
         .ok (output, tracer'))
-    (fresh : Fresh config tracer) : Chained tracer'.logs := by
+    -- The logger before the message is fresh.
+    (fresh : Fresh config tracer) :
+    -- In the final logs, a plain entry and the next, at one depth, differ in gas by its cost.
+    Chained tracer'.logs := by
   rw [processMessageCallWith] at h
   revert h
   rcases prepareFirstFrame (Meter := Nat) chainId message state substate auths paid with
@@ -483,30 +768,40 @@ private theorem processMessageCallWith_chained (chainId : Nat) (message : Messag
 
 end Run
 
-/-- Before Glamsterdam, between two entries at one depth, the gas falls by the cost of the first.
-
-The first entry must not be a call or a creation.
-
-The gas that a message leaves unused comes back to the frame before its next entry.
-
-It must not fail either, since a failed step ends its frame. -/
-theorem traceRun_gas {fork : Fork} (config : TraceConfig) (early : fork < .glamsterdam)
+/-- Before Glamsterdam, between two entries at one depth, the gas falls by the cost of the first. -/
+theorem traceRun_gas
+    -- Take the fork and the configuration of the trace.
+    {fork : Fork} (config : TraceConfig)
+    -- The fork is before Glamsterdam.
+    (early : fork < .glamsterdam)
+    -- Take the block environment, the block state and the inclusion data.
     {env : BlockEnvironment fork} {block : BlockState} {included : Included}
+    -- Take the transaction, the precompiles and the lifted rules.
     {tx : Transaction} {precompiles : Address → Option Address} {lifted : LiftedRules}
+    -- Take the output of the run and the logger at its end.
     {output : TransactionOutput} {tracer : Tracer}
+    -- The traced run of the transaction gives the output and the logger `tracer`.
     (h : traceRun config env block included tx precompiles lifted = .ok (output, tracer))
-    (i : Nat) (hi : i + 1 < tracer.logs.size)
+    -- Take the position of the first entry.
+    (i : Nat)
+    -- The entry after it exists.
+    (hi : i + 1 < tracer.logs.size)
+    -- The two entries have the same depth.
     (depth : tracer.logs[i].depth = tracer.logs[i + 1].depth)
+    -- The first entry is no call and no creation, whose unused gas comes back to the frame.
     (plain : tracer.logs[i].op ∉
       ["CALL", "CALLCODE", "DELEGATECALL", "STATICCALL", "CREATE", "CREATE2"])
+    -- The first entry holds no error, since a failed step ends its frame.
     (ok : tracer.logs[i].error = none) :
+    -- The gas of the second entry plus the cost of the first is the gas of the first.
     tracer.logs[i + 1].gas + tracer.logs[i].gasCost = tracer.logs[i].gas := by
   have fresh : Fresh config {} := ⟨fun i hi => by simp at hi, .inr fun _ hb => by simp at hb⟩
   unfold traceRun at h
   have specified : ¬Fork.hegota ≤ fork := fun hh =>
     Nat.not_le_of_lt early (Nat.le_trans (by decide : Fork.glamsterdam ≤ .hegota) hh)
   have pre : ¬fork ≥ .glamsterdam := Nat.not_le_of_lt early
-  rw [processTransactionWith, ite_eq_right specified, ite_eq_right pre, runTransactionWith] at h
+  rw [processTransactionWith, ite_eq_right specified, withForkMeter, ite_eq_right pre,
+    runTransactionWith] at h
   obtain ⟨⟨_, t1⟩, h1, h⟩ := Base.stateT_bind_eq_ok h
   obtain rfl := liftExcept_ok h1
   obtain ⟨⟨_, t2⟩, h2, h⟩ := Base.stateT_bind_eq_ok h

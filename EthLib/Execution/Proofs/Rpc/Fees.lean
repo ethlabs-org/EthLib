@@ -2,6 +2,8 @@ module
 
 public import EthLib.Execution.Rpc.Fees
 public import EthLib.Execution.Proofs.Rpc.View
+import EthLib.Base.Proofs.ChainConfig.Basic
+import EthLib.Base.Proofs.ListChain
 
 /-!
 # Proofs: the fee history
@@ -14,7 +16,7 @@ In a valid view from London on, the last base fee of a history is the next block
 
 That is the base fee in the header of the next canonical block.
 
-The last blob base fee is also the next block's, when the history gives it its fork and schedule.
+The last blob base fee is also the next block's, when the history gives its fork and blob schedule.
 -/
 
 public section
@@ -37,26 +39,37 @@ private theorem forkAfter_ge (r : BlockRecord) (config : ChainConfig) (time : Na
     · exact Nat.le_refl _
   · exact Nat.le_refl _
 
-/-- A fee history succeeds exactly when its percentiles strictly increase.
-
-The node must also hold the newest block, and the history is then that of its range. -/
+/-- A fee history succeeds exactly when its percentiles strictly increase. -/
 theorem feeHistory_eq_ok {v : ChainView} {count : Nat} {newest : BlockParam}
+    -- Take the reward percentiles and a fee history.
     {ps : List Percentile} {h : FeeHistory} :
+    -- The request gives the history `h` exactly when the facts below hold.
     v.feeHistory count newest ps = .ok h ↔
-      percentilesIncreasing ps = true ∧ ∃ last, v.resolve newest = .ok (some last) ∧
-        h = { oldestBlock := ((v.feeHistoryBlocks count last).head?.map
+      -- Each percentile is less than the next.
+      isChain Percentile.lt ps = true ∧
+      -- The node holds the newest block, as `last`.
+      ∃ last, v.resolve newest = .ok (some last) ∧
+        -- The history is that of the range of blocks that ends at `last`, field by field.
+        h = {
+              -- The oldest block is the number of the first block, or the one after `last`.
+              oldestBlock := ((v.feeHistoryBlocks count last).head?.map
                 (·.block.header.number)).getD (last.block.header.number + 1)
+              -- The base fees are those of the blocks, then the next one after `last`.
               baseFeePerGas :=
                 (v.feeHistoryBlocks count last).map (·.baseFee) ++ [last.nextBaseFee v.config]
+              -- The blob base fees are those of the blocks, then the next one after `last`.
               baseFeePerBlobGas := (v.feeHistoryBlocks count last).map (·.blobGasPrice v.config) ++
                 [last.nextBlobBaseFee v.config]
+              -- The gas ratios pair the gas used of each block with its gas limit.
               gasUsedRatio := (v.feeHistoryBlocks count last).map
                 fun r => (r.block.header.gasUsed, r.block.header.gasLimit)
+              -- The blob gas ratios are those of the blocks.
               blobGasUsedRatio := (v.feeHistoryBlocks count last).map (·.blobGasRatio v.config)
+              -- The rewards are absent with no percentile, else those of each block at `ps`.
               reward := if ps.isEmpty then none
                 else some ((v.feeHistoryBlocks count last).map (·.rewards ps)) } := by
   unfold feeHistory
-  cases hp : percentilesIncreasing ps <;> cases hr : v.resolve newest with
+  cases hp : isChain Percentile.lt ps <;> cases hr : v.resolve newest with
   | error e => simp [bind, Except.bind, throw, throwThe, MonadExcept.throw]
   | ok o =>
     cases o <;> simp [bind, Except.bind, throw, throwThe, MonadExcept.throw, pure, Except.pure] <;>
@@ -70,7 +83,7 @@ theorem feeHistory_baseFeePerGas {v : ChainView} {count : Nat} {newest : BlockPa
     (hok : v.feeHistory count newest ps = .ok h) (hlast : v.resolve newest = .ok (some last)) :
     h.baseFeePerGas = (v.feeHistoryBlocks count last).map
         (fun r => if hl : .london ≤ r.fork then r.block.header.baseFeePerGas hl else 0) ++
-      [if .london ≤ last.historyFork v.config then expectedBaseFeeAcross last.block.header
+      [if .london ≤ last.feeHistoryFork v.config then expectedBaseFeeAcross last.block.header
         else 0] := by
   obtain ⟨-, last', hr, rfl⟩ := feeHistory_eq_ok.mp hok
   rw [hlast] at hr
@@ -92,21 +105,30 @@ theorem baseFee_eq_feeHistory (v : ChainView) :
   rw [feeHistory_eq_ok.mpr ⟨rfl, v.head, rfl, rfl⟩]
   simp [baseFee, Except.map]
 
+/-- `eth_blobBaseFee` gives the last blob base fee of any history requested at `latest`. -/
+theorem blobBaseFee_eq_feeHistory {v : ChainView} {count : Nat} {ps : List Percentile}
+    {h : FeeHistory} (hok : v.feeHistory count (.tag .latest) ps = .ok h) :
+    h.baseFeePerBlobGas.getLast? = some v.blobBaseFee := by
+  obtain ⟨-, last, hr, rfl⟩ := feeHistory_eq_ok.mp hok
+  cases hr
+  simp [blobBaseFee]
+
 /-- In a valid view, take a canonical block that is not the head.
 
 Let the next block and the fork that the history gives it both be from London on.
 
 The header rule gives the next block the base fee in the header of that next block. -/
 theorem Valid.nextBaseFee {v : ChainView} {checkSeal : Bool} (hv : v.Valid checkSeal) {i : Nat}
-    (hi : i + 1 < v.canonical.length) (hNext : .london ≤ v.canonical[i].historyFork v.config)
+    (hi : i + 1 < v.canonical.length) (hNext : .london ≤ v.canonical[i].feeHistoryFork v.config)
     (hl1 : .london ≤ v.canonical[i + 1].fork) :
     -- This holds for the first London block too, which takes the initial base fee.
     v.canonical[i].nextBaseFee v.config = v.canonical[i + 1].baseFee := by
   obtain ⟨hst, -⟩ := hv.follows i hi
-  obtain ⟨parent, hlast, _hFork, hch⟩ := checkBlock_checkHeader (stateTransition_eq_ok hst).2.2.1
+  obtain ⟨run, -⟩ := stateTransition_steps hst
+  obtain ⟨parent, hlast, _hFork, hch⟩ := checkBlock_checkHeaderWithoutSeal run.checksOk
   rw [chainAt_getLast] at hlast
   cases hlast
-  have hbf := (checkHeader_eq_ok_iff.mp hch).2.2.2.2.2.1 hl1
+  have hbf := (checkHeaderWithoutSeal_eq_ok_iff.mp hch).2.2.2.2.2.1 hl1
   simp only [BlockRecord.nextBaseFee, BlockRecord.baseFee, hNext, hl1, ↓reduceIte, ↓reduceDIte,
     hbf]
   rfl
@@ -116,27 +138,28 @@ theorem Valid.nextBaseFee {v : ChainView} {checkSeal : Bool} (hv : v.Valid check
 So is the fork that the history gives it. -/
 theorem Valid.london_le_next {v : ChainView} {checkSeal : Bool} (hv : v.Valid checkSeal) {i : Nat}
     (hi : i + 1 < v.canonical.length) (hLondon : .london ≤ v.canonical[i].fork) :
-    .london ≤ v.canonical[i].historyFork v.config ∧ .london ≤ v.canonical[i + 1].fork := by
+    .london ≤ v.canonical[i].feeHistoryFork v.config ∧ .london ≤ v.canonical[i + 1].fork := by
   obtain ⟨hst, -⟩ := hv.follows i hi
-  obtain ⟨parent, hlast, hFork, -⟩ := checkBlock_checkHeader (stateTransition_eq_ok hst).2.2.1
+  obtain ⟨run, -⟩ := stateTransition_steps hst
+  obtain ⟨parent, hlast, hFork, -⟩ := checkBlock_checkHeaderWithoutSeal run.checksOk
   rw [chainAt_getLast] at hlast
   cases hlast
   exact ⟨Nat.le_trans hLondon (forkAfter_ge _ _ _), Nat.le_trans hLondon hFork⟩
 
-/-- In a valid view, take a canonical block that is not the head.
-
-Let the fork that the history gives the next block be the fork of that block.
-
-Let the blob schedule that the chain sets at the next number be the same at both block times.
-
-The last blob base fee of the history is then the blob base fee of that next block. -/
-theorem Valid.nextBlobBaseFee {v : ChainView} {checkSeal : Bool} (hv : v.Valid checkSeal)
+/-- In a valid view, the last blob base fee of a history is the blob base fee of the next block. -/
+theorem Valid.nextBlobBaseFee {v : ChainView} {checkSeal : Bool}
+    -- The view follows the state transition, with the seal checked or not.
+    (hv : v.Valid checkSeal)
+    -- The canonical block at `i` is not the head.
     {i : Nat} (hi : i + 1 < v.canonical.length)
-    (hFork : v.canonical[i].historyFork v.config = v.canonical[i + 1].fork)
+    -- The fork that the history gives the next block is the fork of the next block.
+    (hFork : v.canonical[i].feeHistoryFork v.config = v.canonical[i + 1].fork)
+    -- The blob schedule of the chain at the next number is the same at both block times.
     (hSched : v.config.blobScheduleAt v.canonical[i + 1].block.header.number
         v.canonical[i].block.header.timestamp.toNat =
       v.config.blobScheduleAt v.canonical[i + 1].block.header.number
         v.canonical[i + 1].block.header.timestamp.toNat) :
+    -- The blob base fee that the history gives after block `i` is that of the next block.
     v.canonical[i].nextBlobBaseFee v.config = v.canonical[i + 1].blobGasPrice v.config := by
   -- Before Dencun, both fees are 0.
   by_cases hd : .dencun ≤ v.canonical[i + 1].fork
@@ -144,17 +167,18 @@ theorem Valid.nextBlobBaseFee {v : ChainView} {checkSeal : Bool} (hv : v.Valid c
   · simp [BlockRecord.nextBlobBaseFee, BlockRecord.blobGasPrice, hFork, hd,
       Transactions.blobGasPriceOf]
   obtain ⟨hst, -⟩ := hv.follows i hi
-  obtain ⟨parent, hlast, _hFork, hch⟩ := checkBlock_checkHeader (stateTransition_eq_ok hst).2.2.1
+  obtain ⟨run, -⟩ := stateTransition_steps hst
+  obtain ⟨parent, hlast, _hFork, hch⟩ := checkBlock_checkHeaderWithoutSeal run.checksOk
   rw [chainAt_getLast] at hlast
   cases hlast
-  have hcheck := checkHeader_eq_ok_iff.mp hch
+  have hcheck := checkHeaderWithoutSeal_eq_ok_iff.mp hch
   have hParis : .paris ≤ v.canonical[i + 1].fork := Nat.le_trans (by decide) hd
   have hLondon : .london ≤ v.canonical[i].fork := hcheck.1 hParis
   have hex := hcheck.2.2.1 hd hLondon
   have hNum : v.canonical[i + 1].block.header.number = v.canonical[i].block.header.number + 1 :=
     hcheck.2.2.2.2.2.2.2.1
   unfold BlockRecord.nextBlobBaseFee BlockRecord.blobGasPrice
-  generalize v.canonical[i].historyFork v.config = f at hFork ⊢
+  generalize v.canonical[i].feeHistoryFork v.config = f at hFork ⊢
   subst hFork
   have hschedEq :
       Fees.BlobBaseFee.chainBlobSchedule v.config v.canonical[i + 1].fork
@@ -206,46 +230,222 @@ theorem scaledLt_eq (a x b y : Nat) : scaledLt a x b y = decide (a * 10 ^ x < b 
         simp [hb, this]
     · rfl
 
-namespace BlockRecord
+namespace Percentile
 
-/-- The tip at a percentile of two or more entries: the first one's, or one of the rest. -/
+/-- At a fixed spacing, increasing the numerator cannot lower the rounded integer. -/
+private theorem roundEven_mono {n m : Nat} (h : n ≤ m) (d : Nat) :
+    roundEven n d ≤ roundEven m d := by
+  have hq := Nat.div_le_div_right (c := d) h
+  simp only [roundEven]
+  -- Only a shared integer part needs a comparison with the midpoint.
+  by_cases he : n / d = m / d
+  · rw [he]
+    split <;> split <;> omega
+  · split <;> split <;> omega
+
+/-- Scaling both terms of a ratio by the same positive factor preserves its rounding. -/
+private theorem roundBinary_mul (n d : Nat) {k : Nat} (hk : 0 < k) :
+    roundBinary (n * k) (d * k) = roundBinary n d := by
+  simp only [roundBinary]
+  rw [Nat.mul_div_mul_right _ _ hk, Nat.mul_right_comm d k]
+  simp only [roundEven, Nat.mul_div_mul_right _ _ hk, ← Nat.mul_assoc,
+    Nat.mul_lt_mul_right hk, Nat.mul_right_cancel_iff hk]
+
+/-- Rounding to binary64 precision preserves order even across a change of spacing. -/
+private theorem roundBinary_mono {n m : Nat} (h : n ≤ m) (d : Nat) :
+    roundBinary n d ≤ roundBinary m d := by
+  let i := (n / d).log2 - 52
+  let j := (m / d).log2 - 52
+  have hij : i ≤ j := by
+    have hdiv := Nat.div_le_div_right (c := d) h
+    by_cases hz : n / d = 0
+    · simp [i, hz]
+    have hm := Nat.ne_of_gt (Nat.lt_of_lt_of_le (Nat.pos_of_ne_zero hz) hdiv)
+    exact Nat.sub_le_sub_right ((Nat.le_log2 hm).mpr
+      (Nat.le_trans (Nat.log2_self_le hz) hdiv)) _
+  change roundEven n (d * 2 ^ i) * 2 ^ i ≤ roundEven m (d * 2 ^ j) * 2 ^ j
+  rcases Nat.eq_or_lt_of_le hij with he | hlt
+  · rw [he]
+    exact Nat.mul_le_mul_right _ (roundEven_mono h _)
+  -- The lower interval rounds at most to its upper endpoint.
+  have hlow : n / (d * 2 ^ i) < 2 ^ 53 := by
+    rw [← Nat.div_div_eq_div_mul, Nat.div_lt_iff_lt_mul (Nat.pow_pos (by decide)),
+      ← Nat.pow_add]
+    exact Nat.lt_of_lt_of_le Nat.lt_log2_self (Nat.pow_le_pow_right (by decide)
+      (by unfold i; omega))
+  -- The higher interval rounds at least to its lower endpoint.
+  have hhigh : 2 ^ 52 ≤ m / (d * 2 ^ j) := by
+    have hz : m / d ≠ 0 := by
+      intro hz
+      simp [j, hz] at hlt
+    rw [← Nat.div_div_eq_div_mul, Nat.le_div_iff_mul_le (Nat.pow_pos (by decide)),
+      ← Nat.pow_add, Nat.add_sub_of_le (show 52 ≤ (m / d).log2 by unfold j at hlt; omega)]
+    exact Nat.log2_self_le hz
+  calc
+    _ ≤ 2 ^ 53 * 2 ^ i := Nat.mul_le_mul_right _ (by simp only [roundEven]; split <;> omega)
+    _ ≤ 2 ^ 52 * 2 ^ j := by
+      rw [← Nat.pow_add, ← Nat.pow_add]
+      exact Nat.pow_le_pow_right (by decide) (by omega)
+    _ ≤ _ := Nat.mul_le_mul_right _ (by simp only [roundEven]; split <;> omega)
+
+/-- The shortcut for a huge decimal exponent gives the same rounded percentile. -/
+private theorem binaryUnits_eq (p : Percentile) :
+    p.binaryUnits = roundBinary (p.num * units) (10 ^ p.exponent) := by
+  simp only [binaryUnits]
+  split
+  · rename_i h
+    have hlt := lt_ten_pow_of_log2_lt h
+    have hz := Nat.div_eq_of_lt (show p.num * units < 10 ^ p.exponent by omega)
+    simp [roundBinary, roundEven, hz, hlt]
+  · rfl
+
+/-- Decimal percentiles in increasing order give nondecreasing integer gas thresholds. -/
+theorem gasThreshold_mono {p q : Percentile} (hpq : p.lt q = true) (total : Nat) :
+    p.gasThreshold total ≤ q.gasThreshold total := by
+  simp only [Percentile.lt, scaledLt_eq, decide_eq_true_eq] at hpq
+  apply Nat.div_le_div_right
+  apply roundBinary_mono
+  apply roundBinary_mono
+  apply Nat.mul_le_mul_left
+  -- Compare the two decimal inputs over a common denominator before their first rounding.
+  rw [binaryUnits_eq, binaryUnits_eq,
+    ← roundBinary_mul _ _ (Nat.pow_pos (by decide : 0 < 10) (n := q.exponent)),
+    ← roundBinary_mul (q.num * units) _ (Nat.pow_pos (by decide : 0 < 10) (n := p.exponent)),
+    Nat.mul_comm (10 ^ q.exponent) (10 ^ p.exponent)]
+  apply roundBinary_mono
+  rw [Nat.mul_right_comm p.num, Nat.mul_right_comm q.num]
+  exact Nat.mul_le_mul_right _ (Nat.le_of_lt hpq)
+
+/-- A value with at most 53 significant bits, times a power of two, rounds to itself. -/
+private theorem roundBinary_mul_pow {k : Nat} (hk : k < 2 ^ 53) (t : Nat) {d : Nat} (hd : 0 < d) :
+    roundBinary (k * 2 ^ t * d) d = k * 2 ^ t := by
+  -- The spacing divides the value, since its exponent is at most t.
+  have hdvd : 2 ^ ((k * 2 ^ t).log2 - 52) ∣ k * 2 ^ t := by
+    rcases Nat.eq_zero_or_pos k with rfl | hpos
+    · simp
+    have hne : k * 2 ^ t ≠ 0 := Nat.ne_of_gt (Nat.mul_pos hpos (Nat.pow_pos (by decide)))
+    have hlog : (k * 2 ^ t).log2 < 53 + t := (Nat.log2_lt hne).mpr (by
+      rw [Nat.pow_add]
+      exact Nat.mul_lt_mul_of_pos_right hk (Nat.pow_pos (by decide)))
+    exact Nat.dvd_mul_left_of_dvd (Nat.pow_dvd_pow 2 (by omega)) k
+  have hs : 0 < 2 ^ ((k * 2 ^ t).log2 - 52) := Nat.pow_pos (by decide)
+  simp only [roundBinary, Nat.mul_div_cancel _ hd]
+  generalize 2 ^ ((k * 2 ^ t).log2 - 52) = s at hdvd hs ⊢
+  obtain ⟨c, hc⟩ := hdvd
+  have hcd : k * 2 ^ t * d = c * (d * s) := by rw [hc]; ac_rfl
+  have hpos : 0 < d * s := Nat.mul_pos hd hs
+  -- The quotient is exactly c, strictly below the midpoint with c + 1.
+  have hmid : 2 * (c * (d * s)) < (2 * c + 1) * (d * s) := by
+    rw [Nat.add_mul, Nat.one_mul, Nat.mul_assoc]
+    omega
+  simp only [roundEven, hcd, Nat.mul_div_cancel _ hpos, hmid, true_or, ↓reduceIte]
+  rw [hc, Nat.mul_comm]
+
+/-- For a percentile up to 100 and a total below 2^53 / 100, the threshold is at most the total. -/
+theorem gasThreshold_le_self {p : Percentile} {total : Nat}
+    -- The percentile is at most 100, as the reader of the request checks.
+    (hp : p.num ≤ 100 * 10 ^ p.exponent)
+    -- The total times 100 is below 2^53, so binary64 holds it exactly.
+    (htotal : total * 100 < 2 ^ 53) :
+    p.gasThreshold total ≤ total := by
+  have hunits : units = 2 ^ (1022 + 52) := units.eq_1
+  have hten : 0 < 10 ^ p.exponent := Nat.pow_pos (by decide)
+  -- The percentile rounds to at most 100, which binary64 holds exactly.
+  have hbin : p.binaryUnits ≤ 100 * units := by
+    have h := roundBinary_mul_pow (k := 100) (by decide) (1022 + 52) hten
+    rw [← hunits] at h
+    rw [binaryUnits_eq, ← h]
+    apply roundBinary_mono
+    rw [Nat.mul_right_comm]
+    exact Nat.mul_le_mul_right _ (by simpa [Nat.mul_comm] using hp)
+  -- The total is exact in binary64.
+  have hgas : roundBinary total 1 = total := by
+    simpa using roundBinary_mul_pow (k := total) (by omega) 0 Nat.one_pos
+  simp only [gasThreshold, hgas]
+  -- The product is at most total * 100, also exact.
+  have hprod : roundBinary (total * p.binaryUnits) 1 ≤ total * 100 * units := by
+    have h := roundBinary_mul_pow htotal (1022 + 52) Nat.one_pos
+    rw [Nat.mul_one, ← hunits] at h
+    rw [← h]
+    apply roundBinary_mono
+    rw [Nat.mul_assoc]
+    exact Nat.mul_le_mul_left _ hbin
+  -- The quotient by 100 is at most the total, exact again.
+  have hquot : roundBinary (roundBinary (total * p.binaryUnits) 1) 100 ≤ total * units := by
+    have h := roundBinary_mul_pow (k := total) (by omega) (1022 + 52) (d := 100) (by decide)
+    rw [← hunits] at h
+    rw [← h]
+    apply roundBinary_mono
+    rw [Nat.mul_right_comm]
+    exact hprod
+  have hpos : 0 < units := by
+    have h := Nat.two_pow_pos (1022 + 52)
+    rwa [← hunits] at h
+  calc _ ≤ total * units / units := Nat.div_le_div_right hquot
+    _ = total := Nat.mul_div_cancel _ hpos
+
+end Percentile
+
+/-- For two or more entries, select the first tip or count its gas before the tail. -/
 private theorem tipAt_cons_cons (p : Percentile) (total before tip gas : Nat) (b : Nat × Nat)
     (rest : List (Nat × Nat)) :
     tipAt p total before ((tip, gas) :: b :: rest) =
-      if p.num * total ≤ (before + gas) * 100 * 10 ^ p.exponent then tip
+      if p.gasThreshold total ≤ before + gas then tip
       else tipAt p total (before + gas) (b :: rest) := by
-  simp only [tipAt, scaledLt_eq, Nat.mul_one, Nat.pow_zero, Bool.not_eq_true',
-    decide_eq_false_iff_not, Nat.not_lt]
+  simp only [tipAt, tipAt.go]
+
+/-- The selected tip ends the first nonempty prefix to reach the integer gas threshold. -/
+theorem tipAt_eq_first_reaching {p : Percentile} {total : Nat}
+    -- The threshold is at most the total, as when p ≤ 100 and 100 times the total is below 2^53.
+    (hp : p.gasThreshold total ≤ total) :
+    -- Take any nonempty list, with the gas before it included in the total.
+    ∀ {before : Nat} {xs : List (Nat × Nat)}, xs ≠ [] → total = before + (xs.map Prod.snd).sum →
+      -- The selected tip comes from position i.
+      ∃ (i : Nat) (hi : i < xs.length), tipAt p total before xs = xs[i].1 ∧
+        -- Gas through i reaches the threshold.
+        p.gasThreshold total ≤ before + ((xs.take (i + 1)).map Prod.snd).sum ∧
+        -- Every earlier prefix falls short.
+        ∀ j < i, before + ((xs.take (j + 1)).map Prod.snd).sum < p.gasThreshold total
+  | _, [], h, _ => absurd rfl h
+  | before, [(tip, gas)], _, htotal => by
+    refine ⟨0, by simp, rfl, ?_, by simp⟩
+    simpa [htotal] using hp
+  | before, (tip, gas) :: b :: rest, _, htotal => by
+    rw [tipAt_cons_cons]
+    split
+    · rename_i h
+      exact ⟨0, by simp, rfl, by simpa using h, by simp⟩
+    · rename_i h
+      -- The first entry falls short, so count its gas before every prefix of the tail.
+      have htail : total = before + gas + ((b :: rest).map Prod.snd).sum := by
+        simpa [Nat.add_assoc] using htotal
+      obtain ⟨i, hi, htip, hreach, hearlier⟩ := tipAt_eq_first_reaching hp (by simp) htail
+      refine ⟨i + 1, Nat.succ_lt_succ hi, htip, ?_, ?_⟩
+      · simpa [Nat.add_assoc] using hreach
+      · intro j hj
+        cases j with
+        | zero => simpa using Nat.lt_of_not_ge h
+        | succ j => simpa [Nat.add_assoc] using hearlier j (Nat.lt_of_succ_lt_succ hj)
+
+namespace BlockRecord
 
 /-- The tip at a percentile of a nonempty list is the tip of one of its entries. -/
 private theorem tipAt_mem (p : Percentile) (total : Nat) :
     ∀ (before : Nat) (l : List (Nat × Nat)), l ≠ [] → tipAt p total before l ∈ l.map (·.1)
   | _, [], h => absurd rfl h
-  | _, [(tip, _)], _ => by simp [tipAt]
+  | _, [(tip, _)], _ => by simp [tipAt, tipAt.go]
   | before, (tip, gas) :: b :: rest, _ => by
     rw [tipAt_cons_cons]
     split
     · simp
     · exact List.mem_cons_of_mem _ (tipAt_mem p total _ (b :: rest) (by simp))
 
-/-- A gas share that reaches a percentile also reaches any lower percentile. -/
-private theorem reaches_of_lt {p q : Percentile} (hpq : p.lt q = true) {total s : Nat}
-    (h : q.num * total ≤ s * 10 ^ q.exponent) : p.num * total ≤ s * 10 ^ p.exponent := by
-  simp only [Percentile.lt, scaledLt_eq, decide_eq_true_eq] at hpq
-  have hpos : 0 < 10 ^ q.exponent := Nat.pow_pos (by decide)
-  apply Nat.le_of_mul_le_mul_right _ hpos
-  calc p.num * total * 10 ^ q.exponent = p.num * 10 ^ q.exponent * total := by ac_rfl
-    _ ≤ q.num * 10 ^ p.exponent * total := Nat.mul_le_mul_right _ (Nat.le_of_lt hpq)
-    _ = q.num * total * 10 ^ p.exponent := by ac_rfl
-    _ ≤ s * 10 ^ q.exponent * 10 ^ p.exponent := Nat.mul_le_mul_right _ h
-    _ = s * 10 ^ p.exponent * 10 ^ q.exponent := by ac_rfl
-
 /-- On tips sorted in ascending order, the tip at a lower percentile is not above. -/
 private theorem tipAt_mono {p q : Percentile} (hpq : p.lt q = true) (total : Nat) :
     ∀ (before : Nat) (l : List (Nat × Nat)), l.Pairwise (fun a b => a.1 ≤ b.1) →
       tipAt p total before l ≤ tipAt q total before l
-  | _, [], _ => Nat.le_refl _
-  | _, [_], _ => Nat.le_refl _
+  | _, [], _ => by simp [tipAt, tipAt.go]
+  | _, [(_, _)], _ => by simp [tipAt, tipAt.go]
   | before, (tip, gas) :: b :: rest, hl => by
     rw [tipAt_cons_cons, tipAt_cons_cons]
     split
@@ -257,25 +457,8 @@ private theorem tipAt_mono {p q : Percentile} (hpq : p.lt q = true) (total : Nat
         exact (List.pairwise_cons.mp hl).1 c hc
     · split
       · rename_i h1 h2
-        exact absurd (reaches_of_lt hpq h2) h1
+        exact absurd (Nat.le_trans (Percentile.gasThreshold_mono hpq total) h2) h1
       · exact tipAt_mono hpq total _ _ (List.pairwise_cons.mp hl).2
-
-/-- A map that does not decrease along each step of increasing percentiles is sorted. -/
-private theorem pairwise_of_increasing {f : Percentile → Nat}
-    (hf : ∀ p q, p.lt q = true → f p ≤ f q) :
-    ∀ ps, percentilesIncreasing ps = true → (ps.map f).Pairwise (· ≤ ·)
-  | [], _ => List.Pairwise.nil
-  | [_], _ => by simp
-  | p :: q :: rest, h => by
-    simp only [percentilesIncreasing, Bool.and_eq_true] at h
-    have ih := pairwise_of_increasing hf (q :: rest) h.2
-    rw [List.map_cons, List.pairwise_cons]
-    refine ⟨?_, ih⟩
-    rw [List.map_cons, List.pairwise_cons] at ih
-    intro x hx
-    rcases List.mem_cons.mp hx with rfl | hx
-    · exact hf _ _ h.1
-    · exact Nat.le_trans (hf _ _ h.1) (ih.1 x hx)
 
 /-- Each reward of a block with transactions, and as many receipts, is a tip.
 
@@ -306,16 +489,198 @@ theorem mem_rewards {r : BlockRecord} {ps : List Percentile} {x : Nat}
 /-- The rewards of a block without transactions are all 0. -/
 theorem rewards_nil {r : BlockRecord} (h : r.block.transactions = []) (ps : List Percentile) :
     r.rewards ps = ps.map fun _ => 0 := by
-  simp [rewards, sortedTips, tips, h, tipAt]
+  simp [rewards, sortedTips, tips, h, tipAt, tipAt.go]
 
-/-- Along strictly increasing percentiles, the rewards of a block do not decrease. -/
-theorem rewards_sorted (r : BlockRecord) {ps : List Percentile}
-    (hps : percentilesIncreasing ps = true) : (r.rewards ps).Pairwise (· ≤ ·) := by
-  have hs : r.sortedTips.Pairwise (fun a b => a.1 ≤ b.1) :=
+/-- The tips in the sorted pairs do not decrease. -/
+private theorem sortedTips_pairwise (r : BlockRecord) :
+    r.sortedTips.Pairwise (fun a b => a.1 ≤ b.1) :=
     (List.pairwise_mergeSort (le := fun a b => decide (a.1 ≤ b.1))
       (fun _ _ _ h1 h2 => by simp only [decide_eq_true_eq] at *; omega)
       (fun a b => by simpa using Nat.le_total a.1 b.1) r.tips).imp (by simp)
-  exact pairwise_of_increasing (fun p q hpq => tipAt_mono hpq _ 0 _ hs) ps hps
+
+/-- Along strictly increasing percentiles, the rewards of a block do not decrease. -/
+theorem rewards_sorted (r : BlockRecord) {ps : List Percentile}
+    (hps : isChain Percentile.lt ps = true) : (r.rewards ps).Pairwise (· ≤ ·) := by
+  have hs := sortedTips_pairwise r
+  refine List.pairwise_map.mpr (pairwise_of_isChain (fun _ _ hpq => ?_) (fun _ _ _ => ?_) hps)
+  · exact tipAt_mono hpq _ 0 _ hs
+  · exact Nat.le_trans
+
+/-- Each reward is the first sorted tip whose cumulative gas reaches the integer threshold. -/
+theorem getElem_rewards_eq_first_reaching {r : BlockRecord} {ps : List Percentile} {k : Nat}
+    -- The position `k` is a percentile of the list.
+    (hk : k < ps.length)
+    -- The gas from the receipts covers the rounded threshold.
+    (hp : ps[k].gasThreshold (r.sortedTips.map Prod.snd).sum ≤ (r.sortedTips.map Prod.snd).sum)
+    -- The block has a transaction with a receipt.
+    (hne : r.sortedTips ≠ []) :
+    -- Some position `i` is a sorted transaction of the block.
+    ∃ (i : Nat) (hi : i < r.sortedTips.length),
+      -- Reward `k` is the tip of transaction `i`.
+      (r.rewards ps)[k]'(by simpa [rewards] using hk) = r.sortedTips[i].1 ∧
+      -- The gas through `i` reaches the threshold.
+      ps[k].gasThreshold (r.sortedTips.map Prod.snd).sum ≤
+        ((r.sortedTips.take (i + 1)).map Prod.snd).sum ∧
+      -- The gas through any earlier transaction falls short.
+      ∀ j < i, ((r.sortedTips.take (j + 1)).map Prod.snd).sum <
+        ps[k].gasThreshold (r.sortedTips.map Prod.snd).sum := by
+  obtain ⟨i, hi, htip, hreach, hearlier⟩ :=
+    tipAt_eq_first_reaching (before := 0) hp hne (Nat.zero_add _).symm
+  exact ⟨i, hi, by simpa [rewards] using htip, by simpa using hreach,
+    fun j hj => by simpa using hearlier j hj⟩
+
+/-- On sorted tips, the walk is at most the bound iff all fit or the fitting ones suffice. -/
+private theorem tipAt_le_iff (p : Percentile) (total bound : Nat) :
+    -- The walk starts with the gas of the preceding entries.
+    ∀ (before : Nat) (xs : List (Nat × Nat)),
+      -- The tips do not decrease.
+      xs.Pairwise (fun a b => a.1 ≤ b.1) →
+      -- Keep the entries at or below the bound.
+      let low := xs.filter fun x => decide (x.1 ≤ bound)
+      -- Every entry fits, or some fit and their gas, plus the gas before, reaches the threshold.
+      tipAt p total before xs ≤ bound ↔
+        (∀ x ∈ xs, x.1 ≤ bound) ∨
+          (low ≠ [] ∧ p.gasThreshold total ≤ before + (low.map Prod.snd).sum)
+  | _, [], _ => by simp [tipAt, tipAt.go]
+  | _, [(tip, gas)], _ => by
+    by_cases fits : tip ≤ bound <;> simp [tipAt, tipAt.go, fits]
+  | before, (tip, gas) :: b :: rest, sorted => by
+    obtain ⟨first, tail⟩ := List.pairwise_cons.mp sorted
+    by_cases fits : tip ≤ bound
+    · rw [tipAt_cons_cons]
+      dsimp only
+      rw [List.filter_cons_of_pos (by simpa using fits)]
+      simp only [fits, List.map_cons, List.sum_cons, ne_eq, List.cons_ne_nil,
+        not_false_eq_true, true_and, List.forall_mem_cons, ← Nat.add_assoc]
+      split
+      · rename_i enough
+        exact iff_of_true fits (.inr (Nat.le_trans enough (Nat.le_add_right _ _)))
+      · rename_i short
+        have ih := tipAt_le_iff p total bound (before + gas) (b :: rest) tail
+        dsimp only at ih
+        rw [ih]
+        -- An empty remainder below the bound adds no gas to a sum that fell short.
+        cases (b :: rest).filter (fun x => decide (x.1 ≤ bound)) with
+        | nil => simp [short]
+        | cons => simp
+    · -- Once the first tip is too high, no later entry can bring the reward down.
+      have high : ∀ x ∈ (tip, gas) :: b :: rest, ¬ x.1 ≤ bound := by
+        intro x mem
+        rcases List.mem_cons.mp mem with rfl | later
+        · exact fits
+        · exact fun le => fits (Nat.le_trans (first x later) le)
+      have none : (((tip, gas) :: b :: rest).filter fun x => decide (x.1 ≤ bound)) = [] :=
+        List.filter_eq_nil_iff.mpr (fun x mem h => high x mem (of_decide_eq_true h))
+      obtain ⟨x, mem, eq⟩ := List.mem_map.mp
+        (tipAt_mem p total before ((tip, gas) :: b :: rest) (by simp))
+      dsimp only
+      rw [none, ← eq]
+      simp [high x mem, fits]
+
+/-- Whether a reward is at most a bound follows from the tips in transaction order, unsorted. -/
+theorem getElem_rewards_le_iff {r : BlockRecord} {ps : List Percentile} {k : Nat}
+    -- The request includes the percentile at position `k`.
+    (hk : k < ps.length) (bound : Nat) :
+    -- Keep the pairs of tip and gas, in transaction order, whose tip is at most the bound.
+    let low := r.tips.filter fun x => decide (x.1 ≤ bound)
+    -- The reward is at most the bound exactly in these two cases.
+    (r.rewards ps)[k]'(by simpa [rewards] using hk) ≤ bound ↔
+      -- Every tip fits; this covers no tips and a rounded threshold above the total.
+      (∀ x ∈ r.tips, x.1 ≤ bound) ∨
+      -- At least one tip fits and the gas of all such entries reaches the threshold.
+      (low ≠ [] ∧ ps[k].gasThreshold (r.tips.map Prod.snd).sum ≤ (low.map Prod.snd).sum) := by
+  have perm : r.sortedTips.Perm r.tips := List.mergeSort_perm _ _
+  have ordered := sortedTips_pairwise r
+  have kept := perm.filter (fun x => decide (x.1 ≤ bound))
+  have selected := tipAt_le_iff ps[k] (r.sortedTips.map Prod.snd).sum bound 0
+    r.sortedTips ordered
+  dsimp only at selected
+  simp only [rewards, List.getElem_map, selected]
+  -- Sorting preserves both gas sums and the presence of a tip at or below the bound.
+  simp only [Nat.zero_add, perm.mem_iff, (perm.map Prod.snd).sum_nat,
+    (kept.map Prod.snd).sum_nat, ne_eq, ← List.length_eq_zero_iff, kept.length_eq]
+
+/-! ## The fee-history fork against the submission fork -/
+
+/-- A fork that the next block reaches at a time is at most the next-block fork at that time. -/
+private theorem le_forkAfter_of_mem {r : BlockRecord} {config : ChainConfig} {time : Nat}
+    {f : Fork} {a : Activation} (mem : (f, a) ∈ config.activations)
+    (reached : a.reached (r.block.header.number + 1) time) : f ≤ r.forkAfter config time := by
+  cases active : config.activeFork (r.block.header.number + 1) time with
+  | none => simp [ChainConfig.activeFork_eq_none_iff.mp active f a mem] at reached
+  | some g =>
+    have le := (ChainConfig.activeFork_eq_some_iff.mp active).2 f a mem reached
+    unfold forkAfter
+    rw [active]
+    dsimp only
+    split
+    · exact le
+    · exact Nat.le_trans le (Nat.le_of_not_le ‹_›)
+
+/-- The next-block fork at a time is at most the next-block fork at any later time. -/
+private theorem forkAfter_mono (r : BlockRecord) (config : ChainConfig) {time time' : Nat}
+    (le : time ≤ time') : r.forkAfter config time ≤ r.forkAfter config time' := by
+  conv => lhs; unfold forkAfter
+  split
+  · rename_i active
+    obtain ⟨⟨a, mem, reached⟩, -⟩ := ChainConfig.activeFork_eq_some_iff.mp active
+    split
+    · exact le_forkAfter_of_mem mem (Activation.reached_mono (Nat.le_refl _) le reached)
+    · exact ChainView.forkAfter_ge r config time'
+  · exact ChainView.forkAfter_ge r config time'
+
+/-- The fee-history fork of a block never precedes the fork of the block itself. -/
+theorem fork_le_feeHistoryFork (r : BlockRecord) (config : ChainConfig) :
+    r.fork ≤ r.feeHistoryFork config :=
+  ChainView.forkAfter_ge r config r.block.header.timestamp.toNat
+
+/-- The fee-history fork of a block never follows its submission fork. -/
+theorem feeHistoryFork_le_submissionFork (r : BlockRecord) (config : ChainConfig) :
+    r.feeHistoryFork config ≤ r.submissionFork config :=
+  r.forkAfter_mono config (Nat.le_succ _)
+
+/-- If the fee-history fork lags the submission fork, the latter activates a second later. -/
+theorem submissionFork_mem_activations_of_lt (r : BlockRecord) (config : ChainConfig)
+    -- The fee-history fork is strictly below the submission fork.
+    (lt : r.feeHistoryFork config < r.submissionFork config) :
+    -- The submission fork activates by time at exactly one second after the block.
+    (r.submissionFork config, Activation.time (r.block.header.timestamp.toNat + 1)) ∈
+      config.activations := by
+  have below := r.fork_le_feeHistoryFork config
+  unfold feeHistoryFork submissionFork at *
+  generalize r.block.header.timestamp.toNat = t at *
+  cases next : config.activeFork (r.block.header.number + 1) (t + 1) with
+  | none =>
+    simp only [forkAfter, next] at lt
+    exact absurd lt (Nat.not_lt_of_le below)
+  | some s =>
+    -- The submission fork is the active fork, since it is above the fork of the block.
+    have after : r.forkAfter config (t + 1) = s := by
+      by_cases rs : r.fork ≤ s
+      · simp [forkAfter, next, rs]
+      · simp [forkAfter, next, rs] at lt
+        exact absurd lt (Nat.not_lt_of_le below)
+    rw [after] at lt ⊢
+    obtain ⟨⟨a, mem, reached⟩, -⟩ := ChainConfig.activeFork_eq_some_iff.mp next
+    -- Its activation is reached one second after the block, but not at the time of the block.
+    have unreached : ¬ a.reached (r.block.header.number + 1) t :=
+      fun now => Nat.not_lt_of_le (le_forkAfter_of_mem mem now) lt
+    cases a with
+    | block m => exact absurd reached (by simpa [Activation.reached] using unreached)
+    | time u =>
+      simp only [Activation.reached, decide_eq_true_eq] at reached unreached
+      rwa [show u = t + 1 by omega] at mem
+
+/-- The fee-history fork lags the submission fork iff a fork above it activates a second later. -/
+theorem feeHistoryFork_lt_submissionFork_iff (r : BlockRecord) (config : ChainConfig) :
+    -- The fee-history fork is strictly below the submission fork.
+    r.feeHistoryFork config < r.submissionFork config ↔
+      -- A fork above the fee-history fork activates by time exactly one second after the block.
+      ∃ f, r.feeHistoryFork config < f ∧
+        (f, Activation.time (r.block.header.timestamp.toNat + 1)) ∈ config.activations :=
+  ⟨fun lt => ⟨r.submissionFork config, lt, r.submissionFork_mem_activations_of_lt config lt⟩,
+    fun ⟨_, lt, mem⟩ =>
+      Nat.lt_of_lt_of_le lt (le_forkAfter_of_mem mem (by simp [Activation.reached]))⟩
 
 end BlockRecord
 

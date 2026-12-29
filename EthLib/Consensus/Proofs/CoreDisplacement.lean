@@ -18,7 +18,7 @@ So the loop removes from the starting core at most what it admits (`AdmitSteps.d
 
 It therefore removes at most the budget.
 
-This is the core half of the ruled near-window bound.
+This is the core half of the near-window bound.
 
 A core voter that a later set omits was displaced within the budget, or left the candidates.
 -/
@@ -371,6 +371,54 @@ theorem computeCoreIndicesFrom_leaves {state after : BeaconState preset fork}
     · rw [UInt64.toNat_zero]
       omega
 
+/-- One update removes from the core members still active at its epoch at most half its budget.
+
+Slashing alone removes no member, so it costs nothing here.
+
+A member still active leaves only when an entrant displaces it.
+
+The budget pays twice for each displaced balance, and the balance kept comes off it. -/
+theorem computeCoreIndicesFrom_active_removed {state after : BeaconState preset fork}
+    -- The fork is PQ or later.
+    {pq : .pq ≤ fork}
+    {epoch previousEpoch : Epoch} {previousSet : AttestingSet preset}
+    {candidates core : List ValidatorIndex}
+    -- The update at `state` writes `core`, and leaves the state `after`.
+    (computed : computeCoreIndicesFrom config state pq epoch candidates = .ok (after, core))
+    -- The epoch before the written one is `previousEpoch`.
+    (previousEpochOk : liftArith (Uint64.subChecked epoch 1) = .ok previousEpoch)
+    -- The state holds `previousSet` for it.
+    (previousOk : getAttestingSet state pq previousEpoch = .ok previousSet)
+    -- Take members `S` of the core of that set.
+    (S : Finset ValidatorIndex) (inside : ∀ v ∈ S, v ∈ previousSet.core.data.toList)
+    -- They are active at the epoch written, slashed or not.
+    (stays : ∀ v ∈ S, isActiveAt state epoch v.toNat = true)
+    -- The core entry churn is at most `churn`.
+    {churn : ℕ} (churnLe : ∀ limit, getCoreEntryChurnLimit config state = .ok limit →
+      limit.toNat ≤ churn) :
+    -- Twice what leaves, with the balance kept, fits the opening balance and the churn.
+    2 * stake (effectiveBalanceNat state) (S.filter (· ∉ core)) +
+        (after.coreEntryBalance pq).toNat ≤
+      (state.coreEntryBalance pq).toNat + churn := by
+  obtain ⟨previousEpoch', previousSet', displaced, admitted, epochOk, setOk, leaves, -, nodup, -,
+    -, spent⟩ := computeCoreIndicesFrom_leaves computed
+  obtain rfl : previousEpoch' = previousEpoch := Except.ok.inj (epochOk.symm.trans previousEpochOk)
+  obtain rfl : previousSet' = previousSet := Except.ok.inj (setOk.symm.trans previousOk)
+  -- Each member of `S` that leaves is still active, so it is among the displaced.
+  have removed : stake (effectiveBalanceNat state) (S.filter (· ∉ core)) ≤
+      (displaced.map (effectiveBalanceNat state)).sum := by
+    rw [← List.sum_toFinset _ nodup]
+    refine Finset.sum_le_sum_of_subset fun v member => ?_
+    obtain ⟨inS, gone⟩ := Finset.mem_filter.mp member
+    rcases leaves v (inside v inS) gone with popped | inactive
+    · exact List.mem_toFinset.mpr popped
+    · exact absurd (isActiveAt_eq_true_iff.mp (stays v inS)) inactive
+  rcases spent with ⟨rfl, -, rfl⟩ | ⟨limit, limitOk, spent⟩
+  · simp only [List.map_nil, List.sum_nil] at removed
+    omega
+  · have := churnLe limit limitOk
+    omega
+
 /-- The walk displaces only validators outside a set `T` of at most the free seats.
 
 `T` holds the entrants still to walk.
@@ -448,7 +496,7 @@ theorem walkCoreEntrants_displaced_outside {state : BeaconState preset fork}
       · rw [List.mem_singleton.mp last]
         exact lowestOut
 
-/-- **The rank cut of `compute_core_indices_and_update_churn` (pq-orbit 5f07d0fe8).**
+/-- **The rank cut of `compute_core_indices_and_update_churn` (PQ draft 5f07d0fe8).**
 
 A previous core validator still active at the epoch that leaves the core was displaced.
 
@@ -581,77 +629,6 @@ theorem computeCoreIndicesFrom_cut {state after : BeaconState preset fork} {pq :
   exact effectiveBalanceNat_le_of_rankLt (ranks_of_sortByCoreRank sortedOk e
     (sortedPerm.mem_iff.mp eSorted)) (ranks_of_sortByCoreRank sortedOk v
     (sortedPerm.mem_iff.mp (keptInSorted v inKept))) before
-
-/-- What leaves the core in one `compute_core_indices_and_update_churn` left the candidates.
-
-Or its budget pays for it: a validator still active leaves only when the walk displaces it.
-
-Each displaced validator is charged twice its effective balance.
-
-From pq-orbit 5f07d0fe8 this holds for a core read of any size.
-
-The departed balance funds nothing, so the last term is no longer spent.
-
-The size and repeat premises are not read. -/
-theorem computeCoreIndicesFrom_removed_left {state after : BeaconState preset fork}
-    {pq : .pq ≤ fork} {epoch previousEpoch : Epoch} {previousSet : AttestingSet preset}
-    {candidates core : List ValidatorIndex}
-    (_candidatesOk : getAttestingCandidates state epoch = .ok candidates)
-    (computed : computeCoreIndicesFrom config state pq epoch candidates = .ok (after, core))
-    (previousEpochOk : liftArith (Uint64.subChecked epoch 1) = .ok previousEpoch)
-    (previousOk : getAttestingSet state pq previousEpoch = .ok previousSet)
-    (_small : previousSet.core.data.size ≤ config.CORE_SIZE.toNat)
-    (_stored : AttestingSetsNodup state) (S : Finset ValidatorIndex)
-    (inside : ∀ v ∈ S, v ∈ previousSet.core.data.toList)
-    {churn : ℕ} (churnLe : ∀ limit, getCoreEntryChurnLimit config state = .ok limit →
-      limit.toNat ≤ churn) :
-    stake (effectiveBalanceNat state) (S.filter (· ∉ core)) + (after.coreEntryBalance pq).toNat ≤
-      stake (effectiveBalanceNat state) (S.filter (leftCandidates state epoch · = true)) +
-        ((state.coreEntryBalance pq).toNat + churn +
-          stake (effectiveBalanceNat state)
-            (previousSet.core.data.toList.toFinset.filter
-              (leftCandidates state epoch · = true))) := by
-  obtain ⟨previousEpoch', previousSet', displaced, admitted, previousEpochOk', previousOk', leaves,
-    -, displacedNodup, -, -, spends⟩ := computeCoreIndicesFrom_leaves computed
-  obtain rfl : previousEpoch' = previousEpoch :=
-    Except.ok.inj (previousEpochOk'.symm.trans previousEpochOk)
-  obtain rfl : previousSet' = previousSet := Except.ok.inj (previousOk'.symm.trans previousOk)
-  -- A validator that is not active at the epoch left the candidates.
-  have inactive : ∀ v, (¬ ∃ validator, state.validators.data[v.toNat]? = some validator ∧
-      isActiveValidator validator epoch = true) → leftCandidates state epoch v = true := by
-    intro v gone
-    unfold leftCandidates
-    split
-    · rename_i validator read
-      have : isActiveValidator validator epoch = false := by
-        cases active : isActiveValidator validator epoch
-        · rfl
-        · exact absurd ⟨validator, read, active⟩ gone
-      simp [this]
-    · rfl
-  have covered : S.filter (· ∉ core) ⊆
-      S.filter (leftCandidates state epoch · = true) ∪ displaced.toFinset := by
-    intro v member
-    obtain ⟨inS, gone⟩ := Finset.mem_filter.mp member
-    rcases leaves v (inside v inS) gone with popped | isActive
-    · exact Finset.mem_union_right _ (List.mem_toFinset.mpr popped)
-    · exact Finset.mem_union_left _ (Finset.mem_filter.mpr ⟨inS, inactive v isActive⟩)
-  have union := Finset.sum_union_inter (s₁ := S.filter (leftCandidates state epoch · = true))
-    (s₂ := displaced.toFinset) (f := effectiveBalanceNat state)
-  have bound := Finset.sum_le_sum_of_subset (f := effectiveBalanceNat state) covered
-  have popped : stake (effectiveBalanceNat state) displaced.toFinset =
-      (displaced.map (effectiveBalanceNat state)).sum := by
-    unfold stake
-    exact List.sum_toFinset _ displacedNodup
-  -- The churn the update reads is within the bound, when it reads one.
-  have spent : (displaced.map (effectiveBalanceNat state)).sum +
-      (after.coreEntryBalance pq).toNat ≤ (state.coreEntryBalance pq).toNat + churn := by
-    rcases spends with ⟨rfl, -, rfl⟩ | ⟨limit, churnOk, spent⟩
-    · simp
-    · have := churnLe limit churnOk
-      omega
-  unfold stake at popped ⊢
-  omega
 
 /-- A registered validator activated by the epoch that left the candidates was slashed or exited.
 

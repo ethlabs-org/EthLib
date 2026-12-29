@@ -1,0 +1,6 @@
+preset: minimal
+fork: izar
+runner: fork
+handler: fork
+suite: pyspec_tests
+case: fork_consolidations_fill_target_to_max_effective_balance

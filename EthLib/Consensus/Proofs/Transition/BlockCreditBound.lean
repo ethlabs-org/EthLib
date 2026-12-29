@@ -23,8 +23,6 @@ The third is the share of the validators it newly slashes.
 Within an epoch the band then holds with that bound for each block the position proposes.
 
 The band is that of `HysteresisBand`.
-
-The block bound comes from ReservePotentialSteps at cb7ff52e4^, which does not read the reserve.
 -/
 
 @[expose] public section
@@ -79,7 +77,7 @@ theorem processBlock_balance_rise_le {fork : Fork} (pq : .pq ≤ fork)
     have up := ledger.up block.proposerIndex
     have syncZero : sync block.proposerIndex = 0 := by
       have bound := (syncs altair).1 block.proposerIndex
-      have none : ¬ fork < .izar := Nat.not_lt_of_le (Nat.le_trans (by decide) pq)
+      have none : ¬ fork < .pq := Nat.not_lt_of_le (Nat.le_trans (by decide) pq)
       simp only [syncSeats, none, ↓reduceDIte, Nat.zero_mul] at bound
       omega
     have depositZero : deposit block.proposerIndex = 0 := by
@@ -328,7 +326,8 @@ private theorem reads_total {fork : Fork} (altair : .altair ≤ fork) {s : Beaco
     rw [same, totalOk] at totalOk'
     exact (Except.ok.inj totalOk').symm
   subst sameTotal
-  obtain ⟨validator, found, value⟩ := getBaseReward_eq_mul_of_altair altair perOk computed
+  obtain ⟨validator, _, found, perRead, value⟩ := getBaseReward_eq_mul_of_altair altair computed
+  obtain rfl := Except.ok.inj (perRead.symm.trans perOk)
   simp [creditBase, effectiveAt, found, value]
 
 /-- The fork weights bound the credit from changed flags and their orbit uplift.
@@ -738,7 +737,8 @@ theorem Run.balance_le_band_creditBound {g e : ForkedBeaconState preset}
     (within : getCurrentEpoch s.state = getCurrentEpoch e.state)
     {i : Nat} {v w : Validator} {b : Gwei} (band : UpdateHysteresisAt e.state i)
     (atStart : e.state.validators.data[i]? = some v)
-    (below : v.effectiveBalance < withdrawalMaxEffectiveBalance preset e.fork v)
+    -- The effective balance of `v` is below its cap.
+    (below : v.effectiveBalance < maxEffectiveBalanceAtFork preset e.fork v)
     (found : s.state.validators.data[i]? = some w) (read : s.state.balances.data[i]? = some b) :
     w.effectiveBalance = v.effectiveBalance ∧
       b.toNat ≤ w.effectiveBalance.toNat + preset.upwardBand +
@@ -831,7 +831,8 @@ theorem Run.balance_le_band_creditBound_of_fit {g e : ForkedBeaconState preset}
     (within : getCurrentEpoch s.state = getCurrentEpoch e.state)
     {i : Nat} {v w : Validator} {b : Gwei} (band : UpdateHysteresisAt e.state i)
     (atStart : e.state.validators.data[i]? = some v)
-    (below : v.effectiveBalance < withdrawalMaxEffectiveBalance preset e.fork v)
+    -- The effective balance of `v` is below its cap.
+    (below : v.effectiveBalance < maxEffectiveBalanceAtFork preset e.fork v)
     (found : s.state.validators.data[i]? = some w) (read : s.state.balances.data[i]? = some b) :
     w.effectiveBalance = v.effectiveBalance ∧
       b.toNat ≤ w.effectiveBalance.toNat + preset.upwardBand +
@@ -839,8 +840,8 @@ theorem Run.balance_le_band_creditBound_of_fit {g e : ForkedBeaconState preset}
           whistleblowerShare s.state := by
   obtain ⟨same, held⟩ :=
     run.balance_le_band_of_epochStart pq within band atStart below found read
-  have gain := Run.blockGain_le_creditBound_of_fit genesis pre pq apart lookahead positive run guards
-    within i
+  have gain := Run.blockGain_le_creditBound_of_fit genesis pre pq apart lookahead positive run
+    guards within i
   exact ⟨same, by omega⟩
 
 end EthLib.Consensus

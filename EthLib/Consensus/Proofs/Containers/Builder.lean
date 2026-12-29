@@ -39,7 +39,7 @@ instance : LawfulSszProjection Builder := lawful_sszGloas
 
 /-- At every fork, the layout of a builder in the registry is a lawful projection. -/
 instance lawful_sszAt {fork : Base.Fork} : @LawfulSszProjection Builder (sszAt fork) := by
-  by_cases pq : Base.Fork.izar ≤ fork
+  by_cases pq : Base.Fork.pq ≤ fork
   · rw [show sszAt fork = sszPq from ite_eq_left pq]
     exact lawful_sszPq
   · rw [show sszAt fork = sszGloas from ite_eq_right pq]
@@ -50,7 +50,7 @@ theorem ofValue_toValue_sszAt {fork : Base.Fork} {builder : Builder}
     (keys : builder.KeysAt fork) :
     @SszType.ofValue _ (sszAt fork) (@SszType.toValue _ (sszAt fork) builder) = .ok builder := by
   unfold KeysAt at keys
-  by_cases pq : Base.Fork.izar ≤ fork
+  by_cases pq : Base.Fork.pq ≤ fork
   · rw [show sszAt fork = sszPq from ite_eq_left pq]
     rw [ite_eq_left pq] at keys
     cases builder
@@ -91,10 +91,10 @@ instance : LawfulSszType PayloadAttestationData :=
 
 instance {fork : Base.Fork} : LawfulSszType (PayloadAttestationMessage fork) :=
   .container ⟨by
-      by_cases before : fork < .izar
-      · have absent : ¬Base.Fork.izar ≤ fork := Nat.not_le.mpr before
+      by_cases before : fork < .pq
+      · have absent : ¬Base.Fork.pq ≤ fork := Nat.not_le.mpr before
         simp [SszFields.descs, before, absent]
-      · have present : Base.Fork.izar ≤ fork := Nat.le_of_not_lt before
+      · have present : Base.Fork.pq ≤ fork := Nat.le_of_not_lt before
         simp [SszFields.descs, before, present], by simp, by decide⟩
     (fun _ => rfl) (fun _ => rfl)
 
@@ -121,9 +121,6 @@ theorem desc_depositRequest {names : List String} {fields : List Desc}
   injection builder with namesEq fieldsEq
   subst namesEq fieldsEq
   rfl
-
-/-- A pending payment holds no list, so every value of it is sized. -/
-instance : SszType.AlwaysSized BuilderPendingPayment := .of_countsBounded (by decide)
 
 /-- A committee is a fixed number of indices, so every value of it is sized. -/
 instance {preset : Preset} {fork : Base.Fork} [NeZero (ptcSize preset fork).toNat] :

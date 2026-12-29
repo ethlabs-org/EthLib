@@ -167,6 +167,12 @@ theorem budget_refill (meter : StateGasMeter) (amount : Nat) :
   simp only [refill]
   omega
 
+/-- A refill of a positive amount raises the execution gas left exactly when the spill is not 0. -/
+theorem gasLeft_lt_refill_iff (meter : StateGasMeter) {amount : Nat} (positive : 0 < amount) :
+    meter.gasLeft < (meter.refill amount).gasLeft ↔ 0 < meter.spill := by
+  simp only [refill]
+  omega
+
 /-- A refill of state gas keeps the reservoir or the spill empty. -/
 theorem repaid_refill {meter : StateGasMeter} (repaid : meter.Repaid) (amount : Nat) :
     (meter.refill amount).Repaid := by
@@ -234,7 +240,7 @@ theorem restore_commit (meter : StateGasMeter) :
     meter.commit.restore.gasLeft = meter.gasLeft ∧
       meter.commit.restore.reservoir = meter.reservoir := by
   simp only [commit, restore]
-  refine ⟨?_, ?_⟩ <;> first | trivial | omega
+  refine ⟨?_, ?_⟩ <;> trivial
 
 /-- A rollback to the start credits back every spill and leaves no net state gas. -/
 theorem restoreToEntry_spec (meter : StateGasMeter) :
@@ -278,7 +284,7 @@ theorem repaid_repay (meter : StateGasMeter) : meter.repay.Repaid := by
 
 /-- A child that never ran gives the caller back its meter, with the gas the call passed on. -/
 theorem cancel_enter (meter : StateGasMeter) (gas : Nat) :
-    cancel (meter.enter gas).1 (meter.enter gas).2 =
+    cancel (meter.enter gas).caller (meter.enter gas).child =
       { meter with gasLeft := meter.gasLeft + gas } := by
   simp only [enter, drain, cancel, start, Nat.zero_add]
 
@@ -299,7 +305,7 @@ theorem stateGasUsed_absorb_sub (caller child : StateGasMeter) (succeeded : Bool
 The child got the whole reservoir of the caller, and committed nothing. -/
 theorem stateGasUsed_absorb (meter child : StateGasMeter) (gas : Nat) (succeeded : Bool)
     (grant : child.grant = meter.reservoir) (committed : child.committed = 0) :
-    (absorb (meter.enter gas).1 child succeeded).stateGasUsed =
+    (absorb (meter.enter gas).caller child succeeded).stateGasUsed =
       meter.stateGasUsed + child.stateGasUsed := by
   -- Entering the call moves the whole reservoir of the caller to the child.
   rw [stateGasUsed_absorb_sub, grant, committed]

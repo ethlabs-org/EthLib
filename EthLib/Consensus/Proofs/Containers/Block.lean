@@ -8,6 +8,7 @@ public import EthLib.Consensus.Proofs.Containers.Execution
 public import EthLib.Consensus.Proofs.Containers.Requests
 public import EthLib.Consensus.Proofs.Containers.SyncCommittee
 public import EthLib.Serialization.Proofs.Ssz.Type.CompatibilityIndices
+public import EthLib.Serialization.Proofs.Ssz.Type.PathSteps
 public import EthLib.Serialization.Ssz.Typed.Gindex
 
 /-!
@@ -105,15 +106,21 @@ theorem BeaconBlockBody.fieldPlace_removed_hegota :
       (BeaconBlockBody.activeFields .hegota)[6]? = some false := by
   decide
 
-/-- Two progressive containers that put a named field at one place address it at one node.
-
-Each container has as many field types as names. -/
-theorem getGeneralizedIndex_eq_of_fieldPlace {leftActive rightActive : List Bool}
+/-- Two progressive containers that put a named field at one place address it at one node. -/
+theorem getGeneralizedIndex_eq_of_fieldPlace
+    -- The layouts, the names and the field types of the two containers, a name and a place.
+    {leftActive rightActive : List Bool}
     {leftNames rightNames : List String} {leftFields rightFields : List Desc} {name : String}
-    {place : Nat} (leftSized : leftFields.length = leftNames.length)
+    {place : Nat}
+    -- The left container has as many field types as names.
+    (leftSized : leftFields.length = leftNames.length)
+    -- The right container has as many field types as names.
     (rightSized : rightFields.length = rightNames.length)
+    -- The left container puts the named field at the place.
     (leftPlaced : fieldPlace leftActive leftNames name = some place)
+    -- The right container puts the named field at the same place.
     (rightPlaced : fieldPlace rightActive rightNames name = some place) :
+    -- The path to the named field gives the same generalized index in both containers.
     getGeneralizedIndex (.progressiveContainer leftActive leftNames leftFields) [.field name] =
       getGeneralizedIndex (.progressiveContainer rightActive rightNames rightFields)
         [.field name] := by
@@ -196,30 +203,22 @@ theorem BeaconBlockBody.sized_of_lt [LawfulSszType (BeaconBlockBody preset fork)
   have gloas : ¬Fork.glamsterdam ≤ fork := not_switch_of_lt before
   have heze : ¬Fork.hegota ≤ fork := fun later => gloas (Nat.le_trans (by decide) later)
   have beforeHeze : fork < .hegota := Nat.lt_of_not_le heze
-  have beforePq : fork < .izar := Nat.lt_trans before (by decide)
-  have noPq : ¬Fork.izar ≤ fork := Nat.not_le_of_lt beforePq
+  have beforePq : fork < .pq := Nat.lt_trans before (by decide)
+  have noPq : ¬Fork.pq ≤ fork := Nat.not_le_of_lt beforePq
   have product : ∀ x y : UInt64, x.toNat * y.toNat < 2 ^ 256 := fun x y =>
     Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_lt_of_lt (UInt64.toNat_lt x) (UInt64.toNat_lt y))
       (by decide)
   -- The lists of the fork and their limits.
-  have sszList : ∀ {α : Type} [SszType α] {n : Nat}, (SszType.desc (SszList α n)).countsBounded
-      = (decide (n < 2 ^ 256) && (SszType.desc α).countsBounded) := rfl
-  have forkList : ∀ {α : Type} [SszType α] {n : Nat},
-      (SszType.desc (ForkList .glamsterdam fork α n)).countsBounded
+  have forkList : ∀ {α : Type} [SszType α] {n : Nat} {p : Option Nat},
+      (SszType.desc (ForkList .glamsterdam fork α n p)).countsBounded
         = (decide (n < 2 ^ 256) && (SszType.desc α).countsBounded) := by
-    intro α _ n
+    intro α _ n p
     rw [desc_forkList before]
     rfl
-  have limitedForkList : ∀ {α : Type} [SszType α] {n : Nat},
-      (SszType.desc (LimitedForkList .glamsterdam fork α n)).countsBounded
-        = (decide (n < 2 ^ 256) && (SszType.desc α).countsBounded) := by
-    intro α _ n
-    rw [desc_limitedForkList before]
-    rfl
-  have limitedForkBitlist : ∀ {n : Nat},
-      (SszType.desc (LimitedForkBitlist .glamsterdam fork n)).countsBounded =
+  have forkBitlist : ∀ {n : Nat} {p : Option Nat},
+      (SszType.desc (ForkBitlist .glamsterdam fork n p)).countsBounded =
         decide (n < 2 ^ 256) := by
-    intro n
+    intro n p
     simp only [SszType.desc, gloas, ite_false]
     rfl
   have attesters : maxAttesters preset fork < 2 ^ 256 := by
@@ -247,16 +246,16 @@ theorem BeaconBlockBody.sized_of_lt [LawfulSszType (BeaconBlockBody preset fork)
     unfold SszType.desc Attestation.instSszType SszType.forkContainer
     by_cases electra : Fork.pectra ≤ fork <;>
       simp [gloas, electra, signed, SszType.container, SszFields.descs, Desc.countsBounded,
-        Desc.allCountsBounded, limitedForkBitlist, attesters, signature] <;> decide
+        Desc.allCountsBounded, forkBitlist, attesters, signature] <;> decide
   have indexed : (SszType.desc (IndexedAttestation preset fork)).countsBounded = true := by
     unfold SszType.desc instSszTypeIndexedAttestation SszType.forkContainer
     simp [gloas, signed, SszType.container, SszFields.descs, Desc.countsBounded,
-      Desc.allCountsBounded, limitedForkList, attesters, signature]
+      Desc.allCountsBounded, forkList, attesters, signature]
     decide
   have requests : (SszType.desc (ExecutionRequests preset fork)).countsBounded = true := by
     unfold SszType.desc ExecutionRequests.instSszType SszType.forkContainer
     simp [gloas, heze, SszType.container, SszFields.descs, Desc.countsBounded,
-      Desc.allCountsBounded, forkList, limitedForkList, bound]
+      Desc.allCountsBounded, forkList, bound]
     decide
   have payload := ExecutionPayload.countsBounded_of_lt (preset := preset) before
   unfold SszType.desc BeaconBlockBody.instSszType SszType.forkContainer
@@ -283,6 +282,28 @@ theorem BeaconBlock.sized_of_body {block : BeaconBlock preset fork}
   repeat' rcases member with rfl | member
   all_goals first | exact .byteVector _ _ | exact .uint _ _ | exact sized
 
+/-- A path in the body of a beacon block continues below node 12, where the body sits.
+
+The Phase 0 beacon chain specification makes the body the last of five fields, §BeaconBlock. -/
+theorem BeaconBlock.getGeneralizedIndex_body {rest : List PathStep} {inner whole : Nat}
+    (suffix : getGeneralizedIndex (SszType.desc (BeaconBlockBody preset fork)) rest = .ok inner)
+    (joined : gindexConcat 12 inner = .ok whole) :
+    getGeneralizedIndex (SszType.desc (BeaconBlock preset fork)) (.field "body" :: rest) =
+      .ok whole := by
+  have desc : SszType.desc (BeaconBlock preset fork) =
+      .container ["slot", "proposer_index", "parent_root", "state_root", "body"]
+        [SszType.desc Slot, SszType.desc ValidatorIndex, SszType.desc Root, SszType.desc Root,
+          SszType.desc (BeaconBlockBody preset fork)] := rfl
+  -- The body is field 4 of 5, so the tree has 8 leaves and the body is node 12.
+  have named : (SszType.desc (BeaconBlock preset fork)).resolveStep (.field "body") =
+      .ok (12, some (SszType.desc (BeaconBlockBody preset fork))) := by
+    rw [desc]
+    simpa [nextPow2, depthFor, Nat.ceilDiv] using resolveStep_container
+      ["slot", "proposer_index", "parent_root", "state_root", "body"]
+      [SszType.desc Slot, SszType.desc ValidatorIndex, SszType.desc Root, SszType.desc Root,
+        SszType.desc (BeaconBlockBody preset fork)] "body" 4 _ rfl rfl
+  exact getGeneralizedIndex_step named suffix joined
+
 variable [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat] [NeZero preset.SYNC_COMMITTEE_SIZE.toNat]
   [NeZero preset.MAX_COMMITTEES_PER_SLOT.toNat] [NeZero preset.PTC_SIZE.toNat]
 
@@ -291,7 +312,7 @@ instance : LawfulSszType (BeaconBlockBody preset fork) :=
     (fun gloas => by
       have altair : Fork.altair ≤ fork := Nat.le_trans (by decide) gloas
       have capella : Fork.shapella ≤ fork := Nat.le_trans (by decide) gloas
-      by_cases pq : Fork.izar ≤ fork
+      by_cases pq : Fork.pq ≤ fork
       · have heze : Fork.hegota ≤ fork := Nat.le_trans (by decide) pq
         exact ⟨by simp [BeaconBlockBody.activeFields, pq],
           by simp [BeaconBlockBody.activeFields, pq, maxActiveFields],

@@ -63,14 +63,14 @@ theorem State.batchQueries_record (s : State) (request : Request) (answer : Fr) 
 /-- A new transcript entry contributes its own blob-root event. -/
 theorem State.badBlob_record (s : State) (request : Request) (answer : Fr) (fresh : Bool) :
     (s.record request answer fresh).BadBlob ↔
-      s.BadBlob ∨ (⟨request, answer, fresh⟩ : Reply).BadBlob := by
+      s.BadBlob ∨ ({ request, answer, fresh } : Reply).BadBlob := by
   simp [State.BadBlob, State.record]
 
 /-- A new transcript entry contributes its own batch-root event. -/
 theorem State.badBatch_record (n : Nat) (s : State) (request : Request) (answer : Fr)
     (fresh : Bool) :
     (s.record request answer fresh).BadBatch n ↔
-      s.BadBatch n ∨ (⟨request, answer, fresh⟩ : Reply).BadBatch n := by
+      s.BadBatch n ∨ ({ request, answer, fresh } : Reply).BadBatch n := by
   simp [State.BadBatch, State.record]
 
 /-- The maximum mass of a root of one commitment difference. -/
@@ -102,8 +102,8 @@ theorem State.rootPotential_record (n : Nat) (s : State) (request : Request) (an
 /-- A fresh reply hits a nonzero error polynomial only within its domain's root charge. -/
 theorem prEvent_fresh_root_le (n : Nat) (request : Request) :
     Pr{let answer ← $ᵗ Fr}[
-      (⟨request, answer, true⟩ : Reply).BadBlob ∨
-        (⟨request, answer, true⟩ : Reply).BadBatch n] ≤ request.rootWeight n := by
+      ({ request, answer, fresh := true } : Reply).BadBlob ∨
+        ({ request, answer, fresh := true } : Reply).BadBatch n] ≤ request.rootWeight n := by
   classical
   cases request with
   | blob b c =>
@@ -298,8 +298,9 @@ private theorem verifierQueries_queryBound (out : List BlobOpening) {p : Spec.Do
   unfold verifierQueries
   refine isQueryBoundP_bind hw (fun result _ => ?_)
   cases result with
-  | none => trivial
-  | some openings => exact (isQueryBoundP_query_bind_iff ..).2 ⟨hb openings, fun _ => by trivial⟩
+  | none => exact isQueryBoundP_pure _ _ _
+  | some openings =>
+    exact (isQueryBoundP_query_bind_iff ..).2 ⟨hb openings, fun _ => isQueryBoundP_pure _ _ _⟩
 
 /-- The verifier makes at most one blob challenge query for each output entry. -/
 theorem verifierQueries_blobQueries (out : List BlobOpening) :
@@ -325,7 +326,7 @@ private theorem boundedExperiment_queryBound (n : Nat) {p : Spec.Domain → Prop
   refine isQueryBoundP_bind hq (fun out _ => ?_)
   by_cases h : out.length ≤ n
   · simp only [h, ite_true]
-    exact isQueryBoundP_bind (m := 0) (hv out h) (fun _ _ => by trivial)
+    exact isQueryBoundP_bind (m := 0) (hv out h) (fun _ _ => isQueryBoundP_pure _ _ _)
   · simp only [h, ite_false, pure_bind, isQueryBoundP_pure]
 
 /-- The capped verifier adds at most `n` blob calls to the adversary's budget. -/

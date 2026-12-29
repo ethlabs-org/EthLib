@@ -89,15 +89,10 @@ private theorem same_partialWithdrawal {s t : BeaconState preset fork}
     {validator : Validator} {amount owed : Gwei}
     (ok : requestPartialWithdrawal config s electra index validator amount owed = .ok t) :
     t.slashings = s.slashings := by
-  simp only [requestPartialWithdrawal, bind_ok_iff, liftAccessor_ok, pure, Except.pure] at ok
-  obtain ⟨_, _, _, _, ok⟩ := ok
-  split at ok
-  · simp only [bind_ok_iff, liftAccessor_ok, Except.ok.injEq] at ok
-    obtain ⟨⟨_, _⟩, churned, _, _, _, _, rfl⟩ := ok
-    have kept := same_exitChurn churned
+  rcases requestPartialWithdrawal_steps ok with rfl | ⟨_, _, _, _, _, churned, -, -, rfl⟩
+  · rfl
+  · have kept := same_exitChurn churned
     exact kept
-  · cases ok
-    rfl
 
 private theorem same_withdrawalRequest {s t : BeaconState preset fork}
     {electra : .pectra ≤ fork} {request : WithdrawalRequest}
@@ -198,14 +193,8 @@ private theorem same_add {s t : BeaconState preset fork} {key : Cryptography.Bls
     {credentials : Bytes32} {amount : Gwei}
     (ok : addValidatorToRegistry s key credentials amount xmssPubkey vrfRoot = .ok t) :
     t.slashings = s.slashings := by
-  unfold addValidatorToRegistry at ok
-  split at ok
-  · simp only [addValidatorToRegistryAltair, bind_ok_iff, liftAccessor_ok,
-      pure, Except.pure, Except.ok.injEq] at ok
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := ok
-    rfl
-  · split at ok <;> cases ok
-    rfl
+  obtain ⟨_, rfl⟩ := addValidatorToRegistry_ok ok
+  rfl
 
 private theorem same_deposit {s t : BeaconState preset fork} {before : fork < .hegota}
     {deposit : Deposit} (ok : processDeposit config checks before s deposit = .ok t) :
@@ -230,14 +219,13 @@ private theorem same_attestation {s t : BeaconState preset fork}
     t.slashings = s.slashings := by
   by_cases altair : Fork.altair ≤ fork
   · rw [processAttestation_of_altair altair] at ok
-    obtain ⟨updated, _, _, _, raisedOk, written⟩ := processAttestationAltair_writes ok
+    obtain ⟨run, rfl⟩ := processAttestationAltair_steps ok
     have flagged : (setEpochParticipation s
-        (attestation.data.target.epoch == getCurrentEpoch s) updated).slashings =
+        (attestation.data.target.epoch == getCurrentEpoch s) run.updated).slashings =
           s.slashings := by
-      unfold setEpochParticipation
-      split <;> rfl
-    have raised := (same_increase raisedOk).trans flagged
-    rw [written]
+      rw [setEpochParticipation_eq]
+    have raised := (same_increase run.raisedOk).trans flagged
+    rw [run.result_writes]
     exact raised
   · obtain ⟨_, _, _, _, _, recorded, _⟩ := processAttestation_records (Nat.lt_of_not_le altair) ok
     have kept := recordPendingAttestation_ok recorded
@@ -311,11 +299,12 @@ private theorem slashedBalanceSum_slash {a b : BeaconState preset fork} {i : Val
   have tail : b.validators = run.marked.validators ∧ b.slashings = run.slashings := by
     have lowerValidators := decreaseBalance_validators run.loweredOk
     have lowerSlashings := same_decrease run.loweredOk
-    have validators : run.last.validators = run.marked.validators :=
-      (increaseBalance_validators run.lastOk).trans
+    have validators : run.whistleblowerPaid.validators = run.marked.validators :=
+      (increaseBalance_validators run.whistleblowerPaidOk).trans
         ((increaseBalance_validators run.raisedOk).trans lowerValidators)
-    have written : run.last.slashings = run.slashings :=
-      (same_increase run.lastOk).trans ((same_increase run.raisedOk).trans lowerSlashings)
+    have written : run.whistleblowerPaid.slashings = run.slashings :=
+      (same_increase run.whistleblowerPaidOk).trans
+        ((same_increase run.raisedOk).trans lowerSlashings)
     rw [done, run.result_writes]
     exact ⟨validators, written⟩
   have earlier : run.marked.slashings = a.slashings :=
@@ -371,11 +360,10 @@ private theorem potential_slash {a b : BeaconState preset fork} {i : ValidatorIn
   have raised := slashedBalanceSum_slash ok
   have flagged := (slashValidator_slashedFlag ok).1
   refine ⟨sized, ?_⟩
-  -- The validator is now slashed, and keeps its effective balance.
+  -- The validator is now slashed.
   simp only [slashedFlag, getValidator_eq_getValidatorAt, Except.map] at flagged
   rw [getValidator_eq_getValidatorAt, getValidatorAt_eq_ok_iff] at found
   have inside := (Array.getElem?_eq_some_iff.mp found).1
-  have same := kept i.toNat inside
   have dropped : unslashedBalanceSum b a.validators.data.size + v.effectiveBalance.toNat ≤
       unslashedBalanceSum a a.validators.data.size := by
     rw [unslashedBalanceSum_eq, unslashedBalanceSum_eq]
@@ -494,23 +482,29 @@ private theorem lowers_slashings {count : Nat} {body : BeaconBlockBody preset fo
 
 end Potential
 
-/-- A block runs its two folds of slashings between steps that keep the slashed balances.
-
-Those steps also keep each earlier effective balance and slashed flag.
-
-The steps before the folds keep the size of the registry. -/
-private theorem processBlock_slashings {engine : ExecutionEngine preset fork}
+/-- A block runs its two folds of slashings between steps that keep the slashed balances. -/
+private theorem processBlock_slashings
+    -- An execution engine, the states before and after the block, and the block.
+    {engine : ExecutionEngine preset fork}
     {state after : BeaconState preset fork} {block : BeaconBlock preset fork}
+    -- The block takes `state` to `after`.
     (computed : processBlock config checks engine state block = .ok after) :
+    -- Three states: before the folds, after the proposer slashings, after the attester ones.
     ∃ input proposersDone slashingsDone,
-      Kept state input ∧ input.validators.data.size = state.validators.data.size ∧
+      -- The steps before the folds keep the slashed balances, effective balances and flags.
+      Kept state input ∧
+      -- The steps before the folds keep the size of the registry.
+      input.validators.data.size = state.validators.data.size ∧
+      -- The proposer slashings take `input` to `proposersDone`.
       block.body.proposerSlashings.data.toList.foldlM (processProposerSlashing config checks)
         input = .ok proposersDone ∧
+      -- The attester slashings take `proposersDone` to `slashingsDone`.
       block.body.attesterSlashings.data.toList.foldlM (processAttesterSlashing config checks)
         proposersDone = .ok slashingsDone ∧
+      -- The steps after the folds keep the slashed balances, effective balances and flags.
       Kept slashingsDone after := by
-  obtain ⟨input, last, started, operated, -, synced⟩ := processBlock_operationsInput computed
-  have head := Kept.operationsInput started
+  obtain ⟨run, rfl⟩ := processBlock_ok computed
+  have head := Kept.operationsInput (.of_run run.input)
   obtain ⟨_, slashingsDone, _, proposersOk, slashingsOk, attestedOk, rest⟩ :=
     processOperations_folds_of Kept Kept.refl Kept.trans
       (fun deposited => ⟨same_deposit deposited, effectiveKept_processDeposit deposited,
@@ -518,22 +512,19 @@ private theorem processBlock_slashings {engine : ExecutionEngine preset fork}
       (fun exited => ⟨slashings_initiateValidatorExit (processVoluntaryExit_initiates exited),
         effectiveKept_voluntaryExit exited, (frame_processVoluntaryExit exited).toFrame⟩)
       (fun changed => by
-        obtain ⟨run, rfl⟩ := processBlsToExecutionChange_ok changed
-        have set := run.nextOk
+        obtain ⟨changeRun, rfl⟩ := processBlsToExecutionChange_ok changed
+        have set := changeRun.nextOk
         exact ⟨same_setValidator set, effectiveKept_blsChange changed,
           (frame_processBlsToExecutionChange changed).toFrame⟩)
-      (fun requested => Kept.executionRequests requested) operated
-  have tail : Kept last after := by
-    split at synced
-    · have frame := (frame_processSyncAggregate synced).toFrame
-      obtain ⟨_, rfl⟩ := processSyncAggregate_eq synced
-      exact ⟨rfl, effectiveKept_data rfl, frame⟩
-    · cases synced
-      exact Kept.refl _
+      (fun requested => Kept.executionRequests requested) run.operatedOk
+  have tail : Kept run.operated run.result := run.syncedStep_of Kept Kept.refl fun _ synced => by
+    have frame := (frame_processSyncAggregate synced).toFrame
+    obtain ⟨_, rfl⟩ := processSyncAggregate_eq synced
+    exact ⟨rfl, effectiveKept_data rfl, frame⟩
   have later := (Kept.foldlM (fun _ _ _ ok => ⟨same_attestation ok,
       effectiveKept_data (congrArg (·.data) (processAttestation_registry ok).1),
       frame_processAttestation ok⟩) attestedOk).trans (rest.trans tail)
-  exact ⟨input, _, slashingsDone, head.1, head.2, proposersOk, slashingsOk, later⟩
+  exact ⟨_, _, slashingsDone, head.1, head.2, proposersOk, slashingsOk, later⟩
 
 /-- A block runs its two folds of slashings between steps that keep the slashed balances.
 
@@ -689,16 +680,22 @@ private theorem Bounded.attesterSlashing {a b : BeaconState preset fork}
   refine Nat.mul_le_mul_right _ ((length_sortedSet_le _).trans ?_)
   exact (List.length_filter_le _ _).trans (by simp)
 
-/-- The proposer slashings of a body, then a list of attester slashings, keep the bound.
-
-They raise the slashed balances by at most the largest cap for each name that they count. -/
-private theorem counted_slashings {body : BeaconBlockBody preset fork}
+/-- The proposer slashings of a body, then a list of attester slashings, keep the bound. -/
+private theorem counted_slashings
+    -- A block body, a list of attester slashings and three states.
+    {body : BeaconBlockBody preset fork}
     {attesters : List (AttesterSlashing preset fork)} {a proposed b : BeaconState preset fork}
+    -- The proposer slashings of the body take `a` to `proposed`.
     (proposersOk : body.proposerSlashings.data.toList.foldlM
       (processProposerSlashing config checks) a = .ok proposed)
+    -- The attester slashings take `proposed` to `b`.
     (attestersOk : attesters.foldlM (processAttesterSlashing config checks) proposed = .ok b)
+    -- Each effective balance of `a` is at most the largest cap.
     (bounded : Bounded a) :
-    Bounded b ∧ slashedBalanceSum b ≤ slashedBalanceSum a +
+    -- Each effective balance of `b` is at most the largest cap.
+    Bounded b ∧
+      -- The slashed balances rise by at most the largest cap for each name counted.
+      slashedBalanceSum b ≤ slashedBalanceSum a +
       (body.proposerSlashings.data.size + (attesters.map fun slashing =>
         slashing.attestation1.attestingIndices.data.size).sum) *
         preset.largestCapAt fork := by
@@ -736,21 +733,20 @@ theorem processBlock_slashedBalanceSum_le_count {engine : ExecutionEngine preset
   unfold blockSlashingCount
   omega
 
-/-- At the turn of an attester slashing of a block, the slashed balances are bounded.
-
-The turn is the state that the steps before that attester slashing reach. -/
-theorem slashingTurn_slashed_le {engine : ExecutionEngine preset fork}
+/-- At the turn of an attester slashing of a block, the slashed balances are bounded. -/
+theorem slashingTurn_slashed_le
+    -- An execution engine, the state before the block, the turn, the block and a position.
+    {engine : ExecutionEngine preset fork}
     {state turn : BeaconState preset fork} {block : BeaconBlock preset fork} {j : Nat}
     -- The effective balances before the block are within their caps.
     (capped : EffectiveBalancesCapped state)
+    -- The turn is the state that the steps before attester slashing `j` reach.
     (turned : SlashingTurn config checks engine state block j turn) :
     -- The registry keeps its size.
-    --
-    -- Each effective balance from before the block is kept.
-    turn.validators.data.size = state.validators.data.size ∧ EffectiveKept state turn ∧
-      -- The slashed balances are at most those before the block plus one largest cap per name.
-      --
-      -- The names are those of the slashings before the turn.
+    turn.validators.data.size = state.validators.data.size ∧
+      -- Each effective balance from before the block is kept.
+      EffectiveKept state turn ∧
+      -- The slashed balances rise by at most one largest cap per name before the turn.
       slashedBalanceSum turn ≤ slashedBalanceSum state +
         -- A proposer slashing counts one name.
         (block.body.proposerSlashings.data.size +

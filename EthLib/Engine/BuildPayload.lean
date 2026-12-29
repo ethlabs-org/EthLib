@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Base.GasLimit
+public import EthLib.Cryptography.Kzg.Polynomials
 public import EthLib.Engine.Block
 public import EthLib.Engine.ForkchoiceUpdated
 public import EthLib.Execution.Blocks.Transition
@@ -14,15 +15,18 @@ The build gives the block, the state after it, its requests and its value to the
 
 A step comment without a method names a step of [Payload building][build].
 
-Sources, at commit `1ca0818` of execution-apis:
+Sources, at commit `074c220` of execution-apis:
 
 - [Payload building][build]: the build
-- [`engine_forkchoiceUpdatedV4`][v4]: the target gas limit
+- [`engine_forkchoiceUpdatedV4`][fcu4]: the target gas limit
 - [`engine_getPayloadV2`][v2]: the value
+- [`BlobsBundleV1`][bundle1] and [`BlobsBundleV2`][bundle2]: the blobs bundle
 
-[build]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/paris.md#payload-building
-[v2]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/shanghai.md#engine_getpayloadv2
-[v4]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/amsterdam.md#engine_forkchoiceupdatedv4
+[build]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/paris.md#payload-building
+[v2]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/shanghai.md#engine_getpayloadv2
+[bundle1]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/cancun.md#blobsbundlev1
+[bundle2]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/osaka.md#blobsbundlev2
+[fcu4]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/amsterdam.md#engine_forkchoiceupdatedv4
 -/
 
 @[expose] public section
@@ -30,11 +34,21 @@ Sources, at commit `1ca0818` of execution-apis:
 namespace EthLib.Engine
 
 open EthLib.Base
+open EthLib.Cryptography.Kzg (Blob KZGCommitment KZGProof)
 open EthLib.Execution.Blocks
 open EthLib.Execution.Fees.GasLimit (LIMIT_MINIMUM parentGasLimitForCheck)
 open EthLib.Execution.Transactions (Transaction priorityFeeOf)
 
 variable {fork : Fork}
+
+/-- The blobs, commitments and proofs of the payload's network blob transactions, in order. -/
+structure BlobsBundle where
+  /-- One blob per versioned hash. -/
+  blobs : List Blob
+  /-- One commitment per blob. -/
+  commitments : List KZGCommitment
+  /-- One proof per blob, or per cell from Fusaka. -/
+  proofs : List KZGProof
 
 /-- What the builder of a payload chooses. -/
 structure BuildChoices where
@@ -44,9 +58,14 @@ structure BuildChoices where
   extraData : ByteArray
   /-- The target gas limit, which counts only before Glamsterdam. -/
   targetGasLimit : UInt64
+  /-- The sidecars for the node to serve with the payload, in transaction order.
+
+  The node checks them only when it serves the payload from version 3, where a mismatch fails.
+  -/
+  bundle : BlobsBundle := { blobs := [], commitments := [], proofs := [] }
 
 /-- The target gas limit: that of the attributes from Glamsterdam, else the builder's. -/
-def gasTarget (attributes : PayloadAttributes fork) (choices : BuildChoices) : Nat :=
+def targetGasLimitOf (attributes : PayloadAttributes fork) (choices : BuildChoices) : Nat :=
   -- A target below the smallest gas limit, 5000, counts as 5000.
   --
   -- A bid of Gloas takes the same step toward its target, without this floor.
@@ -97,7 +116,7 @@ def buildHeader (config : ChainConfig) (parent : RecentBlock) (parentHash : Hash
     --
     -- From Glamsterdam a bid of Gloas must take the same step, so the choice matches it.
     gasLimit := gasLimitToward (parentGasLimitForCheck parent.fork fork parent.header.gasLimit)
-      (gasTarget attributes choices)
+      (targetGasLimitOf attributes choices)
     gasUsed := 0
     timestamp := BitVec.ofNat 256 timestamp
     -- The builder chooses the extra data.
@@ -121,7 +140,7 @@ def buildHeader (config : ChainConfig) (parent : RecentBlock) (parentHash : Hash
 
 /-- The priority fees that transactions pay to the fee recipient of their block, in wei. -/
 def priorityFees (baseFee : Nat) (transactions : List Transaction)
-    (receipts : List (UInt8 × Receipt fork)) : Nat :=
+    (receipts : List (TxType × Receipt fork)) : Nat :=
   let cumulative := receipts.map (·.2.cumulativeGasUsed)
   -- The gas used of a transaction is its receipt's cumulative gas used minus the one before.
   let used := List.zipWith (· - ·) cumulative (0 :: cumulative)
@@ -133,7 +152,7 @@ structure BuiltPayload (fork : Fork) where
   /-- The block of the payload. -/
   block : Block fork Transaction
   /-- The state after the block. -/
-  state : Execution.State.State
+  postState : Execution.State.State
   /-- The requests of the block, none before Pectra, each list with its type byte first. -/
   requests : List ByteArray
   /-- The value of the block, in wei.
@@ -155,14 +174,14 @@ It fails when the block cannot be built, or when it would fail the state transit
 
 From Fusaka that covers the block size limit of [EIP-7934][eip-7934].
 
-[eip-7934]: https://github.com/ethereum/EIPs/blob/46976b2a9bf99f727fb87dc8c809e3a3cdc6b445/EIPS/eip-7934.md#specification
+[eip-7934]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7934.md#specification
 -/
 def buildPayload (chain : BlockChain) (attributes : PayloadAttributes fork)
     (choices : BuildChoices) (transactions : List Transaction) :
     Except BlockError (BuiltPayload fork) := do
   -- Step 5, an ID for each new build, is the ID of the forkchoice update.
   --
-  -- Step 6 does not apply here, since EthLib keeps no build between calls.
+  -- Step 6 applies at the node, which keeps the build and its bundle under the ID.
 
   -- From Hegotá the build fails, since the rules of that fork are not here yet.
   if .hegota ≤ fork then throw (.aborted (.forkNotYetSpecified fork))
@@ -204,11 +223,11 @@ def buildPayload (chain : BlockChain) (attributes : PayloadAttributes fork)
   let baseFee := if h : .london ≤ fork then header.baseFeePerGas h else 0
   -- The list that the body recorded, whose hash the header already holds.
   let blockAccessList ← Since.sequence fun _ =>
-    (Serialization.Rlp.Codec.encode result.output.body.builder.build).mapError .encoding
+    (Serialization.Rlp.Codec.encode result.output.body.accessListBuilder.build).mapError .encoding
   -- `engine_getPayloadV2`: the sum of the priority fees of the block, or any other rule.
   --
   -- EthLib takes the sum.
-  return { block, state := result.post, requests := result.output.requests
+  return { block, postState := result.postState, requests := result.output.requests
            blockValue := priorityFees baseFee transactions result.output.receipts
            blockAccessList }
 

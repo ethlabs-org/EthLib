@@ -3,7 +3,7 @@ module
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.QueueBound
 
 /-!
-# The weak subjectivity window that a PQ state certifies (pq-orbit-swarm task 482)
+# The weak subjectivity window that a PQ state certifies
 
 `accountable_share_direct` bounds the core total by three times the accountable stake and charges.
 
@@ -11,7 +11,7 @@ This module states for which windows those charges fit `3 * SAFETY_DECAY` percen
 
 Over such a window, conflicting finality leaves the decayed third of the core accountable.
 
-The tail balance charges stay a premise `B` until pq-orbit-swarm task 459 prices them.
+The tail balance charges stay a premise `B` until the penalty bound prices them.
 
 The total and the reference set come from one `getAttestingSet` read at `x`'s current epoch.
 -/
@@ -62,7 +62,7 @@ noncomputable def xTermsPq (x : ForkedBeaconState preset) (W : Nat) : Nat :=
 
 Take the premises of `accountable_share_direct` and a conflict finalized within `W` epochs of `x`.
 
-Let `B` bound each tail's balance charges, until pq-orbit-swarm task 459 prices them.
+Let `B` bound each tail's balance charges, until the penalty bound prices them.
 
 If the charges of `W` epochs, `x`'s terms and `2 · B` fit `3 * SAFETY_DECAY` percent of the total,
 
@@ -72,7 +72,8 @@ theorem accountable_of_certifiedWindowPq {g x a b : ForkedBeaconState preset}
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
     (possessed : shared.RegistrationsPossessed)
     (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
@@ -142,13 +143,14 @@ theorem xTermsPqAt_pinCoreTotal (x : ForkedBeaconState preset) (W : Nat) :
 
 It is `accountable_of_certifiedWindowPq` with the churns and the carry read at `A`.
 
-`A` bounds each tail's window, and stays a premise until pq-orbit-swarm task 459. -/
+`A` bounds each tail's window, and stays a premise until the penalty bound. -/
 theorem accountable_of_certifiedWindowPqAt {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
     (possessed : shared.RegistrationsPossessed)
     (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
@@ -203,7 +205,6 @@ theorem accountable_of_certifiedWindowPqAt {g x a b : ForkedBeaconState preset}
     · exact .inl (.inr hashes)
   · exact .inr collision
 
-
 /-- The terms that `x` determines on the net reading at a ceiling `A`, other than its queued exits.
 
 They are the opening rotation, the carry at `A`, the opening deficit and the sweep excess.
@@ -227,7 +228,8 @@ theorem accountable_of_certifiedWindowPqNetAt {g x a b : ForkedBeaconState prese
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
     (possessed : shared.RegistrationsPossessed)
     (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
@@ -341,7 +343,7 @@ theorem certifiedWindow_mainnet :
       ¬ certifiesMainnet 32 0 := by
   decide
 
-/-! ## Mainnet rows at a ceiling (pq-orbit-swarm task 484)
+/-! ## Mainnet rows at a ceiling
 
 The direct charges read at `ceilingMainnet`, with the observed terms at zero. -/
 
@@ -403,7 +405,7 @@ theorem certified_32_mainnet (W : Nat) (A : Gwei) :
   unfold directChargesPqAt
   omega
 
-/-! ## Mainnet rows of the net reading at a ceiling (pq-orbit-swarm task 489)
+/-! ## Mainnet rows of the net reading at a ceiling
 
 Both queues open at `epoch(x) + 1 + MAX_SEED_LOOKAHEAD`, with `XE = XC = R = B = 0`.
 

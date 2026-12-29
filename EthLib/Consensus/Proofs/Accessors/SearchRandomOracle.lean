@@ -24,7 +24,11 @@ namespace EthLib.Consensus
 
 open Base OracleComp OracleSpec ENNReal
 
-/-- The number of random bits that one draw reads: 16 from Electra, 8 before. -/
+/-- The number of random bits that one draw reads: 16 from Electra, 8 before.
+
+The Phase 0 beacon chain specification reads one byte, §Helpers, Misc.
+
+The Electra beacon chain specification reads two, §Predicates. -/
 def drawBits (fork : Base.Fork) : Nat :=
   if .pectra ≤ fork then 16 else 8
 
@@ -53,18 +57,23 @@ termination_by 2 ^ 64 - i
 
 /-- The search of a balance-weighted selection is the search on the verdicts of its draws.
 
-Draw `i` weighs the balance at position `order (i mod n)`, among `n` candidates. -/
+The order must give a candidate and a balance for every draw. -/
 theorem balanceWeightedSearch_eq_searchOfVerdicts (preset : Preset) (fork : Base.Fork)
+    -- The candidates, their balances and the order of their positions.
     (indices : Array ValidatorIndex) (balances : Array Gwei) (order : Nat → Nat)
+    -- The seed, the target size, the selection so far and the next draw.
     (seed : Bytes32) (size : Nat) (selected : Array ValidatorIndex) (bound : selected.size ≤ size)
-    (i : Nat) (random : { random // random = drawHash fork seed i }) :
+    (i : Nat) (random : { random // random = drawHash fork seed i })
+    -- Every draw has a candidate and a balance.
+    (positions : ∀ j, order (j % indices.size) < min indices.size balances.size) :
+    -- Both searches give the same result from draw `i`.
     balanceWeightedSearch preset fork indices balances order seed size selected bound i random =
-      searchOfVerdicts (fun j => proposerDraw preset fork seed j
+      searchOfVerdicts (fun j => proposerDrawAccepts preset fork seed j
         (balances.getD (order (j % indices.size)) 0)) indices order size selected bound i := by
   suffices key : ∀ left, ∀ {selected : Array ValidatorIndex} {bound : selected.size ≤ size}
       {i : Nat} {random : { random // random = drawHash fork seed i }}, left = 2 ^ 64 - i →
       balanceWeightedSearch preset fork indices balances order seed size selected bound i random =
-        searchOfVerdicts (fun j => proposerDraw preset fork seed j
+        searchOfVerdicts (fun j => proposerDrawAccepts preset fork seed j
           (balances.getD (order (j % indices.size)) 0)) indices order size selected bound i from
     key _ rfl
   intro left
@@ -76,7 +85,8 @@ theorem balanceWeightedSearch_eq_searchOfVerdicts (preset : Preset) (fork : Base
   · rw [dite_eq_left full, dite_eq_left full]
   rw [dite_eq_right full, dite_eq_right full]
   obtain ⟨random, rfl⟩ := random
-  simp only [proposerDraw]
+  simp only [positions i, ↓reduceDIte, Array.getElem_eq_getD (xs := balances) 0,
+    Array.getElem_eq_getD (xs := indices) 0, proposerDrawAccepts]
   cases drawAccepts preset fork (drawHash fork seed i) i
     (balances.getD (order (i % indices.size)) 0) with
   | error e => rfl
@@ -89,7 +99,9 @@ theorem balanceWeightedSearch_eq_searchOfVerdicts (preset : Preset) (fork : Base
 
 /-- The search of a balance-weighted selection, with its hash calls exposed to a shared oracle.
 
-It makes the `2^64` draws of the seed up front, then searches on their verdicts. -/
+It makes the `2^64` draws of the seed up front, then searches on their verdicts.
+
+The model substitutes zero for a missing candidate or balance. -/
 def querySearch (preset : Preset) (fork : Base.Fork) (indices : Array ValidatorIndex)
     (balances : Array Gwei) (order : Nat → Nat) (seed : Bytes32) (size : Nat) :
     OracleComp (ByteArray →ₒ Bytes32) (Except AccessorError (Vector ValidatorIndex size)) :=
@@ -131,31 +143,40 @@ theorem getD_map_range {α : Type} (f : Nat → α) (d : α) {n j : Nat} (small 
     ((List.range n).map f).getD j d = f j := by
   simp [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range small]
 
-/-- Answering the exposed hash calls with SHA-256 gives the specified search. -/
+/-- Answering the exposed hash calls with SHA-256 gives the search, with every position in range. -/
 theorem evalWithAnswerFn_querySearch (preset : Preset) (fork : Base.Fork)
+    -- The candidates, their balances, their order, the seed and the target size.
     (indices : Array ValidatorIndex) (balances : Array Gwei) (order : Nat → Nat)
-    (seed : Bytes32) (size : Nat) :
+    (seed : Bytes32) (size : Nat)
+    -- Every draw has a candidate and a balance.
+    (positions : ∀ j, order (j % indices.size) < min indices.size balances.size) :
+    -- SHA-256 gives the same result as the search from draw zero.
     evalWithAnswerFn (QueryImpl.ofFn Cryptography.Hash.Sha256.hash32)
       (querySearch preset fork indices balances order seed size) =
       balanceWeightedSearch preset fork indices balances order seed size #[] (Nat.zero_le _) 0
         ⟨drawHash fork seed 0, rfl⟩ := by
-  rw [balanceWeightedSearch_eq_searchOfVerdicts, querySearch, map_eq_bind_pure_comp,
+  rw [balanceWeightedSearch_eq_searchOfVerdicts (positions := positions),
+    querySearch, map_eq_bind_pure_comp,
     evalWithAnswerFn_bind, evalWithAnswerFn_queryDraws]
   simp only [Function.comp_apply, evalWithAnswerFn_pure]
   exact searchOfVerdicts_congr _ rfl (Nat.two_pow_pos 64) fun j _ small => getD_map_range _ _ small
 
-/-- The search succeeds when each window not yet filled accepts a draw at or after the current one.
-
-Window `w` holds the draw numbers from `w * width` up to `(w + 1) * width`, excluded, below `2^64`.
-
-Every verdict below `2^64` must be given rather than fail. -/
+/-- The search succeeds when each unfilled window accepts a draw at or after the current one. -/
 private theorem searchOfVerdicts_isOk_of_windows {verdict : Nat → Except AccessorError Bool}
+    -- The candidates, their order, the number `size` of members and the `width` of a window.
     {indices : Array ValidatorIndex} {order : Nat → Nat} {size width : Nat}
-    (room : size * width < 2 ^ 64) (given : ∀ j < 2 ^ 64, ∃ b, verdict j = .ok b) :
+    -- The `size` windows of `width` draws all lie below `2^64`.
+    (room : size * width < 2 ^ 64)
+    -- Every verdict below `2^64` is given rather than fail.
+    (given : ∀ j < 2 ^ 64, ∃ b, verdict j = .ok b) :
+    -- From any draw `i` and any members selected so far, where `left` counts the draws to `2^64`.
     ∀ left, ∀ {selected : Array ValidatorIndex} {bound : selected.size ≤ size} {i : Nat},
       left = 2 ^ 64 - i →
+      -- Each window `w` not yet filled accepts a draw `j` at or after `i`.
       (∀ w, selected.size ≤ w → w < size →
+        -- Window `w` holds the draw numbers from `w * width` up to `(w + 1) * width`, excluded.
         ∃ j, i ≤ j ∧ w * width ≤ j ∧ j < (w + 1) * width ∧ verdict j = .ok true) →
+      -- Then the search from draw `i` succeeds.
       (searchOfVerdicts verdict indices order size selected bound i).isOk = true := by
   intro left
   induction left using Nat.strongRecOn with
@@ -210,7 +231,7 @@ private theorem le_prEvent_drawAccepts {preset : Preset} {fork : Base.Fork}
     (capped : e.toNat ≤ drawCap preset fork) :
     (2 ^ drawBits fork : ℝ≥0∞)⁻¹ ≤
       Pr{let random ← $ᵗ Bytes32}[drawAccepts preset fork random i e = .ok true] := by
-  unfold DrawFits at fits
+  have fits := fits.products
   unfold drawBits
   by_cases electra : .pectra ≤ fork
   · rw [ite_eq_left electra] at fits ⊢
@@ -219,24 +240,24 @@ private theorem le_prEvent_drawAccepts {preset : Preset} {fork : Base.Fork}
       ← one_div]
     gcongr
     exact_mod_cast Nat.succ_pos _
-  · have early : ¬ .izar ≤ fork := fun h => electra (Nat.le_trans (by decide) h)
+  · have early : ¬ .pq ≤ fork := fun h => electra (Nat.le_trans (by decide) h)
     simp only [drawCap, early, electra, ↓reduceIte] at fits capped positive ⊢
     rw [prEvent_drawAccepts_uniform_of_before_pectra preset fork electra i e positive capped fits,
       ← one_div]
     gcongr
     exact_mod_cast Nat.succ_pos _
 
-/-- The search fails with probability at most `n * (1 - 2^-b)^⌊(2^64 - 1) / n⌋` for `n` members.
-
-Here `b` is the number of random bits that a draw reads.
-
-The seed, the candidates, their balances and their order are fixed before the draws are answered.
-
-The bound holds for every order, so the shuffle that gives it is not modelled. -/
+/-- The search fails with probability at most `n * (1 - 2^-b)^⌊(2^64 - 1) / n⌋` for `n` members. -/
 theorem prEvent_querySearch_fails_le (preset : Preset) (fork : Base.Fork)
-    -- The products of a draw must fit in 64 bits, and the cap must be positive.
-    (fits : DrawFits preset fork) (positive : 0 < drawCap preset fork)
+    -- The products of a draw fit in 64 bits, and the shuffle has at most 256 rounds, unused here.
+    --
+    -- Each round number is one byte: Phase 0 beacon chain specification, §Helpers, Misc.
+    (fits : DrawFits preset fork)
+    -- The cap must be positive.
+    (positive : 0 < drawCap preset fork)
+    -- The candidates, their balances and their order are any, so the shuffle is not modelled.
     (indices : Array ValidatorIndex) (balances : Array Gwei) (order : Nat → Nat)
+    -- The seed, the member count `size` and the cache are given; all are fixed before the draws.
     (seed : Bytes32) (size : Nat) (cache : (ByteArray →ₒ Bytes32).QueryCache)
     -- There must be at least one candidate.
     (nonempty : 0 < indices.size)
@@ -244,8 +265,10 @@ theorem prEvent_querySearch_fails_le (preset : Preset) (fork : Base.Fork)
     (capped : ∀ j < indices.size, (balances.getD (order j) 0).toNat ≤ drawCap preset fork)
     -- The cache must hold no draw input of the seed.
     (fresh : ∀ i < 2 ^ 64, cache (drawInput seed (i / drawsPerHash fork)) = none) :
+    -- The left side is the chance that the search of `size` members fails, from that cache.
     Pr{let z ← (simulateQ (ByteArray →ₒ Bytes32).randomOracle
       (querySearch preset fork indices balances order seed size)).run' cache}[z.isOk = false] ≤
+      -- That chance is at most `size * (1 - 2^-b)^⌊(2^64 - 1) / size⌋`, for `b` bits per draw.
       size * (1 - (2 ^ drawBits fork : ℝ≥0∞)⁻¹) ^ ((2 ^ 64 - 1) / size) := by
   rw [querySearch, simulateQ_map, StateT.run'_map', prEvent_map,
     (run_queryDraws_evalDistEq preset fork seed _ (2 ^ 64) cache le_rfl fresh).prEvent_eq]
@@ -367,19 +390,28 @@ private theorem search_bound_le {size width b : Nat} (few : 2 ^ 24 ≤ width)
         mul_le_mul (by exact_mod_cast small) windows (pow_nonneg reject _) (by positivity)
     _ ≤ (2 ^ 128)⁻¹ := by norm_num
 
-/-- A search of at most `2^32` members fails with probability at most `2^-128`.
-
-The sync committee and the payload timeliness committee have 512 members on mainnet.
-
-It needs the hypotheses of the bound for `n` members. -/
+/-- A search of at most `2^32` members fails with probability at most `2^-128`. -/
 theorem prEvent_querySearch_fails_le_of_size_le (preset : Preset) (fork : Base.Fork)
-    (fits : DrawFits preset fork) (positive : 0 < drawCap preset fork)
+    -- The products of a draw fit in 64 bits, and the shuffle has at most 256 rounds.
+    --
+    -- Each round number is one byte: Phase 0 beacon chain specification, §Helpers, Misc.
+    (fits : DrawFits preset fork)
+    -- The largest balance that a draw compares against is positive.
+    (positive : 0 < drawCap preset fork)
+    -- The candidates, their balances, the order, the seed, the number of members and the cache.
     (indices : Array ValidatorIndex) (balances : Array Gwei) (order : Nat → Nat)
     (seed : Bytes32) (size : Nat) (cache : (ByteArray →ₒ Bytes32).QueryCache)
+    -- There is at least one candidate.
     (nonempty : 0 < indices.size)
+    -- Every balance read is at most the cap.
     (capped : ∀ j < indices.size, (balances.getD (order j) 0).toNat ≤ drawCap preset fork)
+    -- The cache holds no draw input of the seed.
     (fresh : ∀ i < 2 ^ 64, cache (drawInput seed (i / drawsPerHash fork)) = none)
+    -- At most `2^32` members: on mainnet, the sync and payload timeliness committees have 512.
+    --
+    -- The Altair and Gloas beacon chain specifications set both sizes, §Presets.
     (small : size ≤ 2 ^ 32) :
+    -- Run on the random oracle from that cache, the search fails with chance at most `2^-128`.
     Pr{let z ← (simulateQ (ByteArray →ₒ Bytes32).randomOracle
       (querySearch preset fork indices balances order seed size)).run' cache}[z.isOk = false] ≤
       (2 ^ 128 : ℝ≥0∞)⁻¹ := by

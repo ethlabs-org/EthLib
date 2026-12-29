@@ -12,7 +12,7 @@ One export computes the period of a state.
 
 Another checks that a checkpoint is not stale.
 
-They take states as SSZ bytes, and accept forks up to Izar.
+They take states as SSZ bytes, and accept forks up to Heze.
 
 Heze keeps the rule of Gloas.
 

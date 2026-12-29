@@ -30,13 +30,14 @@ theorem decryptPayload_encryptPayload (suite : CipherSuite) (keys : PacketKeys s
   | aes128GcmSha256 =>
     unfold encryptPayload at h
     cases he : Aes.Gcm.encrypt (Aes.ciph .aes128 keys.key) 16
-        (packBytes (nonce keys.iv number)) plaintext header with
+        (bytesOfVector (nonce keys.iv number)) plaintext header with
     | error e => simp [he, Except.mapError] at h
     | ok out =>
       simp [he, Except.mapError] at h
       cases h
       change (Aes.Gcm.decrypt (Aes.ciph .aes128 keys.key) 16
-        (packBytes (nonce keys.iv number)) ciphertext header tag).mapError Error.aes = .ok plaintext
+        (bytesOfVector (nonce keys.iv number)) ciphertext header tag).mapError
+            Error.aes = .ok plaintext
       rw [Aes.Gcm.decrypt_encrypt _ _ _ _ _ _ _ he]
       rfl
   | chacha20Poly1305Sha256 =>
@@ -47,7 +48,7 @@ theorem decryptPayload_encryptPayload (suite : CipherSuite) (keys : PacketKeys s
       obtain ⟨c, t⟩ := out
       simp [he, Except.mapError, Except.map] at h
       obtain ⟨rfl, rfl⟩ := h
-      simp only [decryptPayload, exactBytes_packBytes, bind, Except.bind]
+      simp only [decryptPayload, exactBytes_bytesOfVector, bind, Except.bind]
       rw [ChaCha20Poly1305.decrypt_encrypt _ _ _ _ _ _ he]
       rfl
 
@@ -109,21 +110,36 @@ theorem headerForm_xor (first mask : UInt8) (longHeader : Bool) :
     show (0x1f : UInt8) &&& 0x80 = 0 by decide, UInt8.and_zero, UInt8.xor_zero]
 
 
-/-- Header removal restores an unmasked packet's fields under the mask of its own sample.
-
-The sample lies beyond every possible encoded packet number, RFC 9001 §§5.4.1 to 5.4.2. -/
-theorem removeHeaderProtection_applyMask (suite : CipherSuite)
-    (hp : Vector UInt8 suite.keyLength) (offset : Nat) (bytes : ByteArray)
-    (hoff : 0 < offset) (hsize : offset + 20 ≤ bytes.size)
-    (s : Vector UInt8 16) (hs : sample bytes offset = .ok s) :
+/-- Header removal restores an unmasked packet's fields under the mask of its own sample. -/
+theorem removeHeaderProtection_applyMask
+    -- `hp` is a header-protection key of `suite`, and `bytes` has its packet number at `offset`.
+    (suite : CipherSuite) (hp : Vector UInt8 suite.keyLength) (offset : Nat) (bytes : ByteArray)
+    -- The packet number starts after byte 0.
+    (hoff : 0 < offset)
+    -- The packet holds the 16-byte sample, 4 bytes after the offset, as RFC 9001 §5.4.2 requires.
+    (hsize : offset + 20 ≤ bytes.size)
+    -- `s` is a block of 16 bytes.
+    (s : Vector UInt8 16)
+    -- `s` is the ciphertext sample of the packet, 4 bytes after the offset.
+    (hs : sample bytes offset = .ok s) :
+    -- `first` is byte 0 of the unmasked packet.
     let first := bytes[0]'(by omega)
+    -- `width` is the packet-number length in the two low bits of `first`.
     let width := Packet.widthOfFirst first
+    -- `masked` is the packet under the mask of `s`, long or short as the header form bit says.
     let masked := applyMask (first &&& 0x80 != 0) offset width (headerMask suite hp s) bytes
+    -- Removing header protection from `masked` succeeds with the fields below.
     removeHeaderProtection suite hp offset masked = .ok
-      ⟨bytes.extract 0 (offset + width.val + 1),
-        bytes.extract (offset + width.val + 1) (bytes.size - 16),
-        bytes.extract (bytes.size - 16) bytes.size,
-        ByteOrder.ofBE (bytes.extract offset (offset + width.val + 1)).data.toList, width⟩ := by
+      -- The header is the bytes up to and including the packet number.
+      { header := bytes.extract 0 (offset + width.val + 1)
+        -- The ciphertext is the bytes after the header, without the last 16.
+        ciphertext := bytes.extract (offset + width.val + 1) (bytes.size - 16)
+        -- The tag is the last 16 bytes.
+        tag := bytes.extract (bytes.size - 16) bytes.size
+        -- The truncated number is the packet-number bytes read big-endian, with `width` kept.
+        truncatedNumber :=
+          ByteOrder.ofBE (bytes.extract offset (offset + width.val + 1)).data.toList
+        width } := by
   dsimp only
   let first := bytes[0]'(by omega)
   let width := Packet.widthOfFirst first
@@ -173,21 +189,15 @@ theorem encryptPayload_sizes (suite : CipherSuite) (keys : PacketKeys suite)
   cases suite with
   | aes128GcmSha256 =>
     change (Aes.Gcm.encrypt (Aes.ciph .aes128 keys.key) 16
-      (packBytes (nonce keys.iv number)) plaintext header).mapError Error.aes =
+      (bytesOfVector (nonce keys.iv number)) plaintext header).mapError Error.aes =
         .ok (ciphertext, tag) at h
     cases he : Aes.Gcm.encrypt (Aes.ciph .aes128 keys.key) 16
-        (packBytes (nonce keys.iv number)) plaintext header with
+        (bytesOfVector (nonce keys.iv number)) plaintext header with
     | error e => simp [he, Except.mapError] at h
     | ok out =>
       simp [he, Except.mapError] at h
       cases h
-      unfold Aes.Gcm.encrypt at he
-      cases hc : Aes.Gcm.checkLengths 16 (packBytes (nonce keys.iv number)) plaintext header with
-      | error e => simp [hc, bind, Except.bind] at he
-      | ok u =>
-        simp only [hc, bind, Except.bind, pure, Except.pure, Except.ok.injEq] at he
-        cases he
-        exact ⟨Aes.size_ctr _ _ _ _, Aes.Gcm.size_tag _ (by decide) _ _ _ _⟩
+      exact Aes.Gcm.size_encrypt _ _ _ _ _ _ _ he
   | chacha20Poly1305Sha256 =>
     unfold encryptPayload at h
     cases he : ChaCha20Poly1305.encrypt keys.key (nonce keys.iv number) header plaintext with
@@ -196,7 +206,7 @@ theorem encryptPayload_sizes (suite : CipherSuite) (keys : PacketKeys suite)
       obtain ⟨c, t⟩ := out
       simp [he, Except.mapError, Except.map] at h
       obtain ⟨rfl, rfl⟩ := h
-      exact ⟨ChaCha20Poly1305.encrypt_size _ _ _ _ _ _ he, size_packBytes _⟩
+      exact ⟨ChaCha20Poly1305.encrypt_size _ _ _ _ _ _ he, size_bytesOfVector _⟩
 
 /-- A header that passes the header checks has zero reserved bits. -/
 theorem checkReservedBits_of_checkHeader {suite : CipherSuite} {header : ByteArray}
@@ -312,23 +322,29 @@ theorem unprotect_eq_error_of_decryptPayload (suite : CipherSuite) (keys : Packe
     unprotect suite keys expected offset packet = .error error := by
   simp only [unprotect, bind, Except.bind, hr, hn, hd]
 
-/-- Header removal, number reconstruction, AEAD and authenticated header checks are the only gates.
-
-The AEAD authenticates the recovered header and uses the reconstructed number in its nonce.
-
-RFC 9001 §5.3 defines these inputs. -/
-theorem unprotect_ok_iff (suite : CipherSuite) (keys : PacketKeys suite)
-    (expected : Nat)
+/-- Header removal, number reconstruction, AEAD and header checks are the only gates. -/
+theorem unprotect_ok_iff
+    -- `keys` are the packet keys of `suite`, and `expected` is the expected packet number.
+    (suite : CipherSuite) (keys : PacketKeys suite) (expected : Nat)
+    -- `offset` is the packet-number offset in `packet`, and `header` and `plaintext` are any.
     (offset : Nat) (packet header plaintext : ByteArray) :
+    -- Unprotecting the packet gives `header` and `plaintext` exactly when the steps below pass.
     unprotect suite keys expected offset packet = .ok (header, plaintext) ↔
+      -- Some recovered fields and a full packet number witness the steps.
       ∃ recovered number,
+        -- Header protection comes off and gives `recovered`.
         removeHeaderProtection suite keys.hp offset packet = .ok recovered ∧
+        -- The full number is reconstructed from the truncated number and `expected`.
         reconstructNumber recovered.width recovered.truncatedNumber expected = .ok number ∧
+        -- The AEAD authenticates the header and uses the number in its nonce (RFC 9001 §5.3).
         decryptPayload suite keys number recovered.header recovered.ciphertext recovered.tag =
           .ok plaintext ∧
+        -- The recovered header has a fixed bit of 0 or zero reserved bits.
         checkReservedBits recovered.header = .ok () ∧
+        -- The header checks pass for the wire codec and the protected payload length.
         checkHeader suite recovered.header (recovered.ciphertext.size + recovered.tag.size) =
           .ok () ∧
+        -- The recovered header is `header`.
         recovered.header = header := by
   simp only [unprotect, bind_ok_iff, mapError_ok_iff]
   constructor
@@ -346,11 +362,6 @@ theorem sample_eq_error_of_short (packet : ByteArray) (offset : Nat)
     sample packet offset = .error (.sample offset packet.size) := by
   simp [sample, show ¬offset + 4 + 16 ≤ packet.size by omega]
 
-private theorem ensure_eq_error {ε : Type} {c : Prop} [Decidable c] {e e' : ε}
-    (h : ensure c e = .error e') : e' = e := by
-  unfold ensure at h
-  split at h <;> simp_all
-
 private theorem removeHeaderProtection_ne (suite : CipherSuite)
     (hp : Vector UInt8 suite.keyLength) (offset : Nat) (packet : ByteArray) :
     removeHeaderProtection suite hp offset packet ≠ .error .reservedBits := by
@@ -359,7 +370,7 @@ private theorem removeHeaderProtection_ne (suite : CipherSuite)
   simp only [bind, Except.bind, pure, Except.pure] at h
   split at h
   · rename_i err heq
-    have := ensure_eq_error heq
+    have := eq_of_ensure_eq_error heq
     simp_all
   · split at h
     · rename_i err heq
@@ -368,7 +379,7 @@ private theorem removeHeaderProtection_ne (suite : CipherSuite)
     · split at h
       · split at h
         · rename_i err heq
-          have := ensure_eq_error heq
+          have := eq_of_ensure_eq_error heq
           simp_all
         · simp at h
       · cases h
@@ -405,17 +416,24 @@ private theorem decryptPayload_ne (suite : CipherSuite) (keys : PacketKeys suite
       obtain ⟨e, -, he⟩ := Base.mapError_eq_error h
       cases he
 
-/-- A reserved-bit error comes only from a packet that authenticates, RFC 9000 §§17.2, 17.3.1.
-
-So a caller can treat it as a connection error without acting on unauthenticated bytes. -/
-theorem unprotect_eq_reservedBits_iff (suite : CipherSuite) (keys : PacketKeys suite)
+/-- A reserved-bit error comes only from a packet that authenticates, RFC 9000 §§17.2, 17.3.1. -/
+theorem unprotect_eq_reservedBits_iff
+    -- `keys` are the packet keys of `suite`.
+    (suite : CipherSuite) (keys : PacketKeys suite)
+    -- `expected` is the expected packet number, and `offset` the packet-number offset in `packet`.
     (expected offset : Nat) (packet : ByteArray) :
+    -- Unprotecting fails with the reserved-bit error exactly when the steps below hold.
     unprotect suite keys expected offset packet = .error .reservedBits ↔
+      -- Some recovered fields, full packet number and plaintext witness the steps.
       ∃ recovered number plaintext,
+        -- Header protection comes off and gives `recovered`.
         removeHeaderProtection suite keys.hp offset packet = .ok recovered ∧
+        -- The full number is reconstructed from the truncated number and `expected`.
         reconstructNumber recovered.width recovered.truncatedNumber expected = .ok number ∧
+        -- The AEAD opens the payload, so a caller never acts on unauthenticated bytes.
         decryptPayload suite keys number recovered.header recovered.ciphertext recovered.tag =
           .ok plaintext ∧
+        -- The fixed bit is 1 and the reserved bits are not zero, a connection error.
         checkReservedBits recovered.header = .error .reservedBits := by
   constructor
   · intro h

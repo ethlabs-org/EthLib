@@ -1,0 +1,14 @@
+- {name: before_self_build, block: block, block_fork: gloas, envelope: 
+    envelope_before_self_build, valid: true}
+- {name: before_self_build_wrong_key, block: block, block_fork: gloas, envelope: 
+    envelope_before_self_build_wrong_key, valid: false}
+- {name: before_self_build_version_of_state, block: block, block_fork: gloas, 
+    envelope: envelope_before_self_build_version_of_state, valid: false}
+- {name: before_builder, block: block, block_fork: gloas, envelope: 
+    envelope_before_builder, valid: true}
+- {name: before_builder_wrong_key, block: block, block_fork: gloas, envelope: 
+    envelope_before_builder_wrong_key, valid: false}
+- {name: from_self_build, block: post_block, block_fork: heze, envelope: 
+    envelope_from_self_build, valid: true}
+- {name: from_self_build_wrong_key, block: post_block, block_fork: heze, 
+    envelope: envelope_from_self_build_wrong_key, valid: false}

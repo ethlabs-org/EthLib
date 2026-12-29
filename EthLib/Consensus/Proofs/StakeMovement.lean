@@ -1,8 +1,10 @@
 module
 
 public import EthLib.Consensus.Proofs.DirectSafety.Apriori
+public import EthLib.Consensus.Proofs.DirectSafety.FfgSlashedNames
 public import EthLib.Consensus.Proofs.Transition.FfgStake
 import EthLib.Consensus.Proofs.DirectSafety.Apriori.Contracts.Cohorts
+import EthLib.Consensus.Proofs.DirectSafety.AprioriFork
 import EthLib.Consensus.Proofs.Transition.SlashedPersistence
 import EthLib.Consensus.Proofs.Transition.ValidatorCaps
 
@@ -13,7 +15,9 @@ Between two states, rewards, penalties, deposits and withdrawals move effective 
 
 Honest validators with two thirds of the active stake and a margin keep two thirds in the window.
 
-This holds at every fork from Altair until Gloas, while no active validator becomes slashed.
+From Altair to Izar, two thirds remain if the honest stake covers twice the newly slashed stake.
+
+From Gloas the margin takes the churns of Gloas.
 -/
 
 @[expose] public section
@@ -33,7 +37,7 @@ def slashedHeadroom (x : ForkedBeaconState preset) : ℕ :=
   ∑ i ∈ Finset.range x.state.validators.data.size,
     ((x.state.validators.data[i]?).map fun v =>
       if v.slashed then
-        (withdrawalMaxEffectiveBalance preset x.fork v).toNat -
+        (maxEffectiveBalanceAtFork preset x.fork v).toNat -
           (if isActiveValidator v (getCurrentEpoch x.state) then v.effectiveBalance.toNat else 0)
       else 0).getD 0
 
@@ -44,6 +48,24 @@ The drift leaves out the slashed validators, so the margin also charges their ro
 It is twice the a priori drift and twice the room of the slashed validators below their caps. -/
 noncomputable def stakeMargin (config : Config) (x : ForkedBeaconState preset) (high : ℕ) : ℕ :=
   2 * drift (config := config) x high + 2 * slashedHeadroom x
+
+/-- The stake margin of a window up to epoch `high + 1`, with the Gloas flag.
+
+It is twice the a priori drift with the flag and twice the room of the slashed validators. -/
+noncomputable def stakeMarginWith (config : Config) (gloas : Bool) (x : ForkedBeaconState preset)
+    (high : ℕ) : ℕ :=
+  2 * driftWith (config := config) gloas x high + 2 * slashedHeadroom x
+
+/-- The stake margin of a window up to epoch `high + 1`, at every fork.
+
+The window sets the Gloas flag itself. -/
+noncomputable def forkStakeMargin (config : Config) (x : ForkedBeaconState preset) (high : ℕ) :
+    ℕ :=
+  stakeMarginWith config (reachesGloas config x high) x high
+
+/-- The stake margin without Gloas is the flagged margin with the flag unset. -/
+theorem stakeMargin_eq_stakeMarginWith_false (x : ForkedBeaconState preset) (high : ℕ) :
+    stakeMargin config x high = stakeMarginWith config false x high := rfl
 
 /-- Along a run that does not cross into Izar, a registry position keeps its key. -/
 private theorem pubkey_eq_of_run {x w : ForkedBeaconState preset}
@@ -92,34 +114,46 @@ private theorem mem_keysAt {fork : Fork} {s : BeaconState preset fork}
 
 /-- A validator slashed at `x` stays within its cap at `x`, when a slashing assigns an exit. -/
 private theorem slashed_effective_le_cap {g x w : ForkedBeaconState preset}
+    -- A run from a genesis state `g` reaches `x`, and a branch continues it to `w`.
     (shared : Run config checks g x) (tail : Run config checks x w)
-    (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
-    (early : w.fork < .glamsterdam) (regime : .pectra ≤ x.fork ∨ w.fork < .pectra)
+    -- The state `g` is a genesis state built from deposits.
+    (genesis : Genesis (config := config) (checks := checks) g)
+    -- The caps of the preset are in order.
+    (caps : CapOrder preset)
+    -- The state `w` is before Izar.
+    (wEarly : w.fork < .pq)
+    -- The branch does not cross Electra: `x` is from Electra on, or `w` is before Electra.
+    (regime : .pectra ≤ x.fork ∨ w.fork < .pectra)
+    -- The delay before a withdrawal is positive.
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) {i : Nat} {vx vw : Validator}
-    (fx : x.state.validators.data[i]? = some vx) (fw : w.state.validators.data[i]? = some vw)
+    -- The validator at position `i` is `vx` at `x`.
+    (fx : x.state.validators.data[i]? = some vx)
+    -- The validator at position `i` is `vw` at `w`.
+    (fw : w.state.validators.data[i]? = some vw)
+    -- The validator is slashed at `x`.
     (slashed : vx.slashed = true) :
-    vw.effectiveBalance.toNat ≤ (withdrawalMaxEffectiveBalance preset x.fork vx).toNat := by
-  have xEarly : x.fork < .glamsterdam :=
-    Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early
+    -- Its effective balance at `w` is at most its cap at `x`.
+    vw.effectiveBalance.toNat ≤ (maxEffectiveBalanceAtFork preset x.fork vx).toNat := by
   -- The slashing assigned an exit, so the credentials of the validator stay as they were.
   have assigned := run_slashed_exit_assigned shared genesis caps
     delay i vx fx slashed
-  have wEarly : w.fork < .izar := Nat.lt_trans early (by decide)
+  have xEarly : x.fork < .pq :=
+    Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) wEarly
   obtain ⟨u, read, credentials⟩ := tail.compounding_of_exit_assigned caps
     (fun _ late => absurd late (Nat.not_le_of_lt wEarly)) i vx fx assigned
   rw [fw] at read
   cases read
-  have wNotIzar : ¬ Fork.izar ≤ w.fork := Nat.not_le_of_gt wEarly
-  have xNotIzar : ¬ Fork.izar ≤ x.fork := Nat.not_le_of_gt (Nat.lt_trans xEarly (by decide))
+  have wNotIzar : ¬ Fork.pq ≤ w.fork := Nat.not_le_of_gt wEarly
+  have xNotIzar : ¬ Fork.pq ≤ x.fork := Nat.not_le_of_gt xEarly
   have cap := (shared.append tail).effectiveBalance_capped_of_lt_pq genesis caps wEarly vw
       (Array.mem_of_getElem? fw)
   -- The cap at `w` is at most the cap at `x`, on either side of Electra.
-  have kept : withdrawalMaxEffectiveBalance preset w.fork vw ≤
-      withdrawalMaxEffectiveBalance preset x.fork vx := by
+  have kept : maxEffectiveBalanceAtFork preset w.fork vw ≤
+      maxEffectiveBalanceAtFork preset x.fork vx := by
     rcases regime with electra | before
     · have later : Fork.pectra ≤ w.fork :=
         Nat.le_trans electra (fork_le_of_chainSteps tail.chainSteps)
-      simp only [withdrawalMaxEffectiveBalance,
+      simp only [maxEffectiveBalanceAtFork,
         wNotIzar, xNotIzar, later, electra, ↓reduceIte, getMaxEffectiveBalance]
       by_cases compound : hasCompoundingWithdrawalCredential vw = true
       · simp only [compound, credentials compound, ↓reduceIte]
@@ -131,21 +165,24 @@ private theorem slashed_effective_le_cap {g x w : ForkedBeaconState preset}
     · have xBefore := Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) before
       have wNot : ¬ Fork.pectra ≤ w.fork := Nat.not_le_of_gt before
       have xNot : ¬ Fork.pectra ≤ x.fork := Nat.not_le_of_gt xBefore
-      simp only [withdrawalMaxEffectiveBalance,
+      simp only [maxEffectiveBalanceAtFork,
         wNotIzar, xNotIzar, wNot, xNot, ↓reduceIte]
       exact UInt64.le_refl _
   exact (UInt64.le_iff_toNat_le.mp cap).trans (UInt64.le_iff_toNat_le.mp kept)
 
 /-- The caps of the slashed entries are their active stake and their room.
 
-Each position of the registry must fit 64 bits, and the state is before PQ.
-
-From PQ an active reserve validator does not attest, so it is not an active index. -/
-private theorem slashedCaps_le {x : ForkedBeaconState preset} (before : x.fork < .pq)
+The state is before PQ, because from PQ an active reserve validator does not attest. -/
+private theorem slashedCaps_le {x : ForkedBeaconState preset}
+    -- The state is before PQ.
+    (before : x.fork < .pq)
+    -- Each position of the registry fits a 64-bit validator index.
     (indexable : x.state.RegistryIndexable) :
+    -- The sum, over the registry, of the cap of each slashed validator is bounded.
     ∑ n ∈ Finset.range x.state.validators.data.size,
       ((x.state.validators.data[n]?).map fun v =>
-        if v.slashed then (withdrawalMaxEffectiveBalance preset x.fork v).toNat else 0).getD 0 ≤
+        if v.slashed then (maxEffectiveBalanceAtFork preset x.fork v).toNat else 0).getD 0 ≤
+    -- The bound is the stake of the active slashed ones, plus the room of every slashed one.
     ∑ i ∈ (getActiveValidatorIndices x.state (getCurrentEpoch x.state)).toFinset with
         (x.state.validators.data[i.toNat]?).map (·.slashed) = some true,
       balanceAt x.state i.toNat + slashedHeadroom x := by
@@ -158,7 +195,7 @@ private theorem slashedCaps_le {x : ForkedBeaconState preset} (before : x.fork <
   calc _ ≤ ∑ n ∈ Finset.range x.state.validators.data.size, (held n +
         ((x.state.validators.data[n]?).map fun v =>
           if v.slashed then
-            (withdrawalMaxEffectiveBalance preset x.fork v).toNat -
+            (maxEffectiveBalanceAtFork preset x.fork v).toNat -
               (if isActiveValidator v (getCurrentEpoch x.state) then v.effectiveBalance.toNat
                 else 0)
           else 0).getD 0) := by
@@ -210,7 +247,7 @@ private theorem slashedCaps_le {x : ForkedBeaconState preset} (before : x.fork <
 /-- The unslashed active indices weigh at most the recent keys of the state. -/
 private theorem unslashed_le_recentKeys {g w : ForkedBeaconState preset}
     (run : Run config checks g w) (genesis : Genesis (config := config) (checks := checks) g)
-    (before : w.fork < .izar) :
+    (before : w.fork < .pq) :
     ∑ i ∈ (getActiveValidatorIndices w.state (getCurrentEpoch w.state)).toFinset with
         ¬ (w.state.validators.data[i.toNat]?).map (·.slashed) = some true,
       balanceAt w.state i.toNat ≤ stake (effectiveWeight w.state) (recentKeys w.state) := by
@@ -254,7 +291,7 @@ private theorem unslashed_le_recentKeys {g w : ForkedBeaconState preset}
 /-- The unslashed keys of a state weigh at most its unslashed active indices. -/
 private theorem unslashedKeys_le {g x : ForkedBeaconState preset}
     (run : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
-    (before : x.fork < .izar) :
+    (before : x.fork < .pq) :
     stake (effectiveWeight x.state) (unslashedKeys x.state) ≤
       ∑ i ∈ (getActiveValidatorIndices x.state (getCurrentEpoch x.state)).toFinset with
         ¬ (x.state.validators.data[i.toNat]?).map (·.slashed) = some true,
@@ -303,24 +340,26 @@ private theorem unslashedKeys_le {g x : ForkedBeaconState preset}
 
 /-- Honest stake falls by at most the stake that the drift says unslashed voters lose.
 
-A run from a genesis state reaches `x`, and a branch continues it to `w`.
-
-Each honest validator is a current FFG voter at `x`, and a current voter and unslashed at `w`.
-
-Before PQ the voters are the active validators; at PQ they are the core.
-
-The branch must not cross into Izar.
-
-No two keys of the run to `x` may derive one legacy key at the Izar upgrade. -/
+Before PQ the current FFG voters are the active validators; at PQ they are the core. -/
 theorem stake_le_add_referenceLoss {g x w : ForkedBeaconState preset}
+    -- A run from a genesis state `g` reaches `x`, and a branch continues it to `w`.
     (shared : Run config checks g x) (tail : Run config checks x w)
+    -- The state `g` is a genesis state built from deposits.
     (genesis : Genesis (config := config) (checks := checks) g)
-    (within : IzarUncrossed x.fork w.fork) (possessed : shared.RegistrationsPossessed)
+    -- The branch does not cross into Izar.
+    (within : IzarUncrossed x.fork w.fork)
+    -- The registrations of the run to `x` are possessed.
+    (possessed : shared.RegistrationsPossessed)
+    -- No two keys of the run to `x` derive one legacy key at the Izar upgrade.
     (keys : NoLegacyKeyCollision shared)
     {honest : Finset ValidatorIndex}
+    -- Each honest validator is a current FFG voter at `w`.
     (active : ∀ i ∈ honest, i ∈ justificationVoters w.state (getCurrentEpoch w.state))
+    -- Each honest validator is unslashed at `w`.
     (unslashed : ∀ i ∈ honest, (w.state.validators.data[i.toNat]?).map (·.slashed) = some false)
+    -- Each honest validator is a current FFG voter at `x`.
     (activeBefore : ∀ i ∈ honest, i ∈ justificationVoters x.state (getCurrentEpoch x.state)) :
+    -- The honest stake at `x` is at most the honest stake at `w` plus the loss of the drift.
     stake (fun i => balanceAt x.state i.toNat) honest ≤
       stake (fun i => balanceAt w.state i.toNat) honest + referenceLoss x w := by
   classical
@@ -392,29 +431,77 @@ theorem stake_le_add_referenceLoss {g x w : ForkedBeaconState preset}
         Finset.sum_add_distrib
     _ ≤ _ := Nat.add_le_add_left charged _
 
-/-- Active stake rises by at most the gain that the drift charges and the slashed headroom.
+/-- The stake active at `w` that `w` records as slashed and `x` does not. -/
+def newlySlashedStake (x w : ForkedBeaconState preset) : ℕ :=
+  let active := (getActiveValidatorIndices w.state (getCurrentEpoch w.state)).toFinset
+  stake (fun i => balanceAt w.state i.toNat) (slashedIn w.state active \ slashedIn x.state active)
 
-A run from a genesis state reaches `x`, and a branch continues it to `w`, before Gloas.
-
-Both states are from Electra, or both are before it, and the preset orders its caps.
-
-The withdrawal delay is positive.
-
-Every validator active and slashed at `w` was slashed at `x`. -/
-theorem activeStake_le_add_referenceGain {g x w : ForkedBeaconState preset}
-    (shared : Run config checks g x) (tail : Run config checks x w)
-    (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
-    -- A positive withdrawal delay makes a slashing assign an exit.
-    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (early : w.fork < .glamsterdam) (regime : .pectra ≤ x.fork ∨ w.fork < .pectra)
+/-- No newly slashed stake if each validator active and slashed at `w` was slashed at `x`. -/
+theorem newlySlashedStake_eq_zero {x w : ForkedBeaconState preset}
     (noSlashing : ∀ i ∈ getActiveValidatorIndices w.state (getCurrentEpoch w.state),
       (w.state.validators.data[i.toNat]?).map (·.slashed) = some true →
         (x.state.validators.data[i.toNat]?).map (·.slashed) = some true) :
+    newlySlashedStake x w = 0 := by
+  simp only [newlySlashedStake]
+  rw [Finset.sdiff_eq_empty_iff_subset.mpr ?_, stake_empty]
+  intro i member
+  obtain ⟨active, flag⟩ := Finset.mem_filter.mp member
+  exact Finset.mem_filter.mpr ⟨active, noSlashing i (List.mem_toFinset.mp active) flag⟩
+
+/-- The newly slashed stake is at most the validators that slashings name, times the largest cap. -/
+theorem newlySlashedStake_le_card_named {g x w : ForkedBeaconState preset}
+    -- A run from genesis reaches `x` and continues to `w`.
+    (shared : Run config checks g x) (tail : Run config checks x w)
+    -- The initial state comes from deposits.
+    (genesis : Genesis config checks g)
+    -- The caps of the preset are in order.
+    (caps : CapOrder preset)
+    -- The state `w` is before Izar.
+    (before : w.fork < .pq) :
+    -- The bound counts the validators that the slashings of the continuation name.
+    newlySlashedStake x w ≤
+      (tail.proposerNamed ∪ tail.attesterNamed).card * preset.largestEffectiveBalance := by
+  let active := (getActiveValidatorIndices w.state (getCurrentEpoch w.state)).toFinset
+  -- A slashing on the continuation must name each newly slashed index.
+  have named : slashedIn w.state active \ slashedIn x.state active ⊆
+      tail.proposerNamed ∪ tail.attesterNamed := by
+    intro i member
+    obtain ⟨marked, fresh⟩ := Finset.mem_sdiff.mp member
+    have later := (Finset.mem_union.mp (tail.slashedIn_subset active marked)).resolve_left fresh
+    exact Finset.union_subset_union Finset.inter_subset_left Finset.inter_subset_left later
+  refine (stake_mono (w := fun i => balanceAt w.state i.toNat) named).trans ?_
+  -- Bound each named index by the largest cap, even if it was absent at the start.
+  exact Finset.sum_le_card_nsmul _ _ preset.largestEffectiveBalance
+    fun i _ => (shared.append tail).balanceAt_le_largestEffectiveBalance genesis caps before i.toNat
+
+section ActiveStake
+
+variable {g x w : ForkedBeaconState preset}
+    -- A run from a genesis state `g` reaches `x`, and a branch continues it to `w`, at any fork.
+    (shared : Run config checks g x) (tail : Run config checks x w)
+    -- The state `g` is a genesis state built from deposits.
+    (genesis : Genesis (config := config) (checks := checks) g)
+    -- The caps of the preset are in order.
+    (caps : CapOrder preset)
+    -- A positive withdrawal delay makes a slashing assign an exit.
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- The state `w` is before Izar.
+    (before : w.fork < .pq)
+    -- The branch does not cross Electra: `x` is from Electra on, or `w` is before Electra.
+    (regime : .pectra ≤ x.fork ∨ w.fork < .pectra)
+
+include shared tail genesis caps delay before regime
+
+/-- The gain, initial slashed headroom and newly slashed stake bound the rise in active stake. -/
+theorem activeStake_le_add_referenceGain_add_newlySlashedStake :
+    -- The active stake at `w` is bounded.
     stake (fun i => balanceAt w.state i.toNat)
         (getActiveValidatorIndices w.state (getCurrentEpoch w.state)).toFinset ≤
+      -- The bound is the active stake at `x`.
       stake (fun i => balanceAt x.state i.toNat)
           (getActiveValidatorIndices x.state (getCurrentEpoch x.state)).toFinset +
-        referenceGain x w + slashedHeadroom x := by
+        -- The drift omits slashed validators, so charge old headroom and new slashings separately.
+        referenceGain x w + slashedHeadroom x + newlySlashedStake x w := by
   classical
   -- The unslashed active stake at `w` is within the recent keys, so within the gain.
   have unslashedPart :
@@ -424,18 +511,16 @@ theorem activeStake_le_add_referenceGain {g x w : ForkedBeaconState preset}
       ∑ i ∈ (getActiveValidatorIndices x.state (getCurrentEpoch x.state)).toFinset with
           ¬ (x.state.validators.data[i.toNat]?).map (·.slashed) = some true,
         balanceAt x.state i.toNat + referenceGain x w := by
-    have before : w.fork < .izar := Nat.lt_trans early (by decide)
     have recent := unslashed_le_recentKeys (shared.append tail) genesis before
-    have xBefore : x.fork < .izar :=
+    have xBefore : x.fork < .pq :=
       Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) before
     have keys := unslashedKeys_le shared genesis xBefore
     have gained : stake (effectiveWeight w.state) (recentKeys w.state) ≤
         stake (effectiveWeight x.state) (unslashedKeys x.state) + referenceGain x w := by
       unfold stake referenceGain
       -- Before PQ the reference voters are the unslashed active keys.
-      rw [refKeys_of_lt x.state (Nat.lt_trans (Nat.lt_of_le_of_lt
-          (fork_le_of_chainSteps tail.chainSteps) early) (by decide)),
-        recentRefKeys_of_lt w.state (Nat.lt_trans early (by decide))]
+      rw [refKeys_of_lt x.state xBefore,
+        recentRefKeys_of_lt w.state before]
       calc ∑ k ∈ recentKeys w.state, effectiveWeight w.state k
           ≤ ∑ k ∈ recentKeys w.state,
               (supported (unslashedKeys x.state) (effectiveWeight x.state) k +
@@ -450,20 +535,20 @@ theorem activeStake_le_add_referenceGain {g x w : ForkedBeaconState preset}
           rw [Finset.sum_ite_mem]
           exact Finset.sum_le_sum_of_subset Finset.inter_subset_right
     omega
-  -- A slashed active index at `w` rises at most to its cap at `x`, which the headroom counts.
+  -- For validators already slashed at `x`, the headroom covers any rise up to their caps at `x`.
   have slashedPart :
       ∑ i ∈ (getActiveValidatorIndices w.state (getCurrentEpoch w.state)).toFinset with
-          (w.state.validators.data[i.toNat]?).map (·.slashed) = some true,
+          (x.state.validators.data[i.toNat]?).map (·.slashed) = some true,
         balanceAt w.state i.toNat ≤
       ∑ i ∈ (getActiveValidatorIndices x.state (getCurrentEpoch x.state)).toFinset with
           (x.state.validators.data[i.toNat]?).map (·.slashed) = some true,
         balanceAt x.state i.toNat + slashedHeadroom x := by
     -- Each such index names a slashed entry at `x`, whose cap bounds its balance at `w`.
     let cap : ℕ → ℕ := fun n => ((x.state.validators.data[n]?).map fun v =>
-      if v.slashed then (withdrawalMaxEffectiveBalance preset x.fork v).toNat else 0).getD 0
+      if v.slashed then (maxEffectiveBalanceAtFork preset x.fork v).toNat else 0).getD 0
     have charged : ∀ i ∈ (getActiveValidatorIndices w.state
         (getCurrentEpoch w.state)).toFinset.filter
-          (fun i => (w.state.validators.data[i.toNat]?).map (·.slashed) = some true),
+          (fun i => (x.state.validators.data[i.toNat]?).map (·.slashed) = some true),
         ∃ v, x.state.validators.data[i.toNat]? = some v ∧
           balanceAt w.state i.toNat ≤ cap i.toNat := by
       intro i member
@@ -472,14 +557,14 @@ theorem activeStake_le_add_referenceGain {g x w : ForkedBeaconState preset}
       obtain ⟨vw, fw⟩ := found_of_active
         ((shared.append tail).attestingSetsInRange
           (.of_lt (by rw [genesis.phase0]; decide) _)) active
-      obtain ⟨vx, fx, marked⟩ := Option.map_eq_some_iff.mp (noSlashing i active flag)
-      have bound := slashed_effective_le_cap shared tail genesis caps early regime delay
+      obtain ⟨vx, fx, marked⟩ := Option.map_eq_some_iff.mp flag
+      have bound := slashed_effective_le_cap shared tail genesis caps before regime delay
         fx fw marked
       refine ⟨vx, fx, ?_⟩
       simp only [cap, balanceAt, fx, fw, marked, Option.map_some, Option.getD_some, ↓reduceIte]
       exact bound
     refine le_trans ?_ (slashedCaps_le
-      (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) (Nat.lt_trans early (by decide)))
+      (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) before)
       (run_justified_separated shared genesis).1.registryIndexable)
     refine Finset.sum_le_sum_of_injOn UInt64.toNat
       (fun i _ j _ same => UInt64.toNat_inj.mp same) ?_ ?_ (fun _ _ _ => Nat.zero_le _)
@@ -490,8 +575,12 @@ theorem activeStake_le_add_referenceGain {g x w : ForkedBeaconState preset}
     · intro i member
       obtain ⟨_, _, bound⟩ := charged i member
       exact bound
+  -- The remaining slashed indices contribute their full active stake at `w`.
+  let active := (getActiveValidatorIndices w.state (getCurrentEpoch w.state)).toFinset
+  have split := stake_add_stake_sdiff (w := fun i => balanceAt w.state i.toNat)
+    (slashedIn x.state active) (slashedIn w.state active)
+  simp only [newlySlashedStake, stake, slashedIn, active] at split ⊢
   -- Split the active indices of each state by their slashed flags.
-  unfold stake
   rw [← Finset.sum_filter_add_sum_filter_not
       (getActiveValidatorIndices w.state (getCurrentEpoch w.state)).toFinset
       (fun i => (w.state.validators.data[i.toNat]?).map (·.slashed) = some true),
@@ -500,67 +589,236 @@ theorem activeStake_le_add_referenceGain {g x w : ForkedBeaconState preset}
       (fun i => (x.state.validators.data[i.toNat]?).map (·.slashed) = some true)]
   omega
 
-/-- Honest validators with two thirds of the active stake and the margin keep two thirds later.
-
-A run from a genesis state `g` reaches `x`, and a branch continues it to `w`, before Gloas.
-
-The preset meets the parameters of the a priori drift, as its accountable safety asks.
-
-The epoch of `w` is at most `high + 1`, and the guard of the drift holds at `x` and `high`.
-
-Each honest validator is active at `x`, and active and unslashed at `w`.
-
-Every validator active and slashed at `w` was slashed at `x`.
-
-At `x`, three times the honest stake covers twice the active stake and the margin of the window.
-
-Then at `w`, three times the honest stake is at least twice the active stake. -/
-theorem quorum_of_stakeMargin {g x w : ForkedBeaconState preset}
-    (shared : Run config checks g x) (tail : Run config checks x w)
-    (genesis : Genesis (config := config) (checks := checks) g)
-    (parameters : DirectSafety.Parameters preset) (caps : CapOrder preset)
-    (aligned : MaxEffectiveBalancesAligned preset) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    (early : w.fork < .glamsterdam) {high : ℕ}
-    (window : (getCurrentEpoch w.state).toNat ≤ high + 1)
-    (guard : aprioriGuardAt config x high) {honest : Finset ValidatorIndex}
-    (active : ∀ i ∈ honest, i ∈ getActiveValidatorIndices w.state (getCurrentEpoch w.state))
-    (unslashed : ∀ i ∈ honest, (w.state.validators.data[i.toNat]?).map (·.slashed) = some false)
-    (activeBefore : ∀ i ∈ honest, i ∈ getActiveValidatorIndices x.state (getCurrentEpoch x.state))
+/-- Active stake rises by at most the gain that the drift charges and the slashed headroom. -/
+theorem activeStake_le_add_referenceGain_any_fork
+    -- Every validator active and slashed at `w` was slashed at `x`.
     (noSlashing : ∀ i ∈ getActiveValidatorIndices w.state (getCurrentEpoch w.state),
       (w.state.validators.data[i.toNat]?).map (·.slashed) = some true →
-        (x.state.validators.data[i.toNat]?).map (·.slashed) = some true)
+        (x.state.validators.data[i.toNat]?).map (·.slashed) = some true) :
+    -- The active stake at `w` is bounded.
+    stake (fun i => balanceAt w.state i.toNat)
+        (getActiveValidatorIndices w.state (getCurrentEpoch w.state)).toFinset ≤
+      -- The bound is the active stake at `x`.
+      stake (fun i => balanceAt x.state i.toNat)
+          (getActiveValidatorIndices x.state (getCurrentEpoch x.state)).toFinset +
+        -- It adds the gain that the drift charges and the slashed headroom at `x`.
+        referenceGain x w + slashedHeadroom x := by
+  have bound := activeStake_le_add_referenceGain_add_newlySlashedStake shared tail genesis caps
+    delay before regime
+  rwa [newlySlashedStake_eq_zero noSlashing, Nat.add_zero] at bound
+
+end ActiveStake
+
+/-- Active stake rises by at most the gain that the drift charges and the slashed headroom. -/
+theorem activeStake_le_add_referenceGain {g x w : ForkedBeaconState preset}
+    -- A run from a genesis state `g` reaches `x`, and a branch continues it to `w`, before Gloas.
+    (shared : Run config checks g x) (tail : Run config checks x w)
+    -- The state `g` is a genesis state built from deposits.
+    (genesis : Genesis (config := config) (checks := checks) g)
+    -- The caps of the preset are in order.
+    (caps : CapOrder preset)
+    -- A positive withdrawal delay makes a slashing assign an exit.
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- The state `w` is before Gloas.
+    (early : w.fork < .glamsterdam)
+    -- The branch does not cross Electra: `x` is from Electra on, or `w` is before Electra.
+    (regime : .pectra ≤ x.fork ∨ w.fork < .pectra)
+    -- Every validator active and slashed at `w` was slashed at `x`.
+    (noSlashing : ∀ i ∈ getActiveValidatorIndices w.state (getCurrentEpoch w.state),
+      (w.state.validators.data[i.toNat]?).map (·.slashed) = some true →
+        (x.state.validators.data[i.toNat]?).map (·.slashed) = some true) :
+    -- The active stake at `w` is bounded.
+    stake (fun i => balanceAt w.state i.toNat)
+        (getActiveValidatorIndices w.state (getCurrentEpoch w.state)).toFinset ≤
+      -- The bound is the active stake at `x`.
+      stake (fun i => balanceAt x.state i.toNat)
+          (getActiveValidatorIndices x.state (getCurrentEpoch x.state)).toFinset +
+        -- It adds the gain that the drift charges and the slashed headroom at `x`.
+        referenceGain x w + slashedHeadroom x :=
+  activeStake_le_add_referenceGain_any_fork shared tail genesis caps delay
+    (Nat.lt_trans early (by decide)) regime noSlashing
+
+section Quorum
+
+variable {g x w : ForkedBeaconState preset}
+    -- A run from a genesis state `g` reaches `x`, and a branch continues it to `w`.
+    (shared : Run config checks g x) (tail : Run config checks x w)
+    -- The state `g` is a genesis state built from deposits.
+    (genesis : Genesis (config := config) (checks := checks) g)
+    -- The preset meets the parameters of the a priori drift.
+    (parameters : DirectSafety.Parameters preset)
+    -- The caps of the preset are in order.
+    (caps : CapOrder preset)
+    -- Each largest effective balance of the preset is a whole number of increments.
+    (aligned : MaxEffectiveBalancesAligned preset)
+    -- An epoch has at least two slots.
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    -- The flag `gloas` selects whether the margin and the guard take the churns of Gloas.
+    (gloas : Bool)
+    -- With the flag off, `w` is before Gloas.
+    (flag : gloas = false → w.fork < .glamsterdam)
+    -- The state `w` is before Izar.
+    (before : w.fork < .pq)
+    -- From Gloas, `w` has at most `2^40` validators, so no index carries the builder index flag.
+    (room : .glamsterdam ≤ w.fork → w.state.validators.data.size ≤ 2 ^ 40) {high : ℕ}
+    -- The epoch of `w` is at most `high + 1`.
+    (window : (getCurrentEpoch w.state).toNat ≤ high + 1)
+    -- The guard of the drift, with the flag `gloas`, holds at `x` and `high`.
+    (guard : aprioriGuardAtWith config gloas x high) {honest : Finset ValidatorIndex}
+    -- Each honest validator is active at `w`.
+    (active : ∀ i ∈ honest, i ∈ getActiveValidatorIndices w.state (getCurrentEpoch w.state))
+    -- Each honest validator is unslashed at `w`.
+    (unslashed : ∀ i ∈ honest, (w.state.validators.data[i.toNat]?).map (·.slashed) = some false)
+    -- Each honest validator is active at `x`.
+    (activeBefore : ∀ i ∈ honest, i ∈ getActiveValidatorIndices x.state (getCurrentEpoch x.state))
+
+include shared tail genesis parameters caps aligned twoSlots gloas flag before room window guard
+  active unslashed activeBefore
+
+/-- A margin covering twice the newly slashed stake preserves the honest quorum. -/
+theorem quorum_of_stakeMarginWith_add_newlySlashedStake
+    -- Three times the honest stake covers twice the active stake, the margin and the new slashings.
     (margin : 2 * stake (fun i => balanceAt x.state i.toNat)
           (getActiveValidatorIndices x.state (getCurrentEpoch x.state)).toFinset +
-        stakeMargin config x high ≤
+        stakeMarginWith config gloas x high + 2 * newlySlashedStake x w ≤
       3 * stake (fun i => balanceAt x.state i.toNat) honest) :
+    -- Then at `w`, three times the honest stake is at least twice the active stake.
     2 * stake (fun i => balanceAt w.state i.toNat)
         (getActiveValidatorIndices w.state (getCurrentEpoch w.state)).toFinset ≤
       3 * stake (fun i => balanceAt w.state i.toNat) honest := by
   -- Before PQ the FFG voters are the active validators.
-  have wPq : ¬ Fork.pq ≤ w.fork := Nat.not_le.mpr (Nat.lt_trans early (by decide))
-  have xPq : ¬ Fork.pq ≤ x.fork := Nat.not_le.mpr
-    (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early) (by decide))
-  have xEarly : x.fork < .izar :=
-    Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early) (by decide)
-  have lost := stake_le_add_referenceLoss shared tail genesis
-    (.of_lt_izar (Nat.lt_trans early (by decide)))
+  have xEarly : x.fork < .pq :=
+    Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) before
+  have wPq : ¬ Fork.pq ≤ w.fork := Nat.not_le.mpr before
+  have xPq : ¬ Fork.pq ≤ x.fork := Nat.not_le.mpr xEarly
+  have lost := stake_le_add_referenceLoss shared tail genesis (.of_lt_izar before)
     (shared.registrationsPossessed_of_uncrossed (.inl xEarly)) (.of_lt_pq _ xEarly)
     (fun i member => by simpa [justificationVoters, wPq] using active i member) unslashed
     (fun i member => by simpa [justificationVoters, xPq] using activeBefore i member)
   -- The guard keeps the whole window on one side of Electra.
-  have regime := Internal.regime_of_supported shared tail
-    ⟨genesis, parameters, caps, aligned, early, window, guard⟩
+  have regime := Internal.regime_of_supportedWith shared tail
+    ⟨genesis, parameters, caps, aligned, flag, window, guard, room, before⟩
   -- The guard asks for a withdrawal delay of at least two epochs.
   have delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat := by
     have := guard.2.2.2.2.2.2.2.2.2.1
     omega
-  have gained := activeStake_le_add_referenceGain shared tail genesis caps delay early regime
-    noSlashing
+  have gained := activeStake_le_add_referenceGain_add_newlySlashedStake shared tail genesis caps
+    delay before regime
   -- The a priori drift of accountable safety bounds the movement, from the first state alone.
-  have drifted := stateDrift_le_drift shared tail genesis parameters caps aligned twoSlots early
-    window guard
+  have drifted := stateDrift_le_driftWith shared tail genesis parameters caps aligned twoSlots
+    gloas flag before room window guard
   unfold stateDrift at drifted
-  unfold stakeMargin at margin
+  unfold stakeMarginWith at margin
   omega
+
+/-- Honest validators with two thirds of the active stake and the margin keep two thirds later. -/
+theorem quorum_of_stakeMarginWith
+    -- Every validator active and slashed at `w` was slashed at `x`.
+    (noSlashing : ∀ i ∈ getActiveValidatorIndices w.state (getCurrentEpoch w.state),
+      (w.state.validators.data[i.toNat]?).map (·.slashed) = some true →
+        (x.state.validators.data[i.toNat]?).map (·.slashed) = some true)
+    -- At `x`, three times the honest stake covers twice the active stake and the margin.
+    (margin : 2 * stake (fun i => balanceAt x.state i.toNat)
+          (getActiveValidatorIndices x.state (getCurrentEpoch x.state)).toFinset +
+        stakeMarginWith config gloas x high ≤
+      3 * stake (fun i => balanceAt x.state i.toNat) honest) :
+    -- Then at `w`, three times the honest stake is at least twice the active stake.
+    2 * stake (fun i => balanceAt w.state i.toNat)
+        (getActiveValidatorIndices w.state (getCurrentEpoch w.state)).toFinset ≤
+      3 * stake (fun i => balanceAt w.state i.toNat) honest := by
+  apply quorum_of_stakeMarginWith_add_newlySlashedStake shared tail genesis parameters caps
+    aligned twoSlots gloas flag before room window guard active unslashed activeBefore
+  rwa [newlySlashedStake_eq_zero noSlashing, Nat.mul_zero, Nat.add_zero]
+
+end Quorum
+
+/-- Honest validators with two thirds of the active stake and the margin keep two thirds later. -/
+theorem quorum_of_stakeMargin {g x w : ForkedBeaconState preset}
+    -- A run from a genesis state `g` reaches `x`, and a branch continues it to `w`.
+    (shared : Run config checks g x) (tail : Run config checks x w)
+    -- The state `g` is a genesis state built from deposits.
+    (genesis : Genesis (config := config) (checks := checks) g)
+    -- The preset meets the parameters of the a priori drift.
+    (parameters : DirectSafety.Parameters preset)
+    -- The caps of the preset are in order.
+    (caps : CapOrder preset)
+    -- Each largest effective balance of the preset is a whole number of increments.
+    (aligned : MaxEffectiveBalancesAligned preset)
+    -- An epoch has at least two slots.
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    -- The state `w` is before Gloas.
+    (early : w.fork < .glamsterdam) {high : ℕ}
+    -- The epoch of `w` is at most `high + 1`.
+    (window : (getCurrentEpoch w.state).toNat ≤ high + 1)
+    -- The guard of the drift holds at `x` and `high`.
+    (guard : aprioriGuardAt config x high) {honest : Finset ValidatorIndex}
+    -- Each honest validator is active at `w`.
+    (active : ∀ i ∈ honest, i ∈ getActiveValidatorIndices w.state (getCurrentEpoch w.state))
+    -- Each honest validator is unslashed at `w`.
+    (unslashed : ∀ i ∈ honest, (w.state.validators.data[i.toNat]?).map (·.slashed) = some false)
+    -- Each honest validator is active at `x`.
+    (activeBefore : ∀ i ∈ honest, i ∈ getActiveValidatorIndices x.state (getCurrentEpoch x.state))
+    -- Every validator active and slashed at `w` was slashed at `x`.
+    (noSlashing : ∀ i ∈ getActiveValidatorIndices w.state (getCurrentEpoch w.state),
+      (w.state.validators.data[i.toNat]?).map (·.slashed) = some true →
+        (x.state.validators.data[i.toNat]?).map (·.slashed) = some true)
+    -- At `x`, three times the honest stake covers twice the active stake and the margin.
+    (margin : 2 * stake (fun i => balanceAt x.state i.toNat)
+          (getActiveValidatorIndices x.state (getCurrentEpoch x.state)).toFinset +
+        stakeMargin config x high ≤
+      3 * stake (fun i => balanceAt x.state i.toNat) honest) :
+    -- At `w`, twice the active stake is at most three times the honest stake.
+    2 * stake (fun i => balanceAt w.state i.toNat)
+        (getActiveValidatorIndices w.state (getCurrentEpoch w.state)).toFinset ≤
+      3 * stake (fun i => balanceAt w.state i.toNat) honest :=
+  quorum_of_stakeMarginWith shared tail genesis parameters caps aligned twoSlots false
+    (fun _ => early) (Nat.lt_trans early (by decide))
+    (fun gloas => absurd gloas (Nat.not_le_of_lt early)) window guard active
+    unslashed activeBefore noSlashing margin
+
+/-- Honest validators with two thirds of the active stake and the margin keep two thirds later. -/
+theorem quorum_of_forkStakeMargin {g x w : ForkedBeaconState preset}
+    -- A run from a genesis state `g` reaches `x`, and a branch continues it to `w`.
+    (shared : Run config checks g x) (tail : Run config checks x w)
+    -- The state `g` is a genesis state built from deposits.
+    (genesis : Genesis (config := config) (checks := checks) g)
+    -- The preset meets the parameters of the a priori drift.
+    (parameters : DirectSafety.Parameters preset)
+    -- The caps of the preset are in order.
+    (caps : CapOrder preset)
+    -- Each largest effective balance of the preset is a whole number of increments.
+    (aligned : MaxEffectiveBalancesAligned preset)
+    -- An epoch has at least two slots.
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    -- The state `w` is before Izar.
+    (before : w.fork < .pq)
+    -- From Gloas, `w` has at most `2^40` validators, so no index carries the builder index flag.
+    (room : .glamsterdam ≤ w.fork → w.state.validators.data.size ≤ 2 ^ 40) {high : ℕ}
+    -- The epoch of `w` is at most `high + 1`.
+    (window : (getCurrentEpoch w.state).toNat ≤ high + 1)
+    -- The guard of the drift, with the Gloas flag that the window sets, holds at `x` and `high`.
+    (guard : forkGuardAt config x high) {honest : Finset ValidatorIndex}
+    -- Each honest validator is active at `w`.
+    (active : ∀ i ∈ honest, i ∈ getActiveValidatorIndices w.state (getCurrentEpoch w.state))
+    -- Each honest validator is unslashed at `w`.
+    (unslashed : ∀ i ∈ honest, (w.state.validators.data[i.toNat]?).map (·.slashed) = some false)
+    -- Each honest validator is active at `x`.
+    (activeBefore : ∀ i ∈ honest, i ∈ getActiveValidatorIndices x.state (getCurrentEpoch x.state))
+    -- Every validator active and slashed at `w` was slashed at `x`.
+    (noSlashing : ∀ i ∈ getActiveValidatorIndices w.state (getCurrentEpoch w.state),
+      (w.state.validators.data[i.toNat]?).map (·.slashed) = some true →
+        (x.state.validators.data[i.toNat]?).map (·.slashed) = some true)
+    -- At `x`, three times the honest stake covers twice the active stake and the margin.
+    (margin : 2 * stake (fun i => balanceAt x.state i.toNat)
+          (getActiveValidatorIndices x.state (getCurrentEpoch x.state)).toFinset +
+        forkStakeMargin config x high ≤
+      3 * stake (fun i => balanceAt x.state i.toNat) honest) :
+    -- Then at `w`, three times the honest stake is at least twice the active stake.
+    2 * stake (fun i => balanceAt w.state i.toNat)
+        (getActiveValidatorIndices w.state (getCurrentEpoch w.state)).toFinset ≤
+      3 * stake (fun i => balanceAt w.state i.toNat) honest :=
+  quorum_of_stakeMarginWith shared tail genesis parameters caps aligned twoSlots _
+    (fork_lt_glamsterdam_of_not_reachesGloas tail window) before room window guard active
+    unslashed activeBefore noSlashing margin
 
 end EthLib.Consensus

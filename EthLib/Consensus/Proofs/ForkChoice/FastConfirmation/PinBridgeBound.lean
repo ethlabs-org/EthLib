@@ -68,7 +68,7 @@ theorem bridge_nonpositive_of_depth_two {fin split pulled counted : BeaconState 
 
 It is an entrant, so a candidate, and it has no booked exit.
 
-A member of the core read can stay slashed until its exit epoch (pq-orbit 5f07d0fe8).
+A member of the core read can stay slashed until its exit epoch (PQ draft 5f07d0fe8).
 
 So the written core as a whole need not be unslashed.
 -/
@@ -249,7 +249,7 @@ private theorem credit_at_eq (pq : .pq ≤ fork) (u : BeaconState preset fork) :
 
 /-- Within three epochs a branch credits each removed key at most twice.
 
-From pq-orbit 5f07d0fe8 a slashed core member stays in the core until its exit epoch.
+From PQ draft 5f07d0fe8 a slashed core member stays in the core until its exit epoch.
 
 So it can be read, already slashed, by both updates of a branch, and each credits it.
 

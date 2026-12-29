@@ -32,12 +32,12 @@ private theorem block_path (pq : .pq ≤ fork) {engine : ExecutionEngine preset 
     (inside : i < s.validators.data.size) (pre : BalancePath preset x (pointAt ⟨fork, s⟩ i) a) :
     BalancePath preset x (pointAt ⟨fork, t⟩ i)
       (a + (actualBalanceAt ⟨fork, t⟩ i - actualBalanceAt ⟨fork, s⟩ i)) := by
-  have izar : .izar ≤ fork := Nat.le_trans (by decide) pq
+  have izar : .pq ≤ fork := Nat.le_trans (by decide) pq
   have eff := effectiveKept_processBlock ok i inside
   have found := Array.getElem?_eq_getElem inside
   obtain ⟨w, read, same⟩ := maxEffectiveBalance_eq_processBlock ok found
   have cap : capAt ⟨fork, t⟩ i = capAt ⟨fork, s⟩ i := by
-    simp [capAt, read, found, withdrawalMaxEffectiveBalance, izar, same]
+    simp [capAt, read, found, maxEffectiveBalanceAtFork, izar, same]
   unfold pointAt at pre ⊢
   rw [eff, cap]
   exact pre.move _
@@ -50,9 +50,9 @@ private theorem slot_update {z y : ForkedBeaconState preset} (pq : .pq ≤ z.for
         updatedEffectiveBalance preset c b e = .ok r := by
   obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
   rw [processUpgrades_eq_of_pq (forked := ⟨z.fork, advanced⟩) pq upgraded]
-  obtain ⟨next, cached, epoched, -, cache, epoch, rfl⟩ := advanceSlot_ok advancedOk
+  obtain ⟨⟨next, -, cached, cache, epoched, epoch⟩, rfl⟩ := advanceSlot_steps advancedOk
   obtain ⟨writes, rfl⟩ := processSlot_ok cache
-  rcases epochIfLast_cases epoch with ⟨-, epochOk⟩ | ⟨-, rfl⟩
+  rcases processEpochIfLastSlot_cases epoch with ⟨-, epochOk⟩ | ⟨-, rfl⟩
   · obtain ⟨c, before, after, -, kept, grows, raised, update, validators, balances, -, -⟩ :=
       balanceDrift_epoch_cut epochOk
     have mid : i < before.validators.data.size := by
@@ -67,9 +67,9 @@ private theorem slot_update {z y : ForkedBeaconState preset} (pq : .pq ≤ z.for
     refine .inr ⟨_, _, _, _, ?_, ?_, ?_, ?_, scalar⟩
     · simp [actualBalanceAt, balances, owned]
     · rw [← eff]; simp [effectiveAt, found]
-    · have izar : .izar ≤ z.fork := Nat.le_trans (by decide) pq
+    · have izar : .pq ≤ z.fork := Nat.le_trans (by decide) pq
       simp [capAt, validators, atRes, effectiveBalanceUpdateCap,
-        withdrawalMaxEffectiveBalance, izar]
+        maxEffectiveBalanceAtFork, izar]
     · simp [effectiveAt, validators, atRes]
   · exact .inl rfl
 
@@ -137,7 +137,7 @@ theorem run_rise {z m y : ForkedBeaconState preset} (pre : Run config checks z m
   by_cases inside : i < z.state.validators.data.size
   · obtain ⟨a, funded, prior⟩ := run_balancePath pre pq covered one i inside
     have rise := rise_from_any_start bands prior path
-    rw [openingSurplusAt, ite_eq_left (show .izar ≤ z.fork from Nat.le_trans (by decide) pq)]
+    rw [openingSurplusAt, ite_eq_left (show .pq ≤ z.fork from Nat.le_trans (by decide) pq)]
     simp only [pointAt] at rise ⊢
     omega
   · have outside : z.state.balances.data.size ≤ i := by rw [matched]; omega

@@ -17,14 +17,14 @@ From Electra one attestation covers several committees of a slot, as [EIP-7549] 
 
 Its bits then run over all those committees, and a bit vector says which committees take part.
 
-From Gloas the bits and the indices have no limit in their type.
+From Gloas the bits and the indices are progressive lists, and they keep their limit.
 
 An attestation and its indexed form are then progressive containers, as [EIP-7688] specifies.
 
 The other containers here only hold those two, so their own kind does not change.
 
 [EIP-7549]: https://eips.ethereum.org/EIPS/eip-7549#consensus-layer
-[EIP-7688]: https://eips.ethereum.org/EIPS/eip-7688#converted-types
+[EIP-7688]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7688.md#converted-types
 -/
 
 @[expose] public section
@@ -53,10 +53,10 @@ So a length that is not a whole number of signatures does not decode. -/
 abbrev XMSSSignatures (preset : Preset) := LimitedProgressiveList XMSSSignature
   (preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat)
 
-/-- Whether an attestation carries a signature at a fork: before Izar and from PQ.
+/-- The two forms of a signed attestation.
 
-Izar removes it (EIP-8530), and PQ adds the list of XMSS signatures (EIP-8558). -/
-abbrev AttestationSigned (fork : Fork) : Prop := fork < .izar ∨ .pq ≤ fork
+Before Izar it carries a BLS signature and from Izar a list of XMSS signatures (EIP-8558). -/
+abbrev AttestationSigned (fork : Fork) : Prop := fork < .pq ∨ .pq ≤ fork
 
 /-- The signature that an attestation carries where it carries one.
 
@@ -71,7 +71,7 @@ instance {preset : Preset} {fork : Fork} : SszType (AttestationSignatureValue pr
 
 /-- The signature of an attestation and of its indexed form at a fork.
 
-It is present before Izar and from PQ, and absent at Izar (`AttestationSigned`). -/
+The fork selects the form of the signature (`AttestationSigned`). -/
 abbrev AttestationSignature (preset : Preset) (fork : Fork) : Type :=
   AttestationSigned fork → AttestationSignatureValue preset fork
 
@@ -85,9 +85,9 @@ instance {preset : Preset} {fork : Fork} : SszFields (AttestationSignature prese
   presentFields (AttestationSigned fork) (AttestationSignatureValue preset fork)
 
 /-- Before Izar: the aggregate BLS signature that an attestation signature is. -/
-def AttestationSignature.bls {preset : Preset} {fork : Fork} (before : fork < .izar)
+def AttestationSignature.bls {preset : Preset} {fork : Fork} (before : fork < .pq)
     (signature : AttestationSignature preset fork) : BLSSignature :=
-  cast (ite_eq_right (fun pq => Nat.not_le_of_lt (Nat.lt_trans before (by decide)) pq))
+  cast (ite_eq_right (fun pq => Nat.not_le_of_lt before pq))
     (signature (.inl before))
 
 /-- From PQ: the list of XMSS signatures that an attestation signature is. -/
@@ -96,28 +96,21 @@ def AttestationSignature.xmss {preset : Preset} {fork : Fork} (pq : .pq ≤ fork
   cast (ite_eq_left pq) (signature (.inr pq))
 
 /-- Before Izar: an aggregate BLS signature as an attestation signature. -/
-def AttestationSignature.ofBls {preset : Preset} {fork : Fork} (before : fork < .izar)
+def AttestationSignature.ofBls {preset : Preset} {fork : Fork} (before : fork < .pq)
     (signature : BLSSignature) : AttestationSignature preset fork :=
   fun _ => cast (ite_eq_right
-    (fun pq => Nat.not_le_of_lt (Nat.lt_trans before (by decide)) pq)).symm signature
+    (fun pq => Nat.not_le_of_lt before pq)).symm signature
 
 /-- From PQ: a list of XMSS signatures as an attestation signature. -/
 def AttestationSignature.ofXmss {preset : Preset} {fork : Fork} (pq : .pq ≤ fork)
     (signatures : XMSSSignatures preset) : AttestationSignature preset fork :=
   fun _ => cast (ite_eq_left pq).symm signatures
 
-/-- At Izar: the absent signature of an attestation. -/
-def AttestationSignature.none {preset : Preset} {fork : Fork} (izar : .izar ≤ fork)
-    (before : fork < .pq) : AttestationSignature preset fork :=
-  fun signed => absurd signed (by
-    rintro (lt | le)
-    · exact Nat.not_le_of_lt lt izar
-    · exact Nat.not_le_of_lt before le)
-
 /-- An aggregate vote of validators, with one bit for each validator that signed. -/
 structure Attestation (preset : Preset) (fork : Fork) where
   /-- One bit for each member of the committees, in committee order, set when it signed. -/
-  aggregationBits : LimitedForkBitlist .glamsterdam fork (maxAttesters preset fork)
+  aggregationBits : ForkBitlist .glamsterdam fork (maxAttesters preset fork)
+    (some (maxAttesters preset fork))
   /-- What the validators vote for. -/
   data : AttestationData
   /-- The signature of the validators whose bit is set.
@@ -138,7 +131,9 @@ def names (fork : Fork) : List String :=
 
 /-- From Gloas: the layout of an attestation, its four fields in their order.
 
-At Izar the place of the signature stays empty (izar beacon-chain.md:433). -/
+The Gloas beacon chain specification gives this layout, §Attestation.
+
+At Izar the signature field holds the list of XMSS signatures. -/
 def activeFields (fork : Fork) : List Bool :=
   if AttestationSigned fork then [true, true, true, true] else [true, true, false, true]
 
@@ -146,14 +141,15 @@ instance {preset : Preset} {fork : Fork} : SszType (Attestation preset fork) :=
   .forkContainer .glamsterdam fork (activeFields fork) (names fork)
     (fun a => (a.aggregationBits, a.data, a.signature, a.committeeBits))
     (fun (aggregationBits, data, signature, committeeBits) =>
-      ⟨aggregationBits, data, signature, committeeBits⟩)
+      { aggregationBits, data, signature, committeeBits })
 
 end Attestation
 
 /-- An attestation with the indices of the validators that signed, in place of their bits. -/
 structure IndexedAttestation (preset : Preset) (fork : Fork) where
   /-- The indices of the validators that signed. -/
-  attestingIndices : LimitedForkList .glamsterdam fork ValidatorIndex (maxAttesters preset fork)
+  attestingIndices : ForkList .glamsterdam fork ValidatorIndex (maxAttesters preset fork)
+    (some (maxAttesters preset fork))
   /-- What the validators vote for. -/
   data : AttestationData
   /-- Their signature: before Izar the aggregate, none at Izar, from PQ one each in order. -/
@@ -161,7 +157,9 @@ structure IndexedAttestation (preset : Preset) (fork : Fork) where
 
 /-- From Gloas: the layout of an indexed attestation, its three fields in their order.
 
-At Izar it has two fields, with no signature (izar beacon-chain.md:635). -/
+The Gloas beacon chain specification gives this layout, §IndexedAttestation.
+
+At Izar the signature field holds the list of XMSS signatures. -/
 def IndexedAttestation.activeFields (fork : Fork) : List Bool :=
   if AttestationSigned fork then [true, true, true] else [true, true]
 
@@ -169,7 +167,7 @@ instance {preset : Preset} {fork : Fork} : SszType (IndexedAttestation preset fo
   .forkContainer .glamsterdam fork (IndexedAttestation.activeFields fork)
     (["attesting_indices", "data"] ++ if AttestationSigned fork then ["signature"] else [])
     (fun a => (a.attestingIndices, a.data, a.signature))
-    (fun (attestingIndices, data, signature) => ⟨attestingIndices, data, signature⟩)
+    (fun (attestingIndices, data, signature) => { attestingIndices, data, signature })
 
 /-- Evidence that validators signed two attestations that Casper FFG forbids together. -/
 structure AttesterSlashing (preset : Preset) (fork : Fork) where
@@ -180,7 +178,7 @@ structure AttesterSlashing (preset : Preset) (fork : Fork) where
 
 instance {preset : Preset} {fork : Fork} : SszType (AttesterSlashing preset fork) :=
   .container ["attestation_1", "attestation_2"] (fun s => (s.attestation1, s.attestation2))
-    (fun (attestation1, attestation2) => ⟨attestation1, attestation2⟩)
+    (fun (attestation1, attestation2) => { attestation1, attestation2 })
 
 /-- An aggregate that a validator selected as aggregator publishes, with its proof of selection. -/
 structure AggregateAndProof (preset : Preset) (fork : Fork) where
@@ -195,7 +193,7 @@ instance {preset : Preset} {fork : Fork} : SszType (AggregateAndProof preset for
   .container ["aggregator_index", "aggregate", "selection_proof"]
     (fun a => (a.aggregatorIndex, a.aggregate, a.selectionProof))
     (fun (aggregatorIndex, aggregate, selectionProof) =>
-      ⟨aggregatorIndex, aggregate, selectionProof⟩)
+      { aggregatorIndex, aggregate, selectionProof })
 
 /-- An aggregate and its proof, with the signature of the aggregator. -/
 structure SignedAggregateAndProof (preset : Preset) (fork : Fork) where
@@ -206,13 +204,14 @@ structure SignedAggregateAndProof (preset : Preset) (fork : Fork) where
 
 instance {preset : Preset} {fork : Fork} : SszType (SignedAggregateAndProof preset fork) :=
   .container ["message", "signature"] (fun s => (s.message, s.signature))
-    (fun (message, signature) => ⟨message, signature⟩)
+    (fun (message, signature) => { message, signature })
 
 /-- From Gloas: an attestation of Fulu in its Gloas form, with the same bits and fields. -/
 def Attestation.upgradeToGloas {preset : Preset} (pre : Attestation preset .fusaka) :
     Attestation preset .glamsterdam where
-  -- The limit is the same at both forks, since both are from Electra.
-  aggregationBits := ⟨pre.aggregationBits.bits, pre.aggregationBits.bound⟩
+  -- Fulu and Gloas share the limit on the bits.
+  aggregationBits := ⟨pre.aggregationBits.bits,
+    withinBound_forkLimit_same pre.aggregationBits.size_le_limit⟩
   data := pre.data
   signature := fun _ => pre.signature (.inl (by decide))
   committeeBits := fun _ => pre.committeeBits (by decide)
@@ -220,8 +219,9 @@ def Attestation.upgradeToGloas {preset : Preset} (pre : Attestation preset .fusa
 /-- From Gloas: an indexed attestation of Fulu in its Gloas form, with the same indices. -/
 def IndexedAttestation.upgradeToGloas {preset : Preset} (pre : IndexedAttestation preset .fusaka) :
     IndexedAttestation preset .glamsterdam where
-  -- The limit is the same at both forks, since both are from Electra.
-  attestingIndices := ⟨pre.attestingIndices.data, pre.attestingIndices.bound⟩
+  -- Fulu and Gloas share the limit on the indices.
+  attestingIndices := ⟨pre.attestingIndices.data,
+    withinBound_forkLimit_same pre.attestingIndices.size_le_limit⟩
   data := pre.data
   signature := fun _ => pre.signature (.inl (by decide))
 
@@ -247,7 +247,7 @@ instance : SszType SingleAttestation :=
   .container ["committee_index", "attester_index", "data", "signature"]
     (fun a => (a.committeeIndex, a.attesterIndex, a.data, a.signature))
     (fun (committeeIndex, attesterIndex, data, signature) =>
-      ⟨committeeIndex, attesterIndex, data, signature⟩)
+      { committeeIndex, attesterIndex, data, signature })
 
 /-- From PQ: a subnet vote carries one XMSS signature. -/
 structure SingleAttestationPq where

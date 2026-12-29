@@ -36,7 +36,7 @@ Its bits mark each seat of its subcommittee whose key signed, and a key can hold
 Its signature holds one signature for each seat it marks.
 
 [EIP-7549]: https://eips.ethereum.org/EIPS/eip-7549#consensus-layer
-[EIP-7732]: https://github.com/ethereum/EIPs/blob/46976b2a9bf99f727fb87dc8c809e3a3cdc6b445/EIPS/eip-7732.md#state-transition
+[EIP-7732]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7732.md#state-transition
 
 The collection of the votes from the network is not specified here.
 -/
@@ -130,7 +130,7 @@ A validator does not broadcast an aggregate without a signature.
 It fails on an empty list, and on a signature that does not decode.
 
 Only before Izar, since an Izar attestation has no signature and XMSS ones do not aggregate. -/
-def getAggregateSignature (before : fork < .izar) (attestations : List (Attestation preset fork)) :
+def getAggregateSignature (before : fork < .pq) (attestations : List (Attestation preset fork)) :
     Except BlsError (Option BLSSignature) :=
   -- The aggregate of their signatures, in order, or none at the point at infinity.
   blsAggregateSignatures (attestations.map (·.signature.bls before)).toArray
@@ -155,7 +155,7 @@ def constructAttestation (config : Config) (state : BeaconState preset fork)
     -- The signature of the data at its target epoch.
     let signature ← getAttestationSignature config state data key
     return {
-      aggregationBits := ⟨bits, bound⟩, data
+      aggregationBits := .ofBitlist ⟨bits, bound⟩, data
       signature := .ofBls (Nat.lt_trans before (by decide)) signature
       committeeBits := fun electra => absurd electra (Nat.not_le_of_lt before) }
   -- More bits than the limit are an error.
@@ -204,16 +204,15 @@ def constructAggregate (state : BeaconState preset fork) (before : fork < .pectr
       have bound : bits.size ≤ maxAttesters preset fork := by
         have sized := List.find?_eq_none.mp found first List.mem_cons_self
         simp only [ne_eq, decide_eq_true_eq, Decidable.not_not] at sized
-        simpa [bits, ← sized] using
-          first.aggregationBits.bound
+        simpa [bits, ← sized] using first.aggregationBits.size_le_limit
       -- The signature is the aggregate of the signatures of `A`, in order.
       --
       -- At the point at infinity there is no aggregate.
-      have beforeIzar : fork < .izar := Nat.lt_trans before (by decide)
+      have beforeIzar : fork < .pq := Nat.lt_trans before (by decide)
       let some signature ← (getAggregateSignature beforeIzar (first :: rest)).mapError .bls
         | throw .aggregateAtInfinity
       return {
-        aggregationBits := ⟨bits, bound⟩, data, signature := .ofBls beforeIzar signature
+        aggregationBits := .ofBitlist ⟨bits, bound⟩, data, signature := .ofBls beforeIzar signature
         committeeBits := fun electra => absurd electra (Nat.not_le_of_lt before) }
 
 /-- From Electra: the aggregate of the single attestations of a committee that vote for some data.
@@ -234,7 +233,7 @@ It fails when the aggregate signature is the point at infinity.
 
 Only before Izar, since an Izar attestation has no signature and XMSS ones do not aggregate. -/
 def constructAggregateOfSingleAttestations (state : BeaconState preset fork)
-    (before : fork < .izar)
+    (before : fork < .pq)
     (data : AttestationData) (committeeIndex : CommitteeIndex)
     (singles : List SingleAttestation) : Except ValidatorDutyError (Attestation preset fork) := do
   -- The committee index `i` is below `MAX_COMMITTEES_PER_SLOT`.
@@ -263,7 +262,7 @@ def constructAggregateOfSingleAttestations (state : BeaconState preset fork)
             (same.map (·.signature)).toArray).mapError .bls | throw .aggregateAtInfinity
           -- The committee bits set only bit `i`.
           return {
-            aggregationBits := ⟨bits, bound⟩, data, signature := .ofBls before signature
+            aggregationBits := .ofBitlist ⟨bits, bound⟩, data, signature := .ofBls before signature
             committeeBits := fun _ =>
               ⟨Vector.ofFn fun index : Fin preset.MAX_COMMITTEES_PER_SLOT.toNat =>
                 index.val.toUInt64 == committeeIndex⟩ }

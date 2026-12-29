@@ -109,7 +109,7 @@ theorem marksKept_initiateValidatorExit {index : ValidatorIndex}
     initiateValidatorExit_ok computed
   · rw [unchanged.2]
     exact MarksKept.refl _
-  · have same := (exitQueue_validators queue).1
+  · have same := (exitEpochAndUpdateChurnAtFork_validators queue).1
     have found : getValidator queued index = .ok old :=
       (getValidator_of_validators_eq same index).trans read
     exact (MarksKept.of_data (congrArg (·.data) same) : MarksKept state queued).trans
@@ -128,7 +128,7 @@ private theorem marksKept_slashValidator {slashedIndex : ValidatorIndex}
       MarksKept run.marked { run.marked with slashings := run.slashings }).trans <|
     (marksKept_decreaseBalance run.loweredOk).trans <|
     (marksKept_increaseBalance run.raisedOk).trans <|
-    (marksKept_increaseBalance run.lastOk).trans ?_
+    (marksKept_increaseBalance run.whistleblowerPaidOk).trans ?_
   rw [done, run.result_writes]
   exact MarksKept.refl _
 
@@ -225,7 +225,7 @@ private theorem marksKept_processBuilderExitRequest {gloas : .glamsterdam ≤ fo
     exact MarksKept.of_data
 
 private theorem marksKept_processValidatorPqRegistrationRequest
-    {heze : .hegota ≤ fork ∧ fork < .izar}
+    {heze : .hegota ≤ fork ∧ fork < .pq}
     {request : ValidatorPQRegistrationRequest}
     (computed : processValidatorPqRegistrationRequest state heze request = .ok after) :
     MarksKept state after := by
@@ -236,7 +236,7 @@ private theorem marksKept_processValidatorPqRegistrationRequest
     | (cases computed; done)
     | (cases computed; exact MarksKept.of_data)
 
-private theorem marksKept_processBuilderPqRegistrationRequest {heze : .hegota ≤ fork ∧ fork < .izar}
+private theorem marksKept_processBuilderPqRegistrationRequest {heze : .hegota ≤ fork ∧ fork < .pq}
     {request : BuilderPQRegistrationRequest}
     (computed : processBuilderPqRegistrationRequest state heze request = .ok after) :
     MarksKept state after := by
@@ -279,7 +279,7 @@ theorem marksKept_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
     MarksKept state after := by
-  rcases processParentExecutionPayload_cases computed with rfl | applied
+  rcases processParentExecutionPayload_eq_or_applied computed with rfl | applied
   · exact MarksKept.refl _
   obtain ⟨settled, _, _, paid, ran, -, rfl⟩ := applyParentExecutionPayload_writes applied
   have settledStep : MarksKept state settled := by

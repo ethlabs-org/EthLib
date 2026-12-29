@@ -6,6 +6,8 @@ public import EthLib.Consensus.Proofs.Transition.Committees
 public import EthLib.Consensus.Proofs.Transition.Totality.Bound
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.SourceWindowMargin
 -- The proofs read `VoterTotalRead`, which holds at once before PQ.
+--
+-- They also read `Execution.mem_window_of_active_before_target`.
 import all EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalTransport
 import EthLib.Consensus.Proofs.ForkChoice.CommitteeAgreement
 import EthLib.Consensus.Proofs.ForkChoice.StoreRuns
@@ -65,7 +67,7 @@ There `omitted_exceeds_reserve` omits 32 ETH at a window epoch while this reserv
 
 Not shown: that a run state at that epoch holds the set the update wrote.
 
-Not shown either: the same redraw at the minimal and mainnet orbit size of 1024.
+Not shown either: the same redraw at the orbit size of minimal, 32, or of mainnet, 1024.
 
 A redraw drops an orbit member only when the candidates outside the core outnumber `ORBIT_SIZE`.
 
@@ -105,9 +107,16 @@ def exitReserveBoundWithin (config : Config) (p : Preset) (fork : Fork) (total :
   -- Each epoch adds the exit churn and the consolidation churn of that balance.
   --
   -- Two largest effective balances cover the exit and the consolidation that overshoot their churn.
-  epochs * ((roundToIncrement p (max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA
-      (total / config.CHURN_LIMIT_QUOTIENT_GLOAS))).toNat +
-    (roundToIncrement p (total / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT)).toNat) +
+  --
+  -- Each churn is a share of the total, rounded down to whole increments.
+  epochs * ((max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat
+        (total.toNat / config.CHURN_LIMIT_QUOTIENT_GLOAS.toNat) -
+      max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat
+        (total.toNat / config.CHURN_LIMIT_QUOTIENT_GLOAS.toNat) %
+          p.EFFECTIVE_BALANCE_INCREMENT.toNat) +
+    (total.toNat / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat -
+      total.toNat / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat %
+        p.EFFECTIVE_BALANCE_INCREMENT.toNat)) +
   2 * (capMaxAt p fork).toNat
 
 /-- Take mainnet before PQ, with 16384 seats of 2048 ETH.
@@ -133,19 +142,22 @@ theorem exitReserveBoundWithin_mainnet_pq :
 abbrev exitReserveNear (source : BeaconState preset fork) : ℕ :=
   exitReserveWithin source 3
 
-/-- Stake active at the source and outside the active indices of a near epoch fits the reserve.
-
-The later state must have the source's active indices at that epoch, as a run keeps them.
-
-It holds before PQ. -/
+/-- Stake active at the source and outside the active indices of a near epoch fits the reserve. -/
 private theorem exitStake_le_exitReserveNear {source later : BeaconState preset fork}
-    (before : fork < .pq) (within : source.RegistryWithinLimit)
-    -- The epoch is from the source's epoch to three epochs after it.
-    {epoch : Epoch} (low : getCurrentEpoch source ≤ epoch)
+    -- The fork is before PQ, where a validator leaves the active indices only by its exit.
+    (before : fork < .pq)
+    -- The source state's registry is within the limit.
+    (within : source.RegistryWithinLimit)
+    {epoch : Epoch}
+    -- The epoch is at or after the source's epoch.
+    (low : getCurrentEpoch source ≤ epoch)
+    -- The epoch is at most three epochs after the source's epoch.
     (high : epoch.toNat ≤ (getCurrentEpoch source).toNat + 3)
     -- The epoch is before the far future, as a window's epoch with an end slot is.
     (notFar : epoch.toNat < FAR_FUTURE_EPOCH.toNat)
+    -- The later state has the source's active indices at the epoch, as a run keeps them.
     (same : getActiveValidatorIndices later epoch = getActiveValidatorIndices source epoch) :
+    -- The source's active stake outside the later active indices there is at most the reserve.
     stake (fun v => balanceAt source v.toNat)
         {v ∈ activeVoters source | v ∉ getActiveValidatorIndices later epoch} ≤
       exitReserveNear source := by
@@ -179,30 +191,35 @@ private theorem exitStake_le_exitReserveNear {source later : BeaconState preset 
     not_false_eq_true, decide_eq_true_eq, true_and]
   omega
 
-/-- A head state with the source's active indices omits at most the near reserve per epoch.
-
-Each full epoch of the window must lie between the source's epoch and three epochs after it.
-
-The head state must have the source's active indices there.
-
-The committees of a full epoch hold every active index of the head state.
-
-So each omitted source validator is not active there, and the near reserve bounds their stake. -/
-private theorem windowExitBoundWith_of_sameIndices {config : Config} (store : Store preset fork)
+/-- A head state with the source's active indices omits at most the near reserve per epoch. -/
+private theorem windowExitBoundWith_of_sameIndices {config : Config}
+    -- A store, a source state, a head and the slots `first` and `last` of a window.
+    (store : Store preset fork)
     (source : BeaconState preset fork) (head : Root) (first last : Slot)
-    {headState : BeaconState preset fork} (before : fork < .pq)
-    (within : source.RegistryWithinLimit) (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
+    {headState : BeaconState preset fork}
+    -- The fork is before PQ.
+    (before : fork < .pq)
+    -- The registry of the source holds at most the number of validators the preset allows.
+    (within : source.RegistryWithinLimit)
+    -- An epoch has at least one slot.
+    (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
+    -- The store holds the state `headState` of `head`.
     (headOk : store.blockState head = .ok headState)
+    -- Each full epoch of the window lies from the source's epoch to three epochs after it.
+    --
+    -- The head state has the source's active indices there.
     (near : ∀ (epoch : Epoch) (epochStart next epochEnd : Slot),
       computeStartSlotAtEpoch preset epoch = .ok epochStart →
       addChecked epochStart preset.SLOTS_PER_EPOCH = .ok next →
       subChecked next 1 = .ok epochEnd → first ≤ epochStart → epochEnd ≤ last →
       getCurrentEpoch source ≤ epoch ∧ epoch.toNat ≤ (getCurrentEpoch source).toNat + 3 ∧
         getActiveValidatorIndices headState epoch = getActiveValidatorIndices source epoch) :
+    -- Each full epoch of the window omits at most the near exit reserve of active source stake.
     WindowExitBoundWith (config := config) store source head first last
       (exitReserveNear source) := by
   -- Before PQ only the full-epoch clause is asked; the PQ clause holds vacuously.
   refine ⟨fun _ => ?_, fun pq => absurd pq (Nat.not_le_of_lt before)⟩
+  -- Each omitted source validator is inactive there, and the near reserve bounds their stake.
   intro epoch epochStart next epochEnd members startOk nextOk endOk firstLe lastLe membersOk
   obtain ⟨low, high, same⟩ :=
     near epoch epochStart next epochEnd startOk nextOk endOk firstLe lastLe
@@ -224,6 +241,7 @@ private theorem windowExitBoundWith_of_sameIndices {config : Config} (store : St
   intro v member
   simp only [Finset.mem_filter] at member ⊢
   refine ⟨member.1, fun active => ?_⟩
+  -- The committees of a full epoch hold every validator active in it at the head state.
   · -- The window's slots cover the whole epoch, so its committees hold the active validator.
     have startNat := (computeStartSlotAtEpoch_ok_iff.mp startOk).2
     have nextNat := (addChecked_ok_iff.mp nextOk).2
@@ -347,50 +365,10 @@ theorem Store.mem_getCommitteesBetweenSlots_of_attesting {config : Config}
     lastRead ((getCommitteeCountPerSlot reference epoch).toNat - 1)
       (by simp only [UInt64.toNat_one] at perPos; omega)
   rw [sameCommittees] at committeeOk
-  -- Its checked cut gives the bound on the active validators times the committees.
-  obtain ⟨active', shuffled, shuffleOk⟩ := attesterShuffle_ok_of_getBeaconCommittee committeeOk
-  have indicesFit := getActiveValidatorIndicesChecked_of_attesterShuffle shuffleOk
-  obtain ⟨seed, position, count, seedOk, positionEq, countEq, cut⟩ :=
-    getBeaconCommittee_ok committeeOk
-  rw [lastEpoch] at indicesFit seedOk positionEq countEq cut
-  simp only [computeCommittee, bind_ok_iff] at cut
-  obtain ⟨permuted, permutedOk, sliced⟩ := cut
-  have bound := fits_of_shuffledCommittee sliced
-  simp only [List.size_toArray] at bound
-  have countLt := (getCommitteeCountPerSlot reference epoch).toNat_lt
-  rw [positionEq, lastPlace, Nat.toUInt64_eq, UInt64.toNat_ofNat',
-    Nat.mod_eq_of_lt (by omega)] at bound
-  -- The last position plus one is the count of committees of the epoch.
-  have fits : (getActiveValidatorIndices reference epoch).length *
-      ((getCommitteeCountPerSlot reference epoch).toNat * preset.SLOTS_PER_EPOCH.toNat) <
-        2 ^ 64 := by
-    simp only [UInt64.toNat_one] at perPos
-    obtain ⟨s, hs⟩ : ∃ s, preset.SLOTS_PER_EPOCH.toNat = s + 1 :=
-      ⟨_, (Nat.succ_pred_eq_of_pos positive).symm⟩
-    obtain ⟨c, hc⟩ : ∃ c, (getCommitteeCountPerSlot reference epoch).toNat = c + 1 :=
-      ⟨_, (Nat.succ_pred_eq_of_pos perPos).symm⟩
-    rw [hs, hc, Nat.add_sub_cancel, Nat.add_sub_cancel] at bound
-    rw [hs, hc]
-    have same : s * (c + 1) + c + 1 = (c + 1) * (s + 1) := by
-      rw [Nat.mul_comm s, Nat.mul_succ]
-      omega
-    rw [← same]
-    exact bound
-  -- So the active validators number below `2^64`, and the shuffle bounds them by `2^40`.
-  have lengthLt : (getActiveValidatorIndices reference epoch).length < 2 ^ 64 := by
-    simp only [UInt64.toNat_one] at perPos
-    have countPos : 1 ≤ (getCommitteeCountPerSlot reference epoch).toNat *
-        preset.SLOTS_PER_EPOCH.toNat := Nat.mul_pos perPos positive
-    exact Nat.lt_of_le_of_lt (Nat.le_mul_of_pos_right _ countPos) fits
-  have small := (computeShuffledPermutation_ok permutedOk).1
-  simp only [List.size_toArray, UInt64.toNat_ofNat', Nat.mod_eq_of_lt lengthLt] at small
   have slotsFit : (epoch.toNat + 1) * preset.SLOTS_PER_EPOCH.toNat ≤ 2 ^ 64 := by omega
   -- The committees of the epoch hold the validator, at a slot of the epoch.
   obtain ⟨slot, index, found, slotEpoch, below, foundOk, member⟩ :=
-    exists_mem_getBeaconCommittee indicesFit seedOk (by
-      intro zero
-      rw [zero] at positive
-      simp at positive) slotsFit small fits active
+    exists_mem_getBeaconCommittee_of_last positive lastEpoch lastPlace slotsFit committeeOk active
   have slotNat := congrArg UInt64.toNat slotEpoch
   rw [epochOf] at slotNat
   have slotLow : epoch.toNat * preset.SLOTS_PER_EPOCH.toNat ≤ slot.toNat := by
@@ -489,7 +467,7 @@ theorem WindowExitBoundWith.mono {config : Config} {store : Store preset fork}
     fun pq finish window members firstLe finishLe windowOk membersOk covered =>
       (bound.2 pq finish window members firstLe finishLe windowOk membersOk covered).trans le⟩
 
-/-- **From PQ a window omits at most `nonExitOmitted` of its counted members past a whole epoch.**
+/-- **From PQ a window omits at most `omitted` of its counted members past a whole epoch.**
 
 The reference of a whole epoch of the window is the shuffling source of its first slot.
 
@@ -499,23 +477,21 @@ Each slot of the epoch reads its committees in a source that agrees with it.
 
 The prefix's committees then hold the reference's set of the epoch.
 
-A counted member that the prefix lacks is a window voter outside that set.
+A counted member that the prefix lacks is a core member of the source outside that set.
 
-`Run.windowOmittedAt_le_nonExitOmitted` bounds those.
+`RunCoreOmittedWithin` bounds those.
 
 The pre-PQ clause holds vacuously. -/
 private theorem windowExitBoundWith_of_pq {config : Config} {checks : SignatureChecks}
     (store : Store preset fork) (source : BeaconState preset fork) (head : Root) (first last : Slot)
-    (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
-    (three : preset.ATTESTING_SET_EPOCHS = 3) (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
-    (nextHeld : ∃ next, getAttestingSet source pq (getCurrentEpoch source + 1) = .ok next)
-    (room : (getCurrentEpoch source).toNat + 3 < 2 ^ 64)
-    {opening churn departed fall : ℕ}
-    (openings : RunCoreOpeningWithin config checks source opening)
-    (churns : RunCoreChurnWithin config checks source churn)
-    (departs : RunCoreDepartedWithin config checks source departed)
-    (falls : RunUpdateFallWithin config checks source fall)
-    (sized : AttestingSetsSized config source) (nodup : AttestingSetsNodup source)
+    -- The fork is PQ or later, and an epoch has a slot.
+    (pq : .pq ≤ fork) (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
+    -- The source holds the sets of the window of its epoch.
+    (sourceRing : RingHolds source (getCurrentEpoch source).toNat)
+    {omitted : ℕ} {J : Set ValidatorIndex}
+    -- A later attesting set lacks at most `omitted` of the source's core.
+    (omits : RunCoreOmittedWithin config checks J source omitted)
+    -- A run from the source reaches the reference of each whole epoch, with the same committees.
     (near : ∀ (epoch : Epoch) (start : Slot) (reference : BeaconState preset fork),
       first.toNat ≤ epoch.toNat * preset.SLOTS_PER_EPOCH.toNat →
       (epoch.toNat + 1) * preset.SLOTS_PER_EPOCH.toNat ≤ last.toNat + 1 →
@@ -525,14 +501,15 @@ private theorem windowExitBoundWith_of_pq {config : Config} {checks : SignatureC
         getCurrentEpoch reference = epoch ∧
         (getCurrentEpoch source).toNat + 1 ≤ epoch.toNat ∧
         epoch.toNat ≤ (getCurrentEpoch source).toNat + 3 ∧
+        (∀ v ∈ J, (slashedFlagAt reference v.toNat).getD false = false) ∧
         ∀ (slot : Slot) (shuffled : BeaconState preset fork),
           computeEpochAtSlot preset slot = epoch →
           store.SlotShufflingSource config head slot shuffled →
           getCommitteeCountPerSlot shuffled epoch = getCommitteeCountPerSlot reference epoch ∧
             ∀ index, getBeaconCommittee shuffled slot index =
               getBeaconCommittee reference slot index) :
-    WindowExitBoundWith (config := config) store source head first last
-      (nonExitOmitted source opening churn departed fall) := by
+    -- Each window that starts at `first` and ends by `last` omits at most `omitted`.
+    WindowExitBoundWith (config := config) store source head first last omitted := by
   refine ⟨fun before => absurd pq (Nat.not_le_of_lt before), fun _ => ?_⟩
   intro finish window members firstLe finishLe windowOk membersOk covered
   simp only [isFullValidatorSetCovered, bind_ok_iff, mapError_ok_iff, pure, Except.pure,
@@ -573,18 +550,22 @@ private theorem windowExitBoundWith_of_pq {config : Config} {checks : SignatureC
     (UInt64.le_iff_toNat_le.mpr (by omega))
     (UInt64.le_iff_toNat_le.mpr (by rw [Nat.succ_mul] at high; omega))
   obtain ⟨reference, referenceOk, -⟩ := exists_slotShufflingSource_committees pq startRead
-  obtain ⟨⟨run⟩, atReference, lowEpoch, highEpoch, agree⟩ :=
+  obtain ⟨⟨run⟩, atReference, lowEpoch, highEpoch, clean, agree⟩ :=
     near epoch _ reference low (by omega) startOk referenceOk
+  obtain ⟨now, nowOk⟩ := (sourceRing pq (getCurrentEpoch source)).mpr ⟨by omega, by omega⟩
   refine Nat.le_trans (stake_mono (w := fun v : ValidatorIndex => balanceAt source v.toNat)
-    (T := {v ∈ windowVoters source | v ∉ getActiveValidatorIndices reference epoch}) ?_)
-    (Run.windowOmittedAt_le_nonExitOmitted lookahead three pq run nextHeld atReference lowEpoch
-      highEpoch room openings churns departs falls sized nodup)
-  -- A counted member that the prefix lacks is a window voter outside the reference's set.
+    (T := {v ∈ now.core.data.toList.toFinset | v ∉ getActiveValidatorIndices reference epoch}) ?_)
+    (by
+      have bound := omits reference ⟨run⟩ (by rw [atReference]; exact highEpoch) clean pq now nowOk
+      rwa [atReference] at bound)
+  -- A counted member that the prefix lacks is a core member outside the reference's set.
   intro v member
   rw [Finset.mem_sdiff, Store.mem_countedMembers, Store.mem_countedMembers] at member
   obtain ⟨⟨-, held, voter⟩, notCounted⟩ := member
   obtain ⟨indices, read, inside⟩ := voter pq
-  refine Finset.mem_filter.mpr ⟨mem_windowVoters_of_getForkChoiceIndices pq read inside,
+  obtain ⟨set, setOk, rfl⟩ := getForkChoiceIndices_cases pq read
+  obtain rfl : now = set := Except.ok.inj (nowOk.symm.trans setOk)
+  refine Finset.mem_filter.mpr ⟨List.mem_toFinset.mpr inside,
     fun active => notCounted ⟨?_, held, voter⟩⟩
   exact Store.mem_getCommitteesBetweenSlots_of_attesting pq positive membersOk low high
     (fun slot shuffled _ _ inEpoch sourceOk => agree slot shuffled inEpoch sourceOk) active
@@ -632,27 +613,42 @@ variable {config : Config} {checks : SignatureChecks} {sources : BlockSources pr
   {e : Execution (honestForkChoice config checks sources anchorState anchorBlock assignment
     genesisTimeMs) J}
 
-/-- A receiver's head above the parent has a state that the call's source runs on to.
-
-The source is at the checkpoint's epoch.
-
-The caller's and the receiver's stores must agree on their blocks. -/
-private theorem Execution.headRun_of_sourceOnParentChain {anchor : Store preset fork}
+/-- A receiver's head above the parent has a state that the call's source runs on to. -/
+private theorem Execution.headRun_of_sourceOnParentChain
+    -- An anchor store.
+    {anchor : Store preset fork}
+    -- The anchor store is the store of the anchor state and block.
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
-    (start : ∀ w ∈ J, e.start w = anchor) (anchorSlot : anchorBlock.slot = anchorState.slot)
+    -- The honest stores start from the anchor store.
+    (start : ∀ w ∈ J, e.start w = anchor)
+    -- The anchor block is at the slot of the anchor state.
+    (anchorSlot : anchorBlock.slot = anchorState.slot)
+    -- An epoch has at least one slot.
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
-    {u w : ValidatorIndex} (caller : u ∈ J) (receiver : w ∈ J) {n k : ℕ}
+    -- The caller `u` is honest.
+    {u w : ValidatorIndex} (caller : u ∈ J)
+    -- The receiver `w` is honest.
+    (receiver : w ∈ J) {n k : ℕ}
+    -- The caller's and the receiver's stores agree on the blocks that both hold.
     (same : ∀ (r : Root) left right, ((e.world n).state u).blocks[r]? = some left →
       ((e.world k).state w).blocks[r]? = some right → left = right)
     {checkpoint : Checkpoint} {source : BeaconState preset fork} {parentRoot : Root}
     {parent : BeaconBlock preset fork}
+    -- The caller's state of the checkpoint is the source.
     (sourceOk : ((e.world n).state u).checkpointState checkpoint = .ok source)
+    -- The caller holds the block `parent` at `parentRoot`.
     (parentOk : ((e.world n).state u).block parentRoot = .ok parent)
+    -- The checkpoint is on the parent's chain, in the parent's epoch or up to two epochs before.
     (onChain : SourceOnParentChain ((e.world n).state u) checkpoint parentRoot parent)
     {head : ForkChoiceNode}
-    (descends : ((e.world k).state w).isAncestor head ⟨parentRoot, .pending⟩ = .ok true) :
+    -- In the receiver's store, `head` descends from the parent.
+    (descends : ((e.world k).state w).isAncestor head { root := parentRoot } = .ok true) :
+    -- The receiver holds a state `headState` of the head's block.
     ∃ headState, ((e.world k).state w).blockStates[head.root]? = some headState ∧
-      RunKept source headState ∧ getCurrentEpoch source = checkpoint.epoch ∧
+      -- The head state keeps what a run of slots and blocks from the source keeps.
+      RunKept source headState ∧
+      -- The source is at the checkpoint's epoch.
+      getCurrentEpoch source = checkpoint.epoch ∧
       ((e.world k).state w).getCheckpointBlock head.root checkpoint.epoch = .ok checkpoint.root ∧
       ∃ base boundary, ((e.world k).state w).blockStates[checkpoint.root]? = some base ∧
         computeStartSlotAtEpoch preset checkpoint.epoch = .ok boundary ∧
@@ -720,38 +716,45 @@ private theorem Execution.headRun_of_sourceOnParentChain {anchor : Store preset 
   exact computeEpochAtSlot_computeStartSlotAtEpoch (UInt64.lt_iff_toNat_lt.mpr positive)
     boundaryOk
 
-/-- The near exit bound of a call, from the call's source on the parent's chain, before PQ.
-
-Each full epoch of a near receiver's window omits some active source stake.
-
-That omitted stake is at most the near exit reserve.
-
-The alternative is a block collision between two honest stores by the horizon. -/
+/-- The near exit bound of a call before PQ, from the call's source on the parent's chain. -/
 theorem Execution.receiverWindowExitsNear_of_sourceOnParentChain
     {anchor : Store preset fork}
+    -- The store `anchor` is built from the anchor state and block.
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
-    (start : ∀ w ∈ J, e.start w = anchor) (anchorSlot : anchorBlock.slot = anchorState.slot)
+    -- Each honest store starts from the anchor store.
+    (start : ∀ w ∈ J, e.start w = anchor)
+    -- The anchor block is at the slot of the anchor state.
+    (anchorSlot : anchorBlock.slot = anchorState.slot)
     -- The anchor's invariant; no step of the proof reads it since the ring port.
     (_sound : Invariant anchorState)
     -- From PQ an orbit redraw drops attesters with no exit, so the bound holds before PQ.
     (before : fork < .pq)
-    -- The bound needs a seed lookahead of at least three.
-    (positive : 0 < preset.SLOTS_PER_EPOCH.toNat) (fixedWindow : preset.SeedLookaheadAtLeastThree)
-    {time : ℕ} {u : ValidatorIndex} (caller : u ∈ J) {n : ℕ}
+    -- An epoch has at least one slot.
+    (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
+    -- The bound needs a seed lookahead of at least three epochs.
+    (fixedWindow : preset.SeedLookaheadAtLeastThree)
+    {time : ℕ} {u : ValidatorIndex}
+    -- The caller `u` is honest.
+    (caller : u ∈ J) {n : ℕ}
+    -- The call's event `n` is at or before `time`.
     (callerTime : (e.world n).time ≤ time) {checkpoint : Checkpoint}
     {source : BeaconState preset fork} {block parent : BeaconBlock preset fork} {first : Slot}
+    -- At the call, the caller's store reads `source` as the state of `checkpoint`.
     (sourceOk : ((e.world n).state u).checkpointState checkpoint = .ok source)
-    -- The source state's registry is within the limit.
-    --
-    -- From Gloas the type of the registry does not give it.
+    -- The source state's registry is within the limit, which from Gloas its type does not give.
     (within : source.RegistryWithinLimit)
+    -- At the call, the caller's store holds `parent` at the parent root of `block`.
     (parentOk : ((e.world n).state u).block block.parentRoot = .ok parent)
+    -- The slot after the parent is `first`, without overflow.
     (firstOk : addChecked parent.slot 1 = .ok first)
-    -- The bound needs a checkpoint at most two epochs before the parent.
+    -- The checkpoint is on the parent's chain, in the parent's epoch or up to two epochs before.
     (onChain : SourceOnParentChain ((e.world n).state u) checkpoint block.parentRoot parent)
+    -- Each up-to-date honest head descends from the parent, from the call's time through `time`.
     (parentCovers : HonestHeadsCover (e := e) block.parentRoot (e.world n).time (time + 1)) :
+    -- From the call to `time`, each full window epoch of a near receiver omits at most the reserve.
     ReceiverWindowExitsNearWith (e := e) (computeEpochAtSlot preset parent.slot) source first
         (e.world n).time time (exitReserveNear source) ∨
+      -- Or two honest stores collide on a block by `time`.
       HonestCollision (e := e) time := by
   -- The honest stores by the horizon agree on their blocks, or two of them collide.
   rcases e.blocksAgree_or_collision time with agree | collision
@@ -833,7 +836,7 @@ theorem Execution.run_to_checkpointState {anchor : Store preset fork}
     {source : BeaconState preset fork}
     (sourceOk : ((e.world n).state u).checkpointState checkpoint = .ok source) :
     Nonempty (Run config checks g ⟨fork, source⟩) := by
-  have last : config.nextFork fork = none := by
+  have last : config.nextConsensusFork fork = none := by
     cases fork <;> first | rfl | exact absurd pq (by decide)
   obtain ⟨base, slot, baseFound, -, sourceComputed⟩ :=
     e.checkpointStates_fixedChecks anchored start caller (Store.checkpointState_ok_iff.mp sourceOk)
@@ -847,7 +850,7 @@ theorem Execution.run_to_checkpointState {anchor : Store preset fork}
 
 /-- **The near exit bound of a call from PQ, from the call's source on the parent's chain.**
 
-Past a whole epoch, a near receiver's window omits at most `nonExitOmitted` of counted members.
+Past a whole epoch, a near receiver's window omits at most `omitted` of counted members.
 
 That epoch is the one after the parent's, at most three epochs after the source's.
 
@@ -877,21 +880,13 @@ theorem Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq
     -- The bound needs a checkpoint at most two epochs before the parent.
     (onChain : SourceOnParentChain ((e.world n).state u) checkpoint block.parentRoot parent)
     (parentCovers : HonestHeadsCover (e := e) block.parentRoot (e.world n).time (time + 1))
-    -- The call has at least two slots per epoch, and the checkpoint is no later than the parent.
-    --
-    -- Its epoch is therefore below 2^63, leaving room for the next three epochs.
-    (room : checkpoint.epoch.toNat + 3 < 2 ^ 64)
-    {opening churn departed fall : ℕ}
-    (openings : RunCoreOpeningWithin config checks source opening)
-    (churns : RunCoreChurnWithin config checks source churn)
-    (departs : RunCoreDepartedWithin config checks source departed)
-    (falls : RunUpdateFallWithin config checks source fall)
-    -- The source's sets are within `CORE_SIZE` and `ORBIT_SIZE` and repeat no member.
-    --
-    -- Every run from before PQ gives both.
-    (sourceSized : AttestingSetsSized config source) (sourceNodup : AttestingSetsNodup source) :
+    {omitted : ℕ}
+    -- A later attesting set lacks at most `omitted` of the source's core.
+    (omits : RunCoreOmittedWithin config checks J source omitted)
+    -- No honest validator is slashed in a state that an honest store counts by the horizon.
+    (unslashed : HonestCountedStatesUnslashed (e := e) time) :
     ReceiverWindowExitsNearWith (e := e) (computeEpochAtSlot preset parent.slot) source first
-        (e.world n).time time (nonExitOmitted source opening churn departed fall) ∨
+        (e.world n).time time omitted ∨
       HonestCollision (e := e) time := by
   subst bls
   -- The honest stores by the horizon agree on their blocks, or two of them collide.
@@ -917,18 +912,11 @@ theorem Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq
       receiver same sourceOk parentOk onChain descends
   have forward := e.forwardReachableWith
     (fun a ha => (start a ha) ▸ Store.ForwardReachableWith.anchor anchored) k w receiver
-  -- The source holds the window of its epoch, so its set of `c + 1`.
+  -- The source holds the window of its epoch, so each state of a run from it does.
   have sourceRing := (e.reachable (fun a ha => (start a ha) ▸ Store.Reachable.anchor anchored)
     n u caller).ringHolds_of_checkpointState window anchorRing
     (Store.checkpointState_ok_iff.mp sourceOk)
-  have nextHeld : ∃ next, getAttestingSet source pq (getCurrentEpoch source + 1) = .ok next := by
-    have next : (getCurrentEpoch source + 1).toNat = (getCurrentEpoch source).toNat + 1 := by
-      rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by rw [sourceEpoch]; omega)]
-    exact (sourceRing pq _).mpr ⟨by omega, by omega⟩
-  refine windowExitBoundWith_of_pq _ source head.root first finish pq window.lookahead window.three
-    positive nextHeld (by rw [sourceEpoch]; omega) openings churns departs falls sourceSized
-    sourceNodup
-    ?_
+  refine windowExitBoundWith_of_pq _ source head.root first finish pq positive sourceRing omits ?_
   intro epoch epochStart reference firstLe lastLe startOk referenceOk
   have firstNat := (addChecked_ok_iff.mp firstOk).2
   have finishNat := subChecked_ok_iff.mp finishOk
@@ -1002,9 +990,15 @@ theorem Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq
   rw [sourceComputed, Except.ok.injEq] at middleOk
   subst middleOk
   -- PQ is the last fork, so the run reaches the reference.
-  have last : config.nextFork fork = none := by
+  have last : config.nextConsensusFork fork = none := by
     cases fork <;> first | rfl | exact absurd pq (by decide)
-  refine ⟨runsTo.2 (by simp [last]), atReference, lowEpoch, highEpoch, ?_⟩
+  have clean : ∀ v ∈ J, (slashedFlagAt reference v.toNat).getD false = false := by
+    intro v honest
+    have held := unslashed w receiver k ancestorState highK ⟨_, _, ancestorFound, .inl rfl⟩ v honest
+    rcases reach with rfl | ⟨_, processed⟩
+    · exact held
+    · exact (slashedFlagAt_processSlots processed v.toNat).trans held
+  refine ⟨runsTo.2 (by simp [last]), atReference, lowEpoch, highEpoch, clean, ?_⟩
   -- Each slot of the epoch reads its committees in a source that agrees with the reference.
   intro slot shuffled slotEpoch shuffledOk
   obtain ⟨kept, count⟩ := forward.committeesKept_of_slotShufflingSource_of_lookahead
@@ -1012,29 +1006,42 @@ theorem Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq
     (checkpoint := ⟨epoch, ancestor.root⟩) target slotEpoch ancestorFound startOk lookOk shuffledOk
   exact ⟨count, fun index => kept slot index slotEpoch⟩
 
-/-- Before PQ, a call's later windows read its source, which is on the parent's chain.
-
-The alternative is a block collision between two honest stores by the horizon. -/
+/-- Before PQ, a call's later windows read its source, which is on the parent's chain. -/
 theorem Execution.sourceWindowReadsAbove_of_sourceOnParentChain
     {anchor : Store preset fork}
+    -- The store `anchor` is built from the anchor state and block.
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
-    (start : ∀ w ∈ J, e.start w = anchor) (anchorSlot : anchorBlock.slot = anchorState.slot)
+    -- Each honest store starts from the anchor store.
+    (start : ∀ w ∈ J, e.start w = anchor)
+    -- The anchor block is at the slot of the anchor state.
+    (anchorSlot : anchorBlock.slot = anchorState.slot)
     -- The anchor's invariant; no step of the proof reads it since the ring port.
     (_sound : Invariant anchorState)
     -- From PQ the source does not hold the sets two epochs ahead, so this holds before PQ.
     (before : fork < .pq)
-    -- The members' activity needs a seed lookahead of at least three.
-    (positive : 0 < preset.SLOTS_PER_EPOCH.toNat) (fixedWindow : preset.SeedLookaheadAtLeastThree)
-    {time : ℕ} {u : ValidatorIndex} (caller : u ∈ J) {n : ℕ}
+    -- An epoch has at least one slot.
+    (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
+    -- The members' activity needs a seed lookahead of at least three epochs.
+    (fixedWindow : preset.SeedLookaheadAtLeastThree)
+    {time : ℕ} {u : ValidatorIndex}
+    -- The caller `u` is honest.
+    (caller : u ∈ J) {n : ℕ}
+    -- The call's event `n` is at or before `time`.
     (callerTime : (e.world n).time ≤ time) {checkpoint : Checkpoint}
     {source : BeaconState preset fork} {parentRoot : Root} {parent : BeaconBlock preset fork}
+    -- At the call, the caller's store reads `source` as the state of `checkpoint`.
     (sourceOk : ((e.world n).state u).checkpointState checkpoint = .ok source)
     -- The source state's registry is within the limit.
     (within : source.RegistryWithinLimit)
+    -- At the call, the caller's store holds `parent` at `parentRoot`.
     (parentOk : ((e.world n).state u).block parentRoot = .ok parent)
+    -- The checkpoint is on the parent's chain, in the parent's epoch or up to two epochs before.
     (onChain : SourceOnParentChain ((e.world n).state u) checkpoint parentRoot parent)
+    -- Each honest checkpoint state read by `time` has active stake at most `2 * 10 ^ 17`.
     (ceiling : CheckpointStakeCeiling (e := e) (2 * 10 ^ 17) time) :
+    -- From the call to `time`, each window weight read above the parent succeeds with the source.
     SourceWindowReadsAbove (e := e) parentRoot parent n time source ∨
+      -- Or two honest stores collide on a block by `time`.
       HonestCollision (e := e) time := by
   -- The honest stores by the horizon agree on their blocks, or two of them collide.
   rcases e.blocksAgree_or_collision time with agree | collision
@@ -1117,7 +1124,6 @@ theorem Execution.sourceWindowReadsAbove_of_sourceOnParentChain
     lt_size_of_mem_getActiveValidatorIndices (AttestingSetsInRange.of_lt before source) active
   exact ⟨_, validatorAt_ok_iff.mpr (Array.getElem?_eq_getElem inside)⟩
 
-
 /-- On mainnet four full attesting sets at the PQ cap fit 64 bits. -/
 theorem windowVoterStakeFits_mainnet :
     4 * Preset.mainnet.ATTESTING_SET_LIMIT.toNat *
@@ -1154,7 +1160,7 @@ theorem Execution.sourceWindowReadsAbove_of_sourceOnParentChain_of_pq
     (pre : Run config checks g ⟨fork, anchorState⟩)
     (pq : .pq ≤ fork) (window : RingWindow preset) (caps : CapOrder preset)
     -- From Izar the cap of Izar is at least that of Electra.
-    (izarCap : .izar ≤ fork →
+    (izarCap : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- An epoch has at least two slots, so each epoch's successor fits 64 bits.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
@@ -1168,7 +1174,7 @@ theorem Execution.sourceWindowReadsAbove_of_sourceOnParentChain_of_pq
       HonestCollision (e := e) time := by
   left
   -- PQ is the last fork, so the store's states follow from the anchor state by runs.
-  have last : config.nextFork fork = none := by
+  have last : config.nextConsensusFork fork = none := by
     cases fork <;> first | rfl | exact absurd pq (by decide)
   have genesisBefore : g.fork < .pq := by
     rw [genesis.phase0]
@@ -1255,5 +1261,155 @@ theorem Execution.sourceWindowReadsAbove_of_sourceOnParentChain_of_pq
   have valueFits : value < 2 ^ 64 := max_lt preset.EFFECTIVE_BALANCE_INCREMENT.toNat_lt bounded
   exact ⟨voters, value.toUInt64, votersOk, getTotalBalance_ok_iff_stake.mpr
     ⟨fun v member => inside v (inWindow v member), bounded, UInt64.toNat_ofNat_of_lt' valueFits⟩⟩
+
+/-! ## Current justification puts the counted voters in the window
+
+A far receiver is two epochs after the parent.
+
+Its justified state counts the core of the justified epoch.
+
+When that is the epoch before the receiver's, the head's state still holds that core. -/
+
+/-- A voter of fork choice in a state is active there at the state's current epoch. -/
+private theorem mem_getActiveValidatorIndices_of_mem_forkVoters {state : BeaconState preset fork}
+    {v : ValidatorIndex} (voter : v.toNat ∈ Store.forkVoters state) :
+    v ∈ getActiveValidatorIndices state (getCurrentEpoch state) := by
+  by_cases pq : Fork.pq ≤ fork
+  · simp only [Store.forkVoters, pq, ↓reduceDIte] at voter
+    split at voter
+    · rename_i indices indicesOk
+      obtain ⟨inside, counts⟩ := Finset.mem_filter.mp voter
+      have inside := Finset.mem_range.mp inside
+      cases atIndex : state.validators.data[v.toNat]? with
+      | none => simp [Store.countsBy, atIndex] at counts
+      | some validator =>
+        simp only [Store.countsBy, atIndex, Option.map_some, Array.getD_eq_getD_getElem?,
+          getElem?_markIndices, inside, ↓reduceIte, Option.getD_some, Bool.and_eq_true,
+          List.any_eq_true, beq_iff_eq] at counts
+        obtain ⟨⟨w, member, same⟩, -⟩ := counts
+        obtain rfl : w = v := UInt64.toNat_inj.mp same
+        obtain ⟨set, setOk, rfl⟩ := getForkChoiceIndices_cases pq indicesOk
+        exact (mem_getActiveValidatorIndices_of_held pq setOk).mpr (.inl member)
+    · simp at voter
+  · simp only [Store.forkVoters, pq, ↓reduceDIte] at voter
+    have counts := (Finset.mem_filter.mp voter).2
+    cases atIndex : state.validators.data[v.toNat]? with
+    | none => simp [Store.countsBy, atIndex] at counts
+    | some validator =>
+      simp only [Store.countsBy, atIndex, Option.map_none, Bool.and_eq_true] at counts
+      refine mem_getActiveValidatorIndices_of_attesting atIndex ?_
+      rw [isAttestingAtFork_of_lt (Nat.lt_of_not_le pq)]
+      exact counts.1
+
+/-- **With current justification, every newly active voter that counts is in the head's window.**
+
+The justified epoch of each far receiver is the one before its current epoch.
+
+Its justified block is of that epoch or of the epoch before it. -/
+theorem Execution.newlyActiveVotersInHeadWindow_of_currentJustification
+    -- The checks are the real signature checks.
+    (bls : checks = .bls)
+    {anchor : Store preset fork}
+    -- The store `anchor` is built from the anchor state and block.
+    (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
+    -- The honest stores start from the anchor store.
+    (start : ∀ w ∈ J, e.start w = anchor)
+    -- The anchor block is at the slot of the anchor state.
+    (anchorSlot : anchorBlock.slot = anchorState.slot)
+    -- An epoch has at least one slot.
+    (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
+    -- The maximum seed lookahead is at least one epoch.
+    (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- From PQ the ring of mixes is longer than the minimum lookahead plus two epochs.
+    (ring : .pq ≤ fork →
+      preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    -- From PQ the preset has the ring window.
+    (ringWindow : .pq ≤ fork → RingWindow preset)
+    {parentRoot : Root} {first last : ℕ}
+    -- Take an honest store whose head descends from the parent, two epochs after the parent.
+    (current : ∀ w ∈ J, ∀ k (head : ForkChoiceNode) (parent justified : BeaconBlock preset fork)
+      (epoch : Epoch), first ≤ (e.world k).time → (e.world k).time ≤ last →
+      ((e.world k).state w).getHead config = .ok head →
+      ((e.world k).state w).blocks[parentRoot]? = some parent →
+      ((e.world k).state w).isAncestor { root := head.root } { root := parentRoot } = .ok true →
+      ((e.world k).state w).getCurrentStoreEpoch config = .ok epoch →
+      (computeEpochAtSlot preset parent.slot).toNat + 2 = epoch.toNat →
+      ((e.world k).state w).blocks[((e.world k).state w).justifiedCheckpoint.root]? =
+        some justified →
+      -- Its justified epoch is the one before its current epoch.
+      ((e.world k).state w).justifiedCheckpoint.epoch.toNat + 1 = epoch.toNat ∧
+        -- Its justified block is of the justified epoch or of the epoch before it.
+        (computeEpochAtSlot preset justified.slot).toNat ≤
+          ((e.world k).state w).justifiedCheckpoint.epoch.toNat ∧
+        ((e.world k).state w).justifiedCheckpoint.epoch.toNat ≤
+          (computeEpochAtSlot preset justified.slot).toNat + 1) :
+    -- Then every newly active voter that the justified state counts is in the window.
+    NewlyActiveVotersInHeadWindow (e := e) parentRoot first last := by
+  intro w honest k after time parent members v attestation targetState state stateRead counted
+    inWindow far _ _
+  obtain ⟨head, now, -, -, epoch, headRead, parentFound, descends, slotRead, epochRead, horizon,
+    -, -, -, origin, -, -, -⟩ := id inWindow
+  have reached := e.forwardReachableWith
+    (fun a ha => (start a ha) ▸ Store.ForwardReachableWith.anchor anchored) k w honest
+  have reachable := reached.reachable
+  have anchorLe := UInt64.le_of_eq anchorSlot
+  obtain ⟨headState, headOk⟩ := headState_of_descends reached parentFound descends
+  have headFound := Store.blockState_ok_iff.mp headOk
+  -- The target is the current epoch, since the vote is in the past.
+  have epochEq := Store.getCurrentStoreEpoch_eq slotRead epochRead
+  obtain ⟨slot, slotOk, past⟩ := origin.past
+  rw [slotRead, Except.ok.injEq] at slotOk
+  subst slot
+  have targetLe : attestation.data.target.epoch.toNat ≤ epoch.toNat := by
+    rw [origin.targetEpoch, epochEq]
+    exact epoch_le_of_slot_le _ _ (UInt64.le_iff_toNat_le.mp (UInt64.le_of_lt past))
+  -- The head descends from the justified block, which the store holds.
+  have up := Store.isAncestor_getHead headRead
+  obtain ⟨justified, justifiedFound⟩ := Store.held_of_isAncestor up
+  obtain ⟨recent, notLater, notOlder⟩ := current w honest k head parent justified epoch after time
+    headRead parentFound descends epochRead (by omega) justifiedFound
+  obtain ⟨base, boundary, baseFound, boundaryOk, fromBlock⟩ :=
+    reached.checkpointStatesFromBlocks (Store.checkpointState_ok_iff.mp stateRead)
+  have baseEpoch : getCurrentEpoch base = computeEpochAtSlot preset justified.slot := by
+    rw [getCurrentEpoch, reachable.blockState_slot_eq anchorSlot justifiedFound baseFound]
+  -- The justified block's state runs to the justified state, which is at the justified epoch.
+  obtain ⟨toState, stateEpoch⟩ : RunKept base state ∧
+      getCurrentEpoch state = ((e.world k).state w).justifiedCheckpoint.epoch := by
+    have boundaryEpoch := computeEpochAtSlot_computeStartSlotAtEpoch
+      (UInt64.lt_iff_toNat_lt.mpr positive) boundaryOk
+    rcases fromBlock with ⟨le, same⟩ | ⟨-, _, -, slotsOk⟩
+    · have low := epoch_le_of_slot_le (preset := preset) _ _ (UInt64.le_iff_toNat_le.mp le)
+      have slotEpoch : computeEpochAtSlot preset base.slot =
+          computeEpochAtSlot preset justified.slot := baseEpoch
+      rw [boundaryEpoch, slotEpoch] at low
+      rw [same]
+      exact ⟨RunKept.refl _, UInt64.toNat_inj.mp (by rw [baseEpoch]; omega)⟩
+    · exact ⟨runKept_processSlots slotsOk, by
+        rw [getCurrentEpoch, (processSlots_slot slotsOk).2, boundaryEpoch]⟩
+  -- It also runs to the head's state, which is at most one epoch after the justified epoch.
+  obtain ⟨node, walk, rooted⟩ := Store.getAncestor_of_isAncestor justifiedFound up
+  have toHead := reachable.runKept_of_getAncestor anchorLe walk headFound
+    (by rw [rooted]; exact baseFound)
+  have headHigh : (getCurrentEpoch headState).toNat ≤ epoch.toNat := by
+    rw [epochEq, getCurrentEpoch_toNat]
+    exact epoch_le_of_slot_le _ _ (UInt64.le_iff_toNat_le.mp
+      (reached.forwardReachable.slot_le_of_blockState_of_getCurrentSlot headFound slotRead))
+  -- Neither run writes the set of the justified epoch.
+  have fixed := le_activityFixedEpoch (state := base)
+    (epoch := ((e.world k).state w).justifiedCheckpoint.epoch) maxLookahead
+    (by rw [baseEpoch]; exact notOlder)
+  have apart (reachedState : BeaconState preset fork)
+      (ends : (getCurrentEpoch reachedState).toNat ≤
+        ((e.world k).state w).justifiedCheckpoint.epoch.toNat + 1) (pq : .pq ≤ fork) :
+      RingApart base reachedState ((e.world k).state w).justifiedCheckpoint.epoch :=
+    RingApart.of_window (ringWindow pq).1 (ringWindow pq).2 (by rw [baseEpoch]; exact notOlder) ends
+  -- So the voter is active in the head's state at the justified epoch.
+  have active := mem_getActiveValidatorIndices_of_mem_forkVoters counted
+  rw [stateEpoch, (toState.activeIndices fixed (apart state (by rw [stateEpoch]; omega))).1,
+    ← (toHead.activeIndices fixed (apart headState (by omega))).1] at active
+  exact Execution.mem_window_of_active_before_target positive
+    (Execution.activeVotersInHeadWindow_of_bls bls anchored start anchorLe (fun _ => positive)
+      (fun _ => maxLookahead) ring ringWindow)
+    honest after time inWindow headRead headOk far (by omega) active
 
 end EthLib.Consensus.Models.Network

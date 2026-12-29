@@ -69,7 +69,7 @@ def pinDeepBridgeBound (state finalizedState : BeaconState preset fork) : ℕ :=
     -- From Izar the origin deficit counts twelve times.
     --
     -- The extra counts paid for a maximum lowered to the balance after a payment.
-    if .izar ≤ fork then
+    if .pq ≤ fork then
       4 * ∑ i ∈ pinBridgeEnvelope state finalizedState, pinOriginDeficit finalizedState i
     else 0
 
@@ -87,7 +87,7 @@ They are charged at the largest rise coefficients, 3 on the call's branch and 6 
 
 `pinDeepAllowance` charges the split's carry on its own, through the carry at the finalized state.
 
-It stays separate until a joint form with `keptRise`'s deposit term lands (task 324). -/
+It stays separate until a joint form with `keptRise`'s deposit term lands. -/
 def pinDepartedRise (config : Config) (preset : Preset) (depth : ℕ) : ℕ :=
   (3 + 6) * (config.MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS.toNat +
       preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat * preset.upwardBand) *

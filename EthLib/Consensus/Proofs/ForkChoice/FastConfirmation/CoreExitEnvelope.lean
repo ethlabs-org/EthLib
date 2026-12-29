@@ -33,7 +33,7 @@ open Base Uint64 Models
 variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureChecks}
 
 /-- From Izar the bound on an effective balance is the same for every validator. -/
-private theorem capBoundAt_eq_of_izar (izar : .izar ≤ fork) (a b : Validator) :
+private theorem capBoundAt_eq_of_izar (izar : .pq ≤ fork) (a b : Validator) :
     capBoundAt preset fork a = capBoundAt preset fork b := by
   simp only [capBoundAt, izar, ↓reduceIte]
 
@@ -54,7 +54,7 @@ theorem Run.scheduledCap_kept {g : ForkedBeaconState preset} {s : BeaconState pr
     (run : Run config checks ⟨fork, s⟩ y) :
     ∃ w, y.state.validators.data[i.toNat]? = some w ∧
       capBoundAt preset y.fork w = capBoundAt preset fork v := by
-  have izar : .izar ≤ fork := Nat.le_trans (by decide) pq
+  have izar : .pq ≤ fork := Nat.le_trans (by decide) pq
   induction run with
   | nil => exact ⟨v, found, rfl⟩
   | @snoc x y path step ih =>
@@ -89,7 +89,7 @@ theorem Run.scheduledCap_kept {g : ForkedBeaconState preset} {s : BeaconState pr
       obtain ⟨slot, rfl⟩ := advanceSlot_steps advancedOk
       obtain ⟨_, cachedEq⟩ := processSlot_ok slot.cachedOk
       have cached : slot.cached.validators.data[i.toNat]? = some m := by rw [cachedEq]; exact read
-      obtain ⟨_, epoch⟩ | ⟨_, unchanged⟩ := epochIfLast_cases slot.epochedOk
+      obtain ⟨_, epoch⟩ | ⟨_, unchanged⟩ := processEpochIfLastSlot_cases slot.epochedOk
       · have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
         simp only [processEpoch, altair, ↓reduceDIte] at epoch
         obtain ⟨w, written, -⟩ := processEpochAltair_credentials epoch cached
@@ -112,7 +112,7 @@ theorem Run.splitCore_exitWeights_le {g : ForkedBeaconState preset}
     {source : BeaconState preset fork} (genesis : Genesis config checks g)
     (pre : Run config checks g ⟨fork, source⟩) (caps : CapOrder preset)
     -- From Izar the cap of Izar is at least that of Electra.
-    (izarCap : .izar ≤ fork →
+    (izarCap : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (pq : .pq ≤ fork)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
@@ -204,12 +204,12 @@ private theorem balanceAt_split_le_capAt {g : ForkedBeaconState preset}
     (toPulled : Run config checks ⟨fork, split⟩ ⟨fork, pulled⟩)
     {i : ValidatorIndex} {v : Validator} (read : split.validators.data[i.toNat]? = some v) :
     balanceAt split i.toNat ≤ PinTerms.capAt ⟨fork, pulled⟩ i.toNat := by
-  have izar : Fork.izar ≤ fork := Nat.le_trans (by decide) pq
+  have izar : Fork.pq ≤ fork := Nat.le_trans (by decide) pq
   obtain ⟨w, readW, same⟩ := toPulled.maxEffectiveBalance_eq izar read
   have readP : pulled.validators.data[i.toNat]? = some w := readW
   have own := UInt64.le_iff_toNat_le.mp (pre.effectiveBalance_le_maxEffectiveBalance genesis caps
     izar v (Array.mem_of_getElem? read))
-  simpa [balanceAt, PinTerms.capAt, read, readP, withdrawalMaxEffectiveBalance, izar, same]
+  simpa [balanceAt, PinTerms.capAt, read, readP, maxEffectiveBalanceAtFork, izar, same]
     using own
 
 /-- **Within depth four, a core member that exits on a branch is outside the call's next core.**
@@ -230,7 +230,7 @@ theorem pinExitTurnoverLaw_of_run {g : ForkedBeaconState preset} (genesis : Gene
     PinExitTurnoverLaw (fork := fork) config checks g := by
   intro pq fin split pulled last ⟨toFin⟩ ⟨toSplit⟩ ⟨toPulled⟩ ⟨toLast⟩ depth lastLe v exited
   obtain ⟨-, w, found, -, ended⟩ := exited
-  have izar : .izar ≤ fork := Nat.le_trans (by decide) pq
+  have izar : .pq ≤ fork := Nat.le_trans (by decide) pq
   have finLe := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps toSplit.chainSteps)
   change (getCurrentEpoch fin).toNat ≤ (getCurrentEpoch split).toNat at finLe
   unfold pinDepth at depth
@@ -330,7 +330,7 @@ From PQ a cap is fixed and holds the effective balance, so it covers the price a
 theorem pinRunExitLaw_of_run {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (caps : CapOrder preset) (order : ExitChurnOrder config)
     -- From Izar the cap of Izar is at least that of Electra.
-    (izarCap : .izar ≤ fork →
+    (izarCap : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (fits : (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
       preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat ≤ 2 * 10 ^ 17)

@@ -51,7 +51,7 @@ def pinInflowDue (state finalizedState : BeaconState preset fork) (c : PendingCo
 
 It is its effective balance, or its actual balance up to its cap if that is larger.
 
-The cap is `withdrawalMaxEffectiveBalance`, which an exited source keeps until its transfer.
+The cap is `maxEffectiveBalanceAtFork`, which an exited source keeps until its transfer.
 
 A source moves at most its effective balance when the pass reaches it.
 
@@ -61,12 +61,12 @@ An exited source gets no rewards and its deposits wait, so only inflow from othe
 
 The actual balance at `fin` covers the effective update that such inflow can trigger.
 
-This is the one place that fixes the measure (pq-orbit-swarm task 349). -/
+This is the one place that fixes the measure. -/
 def pinInflowMass (finalizedState : BeaconState preset fork) (i : ℕ) : ℕ :=
   max (balanceAt finalizedState i)
     (min (((finalizedState.balances.data[i]?).map (·.toNat)).getD 0)
       (((finalizedState.validators.data[i]?).map fun v =>
-        (withdrawalMaxEffectiveBalance preset fork v).toNat).getD 0))
+        (maxEffectiveBalanceAtFork preset fork v).toNat).getD 0))
 
 /-- The charged entries of a queue: every entry whose source `pinInflowDue` selects.
 

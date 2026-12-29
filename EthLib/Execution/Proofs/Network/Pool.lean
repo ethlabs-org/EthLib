@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Execution.Network.Pool
+public import EthLib.Execution.Proofs.State.Credited
 public import EthLib.Execution.Proofs.Transactions.Inclusion
 
 /-!
@@ -39,7 +40,7 @@ The sender holds the most it can cost, with the value it sends. -/
 theorem admitToPool_eq_ok_iff {sender : Address} :
     admitToPool fork chainId state tx = .ok sender ↔
       ∃ gas, checkTransaction fork chainId tx = .ok (sender, gas) ∧
-        (state.getAccount sender).nonce ≤ tx.nonce.toNat ∧
+        (state.getAccount sender).nonce.toNat ≤ tx.nonce.toNat ∧
         tx.maxGasFee + tx.value.toNat ≤ (state.getAccount sender).balance.toNat := by
   unfold admitToPool
   cases hc : checkTransaction fork chainId tx with
@@ -57,10 +58,21 @@ theorem admitToPool_eq_ok_iff {sender : Address} :
       exact ⟨g, rfl, by simp_all, by simp_all⟩
     · rintro ⟨g', hp, hn, hb⟩
       cases hp
-      have fresh : ¬ tx.nonce.toNat < (state.getAccount sender).nonce := by omega
+      have fresh : ¬ tx.nonce.toNat < (state.getAccount sender).nonce.toNat := by omega
       have funded : ¬ (state.getAccount sender).balance.toNat < tx.maxGasFee + tx.value.toNat := by
         omega
       simp [fresh, funded]
+
+/-- A transaction that a pool keeps at a state is kept at any state that only credits its sender.
+
+The two states are read at the same fork and for the same chain. -/
+theorem admitToPool_of_onlyCredited {later : TransactionState} {sender : Address}
+    (h : admitToPool fork chainId state tx = .ok sender)
+    (credited : (state.getAccount sender).OnlyCredited (later.getAccount sender)) :
+    admitToPool fork chainId later tx = .ok sender := by
+  obtain ⟨gas, alone, fresh, funds⟩ := admitToPool_eq_ok_iff.mp h
+  exact admitToPool_eq_ok_iff.mpr ⟨gas, alone, credited.nonce ▸ fresh,
+    Nat.le_trans funds (BitVec.le_def.mp credited.balance)⟩
 
 /-- A transaction that may enter the next block at a state is kept by a pool at that state.
 
@@ -68,20 +80,21 @@ So a pool never refuses what the next block could include. -/
 theorem admitToPool_of_checkInclusion {env : Evm.BlockEnvironment fork} {used : BlockGas}
     {included : Included} (h : checkInclusion chainId env used state tx = .ok included) :
     admitToPool fork chainId state tx = .ok included.sender := by
-  obtain ⟨hChain, hSender, hValid, -, -, -, -, -, hContents, -, -, hNonce, hBalance, -⟩ :=
-    checkInclusion_eq_ok_iff.mp h
+  obtain ⟨run, rfl⟩ := checkInclusion_steps h
   -- The transaction alone passes, with the sender and the intrinsic gas of the block's check.
-  have alone : checkTransaction fork chainId tx = .ok (included.sender, included.intrinsicGas) := by
-    simp [checkTransaction, hChain, hSender, hValid, hContents, bind, Except.bind, pure,
-      Except.pure]
-  exact admitToPool_eq_ok_iff.mpr ⟨_, alone, by omega, hBalance⟩
+  have alone : checkTransaction fork chainId tx = .ok (run.sender, run.intrinsicGas) := by
+    simp [checkTransaction, run.chainOk, run.senderOk, run.intrinsicGasOk, run.contentsOk, bind,
+      Except.bind, pure, Except.pure]
+  -- The result holds the sender of the run.
+  dsimp only [CheckInclusionRun.result]
+  exact admitToPool_eq_ok_iff.mpr ⟨_, alone, by have := run.nonceOk; omega, run.balanceOk⟩
 
 /-- A transaction that the pool keeps, with a nonce ahead of its sender's, enters no block yet.
 
 A block needs the nonce of the sender at that state, while the pool takes any nonce from it on. -/
 theorem admitToPool_future_nonce {sender : Address}
     (h : admitToPool fork chainId state tx = .ok sender)
-    (ahead : (state.getAccount sender).nonce < tx.nonce.toNat)
+    (ahead : (state.getAccount sender).nonce.toNat < tx.nonce.toNat)
     (env : Evm.BlockEnvironment fork) (used : BlockGas) (included : Included) :
     checkInclusion chainId env used state tx ≠ .ok included := by
   intro hIncluded
@@ -89,17 +102,26 @@ theorem admitToPool_future_nonce {sender : Address}
   have same := admitToPool_of_checkInclusion hIncluded
   rw [h] at same
   cases same
-  have hNonce := (checkInclusion_ok hIncluded).2.2.2.2.2.2.2.2.1
+  obtain ⟨run, rfl⟩ := checkInclusion_steps hIncluded
+  have hNonce := run.nonceOk
+  -- The result holds the sender of the run.
+  dsimp only [CheckInclusionRun.result] at ahead
   omega
 
-/-- A node disconnects a peer only for a transaction of a type that no fork defines. -/
+/-- A node disconnects a peer only for a type byte that no fork defines: 0, or no type's byte. -/
 theorem peerAction_eq_disconnect_iff {error : InclusionError} :
     peerAction error = .disconnect ↔
-      ∃ type, error = .transaction (.unsupportedType type) ∧ typeFork type = none := by
+      ∃ type, error = .transaction (.unsupportedType type) ∧
+        (type = 0 ∨ TxType.ofByte? type = none) := by
   cases error with
   | transaction e =>
     cases e with
-    | unsupportedType type => cases h : typeFork type <;> simp [peerAction, h]
+    | unsupportedType type =>
+      cases h : TxType.ofByte? type with
+      | none => simp [peerAction, h]
+      | some t =>
+        obtain rfl := TxType.ofByte?_eq_some_iff.mp h
+        cases t <;> simp [peerAction, TxType.ofByte?_toByte] <;> decide
     | _ => simp [peerAction]
   | _ => simp [peerAction]
 
@@ -108,20 +130,23 @@ theorem transactions_no_blob (txs : List Transaction) :
     ∀ tx ∈ txs.filter mayBroadcastWhole, ∀ blob, tx ≠ .blob blob := by
   intro tx member blob same
   subst same
-  simp [mayBroadcastWhole, mayBroadcastType, Transaction.type, BLOB_TX_TYPE] at member
+  simp [mayBroadcastWhole, mayBroadcastType, Transaction.type] at member
 
 /-- The wire form of a transaction may go whole exactly when the transaction may. -/
 theorem mayBroadcastWire_of_encodeTransaction {t : Transaction} {bytes raw : ByteArray}
     (h : encodeTransaction t = .ok bytes) :
     mayBroadcastWire ⟨.bytes bytes, raw⟩ = mayBroadcastWhole t := by
-  obtain ⟨h0, -, -⟩ := encodeTransaction_head h
+  obtain ⟨h0, hLegacy, hTyped⟩ := encodeTransaction_head h
   have hget : bytes.data[0]? = some bytes[0] := Array.getElem?_eq_getElem (by simpa using h0)
-  have hiff := type_eq_three_iff_of_encodeTransaction h
-  rw [hget, Option.some.injEq] at hiff
-  simp only [mayBroadcastWire, mayBroadcastWhole, mayBroadcastType, hget]
-  -- Both sides compare a type with 3, and the two types are 3 together.
-  rw [Bool.eq_iff_iff]
-  simp only [bne_iff_ne, ne_eq, BLOB_TX_TYPE]
-  exact not_congr hiff.symm
+  simp only [mayBroadcastWire, mayBroadcastWhole, hget]
+  by_cases hl : t.type = .legacy
+  · -- A legacy transaction starts with a byte of no type, and it is no blob transaction.
+    have hNone := TxType.ofByte?_eq_none_of_le
+      (UInt8.le_trans (by decide : (0x80 : UInt8) ≤ 0xc0) (hLegacy.mp hl))
+    rw [hNone, hl]
+    rfl
+  · -- A typed transaction starts with the byte of its type.
+    rw [hTyped hl, TxType.ofByte?_toByte]
+    rfl
 
 end EthLib.Execution.Network

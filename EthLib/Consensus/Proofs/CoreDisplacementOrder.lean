@@ -5,7 +5,7 @@ public import EthLib.Consensus.Proofs.CoreRankedUpdate
 /-!
 # Proofs: the order of a ranked core update
 
-`compute_core_indices_and_update_churn` (pq-orbit 5f07d0fe8) ranks the retained core.
+`compute_core_indices_and_update_churn` (PQ draft 5f07d0fe8) ranks the retained core.
 
 It ranks the non-exiting candidates with it, and its target is the first `CORE_SIZE` of them.
 

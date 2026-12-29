@@ -187,7 +187,7 @@ theorem advanceSlot_reachedExitsKept (computed : advanceSlot config checks state
   obtain ⟨run, rfl⟩ := advanceSlot_steps computed
   obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
   have epoched : ReachedExitsKept (getCurrentEpoch state).toNat state run.epoched := by
-    obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+    obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
     · have kept := processEpoch_reachedExitsKept epochedOk
       rw [cachedEq] at kept
       exact kept
@@ -211,12 +211,12 @@ theorem upgradeNext_reachedExitsKept {pre : ForkedBeaconState preset}
     ReachedExitsKeptAcross pre post.val := by
   have slot := (upgradeFrame_upgradeNext computed).slot
   refine ⟨Nat.le_of_eq (by rw [slot]), ?_⟩
-  by_cases beforePq : post.val.fork < .izar
+  by_cases beforePq : post.val.fork < .pq
   · have life := registryLifecycle_upgradeNext computed beforePq
     intro index validator found set _
     obtain ⟨later, laterFound, kept⟩ := life.validators index validator found
     exact ⟨later, laterFound, kept.exitEpoch set⟩
-  by_cases started : .izar ≤ pre.fork
+  by_cases started : .pq ≤ pre.fork
   · -- From Izar the upgrade to PQ carries the registry.
     have same := upgradeNext_validators_of_izar_le computed started
     intro index validator found _ _
@@ -275,7 +275,7 @@ theorem ChainStep.reachedExitsKept {x y : ForkedBeaconState preset}
 
 Each later state also keeps the exit epochs reached by then, so a reached exit stays fixed.
 
-From pq-orbit dcf80de99 it needs no premise: the upgrade to Izar exits no consolidation source.
+From PQ draft dcf80de99 it needs no premise: the upgrade to Izar exits no consolidation source.
 -/
 theorem Run.reachedExitsKept {x y : ForkedBeaconState preset} (run : Run config checks x y) :
     ReachedExitsKeptAcross x y := by

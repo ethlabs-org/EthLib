@@ -9,9 +9,9 @@ public import EthLib.Execution.Transactions.Network
 
 The method `eth_sendRawTransaction`, which submits a signed transaction.
 
-Source: [`submit.yaml`][submit], at commit `1ca0818` of execution-apis: the method and its errors.
+Source: [`submit.yaml`][submit], at commit `074c220` of execution-apis: the method and its errors.
 
-[submit]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/eth/submit.yaml
+[submit]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/eth/submit.yaml
 -/
 
 @[expose] public section
@@ -131,36 +131,41 @@ def networkErrorText : NetworkError → String
 
 /-- A state in which the sender has the nonce of a transaction, when that nonce is the higher.
 
-The other fields of the account are those of the state. -/
+The other fields of the account are those of the state.
+
+The nonce of the transaction must also be below `2^64 - 1`, else the state is left as it is. -/
 def withFutureNonce (state : TransactionState) (sender : Address) (tx : Transaction) :
     TransactionState :=
   let account := state.getAccount sender
   -- A nonce above that of the sender raises it, so that a future transaction passes.
   --
   -- A nonce below it is left, and still fails.
-  if account.nonce < tx.nonce.toNat then
-    state.setAccount sender (some { account with nonce := tx.nonce.toNat })
+  --
+  -- A nonce of `2^64 - 1` or more is left too, and its own check fails on it, by EIP-2681.
+  if account.nonce.toNat < tx.nonce.toNat ∧ tx.nonce.toNat < State.MAX_NONCE.toNat then
+    state.setAccount sender (some { account with nonce := tx.nonce.toNat.toUInt64 })
   else state
 
 namespace ChainView
 
 /-- The blob schedule of the next block, one second after the head. -/
-def nextBlobSchedule (v : ChainView) : Since .dencun (v.head.nextFork v.config) BlobSchedule :=
+def nextBlobSchedule (v : ChainView) :
+    Since .dencun (v.head.submissionFork v.config) BlobSchedule :=
   let header := v.head.block.header
-  chainBlobSchedule v.config (v.head.nextFork v.config) (header.number + 1)
+  chainBlobSchedule v.config (v.head.submissionFork v.config) (header.number + 1)
     (header.timestamp.toNat + 1)
 
 /-- The excess blob gas of the next block, by EIP-4844 and EIP-7918, or 0 before Dencun. -/
 def nextExcessBlobGas (v : ChainView) : Nat :=
   let header := v.head.block.header
-  childExcessBlobGas v.config (v.head.nextFork v.config) header (header.number + 1)
+  childExcessBlobGas v.config (v.head.submissionFork v.config) header (header.number + 1)
     (header.timestamp.toNat + 1)
 
 /-- The environment of the next block, in which a submitted transaction is checked.
 
 Its excess blob gas must fit 64 bits. -/
 def nextEnvironment (v : ChainView) (fits : v.nextExcessBlobGas < 2 ^ 64) :
-    BlockEnvironment (v.head.nextFork v.config) :=
+    BlockEnvironment (v.head.submissionFork v.config) :=
   let head := v.head
   let header := head.block.header
   -- EthLib's choice: the block after the head, one second later, with the head's gas limit.
@@ -197,7 +202,7 @@ def sendRawTransaction (v : ChainView) (bytes : ByteArray) : Except RpcError Has
   -- The next block is EthLib's choice: one second after the head.
   --
   -- So in the last slot before a fork by time, a transaction is decoded at the fork before it.
-  let fork := v.head.nextFork v.config
+  let fork := v.head.submissionFork v.config
   let invalid := fun (e : NetworkError) =>
     invalidInput.toRpcError (some (networkErrorText e))
   -- The raw form decodes at that fork, else code -32000, EthLib's choice.
@@ -216,9 +221,14 @@ def sendRawTransaction (v : ChainView) (bytes : ByteArray) : Except RpcError Has
   --
   -- The proofs verify against the trusted setup of the view, else code -32000, EthLib's choice.
   if let .network w := raw then
-    (validateNetwork v.setup fork w).mapError invalid
+    (validateNetwork v.kzgSetup fork w).mapError invalid
   -- The state of the head, with no transaction before this one.
-  let head := TransactionState.ofBlock ⟨v.head.state, ∅, ∅, ∅, ∅⟩
+  let head := TransactionState.ofBlock
+      { preState := v.head.postState
+        accountWrites := ∅
+        storageWrites := ∅
+        codeWrites := ∅
+        storageClears := ∅ }
   -- Which transactions a pool keeps is the choice of the node, and the source does not fix it.
   --
   -- EthLib keeps each transaction that the next block could include, a future nonce allowed.
@@ -232,7 +242,8 @@ def sendRawTransaction (v : ChainView) (bytes : ByteArray) : Except RpcError Has
     | throw (internalError.toRpcError
         (some "next block: the excess blob gas is 2^64 or more"))
   -- The inclusion checks in the next block, with no gas used before, else their code.
-  discard <| (checkInclusion v.config.chainId env ⟨0, 0, 0⟩ state raw.tx).mapError submitError
+  discard <| (checkInclusion v.config.chainId env { execution := 0, state := 0, blob := 0 }
+      state raw.tx).mapError submitError
   -- EIP-4844: the hash of the transaction alone, without its blobs, commitments and proofs.
   (transactionHash raw.tx).mapError fun _ =>
     internalError.toRpcError (some "transaction hash: the transaction has no RLP encoding")

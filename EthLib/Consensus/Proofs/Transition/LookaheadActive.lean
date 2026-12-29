@@ -77,7 +77,7 @@ private theorem LookaheadActive.processBlock
     (ok : Consensus.processBlock config checks engine state block = .ok after) :
     LookaheadActive after :=
   -- Every step other than the upgrade to Fulu and the epoch step keeps the lookahead.
-  h.keep covers (by simp only [getCurrentEpoch, (frame_processBlock ok).slot])
+  h.keep covers (frame_processBlock ok).epochs.1
     (processBlock_proposerLookahead ok) (activeKept_processBlock ok)
 
 /-- The upgrade to Fulu draws the lookahead from its own registry, so it starts the invariant. -/
@@ -103,7 +103,7 @@ private theorem LookaheadActive.advanceSlot
   obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
   have epochedOk := run.epochedOk
   rw [cachedEq] at epochedOk
-  obtain ⟨end_, epochedOk⟩ | ⟨inner, same⟩ := epochIfLast_cases epochedOk
+  obtain ⟨end_, epochedOk⟩ | ⟨inner, same⟩ := processEpochIfLastSlot_cases epochedOk
   · intro fulu k inside e he
     obtain ⟨m, looked, mSlot, mLook, draw, validators, lookEq, -⟩ :=
       processEpoch_lookahead_cut fulu epochedOk
@@ -157,8 +157,8 @@ private theorem LookaheadActive.upgradeNext {pre : ForkedBeaconState preset}
     (h : LookaheadActive pre.state) (ok : upgradeNext config checks pre = .ok post) :
     LookaheadActive post.val.state := by
   by_cases early : .fusaka ≤ pre.fork
-  · by_cases reached : .izar ≤ post.val.fork
-    · -- The upgrades to Izar and PQ draw the lookahead from their registry, which starts it.
+  · by_cases reached : .pq ≤ post.val.fork
+    · -- The upgrade to Izar draws the lookahead from its registry, which starts it.
       intro late k inside e he
       obtain ⟨epoch, proposers, epochNat, computed, member⟩ :=
         initializeProposerLookahead_drawn (upgradeNext_proposerLookahead_redraw ok reached late)
@@ -171,7 +171,7 @@ private theorem LookaheadActive.upgradeNext {pre : ForkedBeaconState preset}
     have held := h early k inside e (by
       rw [he]
       simp only [getCurrentEpoch, (upgradeFrame_upgradeNext ok).slot])
-    have below : post.val.fork < .izar := Nat.lt_of_not_le reached
+    have below : post.val.fork < .pq := Nat.lt_of_not_le reached
     rw [upgradeNext_proposerLookahead ok early below]
     unfold isActiveAt at held ⊢
     rw [upgradeNext_validators_of_electra (Nat.le_trans (by decide) early) ok below]
@@ -264,7 +264,7 @@ theorem LookaheadActive.proposer_active {state : BeaconState preset fork}
     have early : fork < .glamsterdam := Nat.lt_trans (Nat.lt_of_not_le fulu) (by decide)
     have prePq : fork < .pq := Nat.lt_trans early (by decide)
     obtain ⟨validator, found, active⟩ := (mem_getActiveValidatorIndices
-      (state.validators.bound early) (AttestingSetsInRange.of_lt prePq state)).mp
+      (state.validators.size_le early) (AttestingSetsInRange.of_lt prePq state)).mp
       (mem_getActiveValidatorIndices_of_getBeaconProposerIndex fulu ok)
     rw [isAttestingAtFork_of_lt prePq] at active
     exact isActiveAt_eq_true_iff.mpr ⟨validator, found, active⟩

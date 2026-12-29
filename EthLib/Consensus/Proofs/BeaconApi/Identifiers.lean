@@ -18,6 +18,8 @@ The head that the API names is the head of the fork choice.
 
 A slot names the block at that slot on the chain of the head.
 
+A slot with no block on that chain names none.
+
 On a chain that holds the finalized block, every block at or below it counts as finalized.
 -/
 
@@ -54,13 +56,7 @@ theorem parseUInt64_print_of_some {text : String} {n : UInt64}
   unfold parseUInt64 at parsed
   split at parsed
   · rename_i m read
-    simp only [readNat] at read
-    split at read
-    · rename_i same
-      cases read
-      rw [← Base.Uint64.ofNat?_eq_some_iff.mp parsed]
-      simpa using same
-    · cases read
+    rw [readNat_str_eq_ok_iff.mp read, Base.Uint64.ofNat?_eq_some_iff.mp parsed]
   · cases parsed
 
 /-- The hex text of bytes is no decimal number. -/
@@ -69,12 +65,8 @@ private theorem parseUInt64_toHex (data : Bytes) : parseUInt64 (toHex data) = no
     unfold toHex; rw [Base.toList_hexString]; simp
   unfold parseUInt64
   split
-  · rename_i n h
-    simp only [readNat] at h
-    split at h
-    · rename_i eq
-      exact absurd (by simpa using eq) (toString_ne_of_mem mem (by decide))
-    · cases h
+  · rename_i n read
+    exact absurd (readNat_str_eq_ok_iff.mp read).symm (toString_ne_of_mem mem (by decide))
   · rfl
 
 /-- The hex text of bytes is none of the words, which start with a letter. -/
@@ -133,7 +125,7 @@ theorem parseBlockId_print (id : BlockId) : parseBlockId (printBlockId id) = .ok
 
 A 48-byte key reads back at every fork; a 40-byte key from Izar. -/
 theorem parseValidatorId_print {fork : Base.Fork} (id : ValidatorId)
-    (width : ∀ key, id = .pubkey (.xmss key) → .izar ≤ fork) :
+    (width : ∀ key, id = .pubkey (.xmss key) → .pq ≤ fork) :
     parseValidatorId fork (printValidatorId id) = .ok id := by
   cases id with
   | index index => simp only [printValidatorId, parseValidatorId, parseUInt64_print]
@@ -151,11 +143,11 @@ theorem parseValidatorId_print {fork : Base.Fork} (id : ValidatorId)
         notBls, width key rfl, ↓reduceIte, parseHexBytes_toHex]
 
 /-- Before Izar, the text of a 40-byte key is no validator identifier: code 400. -/
-theorem parseValidatorId_xmss_of_lt_pq {fork : Base.Fork} (before : fork < .izar)
+theorem parseValidatorId_xmss_of_lt_pq {fork : Base.Fork} (before : fork < .pq)
     (key : XMSSPubkey) :
     parseValidatorId fork (printValidatorId (.pubkey (.xmss key))) =
       .error (invalidId "validator" (printValidatorId (.pubkey (.xmss key)))) := by
-  have notPq : ¬ .izar ≤ fork := Nat.not_le_of_lt before
+  have notPq : ¬ .pq ≤ fork := Nat.not_le_of_lt before
   have notBls : parseHexBytes 48 (toHex ⟨key.toArray⟩) = none := by
     simp only [parseHexBytes, ofHex_toHex]
     exact Base.exactBytes?_of_size_ne (by simp)
@@ -193,7 +185,7 @@ theorem resolveBlockId_head (config : Config) (store : Store preset fork) :
 theorem resolveBlockId_slot {config : Config} {store : Store preset fork} {slot : Slot}
     {root : Root} (resolved : resolveBlockId config store (.slot slot) = some root) :
     ∃ head node block, store.getHead config = .ok head ∧
-      store.getAncestor ⟨head.root, .pending⟩ slot = .ok node ∧ node.root = root ∧
+      store.getAncestor { root := head.root } slot = .ok node ∧ node.root = root ∧
       store.blocks[root]? = some block ∧ block.slot = slot := by
   simp only [resolveBlockId, headRoot, blockAtSlot] at resolved
   cases hh : store.getHead config with
@@ -210,14 +202,45 @@ theorem resolveBlockId_slot {config : Config} {store : Store preset fork} {slot 
           exact ⟨head, node, block, rfl, ha, resolved, resolved ▸ hb, hs⟩
         · simp [hh, ha, hb, hs, Except.toOption] at resolved
 
+/-- From the parent of a canonical block to the block, a slot names one of the two or none. -/
+theorem resolveBlockId_slot_of_parent {config : Config} {store : Store preset fork}
+    {root : Root} {block parent : BeaconBlock preset fork} {slot : Slot}
+    -- The slot of `block` names `root` on the chain of the head.
+    (canonical : resolveBlockId config store (.slot block.slot) = some root)
+    -- The store holds `block` at `root`.
+    (childHeld : store.blocks[root]? = some block)
+    -- The store holds `parent` at the parent root of `block`.
+    (parentHeld : store.blocks[block.parentRoot]? = some parent)
+    -- The queried slot lies between `parent` and `block`.
+    (afterParent : parent.slot ≤ slot) (beforeChild : slot ≤ block.slot) :
+    -- The slot names `root`, the parent root, or none: no block of the chain lies between them.
+    resolveBlockId config store (.slot slot) =
+      if slot = block.slot then some root
+      else if slot = parent.slot then some block.parentRoot else none := by
+  by_cases childSlot : slot = block.slot
+  · subst slot
+    simp [canonical]
+  obtain ⟨head, child, _, headOk, childOnChain, rfl, -, -⟩ := resolveBlockId_slot canonical
+  have below : slot < block.slot := UInt64.lt_of_le_of_ne beforeChild childSlot
+  simp only [resolveBlockId, headRoot, headOk, Except.toOption, Option.map_some,
+    Option.bind_some, blockAtSlot]
+  rw [Store.getAncestor_trans beforeChild childOnChain,
+    Store.getAncestor_step childHeld (UInt64.not_le.mpr below) parentHeld
+      (UInt64.lt_of_le_of_lt afterParent below),
+    Store.getAncestor_of_le parentHeld afterParent]
+  by_cases atParent : slot = parent.slot
+  · subst slot
+    simp [childSlot, parentHeld]
+  · simp [childSlot, atParent, Ne.symm atParent, parentHeld]
+
 /-- A state that an identifier names is one that the store keeps, under the root of its block. -/
 theorem blockStates_of_resolveStateId {config : Config} {store : Store preset fork}
     {stateId : StateId} {root : Root} {state : BeaconState preset fork}
     (resolved : resolveStateId config store stateId = some (root, state)) :
     store.blockStates[root]? = some state := by
-  have after {named : Root} (found : stateAfter store named = some (root, state)) :
+  have after {named : Root} (found : stateAfterBlock store named = some (root, state)) :
       store.blockStates[root]? = some state := by
-    simp only [stateAfter, Option.map_eq_some_iff, Prod.mk.injEq] at found
+    simp only [stateAfterBlock, Option.map_eq_some_iff, Prod.mk.injEq] at found
     obtain ⟨_, kept, rfl, rfl⟩ := found
     exact kept
   cases stateId <;> simp only [resolveStateId, Option.bind_eq_some_iff] at resolved
@@ -225,16 +248,22 @@ theorem blockStates_of_resolveStateId {config : Config} {store : Store preset fo
     | exact after resolved
     | exact Exists.elim resolved fun _ found => after found.2
 
-/-- A block on the chain of a head, at or below the finalized block on that chain, is finalized.
-
-The finalized block must be the ancestor of the head at some slot at or above the block. -/
+/-- A block on the chain of a head, at or below the finalized block on that chain, is finalized. -/
 theorem isFinalizedRoot_of_slot_le {store : Store preset fork} {head root : Root}
     {final ancestor : ForkChoiceNode} {block : BeaconBlock preset fork} {finalSlot : Slot}
-    (finalOnChain : store.getAncestor ⟨head, .pending⟩ finalSlot = .ok final)
+    -- The ancestor of the head at the slot `finalSlot` is the node `final`.
+    (finalOnChain : store.getAncestor { root := head } finalSlot = .ok final)
+    -- That node is the block of the finalized checkpoint.
     (finalRoot : final.root = store.finalizedCheckpoint.root)
-    (found : store.blocks[root]? = some block) (le : block.slot ≤ finalSlot)
-    (onChain : store.getAncestor ⟨head, .pending⟩ block.slot = .ok ancestor)
+    -- The store holds the block of `root`.
+    (found : store.blocks[root]? = some block)
+    -- That block is at or below the slot `finalSlot`.
+    (le : block.slot ≤ finalSlot)
+    -- The ancestor of the head at the slot of the block is that block.
+    (onChain : store.getAncestor { root := head } block.slot = .ok ancestor)
+    -- That ancestor has the root `root`.
     (ancestorRoot : ancestor.root = root) :
+    -- The block is reported finalized.
     isFinalizedRoot store root = true := by
   have trans := Store.getAncestor_trans le finalOnChain
   rw [onChain] at trans

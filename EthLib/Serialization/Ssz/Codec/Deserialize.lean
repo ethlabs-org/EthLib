@@ -1,5 +1,6 @@
 module
 
+public import EthLib.Base.Bytes
 public import EthLib.Serialization.Ssz.Codec.Serialize
 
 /-!
@@ -15,9 +16,9 @@ The core rules are stated in EthLib's own terms, one step per comment.
 
 [EIP-8016][eip8016] adds the compatible union.
 
-[eip7495]: https://github.com/ethereum/EIPs/blob/875fcf6d084c096195fec170310514444f537133/EIPS/eip-7495.md#deserialization
-[eip7916]: https://github.com/ethereum/EIPs/blob/875fcf6d084c096195fec170310514444f537133/EIPS/eip-7916.md#serialization
-[eip8016]: https://github.com/ethereum/EIPs/blob/f2a1996987ca6753f026f7265dfac9c036bcfa58/EIPS/eip-8016.md#deserialization
+[eip7495]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7495.md#deserialization
+[eip7916]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7916.md#serialization
+[eip8016]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8016.md#deserialization
 -/
 
 @[expose] public section
@@ -25,34 +26,32 @@ The core rules are stated in EthLib's own terms, one step per comment.
 namespace EthLib.Serialization.Ssz
 
 /-- What one slot of a struct's fixed part holds. -/
-inductive Slot where
+inductive FixedPartSlot where
   /-- The field itself, written in place. -/
   | inline (bytes : Bytes)
   /-- Where the field's body begins, the body following the fixed part. -/
-  | body (start : Nat)
+  | offset (start : Nat)
 
 /-- The bytes a slot holds in place, a body having none of its own here. -/
-def Slot.held : Slot → Bytes
+def FixedPartSlot.held : FixedPartSlot → Bytes
   | .inline bytes => bytes
-  | .body _ => .empty
+  | .offset _ => .empty
 
 
-/--
-Little-endian bytes read back as an unsigned integer.
+/-- Little-endian bytes read back as an unsigned integer.
 
-The read takes `width` bytes from `start`.
-
-A byte past the end of the data reads as zero.
--/
-def readUint (data : Bytes) (start width : Nat) : Nat :=
-  Base.ByteOrder.ofLE (Vector.ofFn fun i : Fin width => data[start + i.val]?.getD 0)
+The read takes `width` bytes from `start`, and the data must hold all of them. -/
+def readUint (data : Bytes) (start width : Nat) (room : start + width ≤ data.size) : Nat :=
+  Base.ByteOrder.ofLE (Base.readBytes data start width room)
 
 /-- The offset table at the front of an encoding, one entry per variable-size part. -/
-def readOffsets (data : Bytes) (count : Nat) : List Nat :=
+def readOffsets (data : Bytes) (count : Nat) (room : count * bytesPerOffset ≤ data.size) :
+    List Nat :=
   -- Offset `i` is the little-endian uint32 at bytes `4i` to `4i + 4`.
   --
   -- The spans between offsets are checked later, as a whole.
-  (List.range count).map fun i => readUint data (i * bytesPerOffset) bytesPerOffset
+  List.ofFn fun i : Fin count =>
+    readUint data (i.val * bytesPerOffset) bytesPerOffset (by unfold bytesPerOffset at *; omega)
 
 /-- Bits recovered from packed bytes, the first bit lowest in the first byte. -/
 def unpackBits (data : Bytes) (count : Nat) : Array Bool :=
@@ -103,7 +102,7 @@ def offsetSpans (offsets : List Nat) (scope : Nat) : Except Err (List Nat) :=
   offsetSpansFrom offsets scope []
 
 /-- Where each field's bytes sit inside a struct's encoding. -/
-def readSlots : List Desc → Bytes → Nat → Except Err (List Slot × Nat)
+def readSlots : List Desc → Bytes → Nat → Except Err (List FixedPartSlot × Nat)
   | [], _, position => .ok ([], position)
   | field :: fields, data, position =>
     match field.fixedSize with
@@ -114,29 +113,30 @@ def readSlots : List Desc → Bytes → Nat → Except Err (List Slot × Nat)
       return (.inline (data.extract position (position + width)) :: rest, ending)
     -- A variable-size field leaves its four-byte offset in place.
     | none => do
-      if position + bytesPerOffset > data.size then
+      if short : position + bytesPerOffset > data.size then
         throw (.truncated (position + bytesPerOffset) data.size)
-      let (rest, ending) ← readSlots fields data (position + bytesPerOffset)
-      return (.body (readUint data position bytesPerOffset) :: rest, ending)
+      else
+        let (rest, ending) ← readSlots fields data (position + bytesPerOffset)
+        return (.offset (readUint data position bytesPerOffset (by omega)) :: rest, ending)
 
 /-- Where each body begins, in the order the table names them. -/
-def bodyStarts : List Slot → List Nat
+def bodyStarts : List FixedPartSlot → List Nat
   | [] => []
   -- Inline fields have no body reference, so only variable-field offsets enter the span table.
   | .inline _ :: rest => bodyStarts rest
-  | .body start :: rest => start :: bodyStarts rest
+  | .offset start :: rest => start :: bodyStarts rest
 
 /--
 The bytes of each field of a struct, in order.
 
 A slot written in place gives its own bytes, and a slot behind an offset takes the next body.
 -/
-def fillSlots : List Slot → List Bytes → List Bytes
+def fillSlots : List FixedPartSlot → List Bytes → List Bytes
   | [], _ => []
   | .inline bytes :: slots, bodies => bytes :: fillSlots slots bodies
-  | .body _ :: slots, body :: bodies => body :: fillSlots slots bodies
+  | .offset _ :: slots, body :: bodies => body :: fillSlots slots bodies
   -- The bodies are cut one per offset, so a slot behind an offset never runs out of them.
-  | .body _ :: slots, [] => fillSlots slots []
+  | .offset _ :: slots, [] => fillSlots slots []
 
 /--
 The budget a struct encoding has to give, settled before any of its fields is read.
@@ -157,8 +157,10 @@ The slots of a struct's fixed part, and where that part ends.
 
 The budget is settled first, so no slot is read past the input.
 -/
-def structSlots (fields : List Desc) (data : Bytes) : Except Err (List Slot × Nat) := do
-  -- The reference refuses an input of `2^32` bytes or more.
+def structSlots (fields : List Desc) (data : Bytes) : Except Err (List FixedPartSlot × Nat) := do
+  -- [The reference][decode] refuses an input of `2^32` bytes or more.
+  --
+  -- [decode]: https://github.com/ethereum/ssz-specs/blob/ce349963b90f029d510a28279b5042ed199c3bc6/src/ssz/container.py#L195-L198
   --
   -- Serialization never writes one, since four-byte offsets could not address it.
   if data.size ≥ 2 ^ (8 * bytesPerOffset) then throw (.offsetOverflow data.size)
@@ -166,7 +168,8 @@ def structSlots (fields : List Desc) (data : Bytes) : Except Err (List Slot × N
   readSlots fields data 0
 
 /-- The body of each field behind an offset, once the offsets are checked against the input. -/
-def offsetBodies (data : Bytes) (slots : List Slot) (leading : Nat) : Except Err (List Bytes) := do
+def offsetBodies (data : Bytes) (slots : List FixedPartSlot) (leading : Nat) : Except Err
+    (List Bytes) := do
   let offsets := bodyStarts slots
   -- With no bodies, the slots just read are the whole encoding, and no unused byte follows.
   if offsets.isEmpty then
@@ -180,7 +183,8 @@ def offsetBodies (data : Bytes) (slots : List Slot) (leading : Nat) : Except Err
   return List.zipWith (fun start span => data.extract start (start + span)) offsets spans
 
 /-- Each field's own bytes, once the offsets in the fixed part are checked against the input. -/
-def structBodies (data : Bytes) (slots : List Slot) (leading : Nat) : Except Err (List Bytes) :=
+def structBodies (data : Bytes) (slots : List FixedPartSlot) (leading : Nat) : Except Err
+    (List Bytes) :=
   -- The fields written in place keep their bytes, and the others take the bodies in order.
   fillSlots slots <$> offsetBodies data slots leading
 
@@ -209,15 +213,16 @@ def vectorSlices (element : Desc) (length : Nat) (data : Bytes) :
     --
     -- The table of `N` offsets takes `4N` bytes, which the scope must hold.
     let expectedFirst := length * bytesPerOffset
-    if data.size < expectedFirst then throw (.scopeTooSmall expectedFirst data.size)
-    if length == 0 then return []
-    let offsets := readOffsets data length
-    -- The first body starts right after the table, so the first offset is `4N`.
-    if offsets.headD 0 != expectedFirst then
-      throw (.firstOffset expectedFirst (offsets.headD 0))
-    let spans ← offsetSpans offsets data.size
-    -- Each offset is paired with its span, in a loop of constant stack.
-    return List.zipWith (fun start span => data.extract start (start + span)) offsets spans
+    if short : data.size < expectedFirst then throw (.scopeTooSmall expectedFirst data.size)
+    else
+      if length == 0 then return []
+      let offsets := readOffsets data length (Nat.le_of_not_lt short)
+      -- The first body starts right after the table, so the first offset is `4N`.
+      if offsets.headD 0 != expectedFirst then
+        throw (.firstOffset expectedFirst (offsets.headD 0))
+      let spans ← offsetSpans offsets data.size
+      -- Each offset is paired with its span, in a loop of constant stack.
+      return List.zipWith (fun start span => data.extract start (start + span)) offsets spans
 
 /-- Where each element's bytes sit, for a sequence whose count the encoding carries. -/
 def listSlices (element : Desc) (limit : Option Nat) (data : Bytes) :
@@ -242,19 +247,22 @@ def listSlices (element : Desc) (limit : Option Nat) (data : Bytes) :
     -- The first offset is the table's own width, so it gives the count as well as the start.
     --
     -- So it is at least 4, a multiple of 4 and at most the scope, and the count is `first / 4`.
-    if scope < bytesPerOffset then throw (.scopeTooSmall bytesPerOffset scope)
-    let first := readUint data 0 bytesPerOffset
-    if first < bytesPerOffset then throw (.offsetBelowTable first)
-    if first % bytesPerOffset != 0 then throw (.offsetUnaligned first)
-    if first > scope then throw (.offsetPastScope first scope)
-    let count := first / bytesPerOffset
-    -- The count is at most the limit, where the type has one.
-    if let some cap := limit then
-      if count > cap then throw (.overLimit cap count)
-    let offsets := readOffsets data count
-    let spans ← offsetSpans offsets scope
-    -- Each offset is paired with its span, in a loop of constant stack.
-    return List.zipWith (fun start span => data.extract start (start + span)) offsets spans
+    if short : scope < bytesPerOffset then throw (.scopeTooSmall bytesPerOffset scope)
+    else
+      let first := readUint data 0 bytesPerOffset (by omega)
+      if first < bytesPerOffset then throw (.offsetBelowTable first)
+      if first % bytesPerOffset != 0 then throw (.offsetUnaligned first)
+      if past : first > scope then throw (.offsetPastScope first scope)
+      else
+        let count := first / bytesPerOffset
+        -- The count is at most the limit, where the type has one.
+        if let some cap := limit then
+          if count > cap then throw (.overLimit cap count)
+        let offsets := readOffsets data count (Nat.le_trans (Nat.div_mul_le_self _ _)
+          (Nat.le_of_not_lt past))
+        let spans ← offsetSpans offsets scope
+        -- Each offset is paired with its span, in a loop of constant stack.
+        return List.zipWith (fun start span => data.extract start (start + span)) offsets spans
 
 /--
 Bits recovered from a delimited encoding.
@@ -292,8 +300,8 @@ def deserialize : Desc → Bytes → Except Err Value
     | byte => throw (.notABit byte.toNat)
   -- uintN: exactly `N / 8` bytes, read little-endian; the type holds the byte width `N / 8`.
   | .uint width, data => do
-    if data.size != width then throw (.scope width data.size)
-    return .uint (readUint data 0 width)
+    if wrong : data.size ≠ width then throw (.scope width data.size)
+    else return .uint (readUint data 0 width (by omega))
   -- A byte array is read as a sequence of bytes would be, the size bound first.
   --
   -- ByteVector[N]: exactly `N` bytes.
@@ -308,7 +316,7 @@ def deserialize : Desc → Bytes → Except Err Value
     return .bytes data
   -- Bitvector[N]: exactly `ceil(N / 8)` bytes.
   | .bitVector length, data => do
-    let expected := (length + 7) / 8
+    let expected := length.ceilDiv 8
     if data.size != expected then throw (.scope expected data.size)
     -- Bits above the last declared one are padding, and a set one is not canonical.
     if length % 8 != 0 && data.size > 0 then
@@ -381,12 +389,12 @@ def deserializeStruct (fields : List Desc) (data : Bytes) : Except Err (List Val
 termination_by (sizeOf fields, 1)
 
 /-- Each field written in place decoded on its own, a field behind an offset skipped. -/
-def checkInline : List Desc → List Slot → Except Err Unit
+def checkInline : List Desc → List FixedPartSlot → Except Err Unit
   | [], _ | _ :: _, [] => .ok ()
   | field :: fields, .inline bytes :: slots => do
     let _ ← deserialize field bytes
     checkInline fields slots
-  | _ :: fields, .body _ :: slots => checkInline fields slots
+  | _ :: fields, .offset _ :: slots => checkInline fields slots
 termination_by fields => (sizeOf fields, 0)
 
 /-- Each field of a struct decoded on its own, against the type it was declared as. -/

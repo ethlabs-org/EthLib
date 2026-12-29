@@ -117,7 +117,7 @@ def _root_.EthLib.Consensus.Step.endAmount
     {x y : ForkedBeaconState preset} → Step config checks x y → ℤ
   | before, after, .slot _ =>
     if getCurrentEpoch before.state < getCurrentEpoch after.state then f before after else 0
-  | _, _, .block .. => 0
+  | _, _, .block (fork := _fork) .. => 0
 
 /-- An amount read at each slot step of a run that ends an epoch, summed. -/
 def _root_.EthLib.Consensus.Run.endAmount
@@ -466,7 +466,7 @@ def stepEndPartWeighted (config : Config) (anc : BeaconState preset fork) (windo
             windowEnd)
       else 0
     else 0
-  | _, _, .block .. => 0
+  | _, _, .block (fork := _fork) .. => 0
 
 /-- One part of the pin-only end reserve at each epoch end of a run, weighed by its offset.
 

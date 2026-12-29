@@ -1,0 +1,6 @@
+preset: minimal
+fork: izar
+runner: ssz_static
+handler: KZGProofs
+suite: ssz_limit
+case: at_limit

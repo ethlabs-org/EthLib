@@ -1,0 +1,10 @@
+topic: execution_payload
+blocks:
+- {block: 
+    block_0x8f1ce20566d7878edda70edfc926aee9597d43b35cc355edd3cdf6b765d24cb5}
+- {block: 
+    block_0x73f12d355629b5301bd8f62178c0b74df83cf87480040d9c5f196d0af34ecde3}
+messages:
+- {message: 
+    execution_payload_envelope_0x4fa229bb213a7746990e038c191468f53283202be880a3c3372cb7e534f4588f,
+  expected: reject, reason: block's slot does not match payload's slot number}

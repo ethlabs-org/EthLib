@@ -11,34 +11,12 @@ namespace EthLib.Serialization.Ssz
 
 /-- Reading every byte as an integer and writing it at the same width preserves the bytes. -/
 theorem uintBytes_readUint (data : Bytes) :
-    uintBytes data.size (readUint data 0 data.size) = data := by
-  -- Induct over the bytes in little-endian order.
-  obtain ⟨⟨bytes⟩⟩ := data
-  induction bytes with
-  | nil => rfl
-  | cons byte bytes ih =>
-    -- The first byte is the low digit, and the rest starts one position later.
-    have split : (⟨⟨byte :: bytes⟩⟩ : Bytes) = ⟨#[byte]⟩ ++ (⟨⟨bytes⟩⟩ : Bytes) :=
-      ByteArray.ext (by simp)
-    rw [split]
-    simp only [ByteArray.size_append]
-    rw [show (ByteArray.mk #[byte]).size = 1 from rfl, Nat.add_comm 1, readUint_succ]
-    have first : (ByteArray.mk #[byte] ++ (⟨⟨bytes⟩⟩ : Bytes))[0]?.getD 0 = byte := by
-      rw [getElem?_pos _ 0 (by simp), Option.getD_some,
-        ByteArray.getElem_append_left (by exact Nat.one_pos)]
-      rfl
-    have low := UInt8.toNat_lt byte
-    rw [first, readUint_shift, uintBytes_succ]
-    -- Reduction modulo 256 recovers the low byte without interference from higher digits.
-    have remainder : (byte.toNat + 256 * readUint (⟨⟨bytes⟩⟩ : Bytes) 0
-        (⟨⟨bytes⟩⟩ : Bytes).size) % 256 = byte.toNat := by omega
-    -- Division by 256 removes that low byte and recovers the remaining integer.
-    have quotient : (byte.toNat + 256 * readUint (⟨⟨bytes⟩⟩ : Bytes) 0
-        (⟨⟨bytes⟩⟩ : Bytes).size) / 256 = readUint (⟨⟨bytes⟩⟩ : Bytes) 0 (⟨⟨bytes⟩⟩ : Bytes).size :=
-      by omega
-    -- Reattach the recovered low byte to the recursively recovered suffix.
-    rw [remainder, quotient, ih]
-    simp
+    uintBytes data.size (readUint data 0 data.size (Nat.le_of_eq (Nat.zero_add _))) = data := by
+  -- Writing the integer recovers the vector of all the input bytes.
+  unfold uintBytes readUint
+  rw [Base.ByteOrder.toLE_ofLE]
+  exact (Base.bytesOfVector_readBytes data 0 data.size (by omega)).trans
+    (by simp)
 
 /-- An accepted integer encoding is reproduced exactly, including its leading zero bytes. -/
 theorem canonical_uint {width : Nat} {data : Bytes} {value : Value}
@@ -46,7 +24,7 @@ theorem canonical_uint {width : Nat} {data : Bytes} {value : Value}
     serialize (.uint width) value = .ok data := by
   -- The decoder fixes the width and reads all bytes as one little-endian integer.
   simp only [deserialize] at read
-  split at read <;> simp [Bind.bind, Except.bind, pure, Except.pure] at read
+  split at read <;> simp [pure, Except.pure] at read
   -- The accepted value is the recovered payload, whose encoding preserves the original bytes.
   subst value
   have sized : data.size = width := by simp_all
@@ -186,12 +164,14 @@ theorem canonical_bitVector {length : Nat} {data : Bytes} {value : Value}
     (read : deserialize (.bitVector length) data = .ok value) :
     serialize (.bitVector length) value = .ok data := by
   -- Acceptance forces the smallest byte count capable of holding the declared bits.
-  have sized : data.size = (length + 7) / 8 := Decidable.byContradiction fun same => by
+  have sized : data.size = length.ceilDiv 8 := Decidable.byContradiction fun same => by
     simp [deserialize, same, Bind.bind, Except.bind] at read
   have padding : ∀ index, index < data.size → ∀ offset, offset < 8 →
       length ≤ index * 8 + offset →
       ((data[index]?.getD 0 >>> UInt8.ofNat offset) &&& 1 == 1) = false := by
     intro index inside offset small above
+    have bytes := sized
+    unfold Nat.ceilDiv at bytes
     -- Only the final byte can contain padding, and only after the last declared bit.
     have last : index = data.size - 1 := by omega
     have remainder : length % 8 ≠ 0 := by omega
@@ -200,7 +180,7 @@ theorem canonical_bitVector {length : Nat} {data : Bytes} {value : Value}
     have clear : data[data.size - 1]?.getD 0 >>> UInt8.ofNat (length % 8) = 0 :=
       Decidable.byContradiction fun same => by
         rw [sized] at same
-        simp [deserialize, sized, remainder, same, show 1 ≤ length by omega,
+        simp [deserialize, sized, remainder, same, show 0 < length.ceilDiv 8 by omega,
           throw_error, Bind.bind, Except.bind] at read
     subst index
     exact byte_padding _ ⟨length % 8, by omega⟩ ⟨offset, small⟩ clear lower

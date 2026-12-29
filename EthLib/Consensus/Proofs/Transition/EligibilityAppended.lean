@@ -90,7 +90,7 @@ theorem ActivatedEligible.of_kept {post : Base.Fork} {s : BeaconState preset for
 theorem assignedEligible_getValidatorFromDeposit {pubkey : Cryptography.Bls.BLSPubkey}
     {credentials : Bytes32} {amount : Gwei} {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot} :
     AssignedEligible
-      (getValidatorFromDeposit preset fork pubkey credentials amount xmssPubkey vrfRoot) :=
+      (validatorOfDeposit preset fork pubkey credentials amount xmssPubkey vrfRoot) :=
   fun activated => absurd rfl activated
 
 /-- Adding a validator from a deposit keeps Q at old indices and meets it at the new one. -/
@@ -330,7 +330,7 @@ theorem eligibleAppended_advanceSlot (pq : .pq ≤ fork) {s t : BeaconState pres
       (Nat.le_of_eq (congrArg Array.size
         (show run.cached.validators.data = s.validators.data by rw [cached])))
   have second : EligibleKept run.cached run.epoched ∧ AppendedEligible run.cached run.epoched := by
-    obtain ⟨_, crossed⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+    obtain ⟨_, crossed⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
     · exact eligibleAppended_processEpoch pq (by rw [cached]; exact checkpoints) crossed
     · rw [same]
       exact eligibleAppended_of_kept (.refl _) (Nat.le_refl _)
@@ -474,14 +474,14 @@ theorem activatedEligible_advanceSlot (pq : .pq ≤ fork)
 Heze removes deposits from blocks.
 
 PQ runs no exit, credential change or payload attestation in the block body. -/
-theorem processBlock_validators_size_of_izar (pq : .izar ≤ fork)
+theorem processBlock_validators_size_of_izar (pq : .pq ≤ fork)
     {engine : ExecutionEngine preset fork}
     {block : BeaconBlock preset fork} {s t : BeaconState preset fork}
     (computed : processBlock config checks engine s block = .ok t) :
     t.validators.data.size = s.validators.data.size := by
   obtain ⟨input, last, started, operated, _, synced⟩ := processBlock_operationsInput computed
   have tail : t = last := by
-    have late : ¬ (Fork.altair ≤ fork ∧ fork < .izar) := fun during =>
+    have late : ¬ (Fork.altair ≤ fork ∧ fork < .pq) := fun during =>
       absurd during.2 (Nat.not_lt_of_ge (Nat.le_trans (by decide) pq))
     simp only [late, ↓reduceDIte, pure, Except.pure, Except.ok.injEq] at synced
     exact synced.symm
@@ -533,14 +533,6 @@ theorem activatedEligible_processBlock (pq : .pq ≤ fork) {engine : ExecutionEn
 
 /-! ## The interfaces: the upgrade to Izar and genesis -/
 
-/-- The upgrade to Izar appends no validator, so it meets Q at every appended index.
-
-`activatedEligible_upgradeToPq` then carries Q from the last Heze state to the first PQ state. -/
-theorem appendedEligible_upgradeToPq {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post) :
-    AppendedEligible pre post :=
-  .of_size (Nat.le_of_eq (upgradeToIzar_validators_size ok))
-
 /-- Genesis gives Q at every index, with no premise.
 
 The deposits append validators with no activation epoch, or credit balances.
@@ -567,7 +559,7 @@ theorem activatedEligible_initializeBeaconStateFromEth1 {eth1BlockHash : Hash32}
     refine foldlM_ok_invariant ActivatedEligible (fun _ _ _ held step => ?_) afterDeposits
       activatedOk
     simp only [activateAtGenesis, bind_ok_iff, liftAccessor_ok] at step
-    obtain ⟨validator, found, _, _, set⟩ := step
+    obtain ⟨validator, found, _, _, _, _, set⟩ := step
     refine EligibleKept.activatedEligible
       (.setValidatorAt (getValidatorAt_eq_ok_iff.mp found) set fun kept => ?_)
       (Nat.le_of_eq (sameSizes_setValidatorAt set).1) held

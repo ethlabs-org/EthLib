@@ -8,7 +8,7 @@ import EthLib.Consensus.Proofs.ForkChoice.BlockRuns
 import EthLib.Consensus.Proofs.DirectSafety.Apriori.Ceiling
 
 /-!
-# The core balance law from PQ (pq-orbit-swarm task 381)
+# The core balance law from PQ
 
 It bounds the balance part of a tail's drift, `coreBalanceDrift`, at any depth.
 -/
@@ -290,7 +290,7 @@ theorem window_fall_charged_of_deficit {g R y : ForkedBeaconState preset}
   rw [StakeFall.charged_eq] at floor
   have matchedY := ((history.append seg).invariant genesis.invariant).balancesMatch
   have opening := StakeFall.opening_floor (s := R) (i := i)
-    (show .izar ≤ R.fork from Nat.le_trans (by decide) pq) (d := preset.downwardBand + d)
+    (show .pq ≤ R.fork from Nat.le_trans (by decide) pq) (d := preset.downwardBand + d)
     (by omega)
   unfold StakeFall.windowTerm
   by_cases below : effectiveAt y i < StakeFall.capAt y i
@@ -547,11 +547,11 @@ At Izar on mainnet, take a balance of 4100 ETH and an effective balance and cap 
 
 The position lies within the bands but contributes 2.75 ETH of surplus. -/
 theorem openingSurplus_eq_zero_of_epochStart {x : ForkedBeaconState preset}
-    (beforeIzar : x.fork < .izar)
+    (beforeIzar : x.fork < .pq)
     (atStart : Hysteresis x.state) (matched : BalancesMatch x.state) : openingSurplus x = 0 := by
   unfold openingSurplus StakeFall.registrySurplus
   refine Finset.sum_eq_zero fun i _ => ?_
-  simp only [openingSurplusAt, show ¬ .izar ≤ x.fork from Nat.not_le_of_lt beforeIzar, ite_false]
+  simp only [openingSurplusAt, show ¬ .pq ≤ x.fork from Nat.not_le_of_lt beforeIzar, ite_false]
   split
   · rename_i below
     have up := StakeFall.actualBalanceAt_le_of_hysteresis atStart matched below
@@ -743,7 +743,7 @@ theorem heldKeys_rise_le {g x u : ForkedBeaconState preset}
 
 /-! ## The core balance law -/
 
-/-- **The core balance law, observed form** (pq-orbit-swarm task 381).
+/-- **The core balance law, observed form**.
 
 On every prefix of a tail from PQ, the balance drift is at most the budget observed at `x`.
 
@@ -781,7 +781,7 @@ theorem coreBalanceLaw :
       openingDeficit, openingSweepExcess]
     ring
   unfold coreBalanceDrift coreBalanceBudget balanceChargesAt riseChargesAt
-  simp only [show .izar ≤ x.fork from Nat.le_trans (by decide) pq, ↓reduceIte, Nat.add_zero]
+  simp only [show .pq ≤ x.fork from Nat.le_trans (by decide) pq, ↓reduceIte, Nat.add_zero]
   rw [tailEv]
   omega
 

@@ -5,8 +5,6 @@ import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinInheritedCarries
 /-!
 # The slashing and cheap terms of the candidate decay cannot be dropped
 
-This is the control of pq-orbit-swarm task 422.
-
 `Run.candidates_decay` bounds the open candidates that drop by three terms.
 
 Its terms are the slashed candidates, the cheap departures and the queue budgets divided by `p`.
@@ -44,14 +42,22 @@ open Base Uint64 Serialization.Ssz TargetExitControl DirectSafety
 
 /-- A validator with no effective balance: active from genesis, not exiting, not slashed. -/
 def drained (key : UInt8) : Validator :=
-  ⟨⟨Vector.replicate 48 key⟩, storedCap, 0, false, 0, 0, FAR_FUTURE_EPOCH, FAR_FUTURE_EPOCH,
-    Validator.zeroKey, Validator.zeroKey⟩
+  { pubkey := ⟨Vector.replicate 48 key⟩
+    withdrawalCredentials := storedCap
+    effectiveBalance := 0
+    slashed := false
+    activationEligibilityEpoch := 0
+    activationEpoch := 0
+    exitEpoch := FAR_FUTURE_EPOCH
+    withdrawableEpoch := FAR_FUTURE_EPOCH
+    xmssPubkey := Validator.zeroKey
+    vrfRoot := Validator.zeroKey }
 
 /-- `p0` with two drained validators in place of V and S. -/
 def c0 : BeaconState Preset.minimal .pq :=
   { p0 with
-    validators := .ofData #[drained 1, drained 2] (fun h => absurd h (by decide))
-    balances := ⟨#[0, 0], fun h => absurd h (by decide)⟩ }
+    validators := .ofData #[drained 1, drained 2] rfl
+    balances := ⟨#[0, 0], rfl⟩ }
 
 /-- Both drained validators book their exits, in turn. -/
 def bookBoth : Except AccessorError (BeaconState Preset.minimal .pq) := do
@@ -79,16 +85,20 @@ Both queue budgets through epoch 20 are 0.
 
 After both bookings neither is a candidate of epoch 20, and neither is slashed. -/
 theorem cheap_bookings_spend_no_churn :
+    -- Both validators are open candidates of epoch 10.
     isCandidateAt c0 10 0 = true ∧ exitUnsetAt c0 0 = true ∧
       isCandidateAt c0 10 1 = true ∧ exitUnsetAt c0 1 = true ∧
-      (match exitChurnLimit Config.minimal c0 with | .ok r => r == 64000000000 | .error _ => false)
-        = true ∧
+      -- The exit churn is 64 ETH and the consolidation churn is 0.
+      (match getExitChurnLimit Config.minimal c0 with
+        | .ok r => r == 64000000000 | .error _ => false) = true ∧
       (match getConsolidationChurnLimit Config.minimal c0 with
         | .ok r => r == 0 | .error _ => false) = true ∧
+      -- Both queue budgets through epoch 20 are 0.
       queueBudget (c0.earliestExitEpoch (by decide)).toNat
           (c0.exitBalanceToConsume (by decide)).toNat 20 64000000000 +
         queueBudget (c0.earliestConsolidationEpoch (by decide)).toNat
           (c0.consolidationBalanceToConsume (by decide)).toNat 20 0 = 0 ∧
+      -- After both bookings neither is a candidate of epoch 20.
       (match bookBoth with | .ok t => cheapFacts t | .error _ => false) = true := by
   decide +kernel
 
@@ -109,16 +119,20 @@ Both queue budgets through epoch 14 are 0.
 
 After `slash_validator`, V is not a candidate of epoch 14, and its exit lands at 21, after 14. -/
 theorem slashing_drops_within_lookahead :
+    -- V is an open candidate of epoch 10, and the lookahead ends at epoch 14.
     isCandidateAt p0 10 0 = true ∧ exitUnsetAt p0 0 = true ∧ getCurrentEpoch p0 = 10 ∧
       10 + Preset.minimal.MAX_SEED_LOOKAHEAD.toNat = 14 ∧
-      (match exitChurnLimit Config.minimal p0 with | .ok r => r == 64000000000 | .error _ => false)
-        = true ∧
+      -- The exit churn is 64 ETH and the consolidation churn is 0.
+      (match getExitChurnLimit Config.minimal p0 with
+        | .ok r => r == 64000000000 | .error _ => false) = true ∧
       (match getConsolidationChurnLimit Config.minimal p0 with
         | .ok r => r == 0 | .error _ => false) = true ∧
+      -- Both queue budgets through epoch 14 are 0.
       queueBudget (p0.earliestExitEpoch (by decide)).toNat
           (p0.exitBalanceToConsume (by decide)).toNat 14 64000000000 +
         queueBudget (p0.earliestConsolidationEpoch (by decide)).toNat
           (p0.consolidationBalanceToConsume (by decide)).toNat 14 0 = 0 ∧
+      -- After the slashing V is not a candidate of epoch 14.
       (match slashValidator Config.minimal p0 0 with | .ok t => slashFacts t | .error _ => false)
         = true := by
   decide +kernel
@@ -142,16 +156,16 @@ theorem stale_queue_counts_more :
 
 The churn caps are `pinExitChurn` and `pinConsolidationChurn` at the largest PQ total.
 
-At `p = EJECTION_BALANCE` they let 48 validators leave per epoch.
+At `p = EJECTION_BALANCE` they let 192 validators leave per epoch.
 
-So 8,192 open candidates keep `SLOTS_PER_EPOCH` for 170 epochs, and 100,000 for 2,082. -/
+So 8,192 open candidates keep `SLOTS_PER_EPOCH` for 42 epochs, and 100,000 for 520. -/
 theorem candidateHorizon_mainnet :
     let p := Config.mainnet.EJECTION_BALANCE.toNat
     let churn := Models.Network.pinExitChurn Config.mainnet Preset.mainnet +
       Models.Network.pinConsolidationChurn Config.mainnet Preset.mainnet
-    churn / p = 48 ∧
-      (8192 - Preset.mainnet.SLOTS_PER_EPOCH.toNat) * p / churn = 170 ∧
-      (100000 - Preset.mainnet.SLOTS_PER_EPOCH.toNat) * p / churn = 2082 := by
+    churn / p = 192 ∧
+      (8192 - Preset.mainnet.SLOTS_PER_EPOCH.toNat) * p / churn = 42 ∧
+      (100000 - Preset.mainnet.SLOTS_PER_EPOCH.toNat) * p / churn = 520 := by
   intro p churn
   have exit := Models.Network.pinExitChurn_mainnet
   have consolidation := Models.Network.pinConsolidationChurn_mainnet

@@ -10,11 +10,11 @@ public import EthLib.Consensus.Xmss
 /-!
 # `Consensus.ReqResp.Serving`
 
-What a node serves to a request for blocks by range, and how it backfills the blocks it serves.
+What a node serves to requests for blocks by range or by head, and how it backfills blocks.
 
 A node holds the blocks of its chain from its earliest available slot.
 
-It answers a request that starts below that slot with the error ResourceUnavailable.
+A range request that starts below that slot gets ResourceUnavailable.
 
 It must hold the blocks of the recent epochs of block requests, and those from its finalized epoch.
 
@@ -32,6 +32,21 @@ namespace EthLib.Consensus
 open Base Uint64 Serialization.Ssz
 
 variable {preset : Preset} {fork : Base.Fork}
+
+/-! ## The items of a range -/
+
+/-- The items of a list that answer a request for a range of slots, up to a limit.
+
+The given function reads the slot of each item.
+
+The caller passes the items in increasing order of slot, and the answer keeps that order. -/
+def itemsInRange {α : Type} (slotOf : α → Slot) (startSlot : Slot) (count : UInt64) (limit : Nat)
+    (items : List α) : List α :=
+  -- The items from the start slot, while they lie in the range.
+  let fromStart := items.dropWhile (fun item => slotOf item < startSlot)
+  let inRange := fromStart.takeWhile (fun item => InCountRange startSlot count (slotOf item))
+  -- At most the count of the request, and at most the limit.
+  inRange.take (min count.toNat limit)
 
 /-! ## Serving blocks by range -/
 
@@ -62,12 +77,22 @@ def serveBlocksByRange (config : Config) (fork : Base.Fork) (history : BlockHist
     (request : BeaconBlocksByRangeRequest) : BlocksByRangeAnswer :=
   -- The node does not hold the blocks before its earliest available slot.
   if request.startSlot < history.earliestAvailableSlot then .resourceUnavailable
-  else
-    -- The blocks from the start slot, while they lie in the range.
-    let fromStart := history.blocks.dropWhile (fun block => block.slot < request.startSlot)
-    let inRange := fromStart.takeWhile (fun block => request.containsSlot block.slot)
-    -- At most the count of the request, and at most the request limit of the fork.
-    .blocks (inRange.take (min request.count.toNat (config.maxRequestBlocks fork).toNat))
+  -- Else the blocks of the range, at most the count of the request and the limit of the fork.
+  else .blocks (itemsInRange ResponseBlock.slot request.startSlot request.count
+    (config.maxRequestBlocks fork).toNat history.blocks)
+
+/-- The first slot of the epochs of block requests; the caller passes the fork of the current epoch.
+
+It is the first slot of epoch `max(0, e - m)`, for the current epoch `e` and `m` epochs of requests.
+
+It fails when the epochs of block requests or the first slot have no 64-bit value. -/
+def blockRequestWindowStart (config : Config) (fork : Base.Fork) (currentEpoch : Epoch) :
+    Except ArithError Slot := do
+  -- `max(GENESIS_EPOCH, e - m)`, for the current epoch `e` and the epochs `m` of block requests.
+  --
+  -- The genesis epoch is 0, so this is `e - m`, stopping at 0.
+  let minEpochs ← config.computeMinEpochsForBlockRequests fork
+  computeStartSlotAtEpoch preset (saturatingSub currentEpoch minEpochs)
 
 /-- The first slot whose block a node must serve; the caller passes the fork of the current epoch.
 
@@ -78,15 +103,52 @@ It is the first slot of the finalized epoch when that slot is lower.
 It fails when the epochs of block requests or a first slot have no 64-bit value. -/
 def requiredEarliestSlot (config : Config) (fork : Base.Fork)
     (currentEpoch finalizedEpoch : Epoch) : Except ArithError Slot := do
-  -- `max(GENESIS_EPOCH, e - m)`, for the current epoch `e` and the epochs `m` of block requests.
-  --
-  -- The genesis epoch is 0, so this is `e - m`, stopping at 0.
-  let minEpochs ← config.computeMinEpochsForBlockRequests fork
-  let windowStart ← computeStartSlotAtEpoch preset (saturatingSub currentEpoch minEpochs)
+  -- The first slot of the epochs of block requests.
+  let windowStart ← blockRequestWindowStart (preset := preset) config fork currentEpoch
   -- The blocks after the finalized checkpoint are those after the first slot of its epoch.
   let finalizedStart ← computeStartSlotAtEpoch preset finalizedEpoch
   -- The lower of the two first slots.
   return if windowStart ≤ finalizedStart then windowStart else finalizedStart
+
+/-! ## Serving blocks by head -/
+
+/-- The held blocks along the ancestry of a root, newest first, at most `remaining` of them.
+
+The walk stops at a block it does not hold or that lies below the given first slot.
+
+The optional slot is that of the child; each block must lie below it. -/
+def blocksByHeadFrom (lookup : Root → Option ResponseBlock) (earliestSlot : Slot) :
+    (remaining : Nat) → (root : Root) → (childSlot : Option Slot) → List ResponseBlock
+  | 0, _, _ => []
+  | remaining + 1, root, childSlot =>
+    -- A missing block ends the response.
+    match lookup root with
+    | none => []
+    | some block =>
+      -- The block must have the root it is held under, and lie at or after the first slot.
+      --
+      -- A parent must be below its child.
+      if block.root = root ∧ earliestSlot ≤ block.slot ∧
+          childSlot.all (fun slot => block.slot < slot) = true then
+        -- The next block is the parent of this one.
+        block :: blocksByHeadFrom lookup earliestSlot remaining block.parentRoot (some block.slot)
+      else []
+
+/-- The answer of a node to a request for blocks by head, a protocol of Fulu.
+
+The caller passes the fork of the current epoch, and the blocks that the node holds by root.
+
+It fails when the first slot of the epochs of block requests has no 64-bit value. -/
+def serveBlocksByHead (config : Config) (fork : Base.Fork) (lookup : Root → Option ResponseBlock)
+    (currentEpoch : Epoch) (request : BeaconBlocksByHeadRequest) :
+    Except ArithError (List ResponseBlock) := do
+  -- The first slot of the epochs that clients must serve.
+  --
+  -- The walk stops before an ancestor below it, and a head below it gets no blocks.
+  let windowStart ← blockRequestWindowStart (preset := preset) config fork currentEpoch
+  -- Start at the requested root and serve at most the count and the Deneb request limit.
+  return blocksByHeadFrom lookup windowStart
+    (min request.count.toNat config.MAX_REQUEST_BLOCKS_DENEB.toNat) request.beaconRoot none
 
 /-! ## Backfill -/
 
@@ -106,6 +168,10 @@ inductive BackfillError where
   | notLower (slot childSlot : Slot)
   /-- The signature of the proposer of the block with the root does not verify. -/
   | invalidSignature (root : Root)
+  /-- The state has no key of the scheme of the block with the root, so no signature is checked.
+
+  It says nothing about the block or about the peer that sent it. -/
+  | noKeyForScheme (root : Root)
   deriving Repr
 
 /-- One backfilled block: it is the parent of the block after it, and its proposer signed it.
@@ -117,6 +183,14 @@ The genesis block has no proposer, so its signature is not checked.
 The fork of the block chooses the scheme: BLS before Izar, leanXMSS from Izar.
 
 The BLS key and, from Heze, the registered XMSS key are read from the anchor state.
+
+An Izar state holds no BLS key, since the upgrade of [EIP-8530] replaces each one.
+
+So below an Izar anchor, a block from before Izar gives `noKeyForScheme`.
+
+A node must check that signature, so it needs a BLS key from another source.
+
+[EIP-8530]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8530.md
 
 The result is what a response check reads from the block. -/
 def backfillBlock {blockFork : Base.Fork} (config : Config) (checks : SignatureChecks)
@@ -135,13 +209,14 @@ def backfillBlock {blockFork : Base.Fork} (config : Config) (checks : SignatureC
     anchorState.genesisValidatorsRoot).mapError .ssz
   let signingRoot ← (computeSigningRoot signed.message domain).mapError .ssz
   -- The signature is BLS before Izar, and leanXMSS from Izar.
-  let valid := if izar : .izar ≤ blockFork then
+  let valid ← if izar : .pq ≤ blockFork then
     if heze : .hegota ≤ fork then
-      checks.xmssVerify (getValidatorXmssPubkey anchorState heze signed.message.proposerIndex)
-        (pqSigningMessage signingRoot) (signed.xmssSignature izar)
-    else false
-    else checks.verify proposer.pubkey (packBytes signingRoot)
-      (signed.signature (Nat.lt_of_not_le izar))
+      pure (checks.xmssVerify (getValidatorXmssPubkey anchorState heze signed.message.proposerIndex)
+        (pqSigningMessage signingRoot) (signed.xmssSignature izar))
+    else throw (.noKeyForScheme block.root)
+    else if .pq ≤ fork then throw (.noKeyForScheme block.root)
+    else pure (checks.verify proposer.pubkey (bytesOfVector signingRoot)
+      (signed.signature (Nat.lt_of_not_le izar)))
   unless valid do
     throw (.invalidSignature block.root)
   return block
@@ -171,9 +246,11 @@ inductive BackfillEnvelopeError where
 /-- Gloas `verify_backfilled_execution_payload_envelope`.
 
 The envelope of a block is checked against that block and its child in the canonical chain. -/
-def verifyBackfilledExecutionPayloadEnvelope {nextFork : Base.Fork} (gloas : .glamsterdam ≤ fork)
-    (nextGloas : .glamsterdam ≤ nextFork) (block : BeaconBlock preset fork)
-    (nextBlock : BeaconBlock preset nextFork) (envelope : ExecutionPayloadEnvelope preset fork)
+def verifyBackfilledExecutionPayloadEnvelope {nextConsensusFork : Base.Fork}
+    (gloas : .glamsterdam ≤ fork)
+    (nextGloas : .glamsterdam ≤ nextConsensusFork) (block : BeaconBlock preset fork)
+    (nextBlock : BeaconBlock preset nextConsensusFork)
+    (envelope : ExecutionPayloadEnvelope preset fork)
     (engine : ExecutionEngine preset fork) : Except BackfillEnvelopeError Unit := do
   -- The child of the block in the canonical chain builds on the payload of the envelope.
   let nextBid := (nextBlock.body.signedExecutionPayloadBid nextGloas).message
@@ -222,7 +299,7 @@ def verifyBackfilledExecutionPayloadEnvelopeSignature {blockFork : Base.Fork} (c
   let domain : Except BackfillEnvelopeError Domain := (computeDomain config DOMAIN_BEACON_BUILDER
     (config.computeForkVersion (computeEpochAtSlot preset block.slot))
     state.genesisValidatorsRoot).mapError .ssz
-  if izar : .izar ≤ fork then
+  if izar : .pq ≤ fork then
     -- [New in Izar:EIP8530] A block before the fork has a BLS signature.
     --
     -- The state holds no BLS key.
@@ -239,7 +316,7 @@ def verifyBackfilledExecutionPayloadEnvelopeSignature {blockFork : Base.Fork} (c
     let some key := key? | return
     let signingRoot ← (computeSigningRoot envelope (← domain)).mapError .ssz
     -- A block from the fork has an XMSS signature, so one of an earlier fork has none to check.
-    let valid := if xmss : .izar ≤ blockFork then
+    let valid := if xmss : .pq ≤ blockFork then
       checks.xmssVerify key (pqSigningMessage signingRoot) (signed.xmssSignature xmss)
       else false
     unless valid do throw invalid
@@ -253,8 +330,8 @@ def verifyBackfilledExecutionPayloadEnvelopeSignature {blockFork : Base.Fork} (c
       else pure none
     let some key := key? | return
     let signingRoot ← (computeSigningRoot envelope (← domain)).mapError .ssz
-    let before : blockFork < .izar := Nat.lt_of_le_of_lt later (Nat.lt_of_not_le izar)
-    unless checks.verify key (packBytes signingRoot) (signed.signature before) = true do
+    let before : blockFork < .pq := Nat.lt_of_le_of_lt later (Nat.lt_of_not_le izar)
+    unless checks.verify key (bytesOfVector signingRoot) (signed.signature before) = true do
       throw invalid
 
 /-- The backfill of blocks, newest first, below a block with a parent root and a slot.
@@ -262,12 +339,13 @@ def verifyBackfilledExecutionPayloadEnvelopeSignature {blockFork : Base.Fork} (c
 The result lists the blocks in increasing order of slot. -/
 def backfillBlocks (config : Config) (checks : SignatureChecks)
     (anchorState : BeaconState preset fork) :
-    Root → Slot → List ((blockFork : Base.Fork) × SignedBeaconBlock preset blockFork) →
+    (expectedRoot : Root) → (childSlot : Slot) →
+      (blocks : List ((blockFork : Base.Fork) × SignedBeaconBlock preset blockFork)) →
       Except BackfillError (List ResponseBlock)
   | _, _, [] => pure []
-  | expected, childSlot, ⟨_, signed⟩ :: older => do
+  | expectedRoot, childSlot, ⟨_, signed⟩ :: older => do
     -- The newest block is the parent of the block above, and the next one is its own parent.
-    let block ← backfillBlock config checks anchorState expected childSlot signed
+    let block ← backfillBlock config checks anchorState expectedRoot childSlot signed
     let earlier ← backfillBlocks config checks anchorState block.parentRoot block.slot older
     return earlier ++ [block]
 

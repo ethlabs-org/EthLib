@@ -7,8 +7,6 @@ public import EthLib.Consensus.Proofs.AccountableSafetyPq.TailQueuesPricing
 /-!
 # Proofs: the rise side priced per key
 
-This is pq-orbit-swarm task 505.
-
 Each key pays the smaller of its credit form and its headroom form.
 
 The credit form charges no rise of the cap: the opening surplus covers a rise after a changed cap.
@@ -82,13 +80,13 @@ noncomputable def riseMinAt (x u : ForkedBeaconState preset) (i : Nat)
     (events : List (BalanceEvent preset)) : Nat :=
   min (riseCapRiseAt x u i events) (creditRiseAt x i events)
 
-/-- The rise charge per key is at most task 500's `riseCapRiseAt`. -/
+/-- The rise charge per key is at most `riseCapRiseAt`. -/
 theorem riseMinAt_le_capRise (x u : ForkedBeaconState preset) (i : Nat)
     (events : List (BalanceEvent preset)) :
     riseMinAt x u i events ≤ riseCapRiseAt x u i events :=
   Nat.min_le_left _ _
 
-/-- The rise charge per key is at most task 494's `riseCapAt`. -/
+/-- The rise charge per key is at most `riseCapAt`. -/
 theorem riseMinAt_le_cap (x u : ForkedBeaconState preset) (i : Nat)
     (events : List (BalanceEvent preset)) :
     riseMinAt x u i events ≤ riseCapAt x u i events :=
@@ -152,7 +150,7 @@ noncomputable def balanceChargesMin {x u : ForkedBeaconState preset}
     riseChargesMin x u (recentRefKeys u.state) (tailEvents tail high) +
     2 * riseChargesMin x u (recentRefKeys u.state \ refKeys u.state) (tailEvents tail high)
 
-/-- The balance charges per key are at most task 500's `balanceChargesCapRise`. -/
+/-- The balance charges per key are at most `balanceChargesCapRise`. -/
 theorem balanceChargesMin_le {x u : ForkedBeaconState preset} (tail : Run config checks x u)
     (high : Nat) : balanceChargesMin tail high ≤ balanceChargesCapRise tail high := by
   unfold balanceChargesMin balanceChargesCapRise riseChargesMin riseChargesCapRise
@@ -171,7 +169,7 @@ section PerKey
 open Cryptography.Bls
 
 open DirectSafety.Apriori.Internal in
-/-- **Task 499's headline with each recent key at its smaller form: the keys `C` by credits.**
+/-- **Use the cheaper bound for each recent key and charge `C` by credits.**
 
 It is `Run.balanceChargesCap_le_perKey` with the recent keys at `u` split in two.
 
@@ -179,15 +177,16 @@ Those outside `C` pay the headroom form there, with their own penalties and the 
 
 Those in `C` pay `creditRiseAt`: their credits, a window term and their opening surplus.
 
-With `C` empty it is task 499's bound.
+With `C` empty it is the per-key inactivity bound.
 
 The recent keys at `u` count once for the boundary keys too, which are among them.
 
-That is the rise weight 3 of task 499. -/
+That is the rise weight 3 of the per-key inactivity bound. -/
 theorem Run.balanceChargesMin_le_perKey {g x u : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x u) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -347,11 +346,11 @@ end PerKey
 
 /-! ## The mainnet rows per key
 
-They price the capped ring of task 499's rows at W = 860, with `c` missing recent keys by credits.
+They price the capped ring of the rows at W = 860, with `c` missing recent keys by credits.
 
 Each row is conditional on `floor` and `uplift` at each split state, and on no newly slashed key.
 
-They keep task 499's reference state and its leak schedule, and its rise weight 3.
+They keep the reference state and its leak schedule, and its rise weight 3.
 
 The keys by credits pay one epoch's reward price per epoch (`Run.rewardCredits_le`).
 
@@ -378,7 +377,7 @@ def perKeyMinRowMainnet (U n L fall rise c D : Nat) : Nat :=
       14336 * StakeFall.windowTerm Preset.mainnet +
       (if c = 0 then 0 else n * rewardRowMainnet U c + D))
 
-/-- With no key by credits the per-key row is task 499's row, so its decided rows stand. -/
+/-- With no key charged by credits, the per-key inactivity rows still apply. -/
 theorem perKeyMinRow_zero (U n L fall rise D : Nat) :
     perKeyMinRowMainnet U n L fall rise 0 D = perKeyRowMainnet U n L fall rise := by
   simp [perKeyMinRowMainnet, perKeyRowMainnet]
@@ -463,13 +462,13 @@ end Rows
 
 /-! ## The consolidation revisit: the partials stay on the rises
 
-Task 495's joint and credit rows take the partial price off the rises, assuming this task.
+The joint and credit rows subtract partial withdrawals from rises under this bound.
 
 The per-key minimum does not do that. A key's headroom form pays its own partials.
 
 The credit form pays no partials but pays the deposit pool and the consolidation pool.
 
-So with `C` empty the row is task 495's proved row, `tailQueuesRowMainnet`, which fits up to 608.
+With `C` empty the row is `tailQueuesRowMainnet`, which fits up to 608.
 
 With every recent key by credits the rows below are lower bounds on its price.
 
@@ -483,13 +482,13 @@ section Revisit
 
 open DirectSafety
 
-/-- Task 495's credit row with consolidations at booked churn, plus the deposit pool at weight 3.
+/-- The credit row with consolidations at booked churn, plus the deposit pool at weight 3.
 
-It prices every recent key by credits, with factor 1 as task 495's what-if. -/
+It prices every recent key by credits, with factor 1 as the partial withdrawal bound's what-if. -/
 def perKeyCreditsRowBookedMainnet (W : Nat) : Nat :=
   tailCreditsRowBookedMainnet W + 3 * (W * depositChurnCap Config.mainnet .pq)
 
-/-- Task 495's credit row with consolidations by the entries' cap, plus the deposit pool. -/
+/-- The credit row with consolidations by the entries' cap, plus the deposit pool. -/
 def perKeyCreditsRowMainnet (W : Nat) : Nat :=
   tailCreditsRowMainnet W + 3 * (W * depositChurnCap Config.mainnet .pq)
 

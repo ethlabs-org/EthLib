@@ -18,7 +18,7 @@ No intermediate state draws proposers or committees.
 
 namespace EthLib.Consensus
 
-open Base Uint64
+open Base Uint64 Serialization.Ssz
 
 namespace IzarUpgrade
 
@@ -74,12 +74,16 @@ def buildersAndPayments (pre : BeaconState preset .hegota) :
 def legacy (old v : Validator) : Bool :=
   v.xmssPubkey == LegacyKeccak.computeLegacyXmssPubkey old.pubkey.bytes
 
-/-- A matched deposit follows the first matching validator, even after a consolidation. -/
+/-- A matched deposit follows the last matching validator, even after a consolidation.
+
+In `process_legacy_deposits` at 0df637d5f each new index overwrites the previous one.
+
+The first match in reverse order gives that same last index. -/
 def deposits (pre : BeaconState preset .hegota) (validators : Array Validator) :
     Except TransitionError (Array PendingDeposit) := do
-  let positions := firstKeyPositions pre.validators.data
+  let positions := firstKeyPositions pre.validators.data.reverse
   (pre.pendingDeposits (by decide)).data.filterMapM fun d => do
-    match positions[d.pubkey]? with
+    match positions[d.pubkey]?.map (pre.validators.data.size - 1 - ·) with
     | none => return if isLegacyPubkey d.pubkey.bytes then some d else none
     | some i =>
       let some v := validators[i]? | throw (.accessor (.indexOutOfRange i.toUInt64))
@@ -104,7 +108,8 @@ def initial (config : Config) (pre : BeaconState preset .hegota) (validators : A
     eth1Data := fun h => absurd h (by decide)
     eth1DataVotes := fun h => absurd h (by decide)
     eth1DepositIndex := fun h => absurd h (by decide)
-    validators := .ofData validators fun h => absurd h (by decide)
+    validators := .ofData validators
+      (withinBound_forkLimit_none fun h => absurd h (by decide))
     balances := carryList (by decide) pre.balances
     randaoMixes := pre.randaoMixes
     slashings := pre.slashings
@@ -130,9 +135,9 @@ def initial (config : Config) (pre : BeaconState preset .hegota) (validators : A
     earliestExitEpoch := fun _ => pre.earliestExitEpoch (by decide)
     consolidationBalanceToConsume := fun _ => pre.consolidationBalanceToConsume (by decide)
     earliestConsolidationEpoch := fun _ => pre.earliestConsolidationEpoch (by decide)
-    pendingDeposits := fun _ => ⟨#[], fun _ => Nat.zero_le _⟩
-    pendingPartialWithdrawals := fun _ => ⟨#[], fun _ => Nat.zero_le _⟩
-    pendingConsolidations := fun _ => ⟨#[], fun _ => Nat.zero_le _⟩
+    pendingDeposits := fun _ => ⟨#[], withinBound_zero _⟩
+    pendingPartialWithdrawals := fun _ => ⟨#[], withinBound_zero _⟩
+    pendingConsolidations := fun _ => ⟨#[], withinBound_zero _⟩
     proposerLookahead := fun _ => Vector.replicate _ 0
     builders := fun _ => builders
     nextWithdrawalBuilderIndex := fun _ => pre.nextWithdrawalBuilderIndex (by decide)
@@ -151,8 +156,11 @@ end IzarUpgrade
 
 open IzarUpgrade
 
-/-- Upgrade Heze directly to Izar. Transfer balances before exits, then update effective balances
-once before drawing attesting sets, proposers and committees. -/
+/-- Upgrade Heze directly to Izar.
+
+Transfer balances before exits.
+
+Then update effective balances once before drawing attesting sets, proposers and committees. -/
 def upgradeToIzar1880 (config : Config) (pre : BeaconState preset .hegota) :
     Except TransitionError (BeaconState preset .pq) := do
   let epoch ← liftAccessor (liftArith (divChecked pre.slot preset.SLOTS_PER_EPOCH))
@@ -170,9 +178,12 @@ def upgradeToIzar1880 (config : Config) (pre : BeaconState preset .hegota) :
   let exited ← liftAccessor (initiateLegacyValidatorExits legacy epoch
     config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY pre.validators.data post.validators.data)
   let post ← processEffectiveBalanceUpdates { post with
-    validators := .ofData exited fun h => absurd h (by decide)
-    pendingDeposits := fun _ => ⟨pending, fun h => absurd h (by decide)⟩
-    pendingPartialWithdrawals := fun _ => ⟨partials, fun h => absurd h (by decide)⟩ }
+    validators := .ofData exited
+      (withinBound_forkLimit_none fun h => absurd h (by decide))
+    pendingDeposits := fun _ => ⟨pending,
+      withinBound_forkLimit_none fun h => absurd h (by decide)⟩
+    pendingPartialWithdrawals := fun _ => ⟨partials,
+      withinBound_forkLimit_none fun h => absurd h (by decide)⟩ }
   let post ← liftAccessor (upgradeAttestingSets config { post with
     builderPendingPayments := fun _ => payments
     builderPendingWithdrawals := fun _ => withdrawals })

@@ -168,7 +168,7 @@ theorem actualBalanceAt_le_of_hysteresis {s : ForkedBeaconState preset}
 From Izar `Run.effectiveBalance_le_maxEffectiveBalance` bounds it by the stored maximum. -/
 theorem effectiveAt_le_capAt {g s : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g) (reach : Run config checks g s)
-    (caps : CapOrder preset) (early : s.fork < .izar) (i : Nat) :
+    (caps : CapOrder preset) (early : s.fork < .pq) (i : Nat) :
     effectiveAt s i ≤ capAt s i := by
   cases found : s.state.validators.data[i]? with
   | none => simp [effectiveAt, found]
@@ -181,11 +181,11 @@ theorem effectiveAt_le_capAt {g s : ForkedBeaconState preset}
 
 From Izar it stays (`Run.capAt_eq_of_izar`). -/
 theorem capAt_mono {x y : ForkedBeaconState preset} (run : Run config checks x y)
-    (caps : CapOrder preset) (early : y.fork < .izar) (i : Nat) : capAt x i ≤ capAt y i := by
+    (caps : CapOrder preset) (early : y.fork < .pq) (i : Nat) : capAt x i ≤ capAt y i := by
   cases found : x.state.validators.data[i]? with
   | none => simp [capAt, found]
   | some v =>
-    have earlyX : x.fork < .izar :=
+    have earlyX : x.fork < .pq :=
       Nat.lt_of_le_of_lt (fork_le_of_chainSteps run.chainSteps) early
     obtain ⟨w, foundW, mono⟩ := run.validatorCap_mono caps
       (fun _ late => absurd late (Nat.not_le_of_lt early)) i v found
@@ -232,7 +232,7 @@ Its cap only rises there. -/
 theorem window_fall_at_cap {g R y : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g)
     (history : Run config checks g R) (seg : Run config checks R y) (caps : CapOrder preset)
-    (early : y.fork < .izar) {i : Nat} (atCap : capAt y i ≤ effectiveAt y i) :
+    (early : y.fork < .pq) {i : Nat} (atCap : capAt y i ≤ effectiveAt y i) :
     effectiveAt R i ≤ effectiveAt y i :=
   (effectiveAt_le_capAt genesis history caps
     (Nat.lt_of_le_of_lt (fork_le_of_chainSteps seg.chainSteps) early) i).trans
@@ -292,7 +292,7 @@ That switch queues the balance above the activation balance again, which returns
 theorem window_rise_at_cap {g R y : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g)
     (history : Run config checks g R) (seg : Run config checks R y) (caps : CapOrder preset)
-    (early : y.fork < .izar) {i : Nat} (atCap : capAt R i ≤ effectiveAt R i) :
+    (early : y.fork < .pq) {i : Nat} (atCap : capAt R i ≤ effectiveAt R i) :
     effectiveAt y i ≤ effectiveAt R i + (capAt y i - capAt R i) := by
   have capped := effectiveAt_le_capAt genesis (history.append seg) caps early i
   have mono := capAt_mono seg caps early i

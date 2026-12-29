@@ -1,0 +1,6 @@
+preset: minimal
+fork: izar
+runner: fast_confirmation
+handler: restart_gu
+suite: pyspec_tests
+case: fcr_no_restart_when_gu_block_is_epoch_older

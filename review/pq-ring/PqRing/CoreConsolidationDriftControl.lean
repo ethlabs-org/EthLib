@@ -2,7 +2,7 @@ import EthLib.Consensus.Proofs.DirectSafety.Drift
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinInheritedCarries
 
 /-!
-# Both sides of a core-to-core consolidation count in the drift (pq-orbit-swarm task 480)
+# Both sides of a core-to-core consolidation count in the drift
 
 The a priori bound consumes `stateDrift`, which reads each key at its weights at `x` and at `y`.
 
@@ -14,7 +14,8 @@ So these two summands give a lower bound on the drift even when total core weigh
 
 - `stateDrift_ge_of_transfer`: then the drift is at least twice `S`'s weight plus `T`'s rise.
 - `stateDrift_ge_of_transfer_example`: two 32 ETH keys, `T` at 64 ETH at `y`: at least 96 ETH.
-- `consolidationTerm_mainnet`: the term both laws need, `2 · k · n` at 1,575 epochs, is 806,400 ETH.
+- `consolidationTerm_mainnet`: the term both laws need, `2 · k · n`.
+  At 1,575 epochs it is 3,225,600 ETH.
 
 This is endpoint arithmetic on two states, not a witness on a run from genesis.
 -/
@@ -71,24 +72,30 @@ theorem stateDrift_ge_of_transfer_example {x y : ForkedBeaconState preset} {S T 
 
 /-- The weight-2 consolidation term on mainnet over 1,575 epochs, and its share of the core.
 
-It is twice the consolidation churn at `pinCoreTotal`, 256 ETH, per epoch: 806,400 ETH.
+It is twice the consolidation churn at `pinCoreTotal`, 1,024 ETH, per epoch: 3,225,600 ETH.
 
-The core holds `CORE_SIZE` members at 2,048 ETH: 14,680,064 ETH.
+At 8,192 ETH a seat the core of `CORE_SIZE` members holds 58,720,256 ETH.
 
-The term is 549 basis points of that, and two thirds of it is 366 basis points. -/
+The term is 549 basis points of that, and two thirds of it is 366 basis points.
+
+At 2,048 ETH a seat the core holds 14,680,064 ETH.
+
+The term is then 2,197 basis points, and two thirds of it is 1,464 basis points. -/
 theorem consolidationTerm_mainnet :
-    2 * pinConsolidationChurn Config.mainnet Preset.mainnet * 1575 = 806400 * 10 ^ 9 ∧
-      Config.mainnet.CORE_SIZE.toNat * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat =
-        14680064 * 10 ^ 9 ∧
-      2 * pinConsolidationChurn Config.mainnet Preset.mainnet * 1575 * 10000 /
-          (Config.mainnet.CORE_SIZE.toNat * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) =
-        549 ∧
-      2 * (2 * pinConsolidationChurn Config.mainnet Preset.mainnet * 1575) * 10000 /
-          (3 * (Config.mainnet.CORE_SIZE.toNat *
-            Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)) = 366 := by
-  have core : Config.mainnet.CORE_SIZE.toNat *
-      Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat = 14680064 * 10 ^ 9 := by decide
-  rw [pinConsolidationChurn_mainnet, core]
-  refine ⟨by norm_num, rfl, by norm_num, by norm_num⟩
+    -- Twice the churn of one epoch, over 1,575 epochs.
+    let term := 2 * pinConsolidationChurn Config.mainnet Preset.mainnet * 1575
+    -- The core with every seat at Izar's maximum, and at Electra's.
+    let full := Config.mainnet.CORE_SIZE.toNat * Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat
+    let electra :=
+      Config.mainnet.CORE_SIZE.toNat * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
+    -- The term.
+    term = 3225600 * 10 ^ 9 ∧
+      -- The two core totals.
+      full = 58720256 * 10 ^ 9 ∧ electra = 14680064 * 10 ^ 9 ∧
+      -- The shares of the core at Izar's maximum, in basis points.
+      term * 10000 / full = 549 ∧ 2 * term * 10000 / (3 * full) = 366 ∧
+      -- The shares of the core at Electra's maximum.
+      term * 10000 / electra = 2197 ∧ 2 * term * 10000 / (3 * electra) = 1464 := by
+  decide
 
 end EthLib.Consensus.CoreConsolidationDriftControl

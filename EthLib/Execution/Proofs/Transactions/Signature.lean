@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Cryptography.Proofs.Secp256k1.Recovery
+public import EthLib.Execution.Proofs.Transactions.Types
 public import EthLib.Execution.Transactions.Signature
 public import EthLib.Execution.Transactions.Validity
 public import EthLib.Serialization.Proofs.Rlp.Scalar
@@ -9,6 +10,8 @@ public import EthLib.Serialization.Proofs.Rlp.Scalar
 # Proofs: the sender of a transaction
 
 The theorems say when a signature names a sender, and which sender it names.
+
+They give the recovery id that each transaction signs, and the chain that a legacy one signs.
 
 They also say what each signing hash covers.
 -/
@@ -24,37 +27,95 @@ open EthLib.Cryptography.Hash.Keccak (keccak256)
 
 /-! ## The ranges of `r` and `s` -/
 
+/-- The range check accepts `s` in `[1, n / 2]` from Homestead, and in `[1, n - 1]` before. -/
+theorem validS_eq_true_iff {fork : Fork} {s : Nat} :
+    validS fork s = true ↔
+      0 < s ∧ (if .homestead ≤ fork then s ≤ Fn.modulus / 2 else s < Fn.modulus) := by
+  by_cases hFork : Fork.homestead ≤ fork
+  · simp [validS, hFork, Ecdsa.isLowS]
+  · simp [validS, hFork]
+
+/-- From Homestead, exactly one of `s` and `n - s` passes the range check whenever `0 < s < n`. -/
+theorem validS_modulus_sub {fork : Fork} (hFork : .homestead ≤ fork) {s : Nat}
+    (hs : 0 < s) (hn : s < Fn.modulus) :
+    validS fork (Fn.modulus - s) = !validS fork s := by
+  have hSub : 0 < Fn.modulus - s := by omega
+  simp [validS, hFork, hs, hSub, Ecdsa.isLowS_neg]
+
+/-- Before Homestead, `n - s` passes the range check whenever `0 < s < n`. -/
+theorem validS_modulus_sub_of_lt_homestead {fork : Fork} (hFork : fork < .homestead) {s : Nat}
+    (hs : 0 < s) (hn : s < Fn.modulus) :
+    validS fork (Fn.modulus - s) = true := by
+  have hNot : ¬ Fork.homestead ≤ fork := Nat.not_le.mpr hFork
+  rw [validS_eq_true_iff]
+  simp only [hNot, ↓reduceIte]
+  omega
+
+/-- The upper endpoint `n / 2` passes the range check from Homestead. -/
+theorem validS_modulus_div_two {fork : Fork} (hFork : .homestead ≤ fork) :
+    validS fork (Fn.modulus / 2) = true := by
+  have hOrder : 2 < Fn.modulus := by decide
+  rw [validS_eq_true_iff]
+  simp only [hFork, ↓reduceIte]
+  omega
+
+/-- Values above `n / 2` fail the range check from Homestead. -/
+theorem validS_eq_false_of_half_lt {fork : Fork} (hFork : .homestead ≤ fork)
+    {s : Nat} (hs : Fn.modulus / 2 < s) : validS fork s = false := by
+  rw [← Bool.not_eq_true, validS_eq_true_iff]
+  simp [hFork, Nat.not_le.mpr hs]
+
+/-- Before Homestead, the upper endpoint `n - 1` passes the range check. -/
+theorem validS_modulus_sub_one {fork : Fork} (hFork : fork < .homestead) :
+    validS fork (Fn.modulus - 1) = true := by
+  have hNot : ¬ Fork.homestead ≤ fork := Nat.not_le.mpr hFork
+  have hOrder : 2 < Fn.modulus := by decide
+  rw [validS_eq_true_iff]
+  simp only [hNot, ↓reduceIte]
+  omega
+
+/-- A second integer of 0 fails the range check at every fork. -/
+theorem validS_zero (fork : Fork) : validS fork 0 = false := by
+  rw [← Bool.not_eq_true, validS_eq_true_iff]
+  simp
+
+/-- A second integer of `n` or more fails the range check at every fork. -/
+theorem validS_eq_false_of_modulus_le {fork : Fork} {s : Nat} (hs : Fn.modulus ≤ s) :
+    validS fork s = false := by
+  by_cases hFork : Fork.homestead ≤ fork
+  · have hOrder : 2 < Fn.modulus := by decide
+    exact validS_eq_false_of_half_lt hFork (by omega)
+  · rw [← Bool.not_eq_true, validS_eq_true_iff]
+    simp [hFork, Nat.not_lt.mpr hs]
+
+/-- A signature whose `r` or `s` falls outside its range names no sender. -/
+theorem recoverSender_of_invalid_range {fork : Fork} {tx : Transaction}
+    (h : tx.r.toNat = 0 ∨ Fn.modulus ≤ tx.r.toNat ∨ validS fork tx.s.toNat = false) :
+    recoverSender fork tx = .error .invalidSignature := by
+  have hr : ¬ (0 < tx.r.toNat ∧ tx.r.toNat < Fn.modulus ∧ validS fork tx.s.toNat = true) := by
+    rcases h with h | h | h <;> simp [h]
+  simp only [recoverSender, hr, ↓reduceIte]
+
 /-- A first integer outside `[1, n - 1]` names no sender. -/
 theorem recoverSender_r_out {fork : Fork} {tx : Transaction}
     (h : tx.r.toNat = 0 ∨ Fn.modulus ≤ tx.r.toNat) :
-    recoverSender fork tx = .error .invalidSignature := by
-  have hr : ¬ (0 < tx.r.toNat ∧ tx.r.toNat < Fn.modulus ∧ validS fork tx.s.toNat = true) := by
-    omega
-  simp only [recoverSender, hr, ↓reduceIte]
+    recoverSender fork tx = .error .invalidSignature :=
+  recoverSender_of_invalid_range (h.elim .inl (.inr ∘ .inl))
 
 /-- A second integer of 0 names no sender. -/
 theorem recoverSender_s_zero {fork : Fork} {tx : Transaction} (h : tx.s.toNat = 0) :
-    recoverSender fork tx = .error .invalidSignature := by
-  have hs : ¬ (0 < tx.r.toNat ∧ tx.r.toNat < Fn.modulus ∧ validS fork tx.s.toNat = true) := by
-    simp [validS, h]
-  simp only [recoverSender, hs, ↓reduceIte]
+    recoverSender fork tx = .error .invalidSignature :=
+  recoverSender_of_invalid_range (.inr (.inr (h ▸ validS_zero fork)))
 
 /-- A second integer of `n` or more names no sender, at every fork. -/
 theorem recoverSender_s_ge {fork : Fork} {tx : Transaction} (h : Fn.modulus ≤ tx.s.toNat) :
-    recoverSender fork tx = .error .invalidSignature := by
-  have hs : ¬ (0 < tx.r.toNat ∧ tx.r.toNat < Fn.modulus ∧ validS fork tx.s.toNat = true) := by
-    simp only [validS, Ecdsa.isLowS]
-    split <;> simp <;> omega
-  simp only [recoverSender, hs, ↓reduceIte]
+    recoverSender fork tx = .error .invalidSignature :=
+  recoverSender_of_invalid_range (.inr (.inr (validS_eq_false_of_modulus_le h)))
 
 /-- From Homestead, a second integer above `n / 2` names no sender. -/
 theorem recoverSender_high_s {fork : Fork} {tx : Transaction} (hFork : fork ≥ .homestead)
-    (h : Fn.modulus / 2 < tx.s.toNat) : recoverSender fork tx = .error .invalidSignature := by
-  have hs : ¬ (0 < tx.r.toNat ∧ tx.r.toNat < Fn.modulus ∧ validS fork tx.s.toNat = true) := by
-    simp only [validS, Ecdsa.isLowS, hFork, ↓reduceIte]
-    simp
-    omega
-  simp only [recoverSender, hs, ↓reduceIte]
+    (h : Fn.modulus / 2 < tx.s.toNat) : recoverSender fork tx = .error .invalidSignature :=
+  recoverSender_of_invalid_range (.inr (.inr (validS_eq_false_of_half_lt hFork h)))
 
 /-! ## The `v` of a legacy transaction
 
@@ -104,6 +165,101 @@ theorem legacyRecovery_pre155 {fork : Fork} (hFork : fork < .spuriousDragon) {v 
   have : ¬ fork ≥ .spuriousDragon := fun h => absurd (Nat.lt_of_lt_of_le hFork h) (Nat.lt_irrefl _)
   simp [legacyRecovery, h27, h28, this]
 
+/-- Legacy recovery gives no chain and the id `y` exactly when `v` is `27 + y`. -/
+theorem legacyRecovery_eq_ok_none_iff {fork : Fork} {v : U256} {id : Fin 2} :
+    legacyRecovery fork v = .ok (none, id) ↔ v.toNat = 27 + id.val := by
+  have hid := id.isLt
+  unfold legacyRecovery
+  split_ifs with h27 h28
+  · simp only [Except.ok.injEq, Prod.mk.injEq, true_and, h27, Fin.ext_iff]
+    omega
+  · simp only [Except.ok.injEq, Prod.mk.injEq, true_and, h28, Fin.ext_iff]
+    omega
+  all_goals
+    simp only [Except.ok.injEq, Prod.mk.injEq, reduceCtorEq, false_and, false_iff, ne_eq]
+    omega
+
+/-- Legacy recovery gives chain `c` and id `y` exactly when `v = 35 + 2 c + y`, with `c < 2^64`.
+
+It does so only from Spurious Dragon. -/
+theorem legacyRecovery_eq_ok_some_iff {fork : Fork} {v c : U256} {id : Fin 2} :
+    legacyRecovery fork v = .ok (some c, id) ↔
+      .spuriousDragon ≤ fork ∧ 35 ≤ v.toNat ∧ (v.toNat - 35) / 2 < 2 ^ 64 ∧
+        c.toNat = (v.toNat - 35) / 2 ∧ id.val = (v.toNat - 35) % 2 := by
+  constructor
+  · intro h
+    unfold legacyRecovery at h
+    split at h
+    · have hChain := (Prod.mk.inj (Except.ok.inj h)).1
+      nomatch hChain
+    split at h
+    · have hChain := (Prod.mk.inj (Except.ok.inj h)).1
+      nomatch hChain
+    split at h
+    · rename_i hFork
+      split at h
+      · rename_i hRange
+        have hPair := Except.ok.inj h
+        have hChain := Option.some.inj (Prod.mk.inj hPair).1
+        have hId := (Prod.mk.inj hPair).2
+        have hBound : (v.toNat - 35) / 2 < 2 ^ 256 := by omega
+        refine ⟨hFork, hRange.1, hRange.2, ?_, ?_⟩
+        · rw [← hChain, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hBound]
+        · rw [← hId, Fin.val_ofNat, Nat.mod_mod]
+      · nomatch h
+    · nomatch h
+  · rintro ⟨hFork, h35, h64, hc, hid⟩
+    have he : v = BitVec.ofNat 256 (35 + 2 * c.toNat + id.val) := by
+      apply BitVec.eq_of_toNat_eq
+      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+      omega
+    have hc' : BitVec.ofNat 256 c.toNat = c := by
+      apply BitVec.eq_of_toNat_eq
+      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt c.isLt]
+    rw [he, legacyRecovery_eip155 hFork c.toNat id (by omega), hc']
+
+/-- Legacy recovery rejects exactly the `v` that is neither 27 nor 28 and encodes no accepted chain.
+
+A chain is accepted from Spurious Dragon, and only below `2^64`. -/
+theorem legacyRecovery_eq_error_iff {fork : Fork} {v : U256} :
+    legacyRecovery fork v = .error .invalidSignature ↔
+      ¬ (v.toNat = 27 ∨ v.toNat = 28 ∨
+        (.spuriousDragon ≤ fork ∧ 35 ≤ v.toNat ∧ (v.toNat - 35) / 2 < 2 ^ 64)) := by
+  unfold legacyRecovery
+  split_ifs <;> simp_all
+
+/-- The values from 29 through 34 give an invalid signature at every fork. -/
+theorem legacyRecovery_gap {fork : Fork} {v : U256} (hLo : 29 ≤ v.toNat)
+    (hHi : v.toNat ≤ 34) : legacyRecovery fork v = .error .invalidSignature := by
+  rw [legacyRecovery_eq_error_iff]
+  rintro (h | h | ⟨_, h, _⟩) <;> omega
+
+/-- From Spurious Dragon, a `v` of `2^65 + 34` gives chain `2^64 - 1` and id 1. -/
+theorem legacyRecovery_eip155_max {fork : Fork} (hFork : .spuriousDragon ≤ fork) :
+    legacyRecovery fork (.ofNat 256 (2 ^ 65 + 34)) =
+      .ok (some (.ofNat 256 (2 ^ 64 - 1)), 1) := by
+  -- `exact` checks this much faster than a term proof does.
+  exact legacyRecovery_eip155 hFork (2 ^ 64 - 1) 1 (by decide)
+
+/-- Values from `2^65 + 35` upward give an invalid signature at every fork. -/
+theorem legacyRecovery_eq_error_of_v_ge {fork : Fork} {v : U256}
+    (hv : 2 ^ 65 + 35 ≤ v.toNat) : legacyRecovery fork v = .error .invalidSignature :=
+  legacyRecovery_chain_ge (by omega) (by omega) (by omega)
+
+/-- A successful recovery of a legacy `v` determines that `v`, even across forks. -/
+theorem legacyRecovery_injective_of_ok {fork fork' : Fork} {v w : U256}
+    {result : Option U256 × Fin 2} (hv : legacyRecovery fork v = .ok result)
+    (hw : legacyRecovery fork' w = .ok result) : v = w := by
+  apply BitVec.eq_of_toNat_eq
+  obtain ⟨chain, id⟩ := result
+  cases chain with
+  | none =>
+    exact (legacyRecovery_eq_ok_none_iff.mp hv).trans (legacyRecovery_eq_ok_none_iff.mp hw).symm
+  | some c =>
+    obtain ⟨_, hv35, _, hvc, hvi⟩ := legacyRecovery_eq_ok_some_iff.mp hv
+    obtain ⟨_, hw35, _, hwc, hwi⟩ := legacyRecovery_eq_ok_some_iff.mp hw
+    omega
+
 /-! ## The sender is the key that the signature recovers -/
 
 /-- A sender is the address of the key that the signature recovers on the signing hash. -/
@@ -125,6 +281,19 @@ theorem recoverSender_eq_ok {fork : Fork} {tx : Transaction} {sender : Address}
         exact ⟨hash, id, x, y, rfl, hRecover, h.symm⟩
       · cases h
   · cases h
+
+/-- A transaction whose signing input reads without error has a chain id that reads without error.
+
+A legacy transaction reads both from `v`, and a `v` of 27 or 28 reads as no chain. -/
+theorem chainId_eq_ok_of_signingInput_eq_ok {fork : Fork} {tx : Transaction}
+    {input : Hash32 × Fin 2} (hInput : signingInput fork tx = .ok input) :
+    ∃ chain, tx.chainId fork = .ok chain := by
+  cases tx with
+  | legacy tx =>
+    cases hv : legacyRecovery fork tx.v with
+    | error e => simp [signingInput, hv, bind, Except.bind] at hInput
+    | ok r => exact ⟨r.1, by simp [Transaction.chainId, hv, Functor.map, Except.map]⟩
+  | _ => exact ⟨_, rfl⟩
 
 /-- The recovery of a legacy `v` gives one result at every fork where it succeeds. -/
 theorem legacyRecovery_eq_of_ok {fork fork' : Fork} {v : U256} {r r' : Option U256 × Fin 2}
@@ -170,22 +339,33 @@ theorem recoverSender_verify {fork : Fork} {tx : Transaction} {sender : Address}
   obtain ⟨hash, id, x, y, hInput, hRecover, rfl⟩ := recoverSender_eq_ok h
   exact ⟨hash, id, x, y, hInput, Ecdsa.verify_recover hRecover, rfl⟩
 
-/-- An honest signer is the sender.
-
-The signer has the key `d` and the nonce `k`, and `R = k G` is `(x, y)` with `0 < x < n`.
-
-The transaction carries `r = x`, the `s` of the signature and the parity of `y`.
-
-When its `s` passes the rule of the fork, the sender is the address of `d G`. -/
+/-- An honest signer is the sender. -/
 theorem recoverSender_sign {fork : Fork} {tx : Transaction} {hash : Vector UInt8 32}
-    (d k : Fn) (hd : d ≠ 0) {x y qx qy : Fp}
-    (hR : Point.mul k .generator = .affine x y) (hx : x.val < Fn.modulus) (hx0 : x.val ≠ 0)
+    -- The signer has the key `d` and the nonce `k`.
+    (d k : Fn)
+    -- The key is not zero.
+    (hd : d ≠ 0)
+    -- The points `R` and `Q` have the coordinates `(x, y)` and `(qx, qy)`.
+    {x y qx qy : Fp}
+    -- The point `R = k G` is the affine point `(x, y)`.
+    (hR : Point.mul k .generator = .affine x y)
+    -- The coordinate `x` is less than the group order `n`.
+    (hx : x.val < Fn.modulus)
+    -- The coordinate `x` is not zero.
+    (hx0 : x.val ≠ 0)
+    -- The `s` of the signature, `k⁻¹ (hash + x d)` modulo `n`, is not zero.
     (hs : k.inv * (Fin.ofNat _ (Ecdsa.hashToInt hash) + Fin.ofNat _ x.val * d) ≠ 0)
+    -- The public key `Q = d G` is the affine point `(qx, qy)`.
     (hQ : Point.mul d .generator = .affine qx qy)
+    -- The transaction signs `hash`, and its recovery id is the parity of `y`.
     (hInput : signingInput fork tx = .ok (hash, Ecdsa.parityId y))
+    -- The transaction carries `r = x`.
     (hr : tx.r.toNat = x.val)
+    -- The transaction carries the `s` of the signature.
     (hsTx : tx.s.toNat = (k.inv * (Fin.ofNat _ (Ecdsa.hashToInt hash) + Fin.ofNat _ x.val * d)).val)
+    -- Its `s` passes the rule of the fork.
     (hValid : validS fork tx.s.toNat = true) :
+    -- The sender is the address of `Q`.
     recoverSender fork tx = .ok (address qx qy) := by
   have hRecover := Ecdsa.recover_sign d k hash hd hR hx hx0 hs
   have hRange : 0 < tx.r.toNat ∧ tx.r.toNat < Fn.modulus ∧ validS fork tx.s.toNat = true :=
@@ -321,6 +501,18 @@ theorem parityRecovery_eq_ok_iff {yParity : U256} {id : Fin 2} :
     · simp [show yParity.toNat = 1 from h]
     · omega
 
+/-- Parity recovery rejects exactly the values of 2 or more. -/
+theorem parityRecovery_eq_error_iff {yParity : U256} :
+    parityRecovery yParity = .error .invalidSignature ↔ 2 ≤ yParity.toNat := by
+  by_cases h0 : yParity.toNat = 0
+  · rw [(parityRecovery_eq_ok_iff (id := 0)).mpr h0]
+    simp [h0]
+  by_cases h1 : yParity.toNat = 1
+  · rw [(parityRecovery_eq_ok_iff (id := 1)).mpr h1]
+    simp [h1]
+  simp only [parityRecovery, h0, h1, ↓reduceIte, true_iff]
+  omega
+
 /-! ## The hash and the sender of a typed transaction -/
 
 /-- A typed branch of the signing input gives a hash and an id exactly when the hash encodes to it.
@@ -416,7 +608,7 @@ theorem recoverSender_setCode_yParity_gt {fork : Fork} {tx : SetCodeTransaction}
 /-! ## The bytes that each signing hash covers -/
 
 /-- The hash of a list of items is the Keccak-256 hash of the bytes that decode to that list. -/
-private theorem hashItems_eq_ok_iff {items : List Item} {hash : Hash32} :
+theorem hashItems_eq_ok_iff {items : List Item} {hash : Hash32} :
     hashItems items = .ok hash ↔
       ∃ bytes, decode bytes = .ok (.list items) ∧ hash = keccak256 bytes := by
   simp only [hashItems, decode_eq_ok_iff]
@@ -424,10 +616,10 @@ private theorem hashItems_eq_ok_iff {items : List Item} {hash : Hash32} :
   exact ⟨fun h => (Except.ok.inj h).symm, fun h => h ▸ rfl⟩
 
 /-- A typed hash is the Keccak-256 hash of the type byte, then the bytes that decode to the list. -/
-private theorem hashTypedItems_eq_ok_iff {type : UInt8} {items : List Item} {hash : Hash32} :
+theorem hashTypedItems_eq_ok_iff {type : TxType} {items : List Item} {hash : Hash32} :
     hashTypedItems type items = .ok hash ↔
       ∃ payload, decode payload = .ok (.list items) ∧
-        hash = keccak256 (ByteArray.mk #[type] ++ payload) := by
+        hash = keccak256 (ByteArray.mk #[type.toByte] ++ payload) := by
   simp only [hashTypedItems, typedBytes, decode_eq_ok_iff]
   cases encode (.list items) <;> simp [bind, Except.bind, pure, Except.pure]
   exact ⟨fun h => (Except.ok.inj h).symm, fun h => h ▸ rfl⟩
@@ -444,26 +636,26 @@ private theorem hashItems_collision {items items' : List Item} {hash : Hash32}
   rw [hb] at hb'
   exact hne (by injection hb' with hb'; injection hb')
 
-/-- A typed hash with a type below `0xc0` equal to the hash of a list names a Keccak-256 collision.
+/-- A typed hash equal to the hash of a list names a Keccak-256 collision.
 
-The inputs differ, since an encoded list starts at `0xc0`.
+The inputs differ, since the byte of a type is below `0x80` and an encoded list starts at `0xc0`.
 
 So a typed hash and a legacy hash differ, unless Keccak-256 collides. -/
-theorem hashTypedItems_eq_hashItems_collision {type : UInt8} (ht : type < 0xc0)
+theorem hashTypedItems_eq_hashItems_collision {type : TxType}
     {items items' : List Item} {hash : Hash32} (h : hashTypedItems type items = .ok hash)
     (h' : hashItems items' = .ok hash) :
     ∃ payload bytes, decode payload = .ok (.list items) ∧ decode bytes = .ok (.list items') ∧
-      ByteArray.mk #[type] ++ payload ≠ bytes ∧
-      keccak256 (ByteArray.mk #[type] ++ payload) = keccak256 bytes := by
+      ByteArray.mk #[type.toByte] ++ payload ≠ bytes ∧
+      keccak256 (ByteArray.mk #[type.toByte] ++ payload) = keccak256 bytes := by
   obtain ⟨payload, hp, rfl⟩ := hashTypedItems_eq_ok_iff.mp h
   obtain ⟨bytes, hb, hh⟩ := hashItems_eq_ok_iff.mp h'
   refine ⟨payload, bytes, hp, hb, ?_, hh⟩
   rintro rfl
   obtain ⟨first, rest, hl, hf⟩ := encode_list_head items' _ ((decode_eq_ok_iff _ _).mp hb)
   simp only [ByteArray.toList_data_append, List.cons_append, List.nil_append] at hl
-  have : type = first := (List.cons.inj hl).1
+  have : type.toByte = first := (List.cons.inj hl).1
   subst this
-  exact absurd hf (UInt8.not_le.mpr ht)
+  exact absurd hf (UInt8.not_le.mpr (UInt8.lt_trans (TxType.toByte_lt_0x80 type) (by decide)))
 
 /-- Equal hashes of two legacy transactions for different chains name a collision of Keccak-256.
 

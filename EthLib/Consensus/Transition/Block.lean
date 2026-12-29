@@ -18,7 +18,7 @@ Gloas also rejects an indexed attestation with more indices than one slot can ho
 
 [EIP-7688] asks for such a check on each list that it makes progressive.
 
-[EIP-7688]: https://eips.ethereum.org/EIPS/eip-7688#specification
+[EIP-7688]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7688.md#specification
 -/
 
 @[expose] public section
@@ -71,11 +71,11 @@ def randaoRevealValid (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (body : BeaconBlockBody preset fork) (index : ValidatorIndex)
     (proposer : Validator) :
     Except TransitionError Bool :=
-  if before : fork < .izar then do
+  if before : fork < .pq then do
     -- Before Izar: the signature of the current epoch `e`, under the RANDAO domain.
     let domain ← liftAccessor (getDomain config state DOMAIN_RANDAO)
     let signingRoot ← liftSsz (computeSigningRoot (getCurrentEpoch state) domain)
-    return checks.verify proposer.pubkey (packBytes signingRoot) (body.randaoReveal before)
+    return checks.verify proposer.pubkey (bytesOfVector signingRoot) (body.randaoReveal before)
   -- From Izar: the reveal opens the leaf of the slot under the VRF root of the proposer.
   else
     let izar := Nat.le_of_not_lt before
@@ -85,21 +85,22 @@ def randaoRevealValid (config : Config) (checks : SignatureChecks)
 /-- The mix that the RANDAO reveal of a body makes of the mix of the epoch. -/
 def BeaconBlockBody.mixReveal (body : BeaconBlockBody preset fork) (mix : Bytes32) : Bytes32 :=
   -- Before Izar: the mix XOR the SHA-256 hash of the reveal.
-  if before : fork < .izar then
+  if before : fork < .pq then
     Vector.zipWith (· ^^^ ·) mix
-      (Cryptography.Hash.Sha256.hash32 (packBytes (body.randaoReveal before)))
+      (Cryptography.Hash.Sha256.hash32 (bytesOfVector (body.randaoReveal before)))
   -- From Izar: `SHA-256(mix || secret || DOMAIN_RANDAO)`.
   --
   -- The secret is that of the slot that the reveal opens.
   else
     let secret := (body.vrfReveal (Nat.le_of_not_lt before))[0]
-    Cryptography.Hash.Sha256.hash32 (packBytes mix ++ packBytes secret ++ packBytes DOMAIN_RANDAO)
+    Cryptography.Hash.Sha256.hash32
+      (bytesOfVector mix ++ bytesOfVector secret ++ bytesOfVector DOMAIN_RANDAO)
 
 /-- The state after the RANDAO reveal of a block.
 
 From PQ the reveal is a VRF reveal of the slot, as [EIP-8530][eip-8530] specifies.
 
-[eip-8530]: https://github.com/ethereum/EIPs/blob/94433ac718cc93de3a0cc1ce674c019ccd4d1d5f/EIPS/eip-8530.md#randao-reveals
+[eip-8530]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8530.md#randao-reveals
 -/
 def processRandao (config : Config) (checks : SignatureChecks) (state : BeaconState preset fork)
     (body : BeaconBlockBody preset fork) : Except TransitionError (BeaconState preset fork) := do
@@ -171,7 +172,7 @@ def isValidIndexedAttestation (config : Config) (checks : SignatureChecks)
   let indices := attestation.attestingIndices.data.toList
   -- The indices are nonempty and strictly increasing: sorted, with each index once.
   --
-  -- Their type bounds their count, as upstream commit 2465d6cdb restores.
+  -- Their type bounds their count, so decoding has checked it.
   if indices = [] ∨ indices ≠ sortedSet indices then
     return false
   else if pq : .pq ≤ fork then
@@ -192,11 +193,6 @@ def isValidIndexedAttestation (config : Config) (checks : SignatureChecks)
         return checks.xmssVerify validator.xmssPubkey (pqSigningMessage signingRoot)
           (signatures[i.val]'(Nat.lt_of_lt_of_eq i.isLt size.symm))
     else return false
-  else if izar : .izar ≤ fork then
-    -- At Izar the attestation carries no signature (izar beacon-chain.md:1146–1168).
-    --
-    -- Each index must name a validator, and nothing authenticates the attesters.
-    return indices.all fun index => index.toNat < state.validators.data.size
   else
     -- The public keys of the validators at the indices, in order.
     let pubkeys ← indices.toArray.mapM fun index => do
@@ -206,8 +202,8 @@ def isValidIndexedAttestation (config : Config) (checks : SignatureChecks)
       (getDomain config state DOMAIN_BEACON_ATTESTER (some attestation.data.target.epoch))
     -- The signature is their aggregate signature of the data, which FastAggregateVerify checks.
     let signingRoot ← liftSsz (computeSigningRoot attestation.data domain)
-    return checks.fastAggregateVerify pubkeys (packBytes signingRoot)
-      (attestation.signature.bls (Nat.lt_of_not_le izar))
+    return checks.fastAggregateVerify pubkeys (bytesOfVector signingRoot)
+      (attestation.signature.bls (Nat.lt_of_not_le pq))
 
 /-- The check that a signed header is signed by a key, in the epoch of its slot. -/
 def checkHeaderSignature (config : Config) (checks : SignatureChecks)
@@ -218,10 +214,10 @@ def checkHeaderSignature (config : Config) (checks : SignatureChecks)
     (some (computeEpochAtSlot preset signed.message.slot)))
   -- The signature of the header verifies under the key.
   let signingRoot ← liftSsz (computeSigningRoot signed.message domain)
-  let valid := if izar : .izar ≤ fork then
+  let valid := if izar : .pq ≤ fork then
     checks.xmssVerify (getValidatorXmssPubkey state (Nat.le_trans (by decide) izar)
       signed.message.proposerIndex) (pqSigningMessage signingRoot) (signed.xmssSignature izar)
-    else checks.verify pubkey (packBytes signingRoot) (signed.signature (Nat.lt_of_not_le izar))
+    else checks.verify pubkey (bytesOfVector signingRoot) (signed.signature (Nat.lt_of_not_le izar))
   ensure (valid = true)
     (.invalidHeaderSignature signed.message.proposerIndex signingRoot)
 
@@ -291,7 +287,7 @@ def processAttesterSlashing (config : Config) (checks : SignatureChecks)
 def verifyBlockSignature (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (signed : SignedBeaconBlock preset fork) :
     Except TransitionError Bool := do
-  if izar : .izar ≤ fork then
+  if izar : .pq ≤ fork then
     -- The proposer that the block names is read first, and an index with no validator is an error.
     let proposer ← liftAccessor (getValidator state signed.message.proposerIndex)
     -- The signature of the block verifies under its XMSS key, in the domain of proposers.
@@ -305,7 +301,7 @@ def verifyBlockSignature (config : Config) (checks : SignatureChecks)
     -- The signature of the block verifies under that key.
     let signingRoot ← liftSsz (computeSigningRoot signed.message domain)
     let proposer ← liftAccessor (getValidator state signed.message.proposerIndex)
-    return checks.verify proposer.pubkey (packBytes signingRoot)
+    return checks.verify proposer.pubkey (bytesOfVector signingRoot)
       (signed.signature (Nat.lt_of_not_le izar))
 
 end EthLib.Consensus

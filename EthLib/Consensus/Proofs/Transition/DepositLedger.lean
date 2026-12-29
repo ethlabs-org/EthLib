@@ -15,7 +15,7 @@ From Izar a deposit amount is credited to a balance, or it is lost in one of fou
 
 (c) The upgrade removes a pending deposit that names an XMSS key for no validator.
 
-The spec is pq-orbit b4a00e5ab: `process_deposit_request` (pq/beacon-chain.md:2530–2556).
+The spec is PQ draft b4a00e5ab: `process_deposit_request` (pq/beacon-chain.md:2530–2556).
 
 It is also `apply_pending_deposit` (1963–1997) and `process_pending_deposits` (2004–2051).
 
@@ -58,7 +58,9 @@ Otherwise the queue gains exactly the deposit of the request, with the request's
 The registry and balances stay.
 
 A queue at its limit is an error, so it gives no state after. -/
-theorem processDepositRequest_pq_cases (electra : .pectra ≤ fork) (pq : .izar ≤ fork)
+theorem processDepositRequest_pq_cases
+    -- The Izar rules apply at this fork.
+    (electra : .pectra ≤ fork) (pq : .pq ≤ fork)
     {state after : BeaconState preset fork} {request : DepositRequest}
     (computed : processDepositRequest state electra request = .ok after) :
     (after = state ∧ DepositRequestRejected request) ∨
@@ -81,7 +83,7 @@ theorem processDepositRequest_pq_cases (electra : .pectra ≤ fork) (pq : .izar 
     exact .inl ⟨run.symm, legacy⟩
 
 /-- **From Izar a deposit request changes nothing exactly when it names a BLS key.** -/
-theorem processDepositRequest_pq_unchanged_iff (electra : .pectra ≤ fork) (pq : .izar ≤ fork)
+theorem processDepositRequest_pq_unchanged_iff (electra : .pectra ≤ fork) (pq : .pq ≤ fork)
     {state after : BeaconState preset fork} {request : DepositRequest}
     (computed : processDepositRequest state electra request = .ok after) :
     after = state ↔ DepositRequestRejected request := by
@@ -143,20 +145,20 @@ theorem PqDepositCredited.balanceSum {state after : BeaconState preset fork}
   | created _ _ _ _ balances => simp [Consensus.balanceSum, balances]
 
 /-- A record that a deposit creates from Izar takes the execution address of its credentials. -/
-private theorem recordAddress (pq : .izar ≤ fork) (deposit : PendingDeposit) :
-    (getValidatorFromDeposit preset fork
+private theorem recordAddress (pq : .pq ≤ fork) (deposit : PendingDeposit) :
+    (validatorOfDeposit preset fork
       (validatorDepositRecordPubkey fork deposit.pubkey deposit.withdrawalCredentials)
       deposit.withdrawalCredentials deposit.amount (depositRecordKeys fork deposit).1
       (depositRecordKeys fork deposit).2).executionAddress =
         depositExecutionAddress deposit.withdrawalCredentials := by
-  simp [getValidatorFromDeposit, pq]
+  simp [validatorOfDeposit, validatorOfRounded, pq]
 
 /-- **From Izar a pending deposit is credited, or it is in case (c) and changes nothing.**
 
 Case (c) is judged at the state the deposit is applied to.
 
 That needs one balance for each validator. -/
-theorem applyPendingDeposit_pq_outcome (pq : .izar ≤ fork) {state after : BeaconState preset fork}
+theorem applyPendingDeposit_pq_outcome (pq : .pq ≤ fork) {state after : BeaconState preset fork}
     {deposit : PendingDeposit} (matched : BalancesMatch state)
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     PqDepositCredited state deposit after ∨ (after = state ∧ PqDepositLost state deposit) := by
@@ -220,7 +222,7 @@ theorem PqDepositsTrace.balanceSum {state after : BeaconState preset fork}
     omega
 
 /-- From Izar a fold of pending deposits is a trace, given one balance for each validator. -/
-theorem foldlM_applyPendingDeposit_pqTrace (pq : .izar ≤ fork) :
+theorem foldlM_applyPendingDeposit_pqTrace (pq : .pq ≤ fork) :
     ∀ {deposits : List PendingDeposit} {state after : BeaconState preset fork},
       deposits.foldlM (applyPendingDeposit config checks) state = .ok after →
       BalancesMatch state → ∃ lost, PqDepositsTrace state deposits after lost
@@ -250,7 +252,9 @@ Each applied deposit is credited, or it is in case (c) at the state the pass app
 The balances plus the queue fall by exactly the amounts of the deposits of case (c).
 
 That needs one balance for each validator (`BalancesMatch`). -/
-theorem processPendingDeposits_pq_ledger (pq : .izar ≤ fork) {electra : .pectra ≤ fork}
+theorem processPendingDeposits_pq_ledger
+    -- The Izar rules apply at this fork.
+    (pq : .pq ≤ fork) {electra : .pectra ≤ fork}
     {state after : BeaconState preset fork} (matched : BalancesMatch state)
     (computed : processPendingDeposits config checks state electra = .ok after) :
     ∃ run : PendingDepositsRun config checks state electra, after = run.result ∧
@@ -281,7 +285,9 @@ The first creates the validator of the key, and the second then tops it up.
 So applying both in turn credits the second, although it was in case (c) at the start.
 
 The control assumes the two applies succeed; it builds no successful pass that applies both. -/
-theorem applyPendingDeposit_lost_judgedWhenApplied (pq : .izar ≤ fork)
+theorem applyPendingDeposit_lost_judgedWhenApplied
+    -- The Izar rules apply at this fork.
+    (pq : .pq ≤ fork)
     {state middle after : BeaconState preset fork} {first second : PendingDeposit}
     (matched : BalancesMatch state)
     (xmss : isLegacyPubkey first.pubkey.bytes = false) (samePubkey : second.pubkey = first.pubkey)
@@ -593,7 +599,7 @@ A deposit that names an XMSS key reaches the first validator with that key.
 That does not read its credentials, amount or signature.
 
 So whoever sends it, it is postponed while that validator exits and is not withdrawable. -/
-theorem depositTargetStatus_xmss_credentials (pq : .izar ≤ fork) {state : BeaconState preset fork}
+theorem depositTargetStatus_xmss_credentials (pq : .pq ≤ fork) {state : BeaconState preset fork}
     {nextEpoch : Epoch} {pubkey : BLSPubkey} (xmss : isLegacyPubkey pubkey.bytes = false)
     (one other : Bytes32) :
     depositTargetStatus state nextEpoch pubkey one =
@@ -604,7 +610,7 @@ theorem depositTargetStatus_xmss_credentials (pq : .izar ≤ fork) {state : Beac
 /-- **From Izar a request to an XMSS key joins the queue, from anyone.**
 
 Whatever its credentials, amount and signature, its deposit joins the end of the queue. -/
-theorem processDepositRequest_pq_xmss_appended (electra : .pectra ≤ fork) (pq : .izar ≤ fork)
+theorem processDepositRequest_pq_xmss_appended (electra : .pectra ≤ fork) (pq : .pq ≤ fork)
     {state after : BeaconState preset fork} {request : DepositRequest}
     (xmss : isLegacyPubkey request.pubkey.bytes = false)
     (computed : processDepositRequest state electra request = .ok after) :

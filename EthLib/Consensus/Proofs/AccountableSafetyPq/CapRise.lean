@@ -7,7 +7,7 @@ import EthLib.Consensus.Proofs.Transition.Totality.ShapeBlock
 /-!
 # Proofs: the rise charge for existing and new validators
 
-This is pq-orbit-swarm task 500, for the caps that a validator stores from Izar.
+This is the cap rise bound, for the caps that a validator stores from Izar.
 
 From Izar, an existing validator keeps its stored cap by `Run.capAt_eq_of_izar`.
 
@@ -31,21 +31,21 @@ theorem capAt_le_izar {g u : ForkedBeaconState preset} (genesis : Genesis config
     (history : Run config checks g u) (caps : CapOrder preset)
     -- The caps are within Izar's maximum only if that is at least Electra's.
     (raised : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
-    (izar : .izar ≤ u.fork) (i : Nat) :
+    (izar : .pq ≤ u.fork) (i : Nat) :
     StakeFall.capAt u i ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
   cases found : u.state.validators.data[i]? with
   | none => simp [StakeFall.capAt, found]
   | some v =>
     have bound := (history.shaped genesis caps fun _ => raised).storedBound izar v
       (Array.mem_of_getElem? found)
-    simpa [StakeFall.capAt, found, withdrawalMaxEffectiveBalance, izar] using
+    simpa [StakeFall.capAt, found, maxEffectiveBalanceAtFork, izar] using
       UInt64.le_iff_toNat_le.mp bound
 
 /-- **From Izar, a cap at Izar's maximum is no higher at the end of a run.** -/
 theorem capAt_le_of_max {g x u : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (history : Run config checks g x) (tail : Run config checks x u) (caps : CapOrder preset)
     (raised : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
-    (izar : .izar ≤ x.fork) {i : Nat}
+    (izar : .pq ≤ x.fork) {i : Nat}
     (atMax : StakeFall.capAt x i = preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) :
     StakeFall.capAt u i ≤ StakeFall.capAt x i := by
   rw [atMax]
@@ -80,7 +80,7 @@ noncomputable def riseCapRiseAt (x u : ForkedBeaconState preset) (i : Nat)
     (events : List (BalanceEvent preset)) : Nat :=
   min (riseCapAt x u i events) (headroomRiseAt x u i events)
 
-/-- The rise charge by headroom at `x` is at most task 494's `riseCapAt`. -/
+/-- The rise charge by headroom at `x` is at most `riseCapAt`. -/
 theorem riseCapRiseAt_le (x u : ForkedBeaconState preset)
     (i : Nat) (events : List (BalanceEvent preset)) :
     riseCapRiseAt x u i events ≤ riseCapAt x u i events :=
@@ -216,7 +216,8 @@ theorem capRiseChargesOf_eq_zero {g x u : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x u) (caps : CapOrder preset)
     (raised : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
-    (izar : .izar ≤ x.fork) (K : Finset BLSPubkey)
+    -- The Izar rules apply at this fork.
+    (izar : .pq ≤ x.fork) (K : Finset BLSPubkey)
     (atMax : ∀ k ∈ K, keyPosition u.state k < x.state.validators.data.size →
       StakeFall.capAt x (keyPosition u.state k) = preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat)
     (events : List (BalanceEvent preset)) :
@@ -243,7 +244,7 @@ noncomputable def balanceChargesCapRise {x u : ForkedBeaconState preset}
     riseChargesCapRise x u (recentRefKeys u.state) (tailEvents tail high) +
     2 * riseChargesCapRise x u (recentRefKeys u.state \ refKeys u.state) (tailEvents tail high)
 
-/-- The balance charges by headroom at `x` are at most task 494's `balanceChargesCap`. -/
+/-- The balance charges by headroom at `x` are at most `balanceChargesCap`. -/
 theorem balanceChargesCapRise_le {x u : ForkedBeaconState preset} (tail : Run config checks x u)
     (high : Nat) : balanceChargesCapRise tail high ≤ balanceChargesCap tail high := by
   unfold balanceChargesCapRise balanceChargesCap riseChargesCapRise riseChargesCap
@@ -254,7 +255,7 @@ theorem balanceChargesCapRise_le {x u : ForkedBeaconState preset} (tail : Run co
   omega
 
 open DirectSafety.Apriori.Internal in
-/-- **The headline by headroom at `x`, from PQ: task 494's headline with `riseCapRiseAt`.**
+/-- **The headline by headroom at `x`, from PQ: the tail pricing's headline with `riseCapRiseAt`.**
 
 It reads each key present at `x` at its cap there.
 
@@ -288,7 +289,8 @@ theorem Run.balanceChargesCapRise_le_priced
     {g x u : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x u) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)

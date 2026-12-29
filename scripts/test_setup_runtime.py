@@ -1,18 +1,26 @@
-"""Check the native build's runtime import selection."""
+"""Check the inputs to the native build."""
 
 import ast
 import json
 import os
+import platform
 import re
 import tempfile
 import unittest
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
+
+
+# Stands in for setuptools' build_ext, which the script tests lack, and skips the compiler.
+class BuildExt(SimpleNamespace):
+    def run(self) -> None:
+        pass
 
 
 class SetupRuntimeTests(unittest.TestCase):
@@ -26,15 +34,26 @@ class SetupRuntimeTests(unittest.TestCase):
         helpers: list[ast.stmt] = [
             node
             for node in tree.body
-            if isinstance(node, ast.FunctionDef)
+            if isinstance(node, (ast.FunctionDef, ast.ClassDef))
             and node.name
-            in ("_collect_lean_objects", "_should_run_lake", "_enable_parallel_compile")
+            in (
+                "_collect_lean_objects",
+                "_should_run_lake",
+                "_enable_parallel_compile",
+                "_native_link_args",
+                "_lean_runtime_link",
+                "LakeThenBuild",
+                "_make_extension",
+            )
         ]
-        self.assertEqual(len(helpers), 3)
+        self.assertEqual(len(helpers), 7)
         self.namespace: dict[str, Any] = {
             "json": json,
             "os": os,
+            "platform": platform,
+            "build_ext": BuildExt,
             "Any": Any,
+            "Extension": SimpleNamespace,
             "ThreadPoolExecutor": ThreadPoolExecutor,
             "Path": Path,
             "REPO_ROOT": self.root,
@@ -50,7 +69,7 @@ class SetupRuntimeTests(unittest.TestCase):
         metadata = self.lean / path.with_suffix(".ilean")
         metadata.parent.mkdir(parents=True, exist_ok=True)
         metadata.write_text(
-            json.dumps({"version": 5, "module": module, "directImports": imports}), encoding="utf-8"
+            json.dumps({"version": 6, "module": module, "directImports": imports}), encoding="utf-8"
         )
         obj = self.ir / path.with_suffix(".c.o.export")
         obj.parent.mkdir(parents=True, exist_ok=True)
@@ -78,6 +97,33 @@ class SetupRuntimeTests(unittest.TestCase):
         )
         self.write_module("EthLib.Base.Proofs.Other")
         self.assertEqual(self.collect(), sorted(map(str, [root, probe, value])))
+
+    def test_depends_lists_headers_runtime_objects_and_archives(self) -> None:
+        root = self.write_module("EthLib.Exports", [["EthLib.Base.Value", False, False, False]])
+        value = self.write_module("EthLib.Base.Value")
+        archive = self.root / "lib/libgmp.a"
+        archive.parent.mkdir()
+        archive.touch()
+
+        self.namespace["_lean_sysroot"] = lambda: self.root
+        ext = self.namespace["_make_extension"]()
+        ext.library_dirs = []
+        ext.runtime_library_dirs = []
+        build = self.namespace["LakeThenBuild"](extensions=[ext], build_temp=self.root / "build")
+        with patch.dict(os.environ, {"ETHLIB_SKIP_LAKE": "1"}):
+            build.run()
+
+        objects = [*sorted(map(str, [root, value])), str(archive)]
+        self.assertEqual(ext.extra_objects, objects)
+        self.assertCountEqual(
+            ext.depends,
+            [
+                "bindings/python/wrappers.h",
+                "bindings/python/docstrings.h",
+                "bindings/python/constructor_tags.h",
+                *objects,
+            ],
+        )
 
     def test_ordinary_proof_import_is_selected_so_the_boundary_check_can_reject_it(self) -> None:
         root = self.write_module(
@@ -124,13 +170,44 @@ class SetupRuntimeTests(unittest.TestCase):
     def test_metadata_must_match_the_module_and_supported_schema(self) -> None:
         self.write_module("EthLib.Exports")
         metadata = self.lean / "EthLib/Exports.ilean"
-        for changes in [{"version": 4}, {"module": "EthLib.Other"}]:
+        for changes in [{"version": 5}, {"module": "EthLib.Other"}]:
             with self.subTest(changes=changes):
-                data = {"version": 5, "module": "EthLib.Exports", "directImports": []}
+                data = {"version": 6, "module": "EthLib.Exports", "directImports": []}
                 metadata.write_text(json.dumps(data | changes), encoding="utf-8")
                 message = f"unsupported or mismatched Lean import metadata: {metadata}"
                 with self.assertRaisesRegex(RuntimeError, rf"\A{re.escape(message)}\Z"):
                     self.collect()
+
+    def test_lake_must_restore_the_objects_that_it_takes_from_its_cache(self) -> None:
+        class LakeCallError(Exception):
+            pass
+
+        calls: list[tuple[list[str], str | None, dict[str, str] | None]] = []
+
+        def check_call(
+            command: list[str], cwd: str | None = None, env: dict[str, str] | None = None
+        ) -> None:
+            calls.append((command, cwd, env))
+            raise LakeCallError
+
+        # The build stops at its first call of Lake, which records what Lake was asked to do.
+        self.namespace["subprocess"] = SimpleNamespace(check_call=check_call)
+        build = self.namespace["LakeThenBuild"](extensions=[], build_temp=self.root / "build")
+        caller = {"LAKE_RESTORE_ARTIFACTS": "false", "ETHLIB_TEST_INHERITED": "kept"}
+        with patch.dict(os.environ, caller):
+            os.environ.pop("ETHLIB_SKIP_LAKE", None)
+            with self.assertRaises(LakeCallError):
+                build.run()
+            # The build's own environment keeps the caller's setting.
+            self.assertEqual(os.environ["LAKE_RESTORE_ARTIFACTS"], "false")
+        [(command, cwd, env)] = calls
+        self.assertEqual(command, ["lake", "build", "Exports"])
+        self.assertEqual(cwd, str(self.root))
+        assert env is not None
+        # The link reads the objects, so Lake restores them even where the caller turned that off.
+        self.assertEqual(env["LAKE_RESTORE_ARTIFACTS"], "true")
+        # Lake still inherits the rest of the caller's environment, such as its `PATH`.
+        self.assertEqual(env["ETHLIB_TEST_INHERITED"], "kept")
 
     def test_skip_lake_env_controls_lake_invocation(self) -> None:
         should_run = self.namespace["_should_run_lake"]

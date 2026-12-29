@@ -34,7 +34,7 @@ variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureCh
 def RunsTo (config : Config) (checks : SignatureChecks)
     (first second : BeaconState preset fork) : Prop :=
   first.slot ≤ second.slot ∧
-    ((∀ next ∈ config.nextFork fork,
+    ((∀ next ∈ config.nextConsensusFork fork,
       second.slot.toNat < next.2.toNat * preset.SLOTS_PER_EPOCH.toNat) →
       Nonempty (Run config checks ⟨fork, first⟩ ⟨fork, second⟩))
 
@@ -45,7 +45,7 @@ theorem RunsTo.trans {first second third : BeaconState preset fork}
     (one : RunsTo config checks first second) (two : RunsTo config checks second third) :
     RunsTo config checks first third := by
   refine ⟨UInt64.le_trans one.1 two.1, fun before => ?_⟩
-  have middle : (∀ next ∈ config.nextFork fork,
+  have middle : (∀ next ∈ config.nextConsensusFork fork,
       second.slot.toNat < next.2.toNat * preset.SLOTS_PER_EPOCH.toNat) := fun next member =>
     Nat.lt_of_le_of_lt (UInt64.le_iff_toNat_le.mp two.1) (before next member)
   obtain ⟨left⟩ := one.2 middle

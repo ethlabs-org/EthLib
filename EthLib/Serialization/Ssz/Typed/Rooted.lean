@@ -72,7 +72,7 @@ def parentAt (height : Nat) (level : Array Bytes) (index : Nat) : Bytes :=
   --
   -- The parent is one node step of the generic Merkle tree, with the level as its leaves.
   (Cryptography.Merkle.node (m := Id) (fun _ => combine)
-    (fun position => level[position]?.getD (zeroSubtree height)) ⟨1, index⟩).run
+    (fun position => level[position]?.getD (zeroSubtree height)) { level := 1, index }).run
 
 /-- The node above two entries hashes them, the left one first. -/
 theorem parentAt_eq (height : Nat) (level : Array Bytes) (index : Nat) :
@@ -86,7 +86,7 @@ def pairUp (height : Nat) (level : Array Bytes) : Array Bytes :=
   -- A level of `n` entries has `ceil(n / 2)` parents above it.
   --
   -- An odd last entry is paired with the zero subtree.
-  Array.ofFn (n := (level.size + 1) / 2) fun index => parentAt height level index
+  Array.ofFn (n := level.size.ceilDiv 2) fun index => parentAt height level index
 
 /--
 The given level, whose subtrees have a height, then the given count of levels above it.
@@ -98,6 +98,16 @@ def buildLevels (height : Nat) (level : Array Bytes) : Nat → List (Array Bytes
   | 0 => [level]
   -- Each level above pairs up the one below, so `d` levels above the leaves reach depth `d`.
   | above + 1 => level :: buildLevels (height + 1) (pairUp height level) above
+
+/-- The levels always start with the given level. -/
+theorem head?_buildLevels (height : Nat) (level : Array Bytes) (above : Nat) :
+    (buildLevels height level above).head? = some level := by
+  cases above <;> rfl
+
+/-- The levels are never empty. -/
+theorem buildLevels_ne_nil (height : Nat) (level : Array Bytes) (above : Nat) :
+    buildLevels height level above ≠ [] := by
+  cases above <;> nofun
 
 /--
 A level with the entry at a position replaced by a node.
@@ -137,7 +147,7 @@ theorem getElem?_writeEntry {level : Array Bytes} {position : Nat} (within : pos
 /-- An entry of a paired-up level is the parent of two entries below, inside the level. -/
 theorem getElem?_pairUp (height : Nat) (level : Array Bytes) (index : Nat) :
     (pairUp height level)[index]?
-      = if index < (level.size + 1) / 2 then some (parentAt height level index) else none := by
+      = if index < level.size.ceilDiv 2 then some (parentAt height level index) else none := by
   simp only [pairUp, Array.getElem?_ofFn]
   split <;> rfl
 
@@ -148,7 +158,7 @@ theorem pairUp_writeEntry (height : Nat) (level : Array Bytes) {position : Nat}
       = writeEntry (pairUp height level) (position / 2)
           (parentAt height (writeEntry level position node) (position / 2)) := by
   have higher : position / 2 ≤ (pairUp height level).size := by
-    simp only [pairUp, Array.size_ofFn]
+    simp only [pairUp, Array.size_ofFn, Nat.ceilDiv]
     omega
   have size : (writeEntry level position node).size = max level.size (position + 1) := by
     unfold writeEntry
@@ -158,16 +168,16 @@ theorem pairUp_writeEntry (height : Nat) (level : Array Bytes) {position : Nat}
   rw [getElem?_writeEntry higher, getElem?_pairUp, getElem?_pairUp, size]
   by_cases same : position / 2 = index
   · subst same
-    rw [ite_eq_left (by omega), ite_eq_left rfl]
+    rw [ite_eq_left (by unfold Nat.ceilDiv; omega), ite_eq_left rfl]
   · -- The two entries under another parent are not the one written.
     have unchanged : parentAt height (writeEntry level position node) index
         = parentAt height level index := by
       simp only [parentAt_eq, getElem?_writeEntry within]
       rw [ite_eq_right (by omega), ite_eq_right (by omega)]
     rw [unchanged, ite_eq_right same]
-    by_cases inside : index < (level.size + 1) / 2
-    · rw [ite_eq_left inside, ite_eq_left (by omega)]
-    · rw [ite_eq_right inside, ite_eq_right (by omega)]
+    by_cases inside : index < level.size.ceilDiv 2
+    · rw [ite_eq_left inside, ite_eq_left (by unfold Nat.ceilDiv at inside ⊢; omega)]
+    · rw [ite_eq_right inside, ite_eq_right (by unfold Nat.ceilDiv at inside ⊢; omega)]
 
 /--
 Updating the levels of a tree gives the levels of the tree over the written first level.
@@ -183,7 +193,7 @@ theorem updateLevels_buildLevels :
     simp [buildLevels, updateLevels]
   | above + 1, height, level, position, within, node => by
     have higher : position / 2 ≤ (pairUp height level).size := by
-      simp only [pairUp, Array.size_ofFn]
+      simp only [pairUp, Array.size_ofFn, Nat.ceilDiv]
       omega
     rw [buildLevels, buildLevels, pairUp_writeEntry height level within,
       ← updateLevels_buildLevels above (height + 1) _ higher]
@@ -236,9 +246,11 @@ open SszType
 def leafRoot {α : Type} [SszType α] (a : α) : Bytes :=
   -- A composite element is one leaf, its root.
   --
-  -- An element of an always-sized type always has a root.
+  -- An element of a lawful type whose counts are bounded always has a root.
   --
-  -- So the zero node stands in only outside that domain.
+  -- The SSZ type of a rooted sequence asks its element type to bound its counts.
+  --
+  -- So under that type, the zero node stands in only for an element type that is not lawful.
   match root a with
   | .ok node => node
   | .error _ => zeroChunk
@@ -288,7 +300,7 @@ def packedChunk {α : Type} [SszType α] (elements : Array α) (index : Nat) : B
 /-- The leaves of basic elements, each holding the elements that share it. -/
 def packedChunks {α : Type} [SszType α] (elements : Array α) : Array Bytes :=
   -- `n` elements fill `ceil(n / k)` chunks, as their packing does.
-  Array.ofFn fun index : Fin ((elements.size + perChunk α - 1) / perChunk α) =>
+  Array.ofFn fun index : Fin (elements.size.ceilDiv (perChunk α)) =>
     packedChunk elements index
 
 /-- The leaves of a rooted sequence: packed elements if they are basic, else their roots. -/
@@ -309,7 +321,7 @@ def leafIndex (α : Type) [SszType α] (index : Nat) : Nat :=
 /-- The count of leaves that a count of elements fills. -/
 def leafCount (α : Type) [SszType α] (count : Nat) : Nat :=
   -- `n` packed elements fill `ceil(n / k)` chunks, and `n` composite ones `n` leaves.
-  if (desc α).isBasic then (count + perChunk α - 1) / perChunk α else count
+  if (desc α).isBasic then count.ceilDiv (perChunk α) else count
 
 /-- The leaf that holds the element at an index, once that element is the one given. -/
 def leafNode {α : Type} [SszType α] (elements : Array α) (index : Nat) (a : α) : Bytes :=
@@ -322,8 +334,8 @@ theorem perChunk_pos (α : Type) [SszType α] : 0 < perChunk α :=
 
 /-- Leaf `index` lies within the leaves of `count` elements exactly when its first element does. -/
 theorem lt_chunks_iff {per : Nat} (positive : 0 < per) (index count : Nat) :
-    index < (count + per - 1) / per ↔ index * per < count := by
-  rw [Nat.lt_div_iff_mul_lt positive]
+    index < count.ceilDiv per ↔ index * per < count := by
+  rw [Nat.ceilDiv, Nat.lt_div_iff_mul_lt positive]
   omega
 
 /-- An element sits in leaf `chunk` exactly when it lies in that leaf's run of elements. -/
@@ -367,7 +379,7 @@ theorem leafIndex_le {α : Type} [SszType α] {elements : Array α} {index : Nat
     (within : index ≤ elements.size) : leafIndex α index ≤ (sequenceLeaves elements).size := by
   unfold leafIndex sequenceLeaves
   split
-  · simp only [packedChunks, Array.size_ofFn]
+  · simp only [packedChunks, Array.size_ofFn, Nat.ceilDiv]
     apply Nat.le_of_lt_succ
     rw [Nat.lt_succ_iff, Nat.le_div_iff_mul_le (perChunk_pos α)]
     have := Nat.div_mul_le_self index (perChunk α)
@@ -407,7 +419,7 @@ theorem sequenceLeaves_write {α : Type} [SszType α] {elements written : Array 
   split
   · -- Basic elements: only the leaf of the written element reads it.
     have within : index / perChunk α ≤ (packedChunks elements).size := by
-      simp only [packedChunks, Array.size_ofFn]
+      simp only [packedChunks, Array.size_ofFn, Nat.ceilDiv]
       apply Nat.le_of_lt_succ
       rw [Nat.lt_succ_iff, Nat.le_div_iff_mul_le positive]
       have := Nat.div_mul_le_self index (perChunk α)
@@ -460,7 +472,9 @@ variable {α : Type} [SszType α] {length : Nat}
 def ofVector (elements : Vector α length) : RootedVector α length :=
   -- Vector[type, N]: a tree of the least depth `d` with `2^d >= C`, `C` the leaf capacity.
   let depth := depthFor (leafCapacity α length)
-  ⟨elements, .later fun _ => buildLevels 0 (sequenceLeaves elements.toArray) depth, rfl⟩
+  { elements
+    levels := .later fun _ => buildLevels 0 (sequenceLeaves elements.toArray) depth
+    built := rfl }
 
 /-- The element at an index. -/
 def get (v : RootedVector α length) (index : Nat) (inside : index < length := by get_elem_tactic) :
@@ -478,26 +492,26 @@ def set (v : RootedVector α length) (index : Nat) (a : α)
   let elements := v.elements.set index a inside
   -- The leaf that holds the element changes, then its path to the root, one parent per level.
   let node := leafNode elements.toArray index a
-  ⟨elements, .now (updateLevels 0 (leafIndex α index) node levels), by
-    simp only [levels, elements, node, Deferred.get_now]
-    rw [v.built, updateLevels_buildLevels _ 0 _ (leafIndex_le (by simp; omega))]
-    congr 1
-    symm
-    apply sequenceLeaves_write (by simp [inside]) (.inl (by simp))
-    intro other differ
-    simp [Vector.toArray_set, Ne.symm differ]⟩
+  { elements
+    levels := .now (updateLevels 0 (leafIndex α index) node levels)
+    built := by
+      simp only [levels, elements, node, Deferred.get_now]
+      rw [v.built, updateLevels_buildLevels _ 0 _ (leafIndex_le (by simp; omega))]
+      congr 1
+      symm
+      apply sequenceLeaves_write (by simp [inside]) (.inl (by simp))
+      intro other differ
+      simp [Vector.toArray_set, Ne.symm differ] }
 
 /-- The leaves of the tree, read from its first level. -/
 def leaves (v : RootedVector α length) : Array Bytes :=
-  -- The levels always start with the leaves, so the fallback is never taken.
-  v.levels.get.headD (sequenceLeaves v.elements.toArray)
+  v.levels.get.head (by rw [v.built]; exact buildLevels_ne_nil _ _ _)
 
 /-- The first level of the tree holds the leaves of the elements. -/
 theorem leaves_eq (v : RootedVector α length) :
     v.leaves = sequenceLeaves v.elements.toArray := by
   unfold leaves
-  rw [v.built]
-  cases depthFor (leafCapacity α length) <;> rfl
+  rw [List.head_eq_iff_head?_eq_some, v.built, head?_buildLevels]
 
 /-- The elements after the first `count`, then the fresh elements, so that the length stays. -/
 def shiftElements (v : RootedVector α length) {count : Nat} (fresh : Vector α count)
@@ -520,15 +534,17 @@ def shift (v : RootedVector α length) {count : Nat} (fresh : Vector α count)
   let leaves := fun _ : Unit =>
     if (desc α).isBasic then sequenceLeaves elements.toArray
     else v.leaves.extract count length ++ leafRoots fresh.toArray
-  ⟨elements, .later fun _ => buildLevels 0 (leaves ()) depth, by
-    simp only [Deferred.get_later]
-    congr 1
-    simp only [leaves, sequenceLeaves]
-    split
-    · rfl
-    · rw [leaves_eq, sequenceLeaves, ite_eq_right (by assumption), leafRoots_eq_map,
-        leafRoots_eq_map, leafRoots_eq_map]
-      simp [elements, shiftElements, Array.map_append, Array.map_extract]⟩
+  { elements
+    levels := .later fun _ => buildLevels 0 (leaves ()) depth
+    built := by
+      simp only [Deferred.get_later]
+      congr 1
+      simp only [leaves, sequenceLeaves]
+      split
+      · rfl
+      · rw [leaves_eq, sequenceLeaves, ite_eq_right (by assumption), leafRoots_eq_map,
+          leafRoots_eq_map, leafRoots_eq_map]
+        simp [elements, shiftElements, Array.map_append, Array.map_extract] }
 
 /-- The elements of a shifted vector are the shifted elements. -/
 @[simp] theorem elements_shift (v : RootedVector α length) {count : Nat} (fresh : Vector α count)
@@ -556,7 +572,8 @@ end RootedVector
 open RootedVector
 
 /-- `Vector[α, length]`, which reads its root from the top of its levels. -/
-instance {α : Type} [SszType α] {length : Nat} : SszType (RootedVector α length) where
+instance {α : Type} [SszType α] [SszType.CountsBounded α] {length : Nat} :
+    SszType (RootedVector α length) where
   desc := desc (Vector α length)
   toValue v := toValue v.elements
   -- A decoded vector builds its tree on the first read of the root or the first write.
@@ -566,6 +583,10 @@ instance {α : Type} [SszType α] {length : Nat} : SszType (RootedVector α leng
   -- Vector[type, N]: the root of its leaves at the depth of the capacity, with no mix-in.
   --
   -- The root is read from the top level, and the proofs show that it is the root of the vector.
+  --
+  -- A lawful element type that bounds its counts gives every element a root.
+  --
+  -- So for a lawful element type, no leaf falls back to the zero node.
   root v := .ok (topOfLevels (depthFor (leafCapacity α length)) v.levels.get)
   encode v := encode v.elements
 

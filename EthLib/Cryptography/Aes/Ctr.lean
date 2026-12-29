@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Base.ByteOrder
+public import EthLib.Base.Nat
 public import EthLib.Cryptography.Aes.Block
 
 /-!
@@ -58,7 +59,7 @@ where
   /-- Append the XOR of `n` more blocks to the output so far.
 
   The loop keeps the output in an array, so it runs in constant stack for any length. -/
-  go : Nat → Block → List UInt8 → Array UInt8 → Array UInt8
+  go : (n : Nat) → (T : Block) → (data : List UInt8) → (out : Array UInt8) → Array UInt8
     | 0, _, _, out => out
     | n + 1, T, data, out =>
       -- `O_j = CIPH_K(T_j)` and `C_j = P_j XOR O_j`, then `T_(j+1)` from the incrementing function.
@@ -75,6 +76,6 @@ The first counter is given, and each next one is the standard increment of the o
 The data has `n = ceil(len / 16)` blocks, and the output has the length of the data. -/
 def ctr (ciph : Block → Block) (m : Nat) (initialCounter : Block) (data : ByteArray) : ByteArray :=
   -- §6.5: `n` blocks, the last one partial when the length is not a multiple of 16.
-  ⟨(xorKeystream ciph m ((data.size + 15) / 16) initialCounter data.data.toList).toArray⟩
+  ⟨(xorKeystream ciph m (data.size.ceilDiv 16) initialCounter data.data.toList).toArray⟩
 
 end EthLib.Cryptography.Aes

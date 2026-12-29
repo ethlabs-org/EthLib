@@ -3,6 +3,7 @@ module
 public import EthLib.Base.Bytes
 public import EthLib.Base.ByteOrder
 public import EthLib.Cryptography.Hash.Keccak
+public import EthLib.Cryptography.Hash.Keccak.Shake
 public import EthLib.Cryptography.HashSig
 public import EthLib.Cryptography.Merkle.Tree
 public import EthLib.Cryptography.Wots
@@ -46,22 +47,22 @@ structure Signature where
 
 /-- Encode the variable fields of an address after the zero layer and tree fields. -/
 def address (kind : UInt8) (keyPair word2 word3 : UInt32) : ByteArray :=
-  packBytes (Vector.replicate 9 0) ++ ByteArray.mk #[kind]
-    ++ packBytes (toBE 4 keyPair.toNat) ++ packBytes (toBE 4 word2.toNat)
-    ++ packBytes (toBE 4 word3.toNat)
+  bytesOfVector (Vector.replicate 9 0) ++ ByteArray.mk #[kind]
+    ++ bytesOfVector (toBE 4 keyPair.toNat) ++ bytesOfVector (toBE 4 word2.toNat)
+    ++ bytesOfVector (toBE 4 word3.toNat)
 
 /-- The fixed Pure SLH-DSA context and the message, framed as in step 2. -/
 def frameMessage (message : Message) : ByteArray :=
   -- The context has 18 bytes: the name of the scheme, then 3 zero bytes.
   ByteArray.mk #[0, 18] ++ "leanXMSS:160-v1".toUTF8 ++ ByteArray.mk #[0, 0, 0]
-    ++ packBytes message
+    ++ bytesOfVector message
 
 variable {m : Type → Type} [Monad m] (H : ByteArray → m Digest)
 
 /-- Hash an addressed payload under the key's public parameter. -/
 def th (publicParam : Digest) (kind : UInt8) (e word2 word3 : UInt32)
     (payload : ByteArray) : m Digest :=
-  H (packBytes publicParam ++ address kind e word2 word3 ++ payload)
+  H (bytesOfVector publicParam ++ address kind e word2 word3 ++ payload)
 
 /-- Extract the 80 base-4 digits in most-significant-first order within each byte. -/
 def digits (digest : Digest) : Vector Digit 80 :=
@@ -77,13 +78,13 @@ def codeword? (digest : Digest) : Option (Vector Digit 80) :=
 /-- The digest a one-time key signs under one randomizer. -/
 def messageDigest (key : PublicKey) (e : UInt32) (message : Message)
     (randomizer : Digest) : m Digest :=
-  H (packBytes randomizer ++ packBytes key.publicParam ++ packBytes key.root
-    ++ frameMessage message ++ packBytes (toBE 4 e.toNat))
+  H (bytesOfVector randomizer ++ bytesOfVector key.publicParam ++ bytesOfVector key.root
+    ++ frameMessage message ++ bytesOfVector (toBE 4 e.toNat))
 
 /-- A chain step names both the chain and the current position in its address. -/
 def chainStep (publicParam : Digest) (e : UInt32) (i : ChainIndex) (position : Fin 3)
     (value : Digest) : m Digest :=
-  th H publicParam 0 e (UInt32.ofNat i.val) (UInt32.ofNat position.val) (packBytes value)
+  th H publicParam 0 e (UInt32.ofNat i.val) (UInt32.ofNat position.val) (bytesOfVector value)
 
 /-- Walk a chain without stepping past its end at position 3. -/
 def chain (publicParam : Digest) (e : UInt32) (i : ChainIndex) (start steps : Nat)
@@ -92,12 +93,12 @@ def chain (publicParam : Digest) (e : UInt32) (i : ChainIndex) (start steps : Na
 
 /-- The leaf hash concatenates the ends in chain order. -/
 def leafHash (publicParam : Digest) (e : UInt32) (ends : Vector Digest 80) : m Digest :=
-  th H publicParam 1 e 0 0 (packBytes ends.flatten)
+  th H publicParam 1 e 0 0 (bytesOfVector ends.flatten)
 
 /-- Hash the children of a node in left-to-right order. -/
 def nodeHash (publicParam : Digest) (p : Merkle.Position) (left right : Digest) : m Digest :=
   th H publicParam 2 0 (UInt32.ofNat p.level) (UInt32.ofNat p.index)
-    (packBytes left ++ packBytes right)
+    (bytesOfVector left ++ bytesOfVector right)
 
 /-- Verify the WOTS+C codeword and climb from its recovered leaf to the public root. -/
 def verifyWith (key : PublicKey) (message : Message) (sig : Signature) : m Bool := do
@@ -122,13 +123,13 @@ def verify (key : PublicKey) (message : Message) (sig : Signature) : Bool :=
 
 /-- Write the public parameter followed by the root. -/
 def encodePublicKey (key : PublicKey) : ByteArray :=
-  packBytes key.publicParam ++ packBytes key.root
+  bytesOfVector key.publicParam ++ bytesOfVector key.root
 
 /-- Write the leaf index, randomizer, chain values and path in their wire order. -/
 def encodeSignature (sig : Signature) : ByteArray :=
   -- The leaf index is big-endian.
-  packBytes (toBE 4 sig.leafIndex.toNat) ++ packBytes sig.randomizer
-    ++ packBytes sig.chainValues.flatten ++ packBytes sig.path.flatten
+  bytesOfVector (toBE 4 sig.leafIndex.toNat) ++ bytesOfVector sig.randomizer
+    ++ bytesOfVector sig.chainValues.flatten ++ bytesOfVector sig.path.flatten
 
 /-- Read the public parameter and the root of a key after checking the whole length. -/
 def decodePublicKey (bytes : ByteArray) : Option PublicKey :=

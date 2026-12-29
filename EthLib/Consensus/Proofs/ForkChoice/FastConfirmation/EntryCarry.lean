@@ -50,10 +50,11 @@ theorem replacementCharge_pair_le
 
 /-- Given overlap and a funding budget, opening credit costs at most six caps, even after a leak.
 
-From pq-orbit 5f07d0fe8 the opening credit is below three caps, not one. -/
+From PQ draft 5f07d0fe8 the opening credit is below three caps, not one. -/
 theorem safetyMargin_of_entryCarry {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (caps : CapOrder preset)
-    (order : .izar ≤ fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (order : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (pre : Run config checks g ⟨fork, source⟩)
     {left : Run config checks ⟨fork, source⟩ ⟨fork, a⟩}

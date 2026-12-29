@@ -1,0 +1,8 @@
+topic: attester_slashing
+blocks:
+- {block: 
+    block_0x8f1ce20566d7878edda70edfc926aee9597d43b35cc355edd3cdf6b765d24cb5}
+messages:
+- {current_time_ms: 0, message: 
+    attester_slashing_0xa24c05b367f64cd9b8825560ca78957ee547601e6d4e31085323292825196981,
+  expected: reject, reason: attestation data is not slashable}

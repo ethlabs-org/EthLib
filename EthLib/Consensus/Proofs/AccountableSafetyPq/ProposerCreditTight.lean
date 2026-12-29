@@ -10,7 +10,7 @@ set_option maxHeartbeats 1000000
 /-!
 # The proposer credits at per-epoch attesting-set weights
 
-Task 459 prices a run's proposer credits with one reward weight over the whole window.
+The penalty bound prices a run's proposer credits with one reward weight over the whole window.
 
 The weight then carries the union of the window's orbits.
 
@@ -157,16 +157,23 @@ theorem flagSumOf_attestingBase_le {fork : Fork} (coreW orbW count : Nat)
 
 /-- The base reward read at `index` is at most the balance reward at a balance above it. -/
 theorem baseReward_le_balanceRewardAt {fork : Fork} (altair : .altair ≤ fork)
+    -- A state, a total balance, a validator index and a base reward.
     {s : BeaconState preset fork} {total : Gwei} {index : ValidatorIndex} {base : Gwei}
-    {T balance : Nat} (positive : 0 < T) (config : Config)
+    -- The floor `T` on the total is positive.
+    {v : Validator} {T balance : Nat} (positive : 0 < T) (config : Config)
+    -- The base-reward total of the state is `total`.
     (totalOk : getBaseRewardTotal config s = .ok total)
+    -- Under any configuration, that total is at least `T`.
     (floor : ∀ (config : Config) total, getBaseRewardTotal config s = .ok total → T ≤ total.toNat)
-    (perOk : getBaseRewardPerIncrement preset total = .ok per)
+    -- The base reward at the index is `base`.
     (baseOk : getBaseReward s total index = .ok base)
+    -- The index names the validator `v`.
     (found : s.validators.data[index.toNat]? = some v)
+    -- The effective balance of `v` is at most `balance`.
     (balanceLe : v.effectiveBalance.toNat ≤ balance) :
+    -- The base reward is at most the reward of `balance` at the floor `T`.
     base.toNat ≤ balanceRewardAt preset T balance := by
-  obtain ⟨v', found', baseValue⟩ := getBaseReward_eq_mul_of_altair altair perOk baseOk
+  obtain ⟨v', per, found', perOk, baseValue⟩ := getBaseReward_eq_mul_of_altair altair baseOk
   rw [found] at found'
   cases found'
   rw [baseValue, balanceRewardAt]
@@ -243,13 +250,7 @@ theorem reads_attesting {fork : Fork} (pq : .pq ≤ fork) {s : BeaconState prese
     simp only [attestingWeight, notMap, inMap, ↓reduceIte]
     simp only [pure, Except.pure, Except.ok.injEq] at rewardOk
     subst rewardOk
-    obtain ⟨per, perOk⟩ : ∃ per, getBaseRewardPerIncrement preset total = .ok per := by
-      have copy := baseOk
-      simp only [getBaseReward, altair, ↓reduceIte, bind_ok_iff, liftArith,
-        mapError_ok_iff] at copy
-      obtain ⟨_, _, per, perOk, _⟩ := copy
-      exact ⟨per, perOk⟩
-    obtain ⟨v, found, baseValue⟩ := getBaseReward_eq_mul_of_altair altair perOk baseOk
+    obtain ⟨v, per, found, perOk, baseValue⟩ := getBaseReward_eq_mul_of_altair altair baseOk
     have ebLe := capped v (Array.mem_of_getElem? found)
     rw [baseValue, capRewardAt]
     exact Nat.mul_le_mul (Nat.div_le_div_right ebLe)
@@ -259,13 +260,7 @@ theorem reads_attesting {fork : Fork} (pq : .pq ≤ fork) {s : BeaconState prese
     have inMap : index.toNat ∈ set.orbit.data.toList.map (·.toNat) :=
       List.mem_map.mpr ⟨index, inOrbit, rfl⟩
     simp only [attestingWeight, inMap, ↓reduceIte]
-    obtain ⟨per, perOk⟩ : ∃ per, getBaseRewardPerIncrement preset total = .ok per := by
-      have copy := baseOk
-      simp only [getBaseReward, altair, ↓reduceIte, bind_ok_iff, liftArith,
-        mapError_ok_iff] at copy
-      obtain ⟨_, _, per, perOk, _⟩ := copy
-      exact ⟨per, perOk⟩
-    obtain ⟨v, found, baseValue⟩ := getBaseReward_eq_mul_of_altair altair perOk baseOk
+    obtain ⟨v, per, found, perOk, baseValue⟩ := getBaseReward_eq_mul_of_altair altair baseOk
     have ebLe := orbitBounded target set recent read index inOrbit v found
     have baseLe : baseReward.toNat ≤ balanceRewardAt preset T orbitCap := by
       rw [baseValue, balanceRewardAt]
@@ -404,7 +399,7 @@ theorem slot_flagSum_attesting {z w : ForkedBeaconState preset}
         (getCurrentEpoch zs).toNat * preset.SLOTS_PER_EPOCH.toNat := by
       simpa [Nat.mul_comm] using Nat.mul_le_mul_left (getCurrentEpoch zs).toNat twoSlots
     omega
-  rcases epochIfLast_cases run.epochedOk with ⟨last, epochOk⟩ | ⟨inside, same⟩
+  rcases processEpochIfLastSlot_cases run.epochedOk with ⟨last, epochOk⟩ | ⟨inside, same⟩
   · -- The epoch moves the current list to the previous one and empties the current list.
     have sizedC : ParticipationMatches run.cached := by
       intro a
@@ -520,7 +515,6 @@ theorem slot_flagSum_attesting {z w : ForkedBeaconState preset}
       flagSumOf _ _ (run.result.currentEpochParticipation altair)
     rw [prevSame, sameEpoch, prevFlags, currFlags]
 
-
 end EthLib.Consensus
 
 namespace EthLib.Consensus
@@ -530,7 +524,6 @@ open Base Cryptography.Bls Uint64
 variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
 open BlockLedger
-
 
 end EthLib.Consensus
 
@@ -796,7 +789,7 @@ theorem block_rewards_le_flags_attesting {f : Fork} (pq : .pq ≤ f) {checks : S
   simp only [gloasBlockBalanceReplay, bind_ok_iff] at ok
   obtain ⟨paid, paidOk, headed, headedOk, executed, executedOk, randao, randaoOk, voted,
     votedOk, proposed, proposedOk, attested, attestedOk, rewarded, rewardedOk, rest⟩ := ok
-  have notEarly : ¬ f < .izar := fun izar => Nat.not_lt_of_le pq (Nat.lt_trans izar (by decide))
+  have notEarly : ¬ f < .pq := Nat.not_lt_of_le pq
   simp only [notEarly, ↓reduceDIte, pure, Except.pure, Except.ok.injEq] at rest
   subst rest
   have parent := parentBalanceReplay_parent paidOk
@@ -907,7 +900,8 @@ The orbit weight is `max U 1` times the base reward of `orbitCap`.
 theorem Run.stepSum_le_attesting {g x y : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     (q : (z y : ForkedBeaconState preset) → Step config checks z y → Nat)
@@ -1084,7 +1078,8 @@ It supersedes the segment estimate, not the old segment theorem's union-coverage
 theorem Run.proposerCredits_le_attesting {g x y : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     (S : Finset Nat) (fits : ∀ i ∈ S, i < 2 ^ 64) {T U : Nat} (positive : 0 < T)
@@ -1155,7 +1150,8 @@ The orbit-balance premise is discharged by the effective-balance cap, so none re
 theorem Run.proposerCredits_le_attesting_cap {g x y : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     (S : Finset Nat) (fits : ∀ i ∈ S, i < 2 ^ 64) {T U : Nat} (positive : 0 < T)
@@ -1250,7 +1246,8 @@ This is `Run.proposerCredits_le_attesting` with `orbitCap = b`. -/
 theorem Run.proposerCredits_le_attesting_scenario {g x y : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     (S : Finset Nat) (fits : ∀ i ∈ S, i < 2 ^ 64) {T U b : Nat} (positive : 0 < T)

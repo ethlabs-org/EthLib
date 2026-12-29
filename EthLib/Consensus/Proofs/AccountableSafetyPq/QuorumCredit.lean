@@ -4,7 +4,7 @@ public import EthLib.Consensus.Proofs.AccountableSafetyPq.AccountableBound
 import EthLib.Consensus.Proofs.Transition.FinalizedEpoch
 
 /-!
-# The balance drift at PQ, credited by a quorum's own voters (pq-orbit-swarm task 479)
+# The balance drift at PQ, credited by a quorum's own voters
 
 A quorum at a tail's end credits its voters' falls against the drift (`voterCredit`).
 
@@ -142,7 +142,7 @@ theorem coreBalance_credited {g x u : ForkedBeaconState preset}
   unfold coreBalanceDrift voterCredit creditedChargesAt riseChargesAt
   rw [tailEv]
   -- From Izar the opening surplus covers a rise of the cap, so no term counts it.
-  simp only [show .izar ≤ x.fork from Nat.le_trans (by decide) pq, ↓reduceIte, Nat.add_zero]
+  simp only [show .pq ≤ x.fork from Nat.le_trans (by decide) pq, ↓reduceIte, Nat.add_zero]
   dsimp only [V, Vn, Ve] at *
   omega
 
@@ -213,7 +213,8 @@ theorem derivedCreditedDrift_le_budget {g x y : ForkedBeaconState preset}
     (excluded : Finset BLSPubkey)
     (shared : Run config checks g x) (tail : Run config checks x y) (high : Nat)
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (ring : RingWindow preset) (order : ExitChurnOrder config) (fits : RingStakeFits config preset)
     (bands : preset.IncrementWithinUpwardBand) (delays : config.UpgradeDelayFits)
@@ -258,7 +259,8 @@ theorem accountableDriftBoundPq_credited_observed {g x a b : ForkedBeaconState p
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
     (possessed : shared.RegistrationsPossessed)
     (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (window : RingWindow preset)
     (order : ExitChurnOrder config) (fits : RingStakeFits config preset)

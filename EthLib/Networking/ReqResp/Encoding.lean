@@ -32,29 +32,38 @@ open EthLib.Base (ArithError)
 open EthLib.Base.Uint64 (addChecked divChecked)
 open EthLib.Networking.Encoding
 
-/-- The largest error message, in bytes. -/
+/-- The largest error message, in bytes.
+
+It is the `LIMIT = 256` of `ErrorMessage`, in §Types of the Phase 0 networking specification. -/
 def MAX_ERROR_MESSAGE_SIZE : UInt64 := 256
 
 /-- The most compressed bytes a reader accepts after a declared length `n`: `32 + n + n / 6`.
 
-It is the worst-case size of a Snappy block of `n` bytes, from `snappy.cc` of `google/snappy`:
-<https://github.com/google/snappy/blob/946606459314e55d029c85f9a8c46f8809467f0f/snappy.cc#L224>
+It is `max_compressed_len` of §Maximum message sizes of the Phase 0 networking specification.
 
-The sum is a 64-bit integer, so a value of 2^64 or more is an error. -/
+That is the worst-case size of a Snappy block of `n` bytes, from [`snappy.cc`][snappy].
+
+The sum is a 64-bit integer, so a value of 2^64 or more is an error.
+
+[snappy]: https://github.com/google/snappy/blob/946606459314e55d029c85f9a8c46f8809467f0f/snappy.cc#L224 -/
 def maxCompressedLen (n : UInt64) : Except ArithError UInt64 := do
   -- `32 + n + n / 6`, where each sum is a checked 64-bit addition.
   addChecked (← addChecked 32 n) (← divChecked n 6)
 
 /-- The largest gossip message a peer accepts, framing included, for the payload cap of the network.
 
-It allows 1024 bytes of overhead above the largest compressed payload, and at least 1 MiB. -/
+It allows 1024 bytes of overhead above the largest compressed payload, and at least 1 MiB.
+
+It is `max_message_size`, in §Maximum message sizes of the Phase 0 networking specification. -/
 def maxMessageSize (maxPayloadSize : UInt64) : Except ArithError UInt64 := do
   -- The compressed bound of the largest payload, plus 1024 bytes of framing and encoding.
   let framed ← addChecked (← maxCompressedLen maxPayloadSize) 1024
   -- At least 1 MiB, in case the payload cap is small.
   return max framed 1048576
 
-/-- The first byte of a response chunk. -/
+/-- The first byte of a response chunk.
+
+The codes are those of §Responding side of the Phase 0 networking specification. -/
 inductive ResponseCode where
   /-- 0: the payload is the requested message. -/
   | success
@@ -121,6 +130,8 @@ inductive ReqRespError where
   | contextTruncated (needed available : Nat)
   /-- Bytes follow the chunk that completes the declared length, with their count. -/
   | trailingBytes (count : Nat)
+  /-- A request of a protocol without request content carries bytes, with their count. -/
+  | unexpectedRequestBytes (count : Nat)
   deriving Repr, DecidableEq
 
 /-- The stable code of an error, one per constructor, for the C exports.
@@ -139,6 +150,52 @@ def ReqRespError.code : ReqRespError → UInt32
   | .contextTruncated .. => 8
   | .lengthBelowMinimum .. => 9
   | .trailingBytes _ => 10
+  | .unexpectedRequestBytes _ => 11
+
+/-- The least and the largest length of a payload, before the payload cap applies. -/
+structure LengthBounds where
+  /-- The least length, in bytes. -/
+  minLength : UInt64
+  /-- The largest length, in bytes. -/
+  maxLength : UInt64
+deriving DecidableEq, Repr
+
+/-- The bounds of an error message: none below, and at most the largest error message. -/
+def errorMessageBounds : LengthBounds := { minLength := 0, maxLength := MAX_ERROR_MESSAGE_SIZE }
+
+/-- A length prefix that was read: its declared length, the bound that it sets, and what follows. -/
+structure PayloadHeader where
+  /-- The length of the SSZ bytes that the prefix declares. -/
+  declaredLength : UInt64
+  /-- The most compressed bytes to read after the prefix: `32 + n + n / 6` for its length `n`. -/
+  maxCompressedLength : UInt64
+  /-- The bytes after the prefix: the framed stream, and any bytes after it. -/
+  afterPrefix : List UInt8
+  deriving DecidableEq, Repr
+
+/-- A payload's declared length, the bound on its compressed bytes, and the bytes after its header.
+
+The declared length is within the payload cap and the encoding bounds of the SSZ type. -/
+def readPayloadHeader (maxPayloadSize : UInt64) (typeBounds : LengthBounds) (bs : List UInt8) :
+    Except ReqRespError PayloadHeader := do
+  -- The header is the length `n` of the SSZ bytes, an unsigned varint of at most ten bytes.
+  --
+  -- It must be the shortest varint of its value.
+  --
+  -- The specification only recommends this; requiring it gives each length exactly one prefix.
+  let (header, rest) := Varint.split bs
+  let declared ← (Varint.decode header).mapError .varint
+  -- `n` is at most the smaller of the largest encoding of the type and the payload cap.
+  let bound := min typeBounds.maxLength maxPayloadSize
+  if bound < declared then throw (.lengthOutOfBounds declared bound)
+  -- `n` is at least the smallest encoding, since a shorter payload cannot be of that type.
+  if declared < typeBounds.minLength then throw (.lengthBelowMinimum declared typeBounds.minLength)
+  -- At most `32 + n + n / 6` bytes may follow the header.
+  let compressedBound ← (maxCompressedLen declared).mapError .arith
+  return {
+    declaredLength := declared
+    maxCompressedLength := compressedBound
+    afterPrefix := rest }
 
 /-- The SSZ bytes of a payload, given the payload cap and the encoding bounds of its SSZ type.
 
@@ -147,22 +204,13 @@ The caller deserializes the bytes, since it knows their SSZ type.
 The reader of a payload stops at the chunk that completes the declared length.
 
 Any byte after that chunk makes the payload invalid. -/
-def decodePayload (maxPayloadSize typeMin typeBound : UInt64) (bs : ByteArray) :
+def decodePayload (maxPayloadSize : UInt64) (typeBounds : LengthBounds) (bs : ByteArray) :
     Except ReqRespError ByteArray := do
-  -- The header is the length `n` of the SSZ bytes, an unsigned varint of at most ten bytes.
-  --
-  -- It must be the shortest varint of its value.
-  --
-  -- The specification only recommends this; requiring it gives each length exactly one prefix.
-  let (header, rest) := Varint.split bs.data.toList
-  let declared ← (Varint.decode header).mapError .varint
-  -- `n` is at most the smaller of the largest encoding of the type and the payload cap.
-  let bound := min typeBound maxPayloadSize
-  if bound < declared then throw (.lengthOutOfBounds declared bound)
-  -- `n` is at least the smallest encoding, since a shorter payload cannot be of that type.
-  if declared < typeMin then throw (.lengthBelowMinimum declared typeMin)
-  -- At most `32 + n + n / 6` bytes may follow the header.
-  let compressedBound ← (maxCompressedLen declared).mapError .arith
+  -- The header, within the bounds, and the bound `32 + n + n / 6` on the bytes after it.
+  let header ← readPayloadHeader maxPayloadSize typeBounds bs.data.toList
+  let declared := header.declaredLength
+  let compressedBound := header.maxCompressedLength
+  let rest := header.afterPrefix
   if compressedBound.toNat < rest.length then
     throw (.compressedTooLong rest.length compressedBound.toNat)
   -- The stream is read until it holds `n` bytes.
@@ -176,9 +224,9 @@ def decodePayload (maxPayloadSize typeMin typeBound : UInt64) (bs : ByteArray) :
 /-- A payload that decodes to `data`: its length as a varint, then uncompressed Snappy frames.
 
 It is the inverse that proofs, tests and bindings use, not a compressor. -/
-def encodePayloadLiteral (data : ByteArray) : ByteArray :=
+def encodePayloadUncompressed (data : ByteArray) : ByteArray :=
   -- The varint of the SSZ length, then the framed stream of the SSZ bytes.
-  ⟨(Varint.encode (UInt64.ofNat data.size)).toArray⟩ ++ Snappy.encodeFramesLiteral data
+  ⟨(Varint.encode (UInt64.ofNat data.size)).toArray⟩ ++ Snappy.encodeFramesUncompressed data
 
 /-- A payload that decodes to `data`: its length as a varint, then a stream that compresses.
 
@@ -208,7 +256,7 @@ Both payloads are also at most the payload cap.
 An error carries no context bytes, and its payload is an error message of at most 256 bytes.
 
 A chunk is a response code, then context bytes, then a payload. -/
-def decodeResponseChunk (maxPayloadSize : UInt64) (contextBytes : Nat) (typeMin typeBound : UInt64)
+def decodeResponseChunk (maxPayloadSize : UInt64) (contextBytes : Nat) (typeBounds : LengthBounds)
     (bs : ByteArray) : Except ReqRespError ResponseChunk :=
   match bs.data.toList with
   -- A chunk starts with its response code, one byte.
@@ -219,19 +267,20 @@ def decodeResponseChunk (maxPayloadSize : UInt64) (contextBytes : Nat) (typeMin 
     | .success => do
       if rest.length < contextBytes then throw (.contextTruncated contextBytes rest.length)
       let payload ←
-        decodePayload maxPayloadSize typeMin typeBound ⟨(rest.drop contextBytes).toArray⟩
-      return ⟨.success, ⟨(rest.take contextBytes).toArray⟩, payload⟩
+        decodePayload maxPayloadSize typeBounds ⟨(rest.drop contextBytes).toArray⟩
+      return { code := .success, context := ⟨(rest.take contextBytes).toArray⟩, payload }
     -- An error code: no context bytes, then an error message of at most 256 bytes.
     | code => do
-      let payload ← decodePayload maxPayloadSize 0 MAX_ERROR_MESSAGE_SIZE ⟨rest.toArray⟩
-      return ⟨code, ByteArray.empty, payload⟩
+      let payload ←
+        decodePayload maxPayloadSize errorMessageBounds ⟨rest.toArray⟩
+      return { code, context := ByteArray.empty, payload }
 
 /-- A response chunk that decodes to `chunk`, with its payload in uncompressed Snappy frames.
 
 It is the inverse that proofs, tests and bindings use, not a compressor. -/
-def encodeResponseChunkLiteral (chunk : ResponseChunk) : ByteArray :=
+def encodeResponseChunkUncompressed (chunk : ResponseChunk) : ByteArray :=
   -- The response code, the context bytes, then the payload.
-  ⟨#[chunk.code.toByte]⟩ ++ chunk.context ++ encodePayloadLiteral chunk.payload
+  ⟨#[chunk.code.toByte]⟩ ++ chunk.context ++ encodePayloadUncompressed chunk.payload
 
 /-- A response chunk that decodes to `chunk`, with its payload in a stream that compresses.
 

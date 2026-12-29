@@ -69,7 +69,7 @@ def syncParticipantPubkeys (committee : SyncCommittee preset)
     return #[Signatures.pointToPubkey (G1.add total (G1.neg absentPoint))]
   -- Otherwise: the keys of the members that signed, in committee order.
   else
-    return (pairs.filter (·.2)).map (·.1)
+    return committee.participantKeys bits
 
 /-- From Altair: the check of the signature of a sync aggregate, as the Ethereum wrapper does it.
 -/
@@ -85,7 +85,7 @@ def syncAggregateVerify (checks : SignatureChecks) (pubkeys : Array BLSPubkey)
 def syncParticipantReward (state : BeaconState preset fork) : Except TransitionError Gwei :=
   -- PQ removed sync committees and their reward weight (`cf229747e`).
   --
-  -- The weight stays until PQ: which fork moves it is pin-dependent (pq-orbit-swarm task 525).
+  -- The weight stays until PQ: which fork moves it is pin-dependent.
   if .pq ≤ fork then .ok 0 else do
     let total ← liftAccessor (getTotalActiveBalance state)
     let perIncrement ← liftAccessor (getBaseRewardPerIncrement preset total)
@@ -137,7 +137,7 @@ At slot 0 there is no earlier block root to read, so the step fails.
 
 A member key that no validator holds is an error. -/
 def processSyncAggregate (config : Config) (checks : SignatureChecks)
-    (state : BeaconState preset fork) (during : .altair ≤ fork ∧ fork < .izar)
+    (state : BeaconState preset fork) (during : .altair ≤ fork ∧ fork < .pq)
     (aggregate : SyncAggregate preset) : Except TransitionError (BeaconState preset fork) := do
   -- The members of the current sync committee whose bit is set are the participants.
   let committee := (state.currentSyncCommittee during).value
@@ -151,7 +151,7 @@ def processSyncAggregate (config : Config) (checks : SignatureChecks)
   -- The participants sign the root of the block at that slot.
   let root ← liftAccessor (getBlockRootAtSlot state previousSlot)
   let signingRoot ← liftSsz (computeSigningRoot root domain)
-  ensure (syncAggregateVerify checks pubkeys (packBytes signingRoot)
+  ensure (syncAggregateVerify checks pubkeys (bytesOfVector signingRoot)
     aggregate.syncCommitteeSignature = true)
     (.invalidSyncAggregate previousSlot (bits.bits.toArray.countP id) signingRoot)
   -- The reward of a participant, and the share of the proposer for each.

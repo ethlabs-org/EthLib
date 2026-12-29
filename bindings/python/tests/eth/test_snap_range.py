@@ -1,8 +1,8 @@
 """The checks of AccountRange and StorageRanges answers, built from reference tries."""
 
-# The answers follow caps/snap.md of ethereum/devp2p, at the commit that EthLib cites.
+# The answers follow execution/snap.md of ethereum/devp2p, at the commit that EthLib cites.
 #
-# Commit: 277ceb399c15df86efb17d51eb58200c26879784
+# Commit: 9a2eb4d5b9f652063eb28e55753fb877a311e07d
 #
 # The reference trie in `trie_reference.py` builds each root and proof apart from EthLib.
 
@@ -79,6 +79,12 @@ def test_no_account_after_the_start() -> None:
     assert verify_account_range(STATE.root, top, [], STATE.proof(top)) is False
 
 
+def test_empty_state_proved_by_its_encoding() -> None:
+    # snap.md: a reply proves an absent start too; `[]` without a proof is the empty reply.
+    # The empty state is the node 0x80, so False accepts it: no account follows the start.
+    assert verify_account_range(EMPTY_ROOT, ZERO, [], [b"\x80"]) is False
+
+
 def test_rejects_a_full_body() -> None:
     # The account with storage has no empty field, so its full body is also its slim body.
     # A plain account must come in slim form.
@@ -97,7 +103,7 @@ def test_rejects_a_full_body() -> None:
 @pytest.mark.parametrize(
     "body",
     [
-        # A byte string that holds the slim form, as caps/snap.md writes `accBody: B`.
+        # A byte string that holds the slim form, as execution/snap.md writes `accBody: B`.
         rlp.encode(_slim(FULL[HASHES[1]])),
         # Bytes that are not RLP.
         b"\xc5\x01",

@@ -1,6 +1,10 @@
 """The Python exception that the source of the consensus vectors raises where EthLib rejects."""
 
 import re
+from collections.abc import Callable
+
+from archives import MismatchError
+from ethlib.errors import TransitionError
 
 # The source writes an invalid case only when the helper of its test catches the failure.
 # That helper catches `AssertionError`, a failed assert, and `IndexError`, a read past a list end.
@@ -13,7 +17,7 @@ import re
 # Each table maps a constructor of an EthLib error to the exception of the source at that step.
 # None means that the source never fails at that step.
 # Line numbers are those of consensus-specs at the pin of `tests/sources.toml`.
-# A PQ entry names the function of the `pq-orbit` branch of ethlabs-org/consensus-specs instead.
+# For PQ, read the named function at the fixture pin for the case in tests/sources.toml.
 # An entry without a comment is an assert of the rule.
 # The SSZ library of the source raises a `ValueError` for an integer out of range or a full list.
 
@@ -47,6 +51,8 @@ SHUFFLE: dict[str, Kind] = {
     "overflow": ValueError,
     # The bucket of a position is a uint32 (phase0/beacon-chain.md line 1228).
     "countTooLarge": ValueError,
+    # The number of a round is a uint8 (phase0/beacon-chain.md line 1219).
+    "roundCountTooLarge": ValueError,
 }
 
 ACCESSOR: dict[str, Kind] = {
@@ -82,6 +88,9 @@ ACCESSOR: dict[str, Kind] = {
     # A `max` of an empty core raises (pq/beacon-chain.md, `get_lowest_balance_core_validator`).
     # The helper of the source does not catch that `ValueError`, so the source writes no such case.
     "emptyCore": ValueError,
+    # In `has_flag`, `2**flag_index` is out of uint8 range from 8 (altair/beacon-chain.md line 294).
+    # A huge index exhausts memory first, which the helper does not catch either.
+    "flagIndexOutOfRange": ValueError,
 }
 
 TRANSITION: dict[str, Kind] = {
@@ -192,11 +201,11 @@ FORK_CHOICE: dict[int, tuple[str, Kind]] = {
     # The handlers assert that a block is in the store before they read it.
     # A read inside the store is a `KeyError`, which a consistent store never meets.
     2: ("unknownBlock", AssertionError),
-    # A dictionary of the store without the checkpoint (phase0/fork-choice.md line 370).
+    # A dictionary of the store without the checkpoint (phase0/fork-choice.md line 371).
     3: ("unknownCheckpointState", KeyError),
     # As for a block: an assert in the handlers, a `KeyError` that cannot happen elsewhere.
     4: ("unknownBlockState", AssertionError),
-    # A dictionary of the store without the block (phase0/fork-choice.md line 406).
+    # A dictionary of the store without the block (phase0/fork-choice.md line 414).
     5: ("unknownUnrealizedJustification", KeyError),
     # Every parent of the store has a lower slot, so the source never fails there.
     6: ("parentSlotNotLower", None),
@@ -205,7 +214,7 @@ FORK_CHOICE: dict[int, tuple[str, Kind]] = {
     8: ("ssz", None),
     9: ("accessor", NESTED),
     10: ("transition", NESTED),
-    # A dictionary of the store without the block (phase0/fork-choice.md line 609).
+    # A dictionary of the store without the block (phase0/fork-choice.md line 617).
     11: ("unknownBlockTimeliness", KeyError),
     12: ("futureBlock", AssertionError),
     13: ("blockNotAfterFinalized", AssertionError),
@@ -250,6 +259,9 @@ FORK_CHOICE: dict[int, tuple[str, Kind]] = {
     # A write at a position past the end of the votes.
     # Source: gloas/fork-choice.md, `on_payload_attestation_message`.
     55: ("ptcPositionOutOfRange", IndexError),
+    # From Fulu the source asserts that a block of the disabled epoch or later has none.
+    # The assert is in fulu/fork-choice.md line 152.
+    61: ("attesterSlashingsDisabled", AssertionError),
 }
 
 # The table of each error type whose constructors a message names.
@@ -288,8 +300,19 @@ def kind_of_fork_choice(code: int, message: str) -> Kind:
     return kind_of_message(message) if kind is NESTED else kind
 
 
-def check_transition(error: Exception, case: object) -> None:
+# The start of the message of an input that an export refuses at decoding.
+DECODE_ERROR = "input rejected: "
+
+
+def check_transition(
+    error: TransitionError, case: object, check_pre: Callable[[], bytes] | None = None
+) -> None:
     """Fail unless the helper of the source catches what it raises where EthLib rejects a case."""
+    # An input refused at decoding is a difference, once the state alone is shown to decode.
+    # The state can exceed the same SSZ limit as the operation or block.
+    if error.code == 0 and str(error).startswith(DECODE_ERROR) and check_pre is not None:
+        check_pre()
+        raise MismatchError(f"transition {error}") from error
     check(kind_of_message(str(error)), CAUGHT, case, str(error))
 
 

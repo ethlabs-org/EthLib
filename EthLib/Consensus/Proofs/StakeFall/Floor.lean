@@ -53,7 +53,7 @@ theorem slot_cap_le {s t : ForkedBeaconState preset} (pq : .pq ≤ s.fork)
     simp [capAt, found, read, same]
 
 /-- From Izar the parent keeps the balance and every stored maximum, so it preserves their floor. -/
-theorem parent_floor {fork : Fork} (izar : .izar ≤ fork) {s t : BeaconState preset fork}
+theorem parent_floor {fork : Fork} (izar : .pq ≤ fork) {s t : BeaconState preset fork}
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     (paid : processParentExecutionPayload config checks s gloas body = .ok t) (i : Nat) :
     t.balances = s.balances ∧
@@ -65,7 +65,7 @@ theorem parent_floor {fork : Fork} (izar : .izar ≤ fork) {s t : BeaconState pr
   | none => simp [capAt, found]
   | some v =>
     obtain ⟨w, read, same⟩ := kept i v found
-    simp [actualBalanceAt, capAt, balances, found, read, withdrawalMaxEffectiveBalance, izar, same]
+    simp [actualBalanceAt, capAt, balances, found, read, maxEffectiveBalanceAtFork, izar, same]
 
 /-- What one recorded pass takes from position `i` as a penalty.
 
@@ -186,7 +186,8 @@ theorem block_floor_of_withdrawable {fork : Fork} (pq : .pq ≤ fork)
       (Nat.le_trans (by decide) pq) engine s block = .ok (t, events))
     {v : ValidatorIndex} {val : Validator} (found : s.validators.data[v.toNat]? = some val)
     (later : getCurrentEpoch s < val.withdrawableEpoch)
-    (L : Nat) (limit : L ≤ (withdrawalMaxEffectiveBalance preset fork val).toNat)
+    -- The amount `L` is at most the largest effective balance of `val`.
+    (L : Nat) (limit : L ≤ (maxEffectiveBalanceAtFork preset fork val).toNat)
     -- Read after the block, it cannot withdraw in full in the epoch.
     --
     -- If it is slashed there, it also exits after the epoch.
@@ -196,16 +197,16 @@ theorem block_floor_of_withdrawable {fork : Fork} (pq : .pq ≤ fork)
     min (actualBalanceAt ⟨fork, s⟩ v.toNat) L ≤
       min (actualBalanceAt ⟨fork, t⟩ v.toNat) (capAt ⟨fork, t⟩ v.toNat) +
         charged v.toNat events := by
-  have izar : .izar ≤ fork := Nat.le_trans (by decide) pq
+  have izar : .pq ≤ fork := Nat.le_trans (by decide) pq
   have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) pq
   have bellatrix : .bellatrix ≤ fork := Nat.le_trans (by decide) pq
   have heze : .hegota ≤ fork := Nat.le_trans (by decide) pq
   have notHeze : ¬ fork < .hegota := Nat.not_lt_of_le heze
-  have notBefore : ¬ fork < .izar := Nat.not_lt_of_le (Nat.le_trans (by decide) pq)
+  have notBefore : ¬ fork < .pq := Nat.not_lt_of_le (Nat.le_trans (by decide) pq)
   -- The steps of the block, from PQ: no sync aggregate follows the operations.
   obtain ⟨_, last, started, operatedOk, -, synced⟩ := processBlock_operationsInput computed
   obtain ⟨run, rfl⟩ := started.exists_run
-  have notDuring : ¬(.altair ≤ fork ∧ fork < .izar) := fun during =>
+  have notDuring : ¬(.altair ≤ fork ∧ fork < .pq) := fun during =>
     absurd during.2 (Nat.not_lt_of_le (Nat.le_trans (by decide) pq))
   simp only [notDuring, ↓reduceDIte, pure, Except.pure, Except.ok.injEq] at synced
   subst synced
@@ -257,8 +258,8 @@ theorem block_floor_of_withdrawable {fork : Fork} (pq : .pq ≤ fork)
   obtain ⟨w, foundT, same⟩ := BlockLedger.processOperations_maxEffectiveBalance gloas operatedOk
     (show run.result.validators.data[v.toNat]? = some wp by rw [inputValidators]; exact foundP)
   have capT : capAt ⟨fork, last⟩ v.toNat =
-      (withdrawalMaxEffectiveBalance preset fork wp).toNat := by
-    simp [capAt, foundT, withdrawalMaxEffectiveBalance, izar, same]
+      (maxEffectiveBalanceAtFork preset fork wp).toNat := by
+    simp [capAt, foundT, maxEffectiveBalanceAtFork, izar, same]
   have sizeP := (effectiveKept_parentPayload paid).2
   have slotP := (frame_processParentExecutionPayload paid).slot
   have headedWithin : run.headed.RegistryWithinLimit := by
@@ -276,7 +277,7 @@ theorem block_floor_of_withdrawable {fork : Fork} (pq : .pq ≤ fork)
       actualBalanceAt ⟨fork, run.headed⟩ v.toNat = actualBalanceAt ⟨fork, run.parented⟩ v.toNat :=
     (congrArg (fun st => actualBalanceAt ⟨fork, st⟩ v.toNat) headedEq).trans rfl
   have executionFloor := processBlockExecution_floor headedWithin (run.executedOk bellatrix)
-    headedFound headedLater (withdrawalMaxEffectiveBalance preset fork wp).toNat (.inr le_rfl)
+    headedFound headedLater (maxEffectiveBalanceAtFork preset fork wp).toNat (.inr le_rfl)
   -- The replay of the block runs the same steps and records their passes.
   unfold gloasBlockBalanceReplay at replayed
   simp only [bind_ok_iff, notHeze, notBefore, ↓reduceDIte] at replayed
@@ -335,7 +336,7 @@ theorem block_floor_of_withdrawable {fork : Fork} (pq : .pq ≤ fork)
     simp only [actualBalanceAt, this]
   rw [headedBalance] at executionFloor
   have minLe := Nat.min_le_left (queuePaidOf run.headed v)
-    ((withdrawalMaxEffectiveBalance preset fork wp).toNat - preset.MIN_ACTIVATION_BALANCE.toNat)
+    ((maxEffectiveBalanceAtFork preset fork wp).toNat - preset.MIN_ACTIVATION_BALANCE.toNat)
   omega
 
 /-- From PQ, a block keeps the floor of a validator that cannot withdraw in full.
@@ -347,15 +348,23 @@ After the block, its balance plus what the block's recorded passes charge it is 
 It must exit after the epoch, read after the block. -/
 theorem block_floor {fork : Fork} (pq : .pq ≤ fork) {s t : BeaconState preset fork}
     {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
+    -- The registry of `t` is within its limit, and in `s` none may withdraw before it exits.
     (within : t.RegistryWithinLimit) (ordered : ExitsOrdered s)
+    -- The block takes `s` to `t`.
     (computed : processBlock config checks engine s block = .ok t)
     {events : List (BalanceEvent preset)}
+    -- The replay of the balances of the block ends at `t` with `events`.
     (replayed : gloasBlockBalanceReplay (config := config) (checks := checks)
       (Nat.le_trans (by decide) pq) engine s block = .ok (t, events))
+    -- The registry of `s` holds `val` at the index of the validator `v`.
     {v : ValidatorIndex} {val : Validator} (found : s.validators.data[v.toNat]? = some val)
+    -- The epoch of `s` is before the withdrawable epoch of `val`.
     (later : getCurrentEpoch s < val.withdrawableEpoch)
-    (L : Nat) (limit : L ≤ (withdrawalMaxEffectiveBalance preset fork val).toNat)
+    -- The amount `L` is at most the largest effective balance of `val`.
+    (L : Nat) (limit : L ≤ (maxEffectiveBalanceAtFork preset fork val).toNat)
+    -- In `t`, the validator exits after the epoch of `s`.
     (exiting : ∀ w, t.validators.data[v.toNat]? = some w → getCurrentEpoch s < w.exitEpoch) :
+    -- The balance up to `L` is at most the capped balance in `t` plus what the events charge.
     min (actualBalanceAt ⟨fork, s⟩ v.toNat) L ≤
       min (actualBalanceAt ⟨fork, t⟩ v.toNat) (capAt ⟨fork, t⟩ v.toNat) + charged v.toNat events :=
   block_floor_of_withdrawable pq within ordered computed replayed found later L limit
@@ -471,7 +480,7 @@ private theorem boundary_step {z y : ForkedBeaconState preset}
   obtain ⟨run, advancedEq⟩ := advanceSlot_steps advancedOk
   obtain ⟨cachedSlotWrites, cachedEq⟩ := processSlot_ok run.cachedOk
   -- The slot ends the epoch, so the epoch transition runs.
-  obtain ⟨last, epochOk⟩ | ⟨inside, -⟩ := epochIfLast_cases run.epochedOk
+  obtain ⟨last, epochOk⟩ | ⟨inside, -⟩ := processEpochIfLastSlot_cases run.epochedOk
   swap
   · have same := nextSlot_epoch_of_inside run.next_toNat inside
     rw [yEq, advancedEq] at next
@@ -522,9 +531,9 @@ private theorem boundary_step {z y : ForkedBeaconState preset}
   obtain ⟨eff', atUpdated, effOk⟩ :=
     processEffectiveBalanceUpdates_effectiveBalance_eq_sweepCap updateOk foundMid ownedMid
   have capY : capAt ⟨z.fork, advanced⟩ i =
-      (withdrawalMaxEffectiveBalance preset z.fork vm).toNat := by
-    have izar : .izar ≤ z.fork := Nat.le_trans (by decide) pq
-    simp [capAt, yValidators, atUpdated, withdrawalMaxEffectiveBalance, izar]
+      (maxEffectiveBalanceAtFork preset z.fork vm).toNat := by
+    have izar : .pq ≤ z.fork := Nat.le_trans (by decide) pq
+    simp [capAt, yValidators, atUpdated, maxEffectiveBalanceAtFork, izar]
   have effY : effectiveAt ⟨z.fork, advanced⟩ i = eff'.toNat := by
     simp [effectiveAt, yValidators, atUpdated]
   have balMid : actualBalanceAt ⟨z.fork, middle⟩ i = balanceMid.toNat := by

@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Execution.Rpc.Methods
+public import EthLib.Execution.Proofs.Blocks.Size
 public import EthLib.Execution.Proofs.Rpc.Header
 public import EthLib.Execution.Proofs.Rpc.TransactionInfo
 public import EthLib.Serialization.Proofs.Ssz.Codec.JsonLaws
@@ -40,14 +41,21 @@ private theorem names_blockFields {fork : Fork} (size : Nat) (uncles : List Hash
 
 /-- The writer succeeds only on a block that has the parts of its object, and then writes it. -/
 private theorem blockJson_ok {r : BlockRecord} {full : Bool} {j : Lean.Json}
+    -- The writer gives the object `j` for the block, with full transactions or their hashes.
     (h : r.blockJson full = .ok j) :
+    -- The object is the header fields, then the size, ommer hashes, transactions and withdrawals.
     ∃ size uncles transactions, j = Lean.Json.mkObj (headerFields r.hash r.block.header ++
         blockFields size uncles transactions r.block.withdrawals) ∧
+      -- Without full transactions, the transactions are the list of their hashes.
       (full = false → ∃ hashes, r.transactionHashes = .ok hashes ∧
         transactions = listJson hash32Json hashes) ∧
+      -- With full transactions, the transactions are the list of their objects.
       (full = true → ∃ infos, r.transactionInfos = .ok infos ∧
         transactions = listJson transactionInfoJson infos) ∧
-      r.size = .ok size ∧ r.block.ommers.mapM (fun o => o.2.hash.mapError fun _ =>
+      -- The size is the length of the RLP form of the block.
+      r.size = .ok size ∧
+      -- The list `uncles` holds the hashes of the ommer headers, in order.
+      r.block.ommers.mapM (fun o => o.2.hash.mapError fun _ =>
         BlockRecord.encodingError "ommer hash") = .ok uncles := by
   unfold BlockRecord.blockJson at h
   obtain ⟨size, hsize, h⟩ := EthLib.Base.bind_ok_iff.mp h
@@ -196,18 +204,10 @@ theorem uncles_blockJson {r : BlockRecord} {full : Bool} {j : Lean.Json}
 private theorem encode_of_mem_list {items : List Serialization.Rlp.Item} {e : ByteArray}
     (h : Serialization.Rlp.encode (.list items) = .ok e) :
     ∀ x ∈ items, ∃ e', Serialization.Rlp.encode x = .ok e' := by
-  obtain ⟨payload, -, hjoin, -, -⟩ := Serialization.Rlp.encode_list_ok items e h
-  clear h
-  induction items generalizing payload with
-  | nil => simp
-  | cons item rest ih =>
-    rw [Serialization.Rlp.joinEncodings_cons] at hjoin
-    obtain ⟨head, hhead, hjoin⟩ := EthLib.Base.bind_ok_iff.mp hjoin
-    obtain ⟨tail, htail, -⟩ := EthLib.Base.bind_ok_iff.mp hjoin
-    intro x hx
-    rcases List.mem_cons.mp hx with rfl | hx
-    · exact ⟨head, hhead⟩
-    · exact ih tail htail x hx
+  intro x hx
+  -- The size bound that comes with each item is not needed here.
+  obtain ⟨bytes, hencode, -⟩ := (Serialization.Rlp.encode_list_size_gt items e h).2 x hx
+  exact ⟨bytes, hencode⟩
 
 /-- A transaction whose item in a body has an RLP form has bytes. -/
 private theorem encodeTransaction_of_bodyItem {tx : Transaction} {item : Serialization.Rlp.Item}
@@ -290,8 +290,9 @@ theorem Valid.exists_recoverSender {v : ChainView} {checkSeal : Bool}
   obtain ⟨index, hlt, hget⟩ := List.getElem_of_mem htx
   obtain ⟨_, _, _, _, _, -, -, -, -, hnext⟩ :=
     hv.applyTransaction_at hi (index := index) (by rw [List.getElem?_eq_getElem hlt, hget])
-  obtain ⟨inc, -, hinc, -⟩ := Blocks.applyTransaction_eq_ok hnext
-  exact ⟨inc.sender, (checkInclusion_ok hinc).1⟩
+  obtain ⟨txRun, -⟩ := Blocks.applyTransaction_steps hnext
+  obtain ⟨run, -⟩ := checkInclusion_steps txRun.includedOk
+  exact ⟨run.sender, run.senderOk⟩
 
 /-- In a valid view, take a canonical block after the lowest.
 
@@ -317,7 +318,8 @@ theorem Valid.exists_rawBlock_of_fusaka_le {v : ChainView} {checkSeal : Bool}
     (hf : .fusaka ≤ v.canonical[i + 1].fork) :
     ∃ raw, v.canonical[i + 1].rawBlock = .ok raw ∧ raw.size ≤ Blocks.MAX_RLP_BLOCK_SIZE := by
   obtain ⟨hst, -⟩ := hv.follows i hi
-  obtain ⟨-, -, hcheck, -⟩ := Blocks.stateTransition_eq_ok hst
+  obtain ⟨run, -⟩ := Blocks.stateTransition_steps hst
+  have hcheck := run.checksOk
   unfold Blocks.checkBlock at hcheck
   obtain ⟨items, hitems, hcheck⟩ := EthLib.Base.bind_ok_iff.mp hcheck
   obtain ⟨_, hsize, -⟩ := EthLib.Base.bind_ok_iff.mp hcheck

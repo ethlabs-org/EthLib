@@ -1,7 +1,7 @@
 import EthLib.Consensus.Proofs.Transition.Invariants
 
 /-!
-# A crossing chains with `processSlot`'s roots (pq-orbit-swarm task 470)
+# A crossing chains with `processSlot`'s roots
 
 A kernel witness writes out each state of a chain.
 

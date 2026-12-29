@@ -1,0 +1,6 @@
+preset: minimal
+fork: izar
+runner: fork
+handler: fork
+suite: pyspec_tests
+case: fork_waiting_registered_validator_keeps_waiting

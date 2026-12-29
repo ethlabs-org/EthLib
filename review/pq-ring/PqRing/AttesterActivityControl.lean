@@ -3,7 +3,7 @@ import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ExitReserveBound
 /-!
 # From PQ a member of an attesting set need not be active
 
-This is L7's arbitrary-state control, ported to the current library for pq-orbit-swarm task 352.
+This control checks the consolidation proof on an arbitrary state.
 
 It shows why `Run.activated_of_source` takes the activation at the source as a premise.
 
@@ -47,8 +47,16 @@ def set11 : AttestingSet Preset.minimal :=
 
 /-- An active, non-exiting validator with effective balance `b` Gwei and a fixed key byte. -/
 def validatorWith (key : UInt8) (b : Gwei) : Validator :=
-  ⟨⟨Vector.replicate 48 key⟩, Vector.replicate 32 2, b, false, 0, 0, FAR_FUTURE_EPOCH,
-    FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey⟩
+  { pubkey := ⟨Vector.replicate 48 key⟩
+    withdrawalCredentials := Vector.replicate 32 2
+    effectiveBalance := b
+    slashed := false
+    activationEligibilityEpoch := 0
+    activationEpoch := 0
+    exitEpoch := FAR_FUTURE_EPOCH
+    withdrawableEpoch := FAR_FUTURE_EPOCH
+    xmssPubkey := Validator.zeroKey
+    vrfRoot := Validator.zeroKey }
 
 /-- A bid with no value, to fill the bid field of the state. -/
 def anyBid : ExecutionPayloadBid Preset.minimal .pq where
@@ -62,13 +70,21 @@ def anyBid : ExecutionPayloadBid Preset.minimal .pq where
   slot := 79
   value := 0
   executionPayment := 0
-  blobKzgCommitments := ⟨#[], Nat.zero_le _⟩
+  blobKzgCommitments := ⟨#[], rfl⟩
   executionRequestsRoot := Vector.replicate 32 0
 
 /-- Validator 1: activated at epoch 11, after the source's epoch 10, with its exit at epoch 12. -/
 def entrant : Validator :=
-  ⟨⟨Vector.replicate 48 8⟩, Vector.replicate 32 2, 32000000000, false, 0, 11, 12, 20,
-    Validator.zeroKey, Validator.zeroKey⟩
+  { pubkey := ⟨Vector.replicate 48 8⟩
+    withdrawalCredentials := Vector.replicate 32 2
+    effectiveBalance := 32000000000
+    slashed := false
+    activationEligibilityEpoch := 0
+    activationEpoch := 11
+    exitEpoch := 12
+    withdrawableEpoch := 20
+    xmssPubkey := Validator.zeroKey
+    vrfRoot := Validator.zeroKey }
 
 /-- The source: a PQ state at slot 80, epoch 10, whose epoch-10 orbit holds validator 1. -/
 def source : BeaconState Preset.minimal .pq where
@@ -85,19 +101,19 @@ def source : BeaconState Preset.minimal .pq where
   eth1DataVotes := fun h => absurd h (by decide)
   eth1DepositIndex := fun h => absurd h (by decide)
   validators := .ofData #[validatorWith 7 32000000000, entrant,
-    validatorWith 9 32000000000] (fun h => absurd h (by decide))
-  balances := ⟨#[32000000000, 32000000000, 32000000000], fun h => absurd h (by decide)⟩
+    validatorWith 9 32000000000] rfl
+  balances := ⟨#[32000000000, 32000000000, 32000000000], rfl⟩
   randaoMixes := .ofVector (Vector.replicate _ (Vector.replicate 32 5))
   slashings := .ofVector (Vector.replicate _ 0)
   previousEpochAttestations := fun h => absurd h (by decide)
   currentEpochAttestations := fun h => absurd h (by decide)
-  previousEpochParticipation := fun _ => ⟨#[0, 0, 0], fun h => absurd h (by decide)⟩
-  currentEpochParticipation := fun _ => ⟨#[0, 0, 0], fun h => absurd h (by decide)⟩
+  previousEpochParticipation := fun _ => ⟨#[0, 0, 0], rfl⟩
+  currentEpochParticipation := fun _ => ⟨#[0, 0, 0], rfl⟩
   justificationBits := ⟨Vector.replicate _ false⟩
   previousJustifiedCheckpoint := ⟨0, Vector.replicate 32 0⟩
   currentJustifiedCheckpoint := ⟨0, Vector.replicate 32 0⟩
   finalizedCheckpoint := ⟨8, Vector.replicate 32 0⟩
-  inactivityScores := fun _ => ⟨#[0, 0, 0], fun h => absurd h (by decide)⟩
+  inactivityScores := fun _ => ⟨#[0, 0, 0], rfl⟩
   currentSyncCommittee := fun h => absurd h.2 (by decide)
   nextSyncCommittee := fun h => absurd h.2 (by decide)
   latestExecutionPayloadHeader := fun h => absurd h.2 (by decide)
@@ -111,9 +127,9 @@ def source : BeaconState Preset.minimal .pq where
   earliestExitEpoch := fun _ => 0
   consolidationBalanceToConsume := fun _ => 0
   earliestConsolidationEpoch := fun _ => 0
-  pendingDeposits := fun _ => ⟨#[], fun h => absurd h (by decide)⟩
-  pendingPartialWithdrawals := fun _ => ⟨#[], fun h => absurd h (by decide)⟩
-  pendingConsolidations := fun _ => ⟨#[], fun h => absurd h (by decide)⟩
+  pendingDeposits := fun _ => ⟨#[], rfl⟩
+  pendingPartialWithdrawals := fun _ => ⟨#[], rfl⟩
+  pendingConsolidations := fun _ => ⟨#[], rfl⟩
   proposerLookahead := fun _ => Vector.replicate _ 0
   builders := fun _ => ⟨#[]⟩
   nextWithdrawalBuilderIndex := fun _ => 0
@@ -121,12 +137,10 @@ def source : BeaconState Preset.minimal .pq where
   builderPendingPayments := fun _ => .ofVector (Vector.replicate _ BuilderPendingPayment.empty)
   builderPendingWithdrawals := fun _ => ⟨#[]⟩
   latestExecutionPayloadBid := fun _ => anyBid
-  payloadExpectedWithdrawals := fun _ => ⟨#[], Nat.zero_le _⟩
+  payloadExpectedWithdrawals := fun _ => ⟨#[], rfl⟩
   ptcWindow := fun _ => .ofVector (Vector.replicate _ (Vector.replicate _ 0))
   validatorPqRegistrations := fun h => absurd h.2 (by decide)
   builderPqRegistrations := fun h => absurd h.2 (by decide)
-  validatorPreregistrations := fun _ => ⟨#[]⟩
-  builderPreregistrations := fun _ => ⟨#[]⟩
   -- Each set sits at its epoch modulo 3: epoch 12 at 0, epoch 10 at 1, epoch 11 at 2.
   attestingSets := fun _ => #v[.empty 12, set10, set11]
   coreEntryBalance := fun _ => 0

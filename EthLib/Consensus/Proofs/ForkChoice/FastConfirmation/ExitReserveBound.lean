@@ -9,6 +9,7 @@ public import EthLib.Consensus.Proofs.Transition.DepartureQueue.Seats
 public import EthLib.Consensus.Proofs.ForkSchedule
 import Mathlib.Algebra.Order.BigOperators.Group.List
 import Batteries.Data.UInt
+import EthLib.Base.Proofs.Nat
 import EthLib.Consensus.Proofs.Transition.ValidatorStep
 import EthLib.Consensus.Proofs.Transition.Totality.Rewards
 import EthLib.Consensus.Proofs.Transition.UpgradeFilterFacts
@@ -97,7 +98,7 @@ theorem trace_window_selected_carry_le {α : Type} {earliest last : Epoch}
         · exact Nat.zero_le _
       -- It leaves at most a churn and the carry above it in its epoch.
       have leftLe : (f x).left.toNat ≤ cap + X := by
-        obtain ⟨placed, spent, exact⟩ := churnQueue_spend (f x).computed
+        obtain ⟨placed, spent, exact⟩ := placeInChurnQueue_spend (f x).computed
         have rate := rates x (by simp)
         rcases exact with same | below
         · rw [← same, Nat.sub_self, Nat.zero_mul, Nat.add_zero] at spent
@@ -219,34 +220,25 @@ theorem ExitChurnOrder.mainnet : ExitChurnOrder Config.mainnet :=
 theorem ExitChurnOrder.minimal : ExitChurnOrder Config.minimal :=
   ⟨by decide, by decide, by decide, by decide, by decide⟩
 
-/-- Rounding down to an increment keeps the order of two amounts. -/
-theorem roundToIncrement_mono {a b : Gwei} (le : a.toNat ≤ b.toNat) :
-    (roundToIncrement preset a).toNat ≤ (roundToIncrement preset b).toNat := by
-  rw [toNat_roundToIncrement, toNat_roundToIncrement]
-  -- Each side is its quotient by the increment times the increment.
-  generalize preset.EFFECTIVE_BALANCE_INCREMENT.toNat = n
-  have left := Nat.div_add_mod a.toNat n
-  have right := Nat.div_add_mod b.toNat n
-  have quotient := Nat.mul_le_mul_left n (Nat.div_le_div_right (c := n) le)
-  omega
-
 /-- The exit churn per epoch that the bound charges at a total `T`. -/
 abbrev exitCapAt (config : Config) (preset : Preset) (T : Gwei) : ℕ :=
-  (roundToIncrement preset (max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA
-    (T / config.CHURN_LIMIT_QUOTIENT_GLOAS))).toNat
+  let share := max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat
+    (T.toNat / config.CHURN_LIMIT_QUOTIENT_GLOAS.toNat)
+  share - share % preset.EFFECTIVE_BALANCE_INCREMENT.toNat
 
 /-- The consolidation churn per epoch that the bound charges at a total `T`. -/
 abbrev consolidationCapAt (config : Config) (preset : Preset) (T : Gwei) : ℕ :=
-  (roundToIncrement preset (T / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT)).toNat
+  let share := T.toNat / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat
+  share - share % preset.EFFECTIVE_BALANCE_INCREMENT.toNat
 
 /-- A share of a smaller total by a larger quotient, floored at the least churn, is smaller. -/
 private theorem share_le {total T q q' : Gwei} (totalLe : total.toNat ≤ T.toNat)
-    (quotients : q'.toNat ≤ q.toNat) (positive : 0 < q'.toNat) (least : Gwei) :
-    (roundToIncrement preset (max least (total / q))).toNat ≤
-      (roundToIncrement preset (max least (T / q'))).toNat := by
-  apply roundToIncrement_mono
-  rw [UInt64.toNat_max, UInt64.toNat_max, UInt64.toNat_div, UInt64.toNat_div]
-  exact max_le_max_left _ (Nat.div_le_div totalLe quotients (by omega))
+    (quotients : q'.toNat ≤ q.toNat) (positive : 0 < q'.toNat) {least rate : Gwei}
+    (rounded : roundToIncrement preset (max least (total / q)) = .ok rate) :
+    rate.toNat ≤ max least.toNat (T.toNat / q'.toNat) -
+      max least.toNat (T.toNat / q'.toNat) % preset.EFFECTIVE_BALANCE_INCREMENT.toNat := by
+  rw [toNat_roundToIncrement rounded, UInt64.toNat_max, UInt64.toNat_div]
+  exact rounded_mono _ (max_le_max_left _ (Nat.div_le_div totalLe quotients (by omega)))
 
 /-- The balance churn of a state with a total at most `T` is at most the exit churn at `T`. -/
 private theorem balanceChurn_le (order : ExitChurnOrder config) {fork : Fork}
@@ -254,8 +246,8 @@ private theorem balanceChurn_le (order : ExitChurnOrder config) {fork : Fork}
     (totals : ∀ total, getTotalActiveBalance s = .ok total → total.toNat ≤ T.toNat)
     (computed : getBalanceChurnLimit config s = .ok balance) :
     balance.toNat ≤ exitCapAt config preset T := by
-  obtain ⟨total, totalOk, -, rfl⟩ := getBalanceChurnLimit_ok_iff.mp computed
-  exact share_le (totals total totalOk) order.exitQuotient order.exitPositive _
+  obtain ⟨total, totalOk, -, rounded⟩ := getBalanceChurnLimit_ok_iff.mp computed
+  exact share_le (totals total totalOk) order.exitQuotient order.exitPositive rounded
 
 /-- Before Gloas the consolidation churn is the balance churn less the activation and exit churn.
 
@@ -270,25 +262,20 @@ private theorem consolidationShare_le (order : ExitChurnOrder config) {fork : Fo
     Except.ok.injEq] at exitOk
   obtain ⟨_, same, rfl⟩ := exitOk
   cases same
-  obtain ⟨total, totalOk, -, rfl⟩ := getBalanceChurnLimit_ok_iff.mp balanceOk
+  obtain ⟨total, totalOk, -, balanceRounded⟩ := getBalanceChurnLimit_ok_iff.mp balanceOk
   rw [UInt64.toNat_min]
-  generalize hb : (roundToIncrement preset (max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA
-    (total / config.CHURN_LIMIT_QUOTIENT))).toNat = b
-  by_cases small : b ≤ config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT.toNat
+  by_cases small : balance.toNat ≤ config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT.toNat
   · rw [Nat.min_eq_right small, Nat.sub_self]
     exact Nat.zero_le _
   -- A balance churn above the cap is the share itself, since the least churn is below the cap.
-  have rounded := hb ▸ toNat_roundToIncrement preset
-    (max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA (total / config.CHURN_LIMIT_QUOTIENT))
-  rw [UInt64.toNat_max] at rounded
+  have rounded := toNat_roundToIncrement balanceRounded
+  rw [UInt64.toNat_max, UInt64.toNat_div] at rounded
   have share : config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat ≤
-      (total / config.CHURN_LIMIT_QUOTIENT).toNat := by
+      total.toNat / config.CHURN_LIMIT_QUOTIENT.toNat := by
     have := order.least
     omega
-  have wider : b ≤ (roundToIncrement preset (total / config.CHURN_LIMIT_QUOTIENT)).toNat := by
-    rw [toNat_roundToIncrement, rounded, Nat.max_eq_right share]
-  refine Nat.le_trans (Nat.sub_le _ _) (wider.trans (roundToIncrement_mono ?_))
-  rw [UInt64.toNat_div, UInt64.toNat_div]
+  rw [Nat.max_eq_right share] at rounded
+  refine Nat.le_trans (Nat.sub_le _ _) (rounded.le.trans (rounded_mono _ ?_))
   exact Nat.div_le_div (totals total totalOk) order.consolidationQuotient
     (by have := order.consolidationPositive; omega)
 
@@ -296,12 +283,13 @@ private theorem consolidationShare_le (order : ExitChurnOrder config) {fork : Fo
 theorem exitChurnLimit_le_exitCapAt (order : ExitChurnOrder config) {fork : Fork}
     {s : BeaconState preset fork} {T rate : Gwei}
     (totals : ∀ total, getTotalActiveBalance s = .ok total → total.toNat ≤ T.toNat)
-    (computed : exitChurnLimit config s = .ok rate) : rate.toNat ≤ exitCapAt config preset T := by
+    (computed : exitChurnLimitAtFork config s = .ok rate) :
+    rate.toNat ≤ exitCapAt config preset T := by
   by_cases gloas : .glamsterdam ≤ fork
-  · simp only [exitChurnLimit, gloas, ↓reduceIte] at computed
-    obtain ⟨total, totalOk, -, rfl⟩ := getExitChurnLimit_ok_iff.mp computed
-    exact share_le (totals total totalOk) (Nat.le_refl _) order.exitPositive _
-  · simp only [exitChurnLimit, gloas, ↓reduceIte, getActivationExitChurnLimit, bind_ok_iff,
+  · simp only [exitChurnLimitAtFork, gloas, ↓reduceIte] at computed
+    obtain ⟨total, totalOk, -, rounded⟩ := getExitChurnLimit_ok_iff.mp computed
+    exact share_le (totals total totalOk) (Nat.le_refl _) order.exitPositive rounded
+  · simp only [exitChurnLimitAtFork, gloas, ↓reduceIte, getActivationExitChurnLimit, bind_ok_iff,
       pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨balance, balanceOk, rfl⟩ := computed
     rw [UInt64.toNat_min]
@@ -314,12 +302,10 @@ theorem consolidationChurnLimit_le_capAt (order : ExitChurnOrder config) {fork :
     (computed : getConsolidationChurnLimit config s = .ok rate) :
     rate.toNat ≤ consolidationCapAt config preset T := by
   by_cases gloas : .glamsterdam ≤ fork
-  · simp only [getConsolidationChurnLimit, gloas, ↓reduceIte, liftArith, bind_ok_iff,
-      mapError_ok_iff, divChecked_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
-    obtain ⟨total, totalOk, share, ⟨-, value⟩, rfl⟩ := computed
-    apply roundToIncrement_mono
-    rw [value, UInt64.toNat_div]
-    exact Nat.div_le_div_right (totals total totalOk)
+  · obtain ⟨total, totalOk, -, rounded⟩ :=
+      (getConsolidationChurnLimit_ok_iff_of_gloas gloas).mp computed
+    rw [toNat_roundToIncrement rounded, UInt64.toNat_div]
+    exact rounded_mono _ (Nat.div_le_div_right (totals total totalOk))
   · simp only [getConsolidationChurnLimit, gloas, ↓reduceIte, bind_ok_iff, pure, Except.pure,
       Except.ok.injEq] at computed
     obtain ⟨balance, balanceOk, exit, exitOk, rfl⟩ := computed
@@ -377,17 +363,17 @@ theorem sum_le_list_sum {α : Type} [DecidableEq α] (S : Finset α) (l : List �
 
 A later fork from Izar needs `MAX_EFFECTIVE_BALANCE_ELECTRA ≤ MAX_EFFECTIVE_BALANCE_IZAR`. -/
 theorem capMaxAt_mono (caps : CapOrder preset) {f h : Fork} (le : f ≤ h)
-    (izar : .izar ≤ h → preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) :
+    (izar : .pq ≤ h → preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) :
     (capMaxAt preset f).toNat ≤ (capMaxAt preset h).toNat := by
   have activation := UInt64.le_iff_toNat_le.mp caps.activation
   have compounding := UInt64.le_iff_toNat_le.mp caps.compounding
   unfold capMaxAt
-  by_cases hi : Fork.izar ≤ h
+  by_cases hi : Fork.pq ≤ h
   · have order := UInt64.le_iff_toNat_le.mp (izar hi)
-    by_cases fi : Fork.izar ≤ f
+    by_cases fi : Fork.pq ≤ f
     · simp only [hi, fi, ↓reduceIte, Nat.le_refl]
     · by_cases fe : Fork.pectra ≤ f <;> simp only [hi, fi, fe, ↓reduceIte] <;> omega
-  · have fi : ¬ Fork.izar ≤ f := fun late => hi (Nat.le_trans late le)
+  · have fi : ¬ Fork.pq ≤ f := fun late => hi (Nat.le_trans late le)
     by_cases he : Fork.pectra ≤ h <;> by_cases fe : Fork.pectra ≤ f <;>
       simp only [hi, fi, he, fe, ↓reduceIte] <;>
       first
@@ -398,10 +384,10 @@ theorem capMaxAt_mono (caps : CapOrder preset) {f h : Fork} (le : f ≤ h)
 
 From Izar it needs `MAX_EFFECTIVE_BALANCE_ELECTRA ≤ MAX_EFFECTIVE_BALANCE_IZAR`. -/
 theorem electra_le_capMaxAt {f : Fork} (electra : .pectra ≤ f)
-    (izar : .izar ≤ f → preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) :
+    (izar : .pq ≤ f → preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) :
     preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ≤ (capMaxAt preset f).toNat := by
   unfold capMaxAt
-  by_cases late : Fork.izar ≤ f
+  by_cases late : Fork.pq ≤ f
   · simp only [late, ↓reduceIte]
     exact UInt64.le_iff_toNat_le.mp (izar late)
   · simp only [late, electra, ↓reduceIte, Nat.le_refl]
@@ -410,7 +396,7 @@ theorem electra_le_capMaxAt {f : Fork} (electra : .pectra ≤ f)
 theorem effectiveBalance_le_capMaxAt {checks : SignatureChecks} {g y : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
     (run : Run config checks g y)
-    (izar : .izar ≤ y.fork →
+    (izar : .pq ≤ y.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     {v : Validator} (member : v ∈ y.state.validators.data) :
     v.effectiveBalance.toNat ≤ (capMaxAt preset y.fork).toNat :=
@@ -418,12 +404,13 @@ theorem effectiveBalance_le_capMaxAt {checks : SignatureChecks} {g y : ForkedBea
 
 /-- Every departure charge of a run from genesis is at most the largest cap of its last fork.
 
-A run that ends at Izar or later needs
+A run that ends at Izar or later needs this:
+
 `MAX_EFFECTIVE_BALANCE_ELECTRA ≤ MAX_EFFECTIVE_BALANCE_IZAR`. -/
 theorem charge_amount_le {checks : SignatureChecks} {g y : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
     (run : Run config checks g y)
-    (izar : .izar ≤ y.fork →
+    (izar : .pq ≤ y.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) :
     ∀ charge ∈ run.departureCharges, charge.amount ≤ (capMaxAt preset y.fork).toNat := by
   induction run with
@@ -545,7 +532,7 @@ private theorem exit_kept {g x y : ForkedBeaconState preset}
     (after : y.state.validators.data[i]? = some current)
     (active : (getCurrentEpoch y.state).toNat < current.exitEpoch.toNat) :
     current.exitEpoch = old.exitEpoch := by
-  by_cases pq : Fork.izar ≤ y.fork
+  by_cases pq : Fork.pq ≤ y.fork
   · have reached := UInt64.le_iff_toNat_le.mp ((pre.append tail).izarForkEpoch_le genesis pq)
     obtain ⟨later, read, life⟩ :=
       tail.registryLifecycleTo.validators i old before
@@ -565,20 +552,21 @@ private theorem exit_kept {g x y : ForkedBeaconState preset}
 
 Izar is one upgrade, from Heze to the tag `.pq`. -/
 private theorem nextFork_epochs {f g : Fork} {e : Epoch}
-    (scheduled : config.nextFork f = some (g, e)) :
+    (scheduled : config.nextConsensusFork f = some (g, e)) :
     (g = .pectra → e = config.ELECTRA_FORK_EPOCH) ∧ (g = .pq → e = config.IZAR_FORK_EPOCH) := by
-  cases f <;> simp only [Config.nextFork, Option.some.injEq, Prod.mk.injEq,
+  cases f <;> simp only [Config.nextConsensusFork, Option.some.injEq, Prod.mk.injEq,
     reduceCtorEq] at scheduled <;> obtain ⟨rfl, rfl⟩ := scheduled <;> simp
 
 /-- When Electra starts before Izar, the step that reaches Electra ends before Izar.
 
-The upgrade to Electra is due only at its fork epoch, and the upgrade to Izar only at the Izar fork
-epoch.
+The upgrade to Electra is due only at its fork epoch.
+
+The upgrade to Izar is due only at the Izar fork epoch.
 
 So no slot runs both. -/
 theorem crossing_before_izar {u w : ForkedBeaconState preset}
     (step : Step config checks u w) (before : u.fork < .pectra)
-    (separate : config.ELECTRA_FORK_EPOCH < config.IZAR_FORK_EPOCH) : w.fork < .izar := by
+    (separate : config.ELECTRA_FORK_EPOCH < config.IZAR_FORK_EPOCH) : w.fork < .pq := by
   cases step with
   | block engine signed due ok => exact Nat.lt_trans before (by decide)
   | slot ok =>
@@ -586,11 +574,11 @@ theorem crossing_before_izar {u w : ForkedBeaconState preset}
     have held := processUpgrades_induction_due (config := config) (checks := checks)
       (forked := ⟨u.fork, advanced⟩)
       (property := fun z : ForkedBeaconState preset => z.fork < .pectra ∨
-        (computeEpochAtSlot preset z.state.slot = config.ELECTRA_FORK_EPOCH ∧ z.fork < .izar))
+        (computeEpochAtSlot preset z.state.slot = config.ELECTRA_FORK_EPOCH ∧ z.fork < .pq))
       (fun {pre post} due held next => by
         have slot := (upgradeFrame_upgradeNext next).slot
         have reached := upgradeNext_fork next
-        cases scheduled : config.nextFork pre.fork with
+        cases scheduled : config.nextConsensusFork pre.fork with
         | none => simp [scheduled] at reached
         | some entry =>
           obtain ⟨g, e⟩ := entry
@@ -606,8 +594,8 @@ theorem crossing_before_izar {u w : ForkedBeaconState preset}
                 rw [← reached] at still
                 obtain ⟨fork, state⟩ := pre
                 simp only at early scheduled
-                cases fork <;> simp only [Config.nextFork, Option.some.injEq, Prod.mk.injEq,
-                  reduceCtorEq] at scheduled <;>
+                cases fork <;> simp only [Config.nextConsensusFork, Option.some.injEq,
+                  Prod.mk.injEq, reduceCtorEq] at scheduled <;>
                   obtain ⟨rfl, rfl⟩ := scheduled <;>
                   first | rfl | (exfalso; revert early; decide) | (exfalso; revert still; decide)
               refine .inr ⟨due.2.trans (epochs.1 electra), ?_⟩
@@ -619,7 +607,7 @@ theorem crossing_before_izar {u w : ForkedBeaconState preset}
               rw [← reached] at late
               obtain ⟨fork, state⟩ := pre
               simp only at early scheduled
-              cases fork <;> simp only [Config.nextFork, Option.some.injEq, Prod.mk.injEq,
+              cases fork <;> simp only [Config.nextConsensusFork, Option.some.injEq, Prod.mk.injEq,
                 reduceCtorEq] at scheduled <;>
                 obtain ⟨rfl, rfl⟩ := scheduled <;>
                 first | rfl | (exfalso; revert late; decide)
@@ -675,7 +663,7 @@ private theorem genesis_noExits {g : ForkedBeaconState preset}
     refine foldlM_ok_invariant (fun s => NoExits s) (fun a _ b before computed => ?_) one
       activatedOk
     simp only [activateAtGenesis, bind_ok_iff, liftAccessor_ok] at computed
-    obtain ⟨validator, found, _, _, set⟩ := computed
+    obtain ⟨validator, found, _, _, _, -, set⟩ := computed
     obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
     intro i w read
     simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
@@ -729,7 +717,7 @@ private theorem Step.new_exits_unassigned_beforeElectra {m n : ForkedBeaconState
     obtain ⟨run, rfl⟩ := advanceSlot_steps slotOk
     obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
     have epoched : run.epoched.validators.data.size = m.state.validators.data.size := by
-      obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+      obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
       · rw [processEpoch_size_beforeElectra early epochedOk, cachedEq]
       · rw [same, cachedEq]
     have upgraded : n.state.validators.data.size = m.state.validators.data.size :=
@@ -792,7 +780,7 @@ private theorem Run.exit_charge_beforeElectra {g y : ForkedBeaconState preset}
           · simpa only [List.mem_zipIdx_iff_getElem?, Array.getElem?_toList] using old
           · simp [found, far, assigned]
         · have notElectra : ¬ .pectra ≤ middle.fork := Nat.not_le_of_lt middleEarly
-          have notIzar : ¬ .izar ≤ middle.fork :=
+          have notIzar : ¬ .pq ≤ middle.fork :=
             Nat.not_le_of_lt (Nat.lt_trans middleEarly (by decide))
           have capped := effectiveBalance_le_capMaxAt genesis caps pre
             (fun late => (notIzar late).elim) (Array.mem_of_getElem? old)
@@ -861,14 +849,14 @@ private theorem applyPendingDeposit_exits {f : Fork} {s t : BeaconState preset f
     split at read
     · rename_i at_
       cases read
-      exact .inr ⟨by omega, .inl (by simp [getValidatorFromDeposit])⟩
+      exact .inr ⟨by omega, .inl (by simp [validatorOfDeposit, validatorOfRounded])⟩
     · exact .inl ⟨w, read, rfl⟩
 
 /-- From Izar the pending deposits of an epoch keep every exit.
 
 Each validator that they append has no exit, or has the exit at the current epoch. -/
 private theorem pendingDepositsPq_exits {f : Fork} {s t : BeaconState preset f}
-    (pq : .izar ≤ f)
+    (pq : .pq ≤ f)
     (ok : processPendingDeposits config checks s (Nat.le_trans (by decide) pq) = .ok t)
     (holds : AppendedExits s.validators.data.size (getCurrentEpoch s) s) :
     AppendedExits s.validators.data.size (getCurrentEpoch s) t := by
@@ -895,7 +883,7 @@ It appends them with no exit or with the exit at the current epoch, and keeps th
 
 The attesting set update writes no validator. -/
 private theorem processEpoch_exits_izar {f : Fork} {s t : BeaconState preset f}
-    (pq : .izar ≤ f) (ok : processEpoch config checks s = .ok t) :
+    (pq : .pq ≤ f) (ok : processEpoch config checks s = .ok t) :
     AppendedExits s.validators.data.size (getCurrentEpoch s) t := by
   obtain ⟨run⟩ := EpochTrace.through_payments (processEpoch_trace ok)
   match run with
@@ -984,13 +972,13 @@ private theorem AppendedExits.mono {n : ℕ} {e e' : Epoch} {f : Fork} {s : Beac
 
 /-- Before Izar, a slot appends validators with no exit. -/
 private theorem advanceSlot_exitFar {f : Fork} {s t : BeaconState preset f}
-    (electra : .pectra ≤ f) (before : f < .izar) (ok : advanceSlot config checks s = .ok t) :
+    (electra : .pectra ≤ f) (before : f < .pq) (ok : advanceSlot config checks s = .ok t) :
     PinDrift.Internal.ExitFarFrom s.validators.data.size t := by
   obtain ⟨run, rfl⟩ := advanceSlot_steps ok
   obtain ⟨writes, cachedEq⟩ := processSlot_ok run.cachedOk
   have sizeEq : run.cached.validators.data.size = s.validators.data.size := by
     rw [cachedEq]
-  obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+  obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
   · have atEpoched := PinDrift.Internal.ExitFarFrom.of_epoch electra before epochedOk
       (Nat.le_of_eq sizeEq)
     exact fun i v large found => atEpoched i v large found
@@ -1002,7 +990,7 @@ private theorem advanceSlot_exitFar {f : Fork} {s t : BeaconState preset f}
 
 /-- From Izar, a slot appends validators with no exit or with the exit at its input's epoch. -/
 private theorem advanceSlot_exits_izar {f : Fork} {s t : BeaconState preset f}
-    (pq : .izar ≤ f) (ok : advanceSlot config checks s = .ok t) :
+    (pq : .pq ≤ f) (ok : advanceSlot config checks s = .ok t) :
     AppendedExits s.validators.data.size (getCurrentEpoch s) t := by
   obtain ⟨run, rfl⟩ := advanceSlot_steps ok
   obtain ⟨writes, cachedEq⟩ := processSlot_ok run.cachedOk
@@ -1010,7 +998,7 @@ private theorem advanceSlot_exits_izar {f : Fork} {s t : BeaconState preset f}
     rw [cachedEq]; rfl
   have sizeEq : run.cached.validators.data.size = s.validators.data.size := by
     rw [cachedEq]
-  obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+  obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
   · have bound := processEpoch_exits_izar pq epochedOk
     rw [cachedEpoch, sizeEq] at bound
     exact fun i v large found => bound i v large found
@@ -1026,7 +1014,7 @@ Such an exit is at most the current epoch of the step's output. -/
 private theorem Step.appended_exits {m n : ForkedBeaconState preset}
     (step : Step config checks m n) (electra : .pectra ≤ m.fork) :
     AppendedExits m.state.validators.data.size (getCurrentEpoch n.state) n.state := by
-  by_cases nEarly : n.fork < .izar
+  by_cases nEarly : n.fork < .pq
   · exact fun i v large found =>
       .inl (PinDrift.Internal.ExitFarFrom.of_chainStep step.chainStep electra nEarly i v large
         found)
@@ -1052,8 +1040,8 @@ private theorem Step.appended_exits {m n : ForkedBeaconState preset}
       (forked := ⟨m.fork, advanced⟩)
       (property := fun z : ForkedBeaconState preset =>
         z.state.slot = advanced.slot ∧ .pectra ≤ z.fork ∧
-        (z.fork < .izar → PinDrift.Internal.ExitFarFrom m.state.validators.data.size z.state) ∧
-        (.izar ≤ z.fork →
+        (z.fork < .pq → PinDrift.Internal.ExitFarFrom m.state.validators.data.size z.state) ∧
+        (.pq ≤ z.fork →
           AppendedExits m.state.validators.data.size (getCurrentEpoch advanced) z.state))
       (fun {pre post} ⟨slot, preElectra, preFar, _⟩ next => by
         have slot' := (upgradeFrame_upgradeNext next).slot
@@ -1064,7 +1052,7 @@ private theorem Step.appended_exits {m n : ForkedBeaconState preset}
         -- Only the upgrade from Heze reaches Izar, and it ends at the tag `.pq`.
         have pq := upgradeNext_pq_of_izar_le next reached
         obtain ⟨state, rfl, -, sizeEq, each⟩ := upgradeNext_validators_of_pq next pq
-        have stateFar := preFar (by decide : Fork.hegota < .izar)
+        have stateFar := preFar (by decide : Fork.hegota < .pq)
         have epochEq : getCurrentEpoch state = getCurrentEpoch advanced := by
           simp only [getCurrentEpoch, ← slot]
         rw [← epochEq]
@@ -1184,8 +1172,9 @@ Every such exit is at most the current epoch, so it is never in the window.
 
 `ForkEpochsSeparated` keeps the crossing into Electra before PQ.
 
-A slot that upgrades to both Electra and PQ would need the two fork epochs to be equal
-(`crossing_before_izar`).
+A slot that upgrades to both Electra and PQ would need the two fork epochs to be equal.
+
+See `crossing_before_izar`.
 
 The further terms:
 - Exits assigned before Electra land at most `max 1 (cohortCap size)` per epoch.
@@ -1211,7 +1200,7 @@ theorem Run.exitReserveWithin_le_tight {g : ForkedBeaconState preset} {fork : Fo
     (electra : .pectra ≤ fork) (separated : config.ForkEpochsSeparated)
     (caps : CapOrder preset) (order : ExitChurnOrder config)
     -- From Izar the cap of Izar is at least that of Electra.
-    (izarCap : .izar ≤ fork →
+    (izarCap : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- `T` bounds the total of every state of the run from Electra on.
     {T : Gwei}
@@ -1238,8 +1227,8 @@ theorem Run.exitReserveWithin_le_tight {g : ForkedBeaconState preset} {fork : Fo
       rw [far] at reached
       simp only at reached
       omega
-  have xIzar : xE.fork < .izar := crossing_before_izar crossing uBefore separate
-  have xEarly : xE.fork < .pq := Nat.lt_trans xIzar (by decide)
+  have xIzar : xE.fork < .pq := crossing_before_izar crossing uBefore separate
+  have xEarly : xE.fork < .pq := xIzar
   have crossingIn : run.Contains crossing := by
     rw [← split]; exact (Run.contains_append _ _ _).mpr (.inl (.last head crossing))
   have restIn {a b : ForkedBeaconState preset} {step : Step config checks a b}
@@ -1250,7 +1239,7 @@ theorem Run.exitReserveWithin_le_tight {g : ForkedBeaconState preset} {fork : Fo
     rw [← split, Run.departureCharges_append]
     exact List.mem_append_right _ member
   set c := (getCurrentEpoch source).toNat
-  have izarLe : ∀ izar : .izar ≤ fork, config.IZAR_FORK_EPOCH.toNat ≤ c := fun izar =>
+  have izarLe : ∀ izar : .pq ≤ fork, config.IZAR_FORK_EPOCH.toNat ≤ c := fun izar =>
     UInt64.le_iff_toNat_le.mp (run.izarForkEpoch_le genesis izar)
   set W := exitWindow source epochs
   let assignedAt (v : ValidatorIndex) : Prop :=
@@ -1327,7 +1316,7 @@ theorem Run.exitReserveWithin_le_tight {g : ForkedBeaconState preset} {fork : Fo
           have size : UInt64.size = 2 ^ 64 := rfl
           omega)]
         omega
-      obtain ⟨v, member⟩ := Finset.nonempty_iff_ne_empty.mpr empty
+      obtain ⟨v, member⟩ := Finset.ne_empty_iff_nonempty.mp empty
       obtain ⟨w, -, same, assigned⟩ := fiber v member
       have finiteE : UInt64.ofNat e ≠ FAR_FUTURE_EPOCH := by
         rw [beq_iff_eq] at same; rw [← same]; exact assigned
@@ -1371,8 +1360,8 @@ theorem Run.exitReserveWithin_le_tight {g : ForkedBeaconState preset} {fork : Fo
     obtain ⟨pre, post, same⟩ := input_split (restIn member)
     obtain ⟨preRest, -, -⟩ := input_split member
     exact totals pre post same (Nat.le_trans xElectra (fork_le_of_chainSteps preRest.chainSteps))
-  obtain ⟨exitsBefore, exitsAfter, consolidations, matched, exitCases, consolidationTrace, exitRates,
-      consolidationRates⟩ :=
+  obtain ⟨exitsBefore, exitsAfter, consolidations, matched, exitCases, consolidationTrace,
+      exitRates, consolidationRates⟩ :=
     DirectSafety.Run.departureCallTraces_seats rest xElectra
       (consolidationCapAt config preset T) (exitCapAt config preset T)
       (fun _ member => by
@@ -1446,7 +1435,7 @@ theorem Run.exitReserveWithin_le_tight {g : ForkedBeaconState preset} {fork : Fo
     by_cases emptyB : B = ∅
     · rw [emptyB]
       simp
-    obtain ⟨v0, inB0⟩ := Finset.nonempty_iff_ne_empty.mpr emptyB
+    obtain ⟨v0, inB0⟩ := Finset.ne_empty_iff_nonempty.mp emptyB
     obtain ⟨x0, -⟩ := pick v0 inB0
     have : Nonempty (IndexedDepartureCall preset config) := ⟨x0⟩
     choose! call callIn callIndex callAfter callWithin callRise callAmount using pick
@@ -1535,7 +1524,7 @@ theorem Run.exitReserveWithin_le {g : ForkedBeaconState preset} {fork : Fork}
     (electra : .pectra ≤ fork) (separated : config.ForkEpochsSeparated)
     (caps : CapOrder preset) (order : ExitChurnOrder config)
     -- From Izar the cap of Izar is at least that of Electra.
-    (izarCap : .izar ≤ fork →
+    (izarCap : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     {T : Gwei}
     (totals : ∀ {x : ForkedBeaconState preset} (pre : Run config checks g x)
@@ -1641,7 +1630,7 @@ theorem Run.exitReserveWithin_le_of_runBounded_tight {g : ForkedBeaconState pres
     (run : Run config checks g ⟨fork, source⟩) (electra : .pectra ≤ fork)
     (separated : config.ForkEpochsSeparated) (order : ExitChurnOrder config)
     -- From Izar the cap of Izar is at least that of Electra.
-    (izarCap : .izar ≤ fork →
+    (izarCap : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     {start : RunStart} {budget epochsMax lastEpoch : ℕ}
     (conditions : RunConditions preset config start budget epochsMax lastEpoch)
@@ -1699,7 +1688,7 @@ theorem Run.exitReserveWithin_le_of_runBounded {g : ForkedBeaconState preset} {f
     (run : Run config checks g ⟨fork, source⟩) (electra : .pectra ≤ fork)
     (separated : config.ForkEpochsSeparated) (order : ExitChurnOrder config)
     -- From Izar the cap of Izar is at least that of Electra.
-    (izarCap : .izar ≤ fork →
+    (izarCap : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     {start : RunStart} {budget epochsMax lastEpoch : ℕ}
     (conditions : RunConditions preset config start budget epochsMax lastEpoch)
@@ -1762,7 +1751,7 @@ theorem Run.upgradeCarries_le {g x p : ForkedBeaconState preset}
   have gBefore : g.fork < .pectra := Nat.lt_of_lt_of_le genesis.before (by decide)
   obtain ⟨u, xE, head, crossing, rest, uBefore, xElectra, split⟩ :=
     split_electra_crossing toX gBefore electra
-  have xIzar : xE.fork < .izar := crossing_before_izar crossing uBefore separate
+  have xIzar : xE.fork < .pq := crossing_before_izar crossing uBefore separate
   -- The Electra upgrade opens each queue with at most its churn.
   have xETotals : ∀ total, getTotalActiveBalance xE.state = .ok total → total.toNat ≤ T.toNat :=
     totals (head.snoc crossing) rest split xElectra
@@ -1857,13 +1846,14 @@ theorem Run.upgradeCarries_le_of_separated {g x p : ForkedBeaconState preset}
   -- A step from before Electra ends before PQ, so `x` is from Electra.
   have electra : .pectra ≤ x.fork := Nat.le_of_not_lt fun before =>
     Nat.lt_irrefl _ (Nat.lt_of_lt_of_le
-      (Nat.lt_trans (crossing_before_izar step before separate) (by decide)) pq)
+      (crossing_before_izar step before separate) pq)
   exact Run.upgradeCarries_le genesis order separate toX electra early step pq totals
 
 /-- **`Run.upgradeCarries_le` with no `electra` premise.**
 
-With Electra before Izar, the step that reaches PQ does not reach Electra
-(`crossing_before_izar`), so `x` is from Electra. -/
+With Electra before Izar, the step that reaches PQ does not reach Electra (`crossing_before_izar`).
+
+So `x` is from Electra. -/
 theorem Run.upgradeCarries_le_of_run {g x p : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g) (order : ExitChurnOrder config)
     (separate : config.ELECTRA_FORK_EPOCH < config.IZAR_FORK_EPOCH)
@@ -1877,7 +1867,7 @@ theorem Run.upgradeCarries_le_of_run {g x p : ForkedBeaconState preset}
       (p.state.consolidationBalanceToConsume ep).toNat ≤ consolidationCapAt config preset T :=
   Run.upgradeCarries_le genesis order separate toX
     (Nat.le_of_not_lt fun before => Nat.lt_irrefl _ (Nat.lt_of_lt_of_le
-      (Nat.lt_trans (crossing_before_izar step before separate) (by decide)) pq))
+      (crossing_before_izar step before separate) pq))
     early step pq totals
 
 end Bound

@@ -224,9 +224,9 @@ theorem ChainStep.activeKeptTo {first last : ForkedBeaconState preset}
     (step : ChainStep config checks first last) :
     ActiveKeptTo config.IZAR_FORK_EPOCH (activityFixedEpoch first.state) first.state
       last.state := by
-  by_cases pq : .izar ≤ first.fork
+  by_cases pq : .pq ≤ first.fork
   · exact (step.activeKept_of_pq pq).activeKeptTo _
-  by_cases early : last.fork < .izar
+  by_cases early : last.fork < .pq
   · exact (step.activeKept_of_beforePq early).activeKeptTo _
   -- The step crosses into Izar, so it is a slot step whose upgrades reach Izar.
   cases step with
@@ -235,14 +235,14 @@ theorem ChainStep.activeKeptTo {first last : ForkedBeaconState preset}
     obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
     have rest := processUpgrades_induction_due (forked := ⟨first.fork, advanced⟩)
       (property := fun post =>
-        (post.fork < .izar → ActiveKept (activityFixedEpoch advanced) advanced post.state) ∧
+        (post.fork < .pq → ActiveKept (activityFixedEpoch advanced) advanced post.state) ∧
         ActiveKeptTo config.IZAR_FORK_EPOCH (activityFixedEpoch advanced) advanced post.state ∧
         post.state.slot = advanced.slot)
       (fun {pre post} due ⟨exact, upTo', sameSlot⟩ stepOk => by
         have epoch : activityFixedEpoch pre.state = activityFixedEpoch advanced :=
           activityFixedEpoch_eq_of_slot sameSlot
         have frame := upgradeFrame_upgradeNext stepOk
-        by_cases started : .izar ≤ pre.fork
+        by_cases started : .pq ≤ pre.fork
         · -- From Izar the upgrade to PQ carries the registry.
           have same := ActiveKept.of_validators (upgradeNext_validators_of_izar_le stepOk started)
             (activityFixedEpoch advanced)
@@ -255,7 +255,7 @@ theorem ChainStep.activeKeptTo {first last : ForkedBeaconState preset}
         have upTo := exact (Nat.lt_of_not_le started)
         refine ⟨fun beforeIzar => upTo.trans (epoch ▸ activeKept_upgradeNext stepOk beforeIzar), ?_,
           frame.slot.trans sameSlot⟩
-        by_cases late : .izar ≤ post.val.fork
+        by_cases late : .pq ≤ post.val.fork
         · -- The upgrade from Heze goes straight to PQ, at the Izar fork epoch.
           have pq := upgradeNext_pq_of_izar_le stepOk late
           obtain ⟨heze, -, rfl, -, -⟩ := upgradeNext_toPq stepOk pq
@@ -301,7 +301,7 @@ theorem activeKept_of_chainSteps_of_fork_eq {first last : ForkedBeaconState pres
     (steps : Relation.ReflTransGen (ChainStep config checks) first last)
     (same : first.fork = last.fork) :
     ActiveKept (activityFixedEpoch first.state) first.state last.state := by
-  by_cases pq : .izar ≤ first.fork
+  by_cases pq : .pq ≤ first.fork
   · exact activeKept_of_chainSteps_of_pq steps pq
   · exact activeKept_of_chainSteps_of_beforePq steps (same ▸ Nat.lt_of_not_le pq)
 
@@ -321,7 +321,7 @@ It meets no upgrade to Izar, so no fork guard is needed. -/
 theorem Run.registryLifecycle_of_fork_eq {first last : ForkedBeaconState preset}
     (run : Run config checks first last) (same : first.fork = last.fork) :
     RegistryLifecycle first.state last.state := by
-  by_cases pq : .izar ≤ first.fork
+  by_cases pq : .pq ≤ first.fork
   · exact run.registryLifecycle_of_pq pq
   · exact run.registryLifecycle (same ▸ Nat.lt_of_not_le pq)
 
@@ -333,7 +333,7 @@ A run that ends before Izar, or starts at PQ, keeps each assigned epoch exactly.
 theorem Run.registryLifecycle_cases {first last : ForkedBeaconState preset}
     (run : Run config checks first last) :
     RegistryLifecycleTo config.IZAR_FORK_EPOCH first.state last.state ∧
-      (last.fork < .izar ∨ .izar ≤ first.fork → RegistryLifecycle first.state last.state) :=
+      (last.fork < .pq ∨ .pq ≤ first.fork → RegistryLifecycle first.state last.state) :=
   ⟨run.registryLifecycleTo, fun
     | .inl early => run.registryLifecycle early
     | .inr pq => run.registryLifecycle_of_pq pq⟩

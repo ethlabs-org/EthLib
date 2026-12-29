@@ -195,12 +195,12 @@ A position of `x` keeps its key along a run that does not reach Izar.
 So the split term of the stake form is then zero. -/
 theorem keySplitKeys_eq_empty_of_lt_pq {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a)
-    (right : Run config checks x b) (earlyA : a.fork < .izar) (earlyB : b.fork < .izar) :
+    (right : Run config checks x b) (earlyA : a.fork < .pq) (earlyB : b.fork < .pq) :
     keySplitKeys shared left right = ∅ := by
   classical
   -- A vote of either run at a position of `x` is cast under the key that `x` holds there.
   have keyAt {z : ForkedBeaconState preset} (tail : Run config checks x z)
-      (early : z.fork < .izar) {i : Nat} {v : Validator}
+      (early : z.fork < .pq) {i : Nat} {v : Validator}
       (found : x.state.validators.data[i]? = some v) {key : BLSPubkey}
       {data : AttestationData} (cast : (shared.append tail).AcceptedAt i key data) :
       key = v.pubkey := by
@@ -960,7 +960,7 @@ theorem accountable_safety_or_keySplit {g x a b : ForkedBeaconState preset}
         LegacyKeyCollision (shared.append right).legacyKeys) ∨
       -- Or the stake form holds: evidence under one key and votes under two keys reach the bound.
       KeySplitStake shared left right b.state.finalizedCheckpoint.epoch.toNat := by
-  by_cases upgraded : .izar ≤ a.fork ∨ .izar ≤ b.fork → PqInSharedPrefix x
+  by_cases upgraded : .pq ≤ a.fork ∨ .pq ≤ b.fork → PqInSharedPrefix x
   · rcases accountable_safety shared left right parameters genesis upgraded possessedA.of_append
       enoughA enoughB
       ordered conflict with result | collision
@@ -1006,7 +1006,7 @@ theorem accountable_safety_third_or_keySplit {g x a b : ForkedBeaconState preset
       (LegacyKeyCollision (shared.append left).legacyKeys ∨
         LegacyKeyCollision (shared.append right).legacyKeys) ∨
       KeySplitStake shared left right b.state.finalizedCheckpoint.epoch.toNat := by
-  by_cases upgraded : .izar ≤ a.fork ∨ .izar ≤ b.fork → PqInSharedPrefix x
+  by_cases upgraded : .pq ≤ a.fork ∨ .pq ≤ b.fork → PqInSharedPrefix x
   · rcases accountable_safety_third shared left right parameters genesis upgraded
       possessedA.of_append enoughA enoughB
       ordered conflict stableA stableB with bound | hashes | collision
@@ -1158,7 +1158,7 @@ theorem accountable_safety_justified_or_keySplit {g x a b : ForkedBeaconState pr
       (LegacyKeyCollision (shared.append left).legacyKeys ∨
         LegacyKeyCollision (shared.append right).legacyKeys) ∨
       KeySplitStake shared left right j.epoch.toNat := by
-  by_cases upgraded : .izar ≤ a.fork ∨ .izar ≤ b.fork → PqInSharedPrefix x
+  by_cases upgraded : .pq ≤ a.fork ∨ .pq ≤ b.fork → PqInSharedPrefix x
   · rcases accountable_safety_justified shared left right parameters genesis upgraded
       possessedA.of_append j enoughA
       enoughB field ordered conflict with result | collision
@@ -1196,7 +1196,7 @@ theorem accountable_justified_unique_or_keySplit {g x a b : ForkedBeaconState pr
       (LegacyKeyCollision (shared.append left).legacyKeys ∨
         LegacyKeyCollision (shared.append right).legacyKeys) ∨
       KeySplitStake shared left right j.epoch.toNat := by
-  by_cases upgraded : .izar ≤ a.fork ∨ .izar ≤ b.fork → PqInSharedPrefix x
+  by_cases upgraded : .pq ≤ a.fork ∨ .pq ≤ b.fork → PqInSharedPrefix x
   · rcases accountable_justified_unique shared left right parameters genesis upgraded
       possessedA.of_append j k enoughA
       enoughB fieldA fieldB epoch starts with same | result | collision

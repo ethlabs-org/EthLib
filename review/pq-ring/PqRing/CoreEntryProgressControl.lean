@@ -3,9 +3,9 @@ import PqRing.OrbitRedrawDraws
 /-!
 # Control: core entry carries its budget while an entrant waits, and admits once it reaches the cost
 
-Kernel-checked control for `CoreEntryProgress`, pq-orbit-swarm task 411.
+Kernel-checked control for `CoreEntryProgress`.
 
-It runs `computeCoreIndicesFrom` (pq-orbit 5f07d0fe8) on one constructed PQ state.
+It runs `computeCoreIndicesFrom` (PQ draft 5f07d0fe8) on one constructed PQ state.
 
 That state is not a run from genesis.
 
@@ -41,8 +41,16 @@ open Base Uint64
 
 /-- An active, non-exiting validator with effective balance `b` Gwei and a fixed key byte. -/
 def validatorWith (key : UInt8) (b : Gwei) : Validator :=
-  ⟨⟨Vector.replicate 48 key⟩, Vector.replicate 32 2, b, false, 0, 0, FAR_FUTURE_EPOCH,
-    FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey⟩
+  { pubkey := ⟨Vector.replicate 48 key⟩
+    withdrawalCredentials := Vector.replicate 32 2
+    effectiveBalance := b
+    slashed := false
+    activationEligibilityEpoch := 0
+    activationEpoch := 0
+    exitEpoch := FAR_FUTURE_EPOCH
+    withdrawableEpoch := FAR_FUTURE_EPOCH
+    xmssPubkey := Validator.zeroKey
+    vrfRoot := Validator.zeroKey }
 
 /-- The source of `OrbitRedrawControl` with validators of 32, 2048 and 64 ETH and carry `carry`.
 
@@ -50,8 +58,8 @@ def validatorWith (key : UInt8) (b : Gwei) : Validator :=
 def base (carry : Gwei) (core : List ValidatorIndex) : BeaconState Preset.minimal .pq :=
   { OrbitRedrawControl.source with
     validators := .ofData #[validatorWith 7 32000000000, validatorWith 8 2048000000000,
-      validatorWith 9 64000000000] (fun h => absurd h (by decide))
-    balances := ⟨#[32000000000, 2048000000000, 64000000000], fun h => absurd h (by decide)⟩
+      validatorWith 9 64000000000] rfl
+    balances := ⟨#[32000000000, 2048000000000, 64000000000], rfl⟩
     attestingSets := fun _ => #v[OrbitRedrawControl.setOf 12 core [0] 3,
       OrbitRedrawControl.setOf 10 [] [2] 3, OrbitRedrawControl.setOf 11 [] [1] 3]
     coreEntryBalance := fun _ => carry }

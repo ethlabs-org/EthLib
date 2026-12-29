@@ -60,7 +60,7 @@ def stepEndPartWeightedAt (config : Config) (anc : BeaconState preset fork) (win
               windowEnd)
       else 0
     else 0
-  | _, _, .block .. => 0
+  | _, _, .block (fork := _fork) .. => 0
 
 /-- One part of the pin-only end reserve at each epoch end of a run, weighed by its offset.
 
@@ -486,9 +486,9 @@ theorem riser_of_core {g : ForkedBeaconState preset} {split z X : BeaconState pr
     AttestingSetsWellFormed.of_run_of_lt window.seedRoom (toSplit.append toX) genesisBefore
   have act := PinBranchDrift.active_of_coreSetAt (Nat.le_refl _) wf member
   have fixedT : t ≤ activityFixedEpoch split := UInt64.le_trans high fixedS
-  rw [activeKept_of_chainSteps_of_pq toX.chainSteps (show Fork.izar ≤ Fork.pq by decide) t
+  rw [activeKept_of_chainSteps_of_pq toX.chainSteps (show Fork.pq ≤ Fork.pq by decide) t
       fixedT v.toNat,
-    ← activeKept_of_chainSteps_of_pq toZ.chainSteps (show Fork.izar ≤ Fork.pq by decide) t
+    ← activeKept_of_chainSteps_of_pq toZ.chainSteps (show Fork.pq ≤ Fork.pq by decide) t
       fixedT v.toNat] at act
   exact PinBranchDrift.pinUpcomingAt_of_active_between act low high reach
 

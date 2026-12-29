@@ -13,6 +13,13 @@ The model follows Gasper §3.2, [arXiv 2003.03052v3](https://arxiv.org/abs/2003.
 The rule is Algorithm 3.1, and the weight is Definition 3.4.
 
 One validator set `V` and one stake function `w` hold throughout.
+
+Section 3 of [Three Attacks on Proof-of-Stake Ethereum][attacks] gives the ex ante reorg.
+
+Section "Why change?" of the [post][post] says that the boost fixes most ex ante reorgs, not all.
+
+[attacks]: https://arxiv.org/abs/2110.10086v1
+[post]: https://ethresear.ch/t/change-fork-choice-rule-to-mitigate-balancing-and-reorging-attacks/11127
 -/
 
 @[expose] public section
@@ -430,29 +437,20 @@ theorem ancestor_ghost_of_heavier {a b : β} (hb : b ∈ G.blocks) (hab : T.Ance
     obtain ⟨c, hc, hcb⟩ := hab.exists_child hba
     exact absurd ⟨c, mem_children.mpr ⟨G.mem_of_ancestor hb hcb, hc⟩⟩ h
 
-/-- The tree part of Lemma 2 in Appendix A.1 of the fast confirmation paper.
-
-The paper is [arXiv 2405.00549v4](https://arxiv.org/abs/2405.00549v4).
-
-The model has no time, so the paper's conditions on GST and on the slot of `b` have no part here.
-
-The majority lemma below is the case where `J` holds everyone and the bound is all the stake. -/
-theorem ancestor_ghost_of_honest_support {a b : β} (J : Set ν) [DecidablePred (· ∈ J)]
-    -- Take a block `b` of the view, a block `a` in its chain, and any set `J` of validators.
-    --
-    -- The paper takes `J` to be the honest validators.
-    --
-    -- Each block of the chain of `b` above `a` comes with a bound.
-    --
-    -- It is the bound of hypothesis 4 of the lemma.
-    (Φ : β → ℕ) (hb : b ∈ G.blocks) (hab : T.Ancestor a b)
-    -- Assume that the bound caps the weight of the block together with any one of its siblings.
-    --
-    -- The paper derives that cap from its vote filters.
-    --
-    -- It also uses the fact that honest validators never equivocate.
+/-- Lemma 2, Appendix A.1, of [arXiv 2405.00549v4](https://arxiv.org/abs/2405.00549v4), on trees. -/
+theorem ancestor_ghost_of_honest_support {a b : β}
+    -- The set `J` is arbitrary; the paper takes the honest validators, the majority lemma all.
+    (J : Set ν) [DecidablePred (· ∈ J)]
+    -- Each block above `a` has the bound of hypothesis 4; the majority lemma takes all the stake.
+    (Φ : β → ℕ)
+    -- The block `b` is in the view, with no condition on GST or its slot: the model has no time.
+    (hb : b ∈ G.blocks)
+    -- The block `a` is in the chain of `b`.
+    (hab : T.Ancestor a b)
+    -- Assume the bound caps the weight of each such block plus that of any one of its siblings.
     (fits : ∀ c, T.Ancestor a c → T.Ancestor c b → c ≠ a →
       ∀ c' ∈ children G (T.parent c), c' ≠ c →
+        -- The paper gets this cap from its vote filters and the absence of honest equivocation.
         weight V w G c + weight V w G c' ≤ Φ c)
     -- Assume also that the supporters of the block in `J` hold more than half of the bound.
     (honest : ∀ c, T.Ancestor a c → T.Ancestor c b → c ≠ a →
@@ -606,6 +604,26 @@ Their message is neither in the chain of `b` nor in its subtree. -/
 noncomputable def conflicting (latest : ν → Option β) (b : β) : Finset ν :=
   {v ∈ V | ∃ m, latest v = some m ∧ ¬T.Ancestor m b ∧ ¬T.Ancestor b m}
 
+/-- With the boost on `b`, a child towards `b` outweighs a sibling whose supporters are light.
+
+The supporters of the sibling must lie in a set that weighs less than the score of the boost. -/
+private theorem weight_withBoost_lt_of_supporters_subset {p c c' b : β} {score : ℕ}
+    {S : Finset ν} (hc : T.IsChild c p) (hc' : T.IsChild c' p) (hne : c' ≠ c)
+    (hcb : T.Ancestor c b) (cover : supporters V G c' ⊆ S) (light : stake w S < score) :
+    weight V.insertNone (boostStake w score) (G.withBoost (some b)) c' <
+      weight V.insertNone (boostStake w score) (G.withBoost (some b)) c := by
+  -- The sibling gets no boost, since `b` is not in its subtree.
+  have sibling : weight V.insertNone (boostStake w score) (G.withBoost (some b)) c' ≤
+      stake w S := by
+    rw [weight_withBoost, ite_eq_right fun ⟨m, hm, hc'm⟩ =>
+      hc.disjoint hc' hne.symm hcb (Option.some.inj hm ▸ hc'm), Nat.add_zero]
+    exact stake_mono cover
+  -- The child towards `b` gets the boost.
+  have towards : score ≤ weight V.insertNone (boostStake w score) (G.withBoost (some b)) c := by
+    rw [weight_withBoost, ite_eq_left ⟨b, rfl, hcb⟩]
+    exact Nat.le_add_left _ _
+  omega
+
 /-- With the boost on `b`, a child towards `b` outweighs each sibling, against light conflicts.
 
 The conflicting votes must weigh less than the score of the boost. -/
@@ -616,41 +634,59 @@ theorem weight_withBoost_lt_of_conflicting {p c c' b : β} {score : ℕ} (hc : T
       weight V.insertNone (boostStake w score) (G.withBoost (some b)) c := by
   classical
   -- No message in the subtree of the sibling is in the chain or in the subtree of `b`.
-  have off : ∀ {m}, T.Ancestor c' m → ¬T.Ancestor m b ∧ ¬T.Ancestor b m := fun hm =>
-    ⟨fun hmb => hc.disjoint hc' hne.symm hcb (hm.trans hmb),
-      fun hbm => hc.disjoint hc' hne.symm (hcb.trans hbm) hm⟩
-  -- So the sibling gets no boost, and its supporters all conflict with `b`.
-  have sibling : weight V.insertNone (boostStake w score) (G.withBoost (some b)) c' ≤
-      stake w (conflicting T V G.latest b) := by
-    rw [weight_withBoost, ite_eq_right fun ⟨m, hm, hc'm⟩ => (off (Option.some.inj hm ▸ hc'm)).1
-      (.refl _), Nat.add_zero]
-    refine stake_mono fun v hv => ?_
-    simp only [supporters, conflicting, Finset.mem_filter] at hv ⊢
-    obtain ⟨hv, m, hm, hc'm⟩ := hv
-    exact ⟨hv, m, hm, off hc'm⟩
-  -- The child towards `b` gets the boost.
-  have towards : score ≤ weight V.insertNone (boostStake w score) (G.withBoost (some b)) c := by
-    rw [weight_withBoost, ite_eq_left ⟨b, rfl, hcb⟩]
-    exact Nat.le_add_left _ _
-  omega
+  refine weight_withBoost_lt_of_supporters_subset hc hc' hne hcb (fun v hv => ?_) light
+  simp only [supporters, conflicting, Finset.mem_filter] at hv ⊢
+  obtain ⟨hv, m, hm, hc'm⟩ := hv
+  exact ⟨hv, m, hm, fun hmb => hc.disjoint hc' hne.symm hcb (hc'm.trans hmb),
+    fun hbm => hc.disjoint hc' hne.symm (hcb.trans hbm) hc'm⟩
 
-/-- The boost keeps LMD-GHOST in the subtree of the boosted block, against light conflicting votes.
+open scoped Classical in
+/-- With the boost on `b`, a child towards `b` outweighs each sibling, ignoring votes under `q`.
 
-Section 3 of [Three Attacks on Proof-of-Stake Ethereum][attacks] gives the ex ante reorg.
+The node `q` hangs off the chain of `b` and is not that sibling.
 
-Section "Why change?" of the [post][post] says that the boost fixes most ex ante reorgs, not all.
+The other conflicting votes must weigh less than the score of the boost. -/
+theorem weight_withBoost_lt_of_conflicting_off {p c c' b q : β} {score : ℕ}
+    -- `c` and `c'` are distinct children of `p`, and `c` lies towards `b`.
+    (hc : T.IsChild c p) (hc' : T.IsChild c' p) (hne : c' ≠ c) (hcb : T.Ancestor c b)
+    -- The sibling `c'` is not `q`.
+    (hq : c' ≠ q)
+    -- The conflicting votes outside the subtree of `q` weigh less than the score.
+    (light : stake w {v ∈ conflicting T V G.latest b |
+      ¬ ∃ m, G.latest v = some m ∧ T.Ancestor q m} < score)
+    -- The parent of `q` is in the chain of `b`, and `q` is not.
+    (top : T.Ancestor (T.parent q) b) (qb : ¬ T.Ancestor q b) :
+    -- Then the sibling weighs strictly less than the child towards `b`, with the boost.
+    weight V.insertNone (boostStake w score) (G.withBoost (some b)) c' <
+      weight V.insertNone (boostStake w score) (G.withBoost (some b)) c := by
+  have away : ¬ T.Ancestor c' b := fun h => hc.disjoint hc' hne.symm hcb h
+  refine weight_withBoost_lt_of_supporters_subset hc hc' hne hcb (fun v hv => ?_) light
+  simp only [supporters, conflicting, Finset.mem_filter] at hv ⊢
+  obtain ⟨hv, m, hm, hc'm⟩ := hv
+  -- A message under the sibling conflicts with `b`.
+  refine ⟨⟨hv, m, hm, fun hmb => away (hc'm.trans hmb),
+    fun hbm => hc.disjoint hc' hne.symm (hcb.trans hbm) hc'm⟩, fun ⟨m', hm', hqm⟩ => ?_⟩
+  -- It is not under `q`: `q` and the sibling are distinct, and neither is above the other.
+  rw [hm, Option.some.injEq] at hm'
+  subst hm'
+  rcases hc'm.total hqm with h | h
+  · rcases h.eq_or_parent with e | e
+    · exact hq e
+    · exact away (e.trans top)
+  · rcases h.eq_or_parent with e | e
+    · exact hq e.symm
+    · rw [hc'.2] at e
+      exact qb (e.trans (hc.ancestor.trans hcb))
 
-[attacks]: https://arxiv.org/abs/2110.10086v1
-[post]: https://ethresear.ch/t/change-fork-choice-rule-to-mitigate-balancing-and-reorging-attacks/11127
--/
-theorem ancestor_ghost_withBoost {a b : β} {score : ℕ} (hb : b ∈ G.blocks) (hab : T.Ancestor a b)
-    -- Take a block `b` of the view, and a block `a` in its chain.
-    --
+/-- The boost keeps LMD-GHOST in the boosted block's subtree, against light conflicting votes. -/
+theorem ancestor_ghost_withBoost {a b : β} {score : ℕ}
+    -- The block `b` is in the view.
+    (hb : b ∈ G.blocks)
+    -- The block `a` is in the chain of `b`.
+    (hab : T.Ancestor a b)
     -- The conflicting votes weigh less than the score of the boost.
     (light : stake w (conflicting T V G.latest b) < score) :
-    -- The boost goes to `b`.
-    --
-    -- Then LMD-GHOST from `a` returns a block in the subtree of `b`.
+    -- With the boost on `b`, LMD-GHOST from `a` returns a block in the subtree of `b`.
     T.Ancestor b (ghost V.insertNone (boostStake w score) (G.withBoost (some b)) root a) :=
   -- At each fork on the way, the child towards `b` weighs at least the score.
   --

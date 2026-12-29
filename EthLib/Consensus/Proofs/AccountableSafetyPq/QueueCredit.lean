@@ -12,7 +12,6 @@ Each queue gets a credit of `min(windowEpochs, lookahead + q)` epochs, four time
 
 Here `q` is how far the queue's stored epoch lies past the first landing epoch.
 
-This is pq-orbit-swarm task 483.
 -/
 
 @[expose] public section

@@ -1,6 +1,6 @@
 module
 
-public import EthLib.Execution.Proofs.Evm.Call.Parent
+public import EthLib.Execution.Proofs.Evm.Call.BlockState
 
 /-!
 # Proofs: a run never drops a read
@@ -102,23 +102,18 @@ private theorem readsLe_setStorage {tx tx' : TransactionState} {address : Addres
 private theorem readsLe_selfdestructTransfer {tx tx' : TransactionState}
     {originator beneficiary : Address}
     (h : selfdestructTransfer fork tx originator beneficiary = .ok tx') : tx.ReadsLe tx' := by
-  unfold selfdestructTransfer at h
-  split at h
-  · obtain ⟨mid, h1, h⟩ := Base.bind_ok_iff.mp h
-    split at h
-    · exact (readsLe_moveEther h1).trans (readsLe_modifyState h)
-    · cases h
-      exact readsLe_moveEther h1
-  · obtain ⟨mid, h1, h⟩ := Base.bind_ok_iff.mp h
-    exact (readsLe_modifyState h1).trans (readsLe_modifyState h)
+  rcases selfdestructTransfer_eq_ok h with ⟨-, mid, h1, ⟨-, h⟩ | ⟨-, rfl⟩⟩ | ⟨-, mid, h1, h⟩
+  · exact (readsLe_moveEther h1).trans (readsLe_modifyState h)
+  · exact readsLe_moveEther h1
+  · exact (readsLe_modifyState h1).trans (readsLe_modifyState h)
 
 omit [GasMeter Meter] in
 /-- The end of a successful SELFDESTRUCT keeps every read. -/
 private theorem readsLe_finishSelfdestruct {beneficiary : Address} {refund : Nat}
     {evm after : Evm fork Meter} (h : finishSelfdestruct fork beneficiary refund evm = .ok after) :
     evm.state.ReadsLe after.state := by
-  obtain ⟨-, st, hst, rfl⟩ := finishSelfdestruct_eq_ok h
-  exact readsLe_selfdestructTransfer hst
+  obtain ⟨run, rfl⟩ := finishSelfdestruct_steps h
+  exact readsLe_selfdestructTransfer run.stateOk
 
 /-- Each write of a step keeps every read of the state. -/
 theorem stepRules_readsLe :
@@ -148,8 +143,7 @@ theorem readsLe_runFrame [LawfulGasMeter Meter] {bound : Nat}
 /-- A rollback keeps every read of the frame that it undoes. -/
 theorem readsLe_rollbackOnError (snapshot : TransactionState) (evm : Evm fork Meter) :
     evm.state.ReadsLe (rollbackOnError snapshot evm).state := by
-  unfold rollbackOnError
-  split
+  rcases rollbackOnError_cases snapshot evm with ⟨-, hr⟩ | ⟨-, hr⟩ <;> rw [hr]
   · exact ⟨fun _ h => h, fun _ _ h => h⟩
   · exact .refl _
 
@@ -158,8 +152,7 @@ theorem readsLe_entered {message : Message fork} {state entry : TransactionState
     {substate entrySubstate : Substate}
     (h : Entered fork message state substate entry entrySubstate) : state.ReadsLe entry := by
   have start : state.ReadsLe (startState fork message state) := by
-    unfold startState
-    split
+    rcases startState_cases message state with ⟨-, hs⟩ | ⟨-, hs⟩ <;> rw [hs]
     · obtain ⟨hacc, hst⟩ := TransactionState.reads_touchAccount state message.currentTarget
       exact ⟨fun x hx => hacc ▸ hx, fun x k hk => hst ▸ hk⟩
     · exact .refl _
@@ -172,11 +165,9 @@ theorem readsLe_prepareCreation {tx tx' : TransactionState} {address : Address}
     (h : prepareCreation fork tx address = .ok tx') : tx.ReadsLe tx' := by
   have wiped : tx.ReadsLe ((tx.destroyStorage address).markAccountCreated address) :=
     ⟨fun _ h => h, fun _ _ h => TransactionState.mem_storageReads_destroyStorage_of_mem h⟩
-  unfold prepareCreation at h
-  split at h
-  · exact wiped.trans (readsLe_modifyState (Base.mapError_ok_iff.mp h))
-  · cases h
-    exact wiped
+  rcases prepareCreation_eq_ok h with ⟨-, h⟩ | ⟨-, rfl⟩
+  · exact wiped.trans (readsLe_modifyState h)
+  · exact wiped
 
 /-- A successful deposit of code keeps every read of the frame that ends the init code. -/
 theorem readsLe_depositCode {snapshot : TransactionState} {evm after : Evm fork Meter}
@@ -188,20 +179,23 @@ theorem readsLe_depositCode {snapshot : TransactionState} {evm after : Evm fork 
     exact .refl _
   · exact readsLe_setCode hs
 
-/-- Every successful call and creation keeps every read of the state it is sent from.
-
-That holds at every fork, whether its frame ends with an error or not.
-
-The proof is by strong induction on the gas of the message, for calls and creations together. -/
+/-- At every fork, each call and creation that ends keeps every read of its starting state. -/
 theorem processMessage_readsLe [LawfulGasMeter Meter] (n : Nat) :
+    -- Take a call with `n` gas, its state and substate, and a meter holding at most that gas.
     (∀ (message : Message fork) (state : TransactionState) (substate : Substate) (meter : Meter)
       (held : GasMeter.gasHeld meter ≤ message.gas), message.gas = n →
+      -- The call ends with the frame `ended`, with or without an error.
       ∀ ended, processMessage fork message state substate meter held = .ok ended →
+        -- The ended state keeps every read of the state that the call is sent from.
         state.ReadsLe ended.val.state) ∧
+    -- Take a creation with `n` gas, its state and substate, and a meter holding at most that gas.
     (∀ (message : Message fork) (state : TransactionState) (substate : Substate) (meter : Meter)
       (held : GasMeter.gasHeld meter ≤ message.gas), message.gas = n →
+      -- The creation ends with the frame `ended`, with or without an error.
       ∀ ended, processCreateMessage fork message state substate meter held = .ok ended →
+        -- The ended state keeps every read of the state that the creation is sent from.
         state.ReadsLe ended.val.state) :=
+  -- The proof is by strong induction on the gas of the message, for calls and creations together.
   stepRules_readsLe.processMessage
     (M := fun _ state _ _ ended => state.ReadsLe ended.state)
     (fun hentry hrun => ((readsLe_entered hentry).trans hrun).trans (readsLe_rollbackOnError _ _))

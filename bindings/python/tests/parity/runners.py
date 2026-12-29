@@ -1,15 +1,18 @@
 """The runner of each group of cases that EthLib can run, and the plan for every other group."""
 
-import re
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from functools import cache, lru_cache
 from pathlib import Path
 from typing import TypedDict
 
 import pytest
 
-from consensus.containers import CONTAINERS, FORKS as CONSENSUS_FORK, case_forks
+from consensus.containers import (
+    CONTAINERS,
+    FORKS as CONSENSUS_FORK,
+    case_forks,
+)
 from consensus.test_epoch_processing import HANDLERS as EPOCH_STEPS, runs as runs_epoch_step
 from consensus.test_fork import runs as runs_upgrade
 from consensus.test_fork_choice import (
@@ -20,20 +23,16 @@ from consensus.test_fork_choice import (
     runs as runs_fork_choice,
 )
 from consensus.test_genesis import HANDLERS as GENESIS, runs as runs_genesis
-from consensus.test_gossip_validation import (
-    SPECIFIED as GOSSIP_FORKS,
-    TOPICS as GOSSIP_TOPICS,
-    runs as runs_gossip,
-)
+from consensus.test_gossip_validation import TOPICS as GOSSIP_TOPICS, runs as runs_gossip
 from consensus.test_light_client_data_collection import runs_data_collection
 from consensus.test_light_client_proofs import SPECIFIED as LIGHT_CLIENT_PROOF_FORKS
 from consensus.test_light_client_sync import SPECIFIED as LIGHT_CLIENT_FORKS, runs_sync
 from consensus.test_operations import HANDLERS as OPERATIONS, runs as runs_operation
 from consensus.test_rewards import HANDLERS as REWARDS, runs as runs_rewards
+from consensus.test_ssz_static import check_past_limit, is_past_limit
 from consensus.test_transition import GROUPS as TRANSITION_GROUPS, runs as runs_transition
 from engine.cases import EXCEPTIONS as ENGINE_EXCEPTIONS
 from ethlib import JsonValue
-from ethlib.serialization.rlp import Item
 from json_values import (
     as_int as as_json_int,
     as_list as as_json_list,
@@ -43,13 +42,14 @@ from json_values import (
     load,
 )
 from raising import raises_shape
-from rlp_items import as_int, as_list
+from rlp_items import as_list
 from transactions.expected_errors import expected_template
 from transactions.test_inclusion_archive import names_in_block
 from transactions.test_transactions import CHAIN_ID, FORK_OF_NETWORK
 from yaml_values import load as load_yaml
 
 from . import legacy, reorg
+from .block_exceptions import names_block_error
 from .catalogue import BOGOTA_NETWORKS, Case
 
 # The groups that no runner covers yet, with the pull requests of the plan that bring them.
@@ -64,34 +64,42 @@ NOT_YET = {
     "random": "a fork or handler that the runner of random does not cover yet",
     "sanity": "a fork or handler that the runner of sanity does not cover yet",
     "transition": "a fork or handler that the runner of transition does not cover yet",
+    # The bare list types of the suite of limits, which EthLib names only as fields of a container.
+    # Each is a field of a container whose cases of that suite run, so they check the same limit.
+    # At Heze the block body holds no deposits, so EthLib has no list of deposits there.
+    **{
+        f"ssz_static/{name}": "a bare list type, whose limit the cases of its container check"
+        for name in (
+            "AggregationBits",
+            "Attestations",
+            "AttesterSlashings",
+            "AttestingIndices",
+            "BLSToExecutionChanges",
+            "BlobKZGCommitments",
+            "BuilderDepositRequests",
+            "BuilderExitRequests",
+            "BuilderPQRegistrationRequests",
+            "CellsBitList",
+            "ConsolidationRequests",
+            "DataColumn",
+            "Deposits",
+            "KZGProofs",
+            "PayloadAttestations",
+            "ProposerSlashings",
+            "Transactions",
+            "ValidatorPQRegistrationRequests",
+            "VoluntaryExits",
+            "WithdrawalRequests",
+            "Withdrawals",
+        )
+    },
 }
 
 # The plan at Gloas and Heze, by the steps of the track for Glamsterdam and Hegotá.
 # A key is a runner, a runner and a handler, or a format, as in NOT_YET.
 # At these forks an entry here comes before the entry of NOT_YET.
 _GLOAS: dict[str, str] = {}
-# The Heze states, blocks and bids of the pinned release hold EIP-7805, which Heze dropped after it.
-_DROPPED_7805 = "a release whose Heze cases no longer hold EIP-7805"
-_HEZE: dict[str, str] = dict.fromkeys(
-    (
-        "epoch_processing",
-        "fast_confirmation",
-        "finality",
-        "fork",
-        "fork_choice",
-        "fork_choice_compliance",
-        "light_client",
-        "networking",
-        "operations",
-        "random",
-        "rewards",
-        "sanity",
-        "ssz_static",
-        "sync",
-        "transition",
-    ),
-    _DROPPED_7805,
-)
+_HEZE: dict[str, str] = {}
 # The plan for the Bogota networks of each devnet, whose EIPs differ.
 # The steps wait for a merge into the Bogota fork branch, or a release of Bogota.
 _BOGOTA = {
@@ -331,39 +339,6 @@ _TIME_FORKS = [
 ]
 _NETWORK_FORK = {**FORK_OF_NETWORK, "BPO1": "bpo1", "BPO2": "bpo2", "BPO3": "bpo3", "BPO4": "bpo4"}
 
-# The block exceptions of the blockchain tests, by the error of the state transition.
-_BLOCK_EXCEPTIONS = {
-    "INCORRECT_EXCESS_BLOB_GAS": r"wrongExcessBlobGas",
-    "INCORRECT_BLOB_GAS_USED": r"wrongBlobGasUsed",
-    "INVALID_REQUESTS": r"wrongRequestsHash",
-    "INVALID_DEPOSIT_EVENT_LAYOUT": r"deposit",
-    "INVALID_GASLIMIT": r"invalidGasLimit",
-    "INVALID_BASEFEE_PER_GAS": r"wrongBaseFee",
-    "INVALID_WITHDRAWALS_ROOT": r"wrongWithdrawalsRoot",
-    "SYSTEM_CONTRACT_EMPTY": r"systemContractEmpty",
-    "SYSTEM_CONTRACT_CALL_FAILED": r"system call to .* failed",
-    "RLP_STRUCTURES_ENCODING": r"does not decode|block invalid: encoding",
-    "RLP_BLOCK_LIMIT_EXCEEDED": r"blockTooLarge",
-    # From Amsterdam, a block carries only the hash of its access list.
-    # So a list that breaks a rule of its form shows as a wrong hash.
-    "INCORRECT_BLOCK_FORMAT": r"block invalid: encoding|wrongBlockAccessListHash",
-    "INVALID_GAS_USED": r"wrongGasUsed",
-    "INVALID_BLOCK_ACCESS_LIST": r"wrongBlockAccessListHash|blockAccessList",
-    "BLOCK_ACCESS_LIST_GAS_LIMIT_EXCEEDED": r"blockAccessList .*tooManyItems",
-    # A header without the field of the hash, or with one too many, does not decode.
-    "INVALID_BAL_HASH": r"wrongBlockAccessListHash|block invalid: encoding",
-    "INVALID_BLOCK_HASH": r"block invalid: encoding",
-}
-
-
-def names_block_error(exception: str, message: str) -> bool:
-    """Whether an error message of the state transition names a fixture exception."""
-    kind, _, name = exception.partition(".")
-    if kind == "BlockException":
-        return name in _BLOCK_EXCEPTIONS and re.search(_BLOCK_EXCEPTIONS[name], message) is not None
-    return names_in_block(exception, message)
-
-
 # The networks after Amsterdam that only set a blob schedule of their own, with its name and time.
 _SCENARIOS = {
     "AmsterdamBPOIncrease": ("AmsterdamBPOIncrease", 0),
@@ -378,14 +353,14 @@ def static_fork(network: str) -> str | None:
     return _NETWORK_FORK.get("Amsterdam" if network in _SCENARIOS else network)
 
 
-def _blob_schedule(kind: str, number: int, schedule: JsonValue) -> tuple[str, int, int, int, int]:
+def _blob_schedule(kind: str, number: int, entry: JsonValue) -> tuple[str, int, int, int, int]:
     """A blob schedule of a chain configuration, from its activation and its fixture entry."""
     return (
         kind,
         number,
-        int(as_str(schedule, "target"), 16),
-        int(as_str(schedule, "max"), 16),
-        int(as_str(schedule, "baseFeeUpdateFraction"), 16),
+        int(as_str(entry, "target"), 16),
+        int(as_str(entry, "max"), 16),
+        int(as_str(entry, "baseFeeUpdateFraction"), 16),
     )
 
 
@@ -404,31 +379,21 @@ def chain_of(fixture: dict[str, JsonValue]) -> tuple[dict[str, object], list[tup
         activations.append((_NETWORK_FORK[after], "time", 15_000))
     # The fixture names each blob schedule by its network, which gives its activation.
     chain = as_object(fixture, "config")
-    schedules = []
-    for network, schedule in as_object(chain.get("blobSchedule", {})).items():
+    blob_schedules = []
+    for network, blob_schedule in as_object(chain.get("blobSchedule", {})).items():
         for fork, kind, number in activations:
             if fork == _NETWORK_FORK.get(network, network.lower()):
-                schedules.append(_blob_schedule(kind, number, schedule))
+                blob_schedules.append(_blob_schedule(kind, number, blob_schedule))
     if scenario is not None:
         name, time = scenario
-        schedules.append(_blob_schedule("time", time, as_object(chain, "blobSchedule", name)))
+        blob_schedules.append(_blob_schedule("time", time, as_object(chain, "blobSchedule", name)))
     config: dict[str, object] = {
         "chainId": int(as_str(chain, "chainid"), 16),
         "depositContractAddress": DEPOSIT_CONTRACT_ADDRESS,
         "activations": [list(a) for a in activations],
-        "blobSchedules": [list(s) for s in sorted(schedules, key=lambda s: s[1])],
+        "blobSchedules": [list(s) for s in sorted(blob_schedules, key=lambda s: s[1])],
     }
     return config, activations
-
-
-def active_fork(activations: Sequence[tuple[str, str, int]], header: list[Item]) -> str:
-    """The fork of a header: the last one whose activation its number or its time reached."""
-    number = as_int(header[8])
-    timestamp = as_int(header[11])
-    reached = [
-        fork for fork, kind, n in activations if (number if kind == "block" else timestamp) >= n
-    ]
-    return reached[-1]
 
 
 def genesis_of(fork: str, header: dict[str, JsonValue], pre: dict[str, JsonValue]) -> bytes:
@@ -465,7 +430,9 @@ def check_blockchain_test(
     config, activations = chain_of(fixture)
     seal = fixture.get("sealEngine", "NoProof") != "NoProof"
     genesis = as_list(rlp.decode(_hex(as_str(fixture, "genesisRLP"))), 0)
-    recent: legacy.RecentBlocks = [(active_fork(activations, genesis), rlp.encode(genesis), [])]
+    recent: legacy.RecentBlocks = [
+        (legacy.active_fork(activations, genesis), rlp.encode(genesis), [])
+    ]
     pre = as_object(fixture, "pre")
     genesis_header = as_object(fixture, "genesisBlockHeader")
     # The genesis block follows from the fields of its header that the chain chooses, and the state.
@@ -477,7 +444,7 @@ def check_blockchain_test(
         expected = as_optional_str(block.get("expectException"))
         try:
             item = as_list(rlp.decode(raw))
-            fork = active_fork(activations, as_list(item[0]))
+            fork = legacy.active_fork(activations, as_list(item[0]))
         except (IndexError, TypeError, ValueError):
             # A block whose header cannot be read is invalid.
             # A part of the wrong shape cannot be read either: the helpers raise TypeError for it.
@@ -599,7 +566,7 @@ def _engine_payload(
         assert status["latestValidHash"] == as_str(params, 0, "blockHash")
         # A valid payload gives its header and the accounts after it.
         assert header is not None and accounts is not None, status
-        fork = active_fork(chain_of(fixture)[1], as_list(rlp.decode(header)))
+        fork = legacy.active_fork(chain_of(fixture)[1], as_list(rlp.decode(header)))
         extended: legacy.RecentBlocks = [*recent, (fork, header, [])]
         return "valid", accounts, extended[-256:]
     names = expected.split("|")
@@ -647,7 +614,7 @@ def _engine_genesis(
 
     header = _header_of_json(genesis)
     assert "0x" + keccak256(header).hex() == genesis["hash"]
-    fork = active_fork(chain_of(fixture)[1], as_list(rlp.decode(header)))
+    fork = legacy.active_fork(chain_of(fixture)[1], as_list(rlp.decode(header)))
     state, computed = start(fork) if start else _start(pre, genesis, fork)
     assert computed == header
     return fork, state, header
@@ -744,18 +711,6 @@ def _custody_columns(root: Path, case: Case) -> None:
     )
 
 
-def _gossip_data_column_sidecar(root: Path, case: Case) -> None:
-    from consensus.test_data_column import run_gossip_case
-    from consensus.test_gossip_validation import run_case
-
-    # Where the store is specified, the whole validation runs.
-    # Elsewhere only the sidecar checks that read no store do.
-    if runs_gossip(case.fork, "gossip_data_column_sidecar"):
-        run_case(case.preset, case.fork, root / case.path)
-    else:
-        run_gossip_case(root / case.path, case.preset)
-
-
 def _gossip(root: Path, case: Case) -> None:
     from consensus.test_gossip_validation import run_case
 
@@ -767,6 +722,9 @@ def _ssz_static(root: Path, case: Case) -> None:
     from ethlib.networking import snappy
 
     container = case.group.split("/")[1]
+    if is_past_limit(root / case.path):
+        check_past_limit(case.preset, case.fork, container, root / case.path)
+        return
     data = snappy.decompress((root / case.path / "serialized.ssz_snappy").read_bytes())
     expected = as_str(load_yaml(root / case.path / "roots.yaml"), "root")
     got_root, encoded = consensus.ssz_static(
@@ -874,13 +832,7 @@ RUNNERS = {
     "shuffling/core": _shuffle,
     "networking/get_custody_groups": _custody_groups,
     "networking/compute_columns_for_custody_group": _custody_columns,
-    # The whole validation before Gloas; from Gloas the checks of the sidecar alone.
-    "networking/gossip_data_column_sidecar": _gossip_data_column_sidecar,
-    **{
-        f"networking/gossip_{topic}": _gossip
-        for topic in GOSSIP_TOPICS
-        if topic != "data_column_sidecar"
-    },
+    **{f"networking/gossip_{topic}": _gossip for topic in GOSSIP_TOPICS},
     **{f"ssz_static/{container}": _ssz_static for container in CONTAINERS},
     "light_client/single_merkle_proof": _single_merkle_proof,
     "merkle_proof/single_merkle_proof": _merkle_proof,
@@ -908,14 +860,24 @@ RUNNERS = {
 }
 
 
+def _sends_to_pool(case: Case) -> bool:
+    """Whether a case comes from a reorg test that sends transactions to the pool."""
+    test = case.id.partition("[")[0]
+    return case.group == "blockchain_test_engine_reorg" and test in reorg.POOL_TESTS
+
+
 def runner(case: Case):
     """The runner of a case, or `None` if EthLib cannot run it yet."""
+    if _sends_to_pool(case):
+        return None
     if case.fork in BOGOTA_NETWORKS:
         return None
     run = RUNNERS.get(case.group)
     if run is _ssz_static and case.fork not in case_forks(case.group.split("/")[1]):
         return None
     if run is _operation and not runs_operation(case.fork, case.group.split("/")[1]):
+        return None
+    if run is _single_merkle_proof and case.fork not in LIGHT_CLIENT_PROOF_FORKS:
         return None
     if run is _light_client_sync and not runs_sync(case.fork, Path(case.path).name):
         return None
@@ -937,11 +899,6 @@ def runner(case: Case):
         return None
     if run is _gossip and not runs_gossip(case.fork, case.group.split("/")[1]):
         return None
-    # The Heze cases of the release hold the bid of EIP-7805, which Heze dropped, so none runs yet.
-    if run is _single_merkle_proof and case.fork not in LIGHT_CLIENT_PROOF_FORKS:
-        return None
-    if run is _gossip_data_column_sidecar and case.fork not in GOSSIP_FORKS:
-        return None
     return run
 
 
@@ -949,6 +906,8 @@ def plan(case: Case) -> str | None:
     """The plan for a case that no runner covers: its fork's entry first, then the general one."""
     if case.fork in BOGOTA_NETWORKS:
         return _BOGOTA[case.suite]
+    if _sends_to_pool(case):
+        return reorg.POOL
     for table in (NOT_YET_AT.get(case.fork, {}), NOT_YET):
         for key in (case.group, case.group.split("/")[0]):
             if (entry := table.get(key)) is not None:

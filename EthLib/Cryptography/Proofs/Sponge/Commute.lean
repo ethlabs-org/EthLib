@@ -114,7 +114,7 @@ theorem visImpl_hashed_mono (pre : Bool) {α : Type}
     (oa : OracleComp (GameSpec (SpongeState Dg E C) Msg Dg) α) (vs : VState Dg E C Msg) (m : Msg)
     (hm : m ∈ vs.2.1) {z : α × VState Dg E C Msg}
     (hz : z ∈ support ((simulateQ (visImpl P iv pre) oa).run vs)) : m ∈ z.2.2.1 := by
-  refine simulateQ_run_preserves_inv_of_query (spec' := unifSpec + ASpec Msg Dg E C)
+  refine simulateQ_run_preserves_inv_of_query (m := OracleComp (unifSpec + ASpec Msg Dg E C))
     (visImpl P iv pre) (fun vs => m ∈ vs.2.1) (fun t s hs z hz => ?_) oa _ hm z hz
   rcases t with (n | x | y) | m'
   · simp [visImpl] at hz
@@ -160,13 +160,20 @@ theorem visImpl_hash_support (pre : Bool) (m : Msg) (vs : VState Dg E C Msg)
 
 omit [DecidableEq Msg] in
 /-- A run with its end phase, after a first query. -/
-theorem visRun_query_bind (pre : Bool) {α : Type}
+theorem visRun_query_bind
+    -- Whether the sponge still asks the values of its paths.
+    (pre : Bool) {α : Type}
+    -- The first query `t`.
     (t : (GameSpec (SpongeState Dg E C) Msg Dg).Domain)
+    -- The rest `k` of the game, given the answer to `t`.
     (k : (GameSpec (SpongeState Dg E C) Msg Dg).Range t →
       OracleComp (GameSpec (SpongeState Dg E C) Msg Dg) α)
+    -- The visible state at the start.
     (vs : VState Dg E C Msg) :
+    -- The run with its end phase of the game that asks `t`, then runs `k`, is this.
     visRun P iv pre ((liftM ((GameSpec (SpongeState Dg E C) Msg Dg).query t) :
       OracleComp (GameSpec (SpongeState Dg E C) Msg Dg) _) >>= k) vs =
+      -- It answers `t` by the visible game, then runs `k` with its end phase from the new state.
       ((visImpl P iv pre t).run vs >>= fun p => visRun P iv pre (k p.1) p.2) := by
   simp [visRun, simulateQ_bind, StateT.run_bind, bind_assoc]
 

@@ -40,6 +40,21 @@ theorem readFrame_of_length_lt {cost : Nat} {value : Evm fork Meter → U256}
   rcases hc : GasMeter.charge evm.gas cost with _ | _ <;>
     simp [bind, Except.bind, pure, Except.pure, Except.map, full]
 
+/-- An instruction that reads the frame, on a full stack: pay, then fail on the push. -/
+theorem readFrame_of_length_eq {cost : Nat} {value : Evm fork Meter → U256}
+    {evm : Evm fork Meter} (full : evm.stack.val.length = STACK_LIMIT) :
+    readFrame cost value evm =
+      (GasMeter.charge evm.gas cost).bind fun _ => .error .stackOverflow := by
+  simp only [readFrame, chargeGas, pushWord, Stack.push]
+  rcases hc : GasMeter.charge evm.gas cost with _ | _ <;>
+    simp [bind, Except.bind, pure, Except.pure, full]
+
+/-- An instruction that reads a number below `2^256` reads it as a word. -/
+theorem readNumber_of_lt {cost : Nat} {value : Evm fork Meter → Nat} {evm : Evm fork Meter}
+    (h : value evm < 2 ^ 256) :
+    readNumber cost value evm = readFrame cost (fun _ => BitVec.ofNat 256 (value evm)) evm := by
+  simp only [readNumber, h, ↓reduceIte]
+
 /-- A hash is unknown exactly when its block is in the window and the list has no entry for it.
 
 That entry is the one that BLOCKHASH reads, which gives 0 when it is missing. -/
@@ -127,53 +142,76 @@ theorem isSome_environmentStep {op : Op} :
         .number, .prevrandao, .gaslimit, .chainid, .basefee, .blobhash, .blobbasefee,
         .slotnum] ∧
       op.since ≤ fork := by
-  cases op <;> simp [environmentStep, Op.since, Fork.frontier_le] <;> split <;>
-    simp_all
+  cases op <;> simp [environmentStep, Op.since, Fork.frontier_le]
+  split <;> simp_all
 
-/-- CHAINID, from Istanbul, on a stack with room: pay the base price, push the chain id.
-
-Its price is the base price, 2 gas, as EIP-1344 gives. -/
-theorem environmentStep_chainid (h : .istanbul ≤ fork) {evm : Evm fork Meter}
+/-- CHAINID, from Istanbul, on a stack with room: pay the base price, push the chain id. -/
+theorem environmentStep_chainid
+    -- The fork is Istanbul or later.
+    (h : .istanbul ≤ fork)
+    {evm : Evm fork Meter}
+    -- The stack holds fewer words than its limit.
     (room : evm.stack.val.length < STACK_LIMIT) :
+    -- The table of the environment has a step for CHAINID.
     ∃ step, environmentStep fork .chainid = some step ∧
+      -- It charges the base price, 2 gas as EIP-1344 gives, and on success gives the frame below.
       step evm = (GasMeter.charge evm.gas GasCosts.BASE).map fun gas =>
+        -- Every other field of the frame stays.
         { evm with
+          -- The gas left is what remains after the charge.
           gas
+          -- The chain id of the block is pushed on the stack.
           stack := ⟨BitVec.ofNat 256 evm.message.blockEnv.chainId.toNat :: evm.stack.val, room⟩
+          -- The program counter moves to the next opcode.
           pc := evm.pc + 1 } :=
   ⟨readFrame GasCosts.OPCODE_CHAINID fun evm =>
       BitVec.ofNat 256 evm.message.blockEnv.chainId.toNat,
     by simp [environmentStep, h], readFrame_of_length_lt room⟩
 
-/-- SLOTNUM, from Glamsterdam, on a stack with room: pay the base price, push the slot.
-
-Its price is the base price, 2 gas, as EIP-7843 gives. -/
-theorem environmentStep_slotnum (h : .glamsterdam ≤ fork) {evm : Evm fork Meter}
+/-- SLOTNUM, from Glamsterdam, on a stack with room: pay the base price, push the slot. -/
+theorem environmentStep_slotnum
+    -- The fork is Glamsterdam or later.
+    (h : .glamsterdam ≤ fork)
+    {evm : Evm fork Meter}
+    -- The stack holds fewer words than its limit.
     (room : evm.stack.val.length < STACK_LIMIT) :
+    -- The table of the environment has a step for SLOTNUM.
     ∃ step, environmentStep fork .slotnum = some step ∧
+      -- It charges the base price, 2 gas as EIP-7843 gives, and on success gives the frame below.
       step evm = (GasMeter.charge evm.gas GasCosts.BASE).map fun gas =>
+        -- Every other field of the frame stays.
         { evm with
+          -- The gas left is what remains after the charge.
           gas
+          -- The slot number of the block is pushed on the stack.
           stack := ⟨BitVec.ofNat 256 (evm.message.blockEnv.slotNumber h).toNat :: evm.stack.val,
             room⟩
+          -- The program counter moves to the next opcode.
           pc := evm.pc + 1 } :=
   ⟨readFrame GasCosts.OPCODE_SLOTNUM fun evm =>
       BitVec.ofNat 256 (evm.message.blockEnv.slotNumber h).toNat,
     by simp [environmentStep, h], readFrame_of_length_lt room⟩
 
-/-- BLOBBASEFEE, from Dencun, on a stack with room: pay the base price, push the blob base fee.
-
-Its price is the base price, 2 gas, as EIP-7516 gives.
-
-The fee must be below `2^256`, so that a word holds it. -/
-theorem environmentStep_blobbasefee (h : .dencun ≤ fork) {evm : Evm fork Meter}
+/-- BLOBBASEFEE, from Dencun, on a stack with room: pay the base price, push the blob base fee. -/
+theorem environmentStep_blobbasefee
+    -- The fork is Dencun or later.
+    (h : .dencun ≤ fork)
+    {evm : Evm fork Meter}
+    -- The stack holds fewer words than its limit.
     (room : evm.stack.val.length < STACK_LIMIT)
+    -- The blob base fee is less than `2^256`, so that a word holds it.
     (fits : evm.message.blockEnv.blobBaseFee h < 2 ^ 256) :
+    -- The table of the environment has a step for BLOBBASEFEE.
     ∃ step, environmentStep fork .blobbasefee = some step ∧
+      -- It charges the base price, 2 gas as EIP-7516 gives, and on success gives the frame below.
       step evm = (GasMeter.charge evm.gas GasCosts.BASE).map fun gas =>
+        -- Every other field of the frame stays.
         { evm with
+          -- The gas left is what remains after the charge.
           gas
+          -- The blob base fee of the block is pushed on the stack.
           stack := ⟨BitVec.ofNat 256 (evm.message.blockEnv.blobBaseFee h) :: evm.stack.val, room⟩
+          -- The program counter moves to the next opcode.
           pc := evm.pc + 1 } := by
   refine ⟨readNumber GasCosts.OPCODE_BLOBBASEFEE fun evm => evm.message.blockEnv.blobBaseFee h,
     by simp [environmentStep, h], ?_⟩
@@ -198,19 +236,20 @@ theorem environmentStep_blobbasefee_of_le (h : .dencun ≤ fork) {evm : Evm fork
   rw [show GasCosts.OPCODE_BLOBBASEFEE = GasCosts.BASE from rfl]
   cases GasMeter.charge evm.gas GasCosts.BASE <;> rfl
 
-/-- Below the threshold of its mainnet schedule, the word that BLOBBASEFEE pushes is the fee.
+/-- Below the threshold of its mainnet blob schedule, the word that BLOBBASEFEE pushes is the fee.
 
-The block sets no blob price of its own and has the mainnet schedule of its fork.
+The block sets no blob price of its own and has the mainnet blob schedule of its fork.
 
 Then the fee is below `2^256`, so the word is the base fee per blob gas of EIP-4844. -/
 theorem toNat_blobBaseFee_of_lt (h : .dencun ≤ fork) {env : BlockEnvironment fork}
-    (hPrice : env.blobGasPrice = none) (hSchedule : env.blobSchedule h = blobSchedule fork h)
+    (hPrice : env.blobGasPrice = none)
+    (hBlobSchedule : env.blobSchedule h = blobSchedule fork h)
     (hExcess : (env.excessBlobGas h).toNat < blobBaseFeeOverflowExcess fork h) :
     (BitVec.ofNat 256 (env.blobBaseFee h)).toNat =
       getBaseFeePerBlobGas (blobSchedule fork h) (env.excessBlobGas h).toNat := by
   have hfee : env.blobBaseFee h =
       getBaseFeePerBlobGas (blobSchedule fork h) (env.excessBlobGas h).toNat := by
-    simp [BlockEnvironment.blobBaseFee, hPrice, hSchedule]
+    simp [BlockEnvironment.blobBaseFee, hPrice, hBlobSchedule]
   -- Below the threshold the fee is below `2^256`, so reducing it modulo `2^256` keeps it.
   rw [hfee, BitVec.toNat_ofNat]
   exact Nat.mod_eq_of_lt ((getBaseFeePerBlobGas_blobSchedule_lt_iff h _).mpr hExcess)
@@ -221,82 +260,55 @@ theorem environmentStep_slotnum_of_lt (h : fork < .glamsterdam) :
   have hNot : ¬ .glamsterdam ≤ fork := fun hle => Nat.lt_irrefl _ (Nat.lt_of_lt_of_le h hle)
   simp [environmentStep, hNot]
 
+namespace ContextRules
+
+variable {R : Evm fork Meter → Evm fork Meter → Prop}
+
+/-- BLOCKHASH keeps the relation. -/
+theorem blockhashStep_keeps (rules : ContextRules R) {evm after : Evm fork Meter}
+    (h : blockhashStep evm = .ok after) : R evm after := by
+  obtain ⟨⟨_, _⟩, h1, h⟩ := Base.bind_ok_iff.mp h
+  obtain ⟨_, h2, h⟩ := Base.bind_ok_iff.mp h
+  obtain ⟨_, h3, h⟩ := Base.bind_ok_iff.mp h
+  cases h
+  exact rules.post (rules.trans (rules.popWord_keeps h1)
+    (rules.trans (rules.charge h2) (rules.pushWord_keeps h3)))
+
+/-- BLOBHASH, at a fork from Dencun on, keeps the relation. -/
+theorem blobhashStep_keeps (rules : ContextRules R) {hf : .dencun ≤ fork}
+    {evm after : Evm fork Meter} (h : blobhashStep hf evm = .ok after) : R evm after := by
+  obtain ⟨⟨_, _⟩, h1, h⟩ := Base.bind_ok_iff.mp h
+  obtain ⟨_, h2, h⟩ := Base.bind_ok_iff.mp h
+  obtain ⟨_, h3, h⟩ := Base.bind_ok_iff.mp h
+  cases h
+  exact rules.post (rules.trans (rules.popWord_keeps h1)
+    (rules.trans (rules.charge h2) (rules.pushWord_keeps h3)))
+
+/-- Each instruction that reads the environment keeps the relation. -/
+theorem environmentStep_keeps (rules : ContextRules R) {op : Op}
+    {f : Evm fork Meter → Except EvmError (Evm fork Meter)} {evm after : Evm fork Meter}
+    (hf : environmentStep fork op = some f) (h : f evm = .ok after) : R evm after := by
+  cases op <;> simp only [environmentStep, reduceCtorEq] at hf <;> (try split at hf) <;> cases hf
+  all_goals first
+    | exact rules.blockhashStep_keeps h
+    | exact rules.blobhashStep_keeps h
+    | exact rules.readFrame_keeps h
+    | exact rules.readNumber_keeps h
+
+end ContextRules
+
 /-- Each instruction of the environment keeps the message, the state, the substate and the code. -/
 theorem environmentStep_sameContext {op : Op}
     {step : Evm fork Meter → Except EvmError (Evm fork Meter)}
     (hstep : environmentStep fork op = some step) {evm after : Evm fork Meter}
-    (h : step evm = .ok after) : SameContext evm after := by
-  cases op <;> simp only [environmentStep, Option.some.injEq, reduceCtorEq] at hstep
-  all_goals first
-    | (subst hstep; exact readFrame_sameContext h)
-    | (subst hstep; exact readNumber_sameContext h)
-    | skip
-  case prevrandao =>
-    split at hstep <;> (simp only [Option.some.injEq] at hstep; subst hstep)
-    · exact readFrame_sameContext h
-    · exact readNumber_sameContext h
-  case chainid | basefee | blobbasefee | slotnum =>
-    split at hstep
-    · simp only [Option.some.injEq] at hstep
-      subst hstep
-      first | exact readFrame_sameContext h | exact readNumber_sameContext h
-    · cases hstep
-  case blobhash =>
-    split at hstep
-    · simp only [Option.some.injEq] at hstep
-      subst hstep
-      obtain ⟨⟨_, _⟩, h1, h⟩ := Base.bind_ok_iff.mp h
-      obtain ⟨_, h2, h⟩ := Base.bind_ok_iff.mp h
-      obtain ⟨_, h3, h⟩ := Base.bind_ok_iff.mp h
-      cases h
-      exact (((popWord_sameContext h1).trans (chargeGas_sameContext h2)).trans
-        (pushWord_sameContext h3)).advance
-    · cases hstep
-  case blockhash =>
-    subst hstep
-    obtain ⟨⟨_, _⟩, h1, h⟩ := Base.bind_ok_iff.mp h
-    obtain ⟨_, h2, h⟩ := Base.bind_ok_iff.mp h
-    obtain ⟨_, h3, h⟩ := Base.bind_ok_iff.mp h
-    cases h
-    exact (((popWord_sameContext h1).trans (chargeGas_sameContext h2)).trans
-      (pushWord_sameContext h3)).advance
+    (h : step evm = .ok after) : SameContext evm after :=
+  ContextRules.sameContext.environmentStep_keeps hstep h
 
 /-- Each instruction of the environment keeps memory. -/
 theorem memory_environmentStep {op : Op}
     {step : Evm fork Meter → Except EvmError (Evm fork Meter)}
     (hstep : environmentStep fork op = some step) {evm after : Evm fork Meter}
-    (h : step evm = .ok after) : after.memory = evm.memory := by
-  cases op <;> simp only [environmentStep, Option.some.injEq, reduceCtorEq] at hstep
-  all_goals first
-    | (subst hstep; exact memory_readFrame h)
-    | (subst hstep; exact memory_readNumber h)
-    | skip
-  case prevrandao =>
-    split at hstep <;> (simp only [Option.some.injEq] at hstep; subst hstep)
-    · exact memory_readFrame h
-    · exact memory_readNumber h
-  case chainid | basefee | blobbasefee | slotnum =>
-    split at hstep
-    · simp only [Option.some.injEq] at hstep
-      subst hstep
-      first | exact memory_readFrame h | exact memory_readNumber h
-    · cases hstep
-  case blobhash =>
-    split at hstep
-    · simp only [Option.some.injEq] at hstep
-      subst hstep
-      obtain ⟨⟨_, _⟩, h1, h⟩ := Base.bind_ok_iff.mp h
-      obtain ⟨_, h2, h⟩ := Base.bind_ok_iff.mp h
-      obtain ⟨_, h3, h⟩ := Base.bind_ok_iff.mp h
-      cases h
-      simp only [advance, memory_pushWord h3, memory_chargeGas h2, (popWord_eq_ok h1).2.1]
-    · cases hstep
-  case blockhash =>
-    subst hstep
-    obtain ⟨⟨_, _⟩, h1, h⟩ := Base.bind_ok_iff.mp h
-    obtain ⟨_, h2, h⟩ := Base.bind_ok_iff.mp h
-    obtain ⟨_, h3, h⟩ := Base.bind_ok_iff.mp h
-    cases h
-    simp only [advance, memory_pushWord h3, memory_chargeGas h2, (popWord_eq_ok h1).2.1]
+    (h : step evm = .ok after) : after.memory = evm.memory :=
+  ContextRules.sameMemory.environmentStep_keeps hstep h
 
 end EthLib.Execution.Evm

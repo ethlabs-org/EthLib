@@ -109,7 +109,7 @@ private theorem pendingTail_initiateValidatorExit {config : Config}
   obtain ⟨validator, found, unchanged | ⟨_, queued, _, _, queue, _, set⟩⟩ :=
     initiateValidatorExit_ok run
   · rw [unchanged.2]; exact tail
-  · have same := (exitQueue_validators queue).1
+  · have same := (exitEpochAndUpdateChurnAtFork_validators queue).1
     rw [setValidator_eq_setValidatorAt] at set
     have queuedFound : getValidatorAt queued index.toNat = .ok validator := by
       rw [← getValidator_eq_getValidatorAt, getValidator_of_validators_eq same]
@@ -124,8 +124,9 @@ private theorem pendingTail_slashValidator {config : Config}
     (run : slashValidator config state index whistleblower = .ok after)
     (tail : PendingTail count epoch state) : PendingTail count epoch after := by
   obtain ⟨run, done⟩ := slashValidator_ok run
-  have kept : after.validators = run.last.validators := by rw [done, run.validators_result]
-  have same := kept.trans ((increaseBalance_validators run.lastOk).trans
+  have kept : after.validators = run.whistleblowerPaid.validators := by
+    rw [done, run.validators_result]
+  have same := kept.trans ((increaseBalance_validators run.whistleblowerPaidOk).trans
       ((increaseBalance_validators run.raisedOk).trans (decreaseBalance_validators run.loweredOk)))
   have set := run.markedOk
   have found := run.validatorOk
@@ -171,28 +172,20 @@ private theorem pendingTail_updateRegistryEntryElectra {config : Config}
     (boundary : epoch ≤ getCurrentEpoch state)
     (finalized : state.finalizedCheckpoint.epoch ≤ epoch) (tail : PendingTail count epoch state) :
     PendingTail count epoch after := by
-  simp only [updateRegistryEntryElectra, bind_ok_iff, liftAccessor_ok] at run
-  obtain ⟨old, found, rest⟩ := run
-  split at rest
-  · simp only [bind_ok_iff, liftAccessor_ok, liftArith, mapError_ok_iff] at rest
-    obtain ⟨next, nextOk, set⟩ := rest
-    have sum := (addChecked_ok_iff.mp nextOk).2
+  obtain ⟨old, found, ⟨-, next, nextOk, set⟩ | ⟨-, -, _, -, exited⟩ | ⟨-, -, eligible, set⟩ |
+      ⟨-, -, -, rfl⟩⟩ := updateRegistryEntryElectra_steps run
+  · have sum := (addChecked_ok_iff.mp nextOk).2
     have bound := UInt64.le_iff_toNat_le.mp boundary
     simp only [UInt64.toNat_one] at sum
     have later : epoch < next := UInt64.lt_iff_toNat_lt.mpr (by omega)
     exact pendingTail_setValidatorAt_of found set (TailEntry.of_eligible later rfl) tail
-  split at rest
-  · simp only [bind_ok_iff, liftAccessor_ok] at rest
-    obtain ⟨_, _, exited⟩ := rest
-    exact pendingTail_initiateValidatorExit exited tail
-  split at rest
-  · rename_i eligible
-    simp only [isEligibleForActivation, Bool.and_eq_true, decide_eq_true_eq,
+  · exact pendingTail_initiateValidatorExit exited tail
+  · simp only [isEligibleForActivation, Bool.and_eq_true, decide_eq_true_eq,
       beq_iff_eq] at eligible
-    apply pendingTail_setValidatorAt_of found (liftAccessor_ok.mp rest) (fun entry => ?_) tail
+    apply pendingTail_setValidatorAt_of found set (fun entry => ?_) tail
     have beyond := entry.1
     exact False.elim (UInt64.not_lt.mpr (UInt64.le_trans eligible.1 finalized) beyond)
-  · cases rest; exact tail
+  · exact tail
 
 /-- From Electra, PQ included, the registry fold preserves a tail beyond the finalized boundary.
 -/
@@ -224,24 +217,21 @@ private theorem pendingTail_updateRegistryEntry {config : Config}
   obtain ⟨old, found, queued, queue, marked, set, rest⟩ := run
   have markedTail : PendingTail count epoch marked := by
     apply pendingTail_setValidatorAt_of found set (fun entry => ?_) tail
-    unfold queueForActivation at queue
-    split at queue
-    · simp only [bind_ok_iff, liftAccessor_ok, liftArith, mapError_ok_iff,
-        pure, Except.pure, Except.ok.injEq] at queue
-      obtain ⟨next, nextOk, rfl⟩ := queue
-      have sum := (addChecked_ok_iff.mp nextOk).2
+    obtain ⟨next, rfl, queued, kept⟩ := queueForActivation_ok queue
+    cases eligible : isEligibleForActivationQueue preset fork old
+    · rw [kept eligible]
+      exact entry
+    · have sum := queued eligible
       have bound := UInt64.le_iff_toNat_le.mp boundary
-      simp only [UInt64.toNat_one] at sum
       have later : epoch < next := UInt64.lt_iff_toNat_lt.mpr (by omega)
       exact TailEntry.of_eligible (old := old) later rfl entry
-    · cases queue; exact entry
   split at rest
   · simp only [bind_ok_iff, liftAccessor_ok] at rest
     obtain ⟨_, _, exited⟩ := rest
     exact pendingTail_initiateValidatorExit exited markedTail
   · cases rest; exact markedTail
 
-/-- Both registry schedules keep the pending suffix beyond their finalized boundary. -/
+/-- Both registry update passes keep the pending suffix beyond their finalized boundary. -/
 private theorem pendingTail_processRegistryUpdates {config : Config}
     {state after : BeaconState preset fork} {count : Nat} {epoch : Epoch}
     (run : processRegistryUpdates config state = .ok after)
@@ -266,7 +256,7 @@ private theorem pendingTail_processRegistryUpdates {config : Config}
     intro index member
     obtain ⟨position, validator, equal, found, eligible⟩ := mem_activationQueue member
     have inside := (Array.getElem?_eq_some_iff.mp found).1
-    have small := updated.validators.bound
+    have small := updated.validators.size_le
       (Nat.lt_trans (Nat.lt_of_not_le electra) (by decide : Fork.pectra < .glamsterdam))
     have exactIndex : index.toNat = position := by
       rw [← equal, Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' (by
@@ -492,7 +482,7 @@ private theorem pendingTail_processExecutionRequests {config : Config}
   obtain ⟨requested, requestRun, withdrawn, withdrawalRun, consolidationRun⟩ := run
   have requestedTail := foldlM_ok_invariant (PendingTail count boundary)
     (fun _ _ _ holds ok => pendingTail_of_validators
-      (congrArg (·.data) (processDepositRequest_registry_balances ok).1) holds) tail requestRun
+      (congrArg (·.data) (validators_processDepositRequest ok)) holds) tail requestRun
   have withdrawnTail := foldlM_ok_invariant (PendingTail count boundary)
     (fun _ _ _ holds ok => pendingTail_processWithdrawalRequest ok holds)
     requestedTail withdrawalRun
@@ -536,9 +526,10 @@ private theorem pendingTail_processBlock {config : Config} {checks : SignatureCh
     (run : processBlock config checks engine source block = .ok after)
     (finite : boundary < FAR_FUTURE_EPOCH) (tail : PendingTail count boundary source) :
     PendingTail count boundary after := by
-  obtain ⟨input, operated, started, operations, _, synced⟩ := processBlock_operationsInput run
-  have inputTail : PendingTail count boundary input :=
-    started.step_of (fun s t => PendingTail count boundary s → PendingTail count boundary t)
+  obtain ⟨blockRun, rfl⟩ := processBlock_ok run
+  have inputTail : PendingTail count boundary blockRun.input.result :=
+    (OperationsInput.of_run blockRun.input).step_of
+      (fun s t => PendingTail count boundary s → PendingTail count boundary t)
       (fun _ tail => tail) (fun one two tail => two (one tail))
       (fun _ ok => processParentExecutionPayload_step_of
         (fun s t => PendingTail count boundary s → PendingTail count boundary t)
@@ -558,13 +549,13 @@ private theorem pendingTail_processBlock {config : Config} {checks : SignatureCh
       (fun _ voted tail => by
         obtain ⟨_, _, rest⟩ := processEth1Data_eq voted
         exact pendingTail_of_validators (by rw [← rest]) tail) tail
-  have same : after.validators = operated.validators := by
-    split at synced
-    · obtain ⟨_, rfl⟩ := processSyncAggregate_eq synced
-      rfl
-    · cases synced; rfl
+  have same : blockRun.result.validators = blockRun.operated.validators :=
+    blockRun.syncedStep_of (fun a b => b.validators = a.validators) (fun _ => rfl)
+      fun _ synced => by
+        obtain ⟨_, rfl⟩ := processSyncAggregate_eq synced
+        rfl
   exact pendingTail_of_validators (congrArg (·.data) same)
-    (pendingTail_processOperations operations finite inputTail)
+    (pendingTail_processOperations blockRun.operatedOk finite inputTail)
 
 /-- From Electra the pending deposits keep the pending suffix, at every fork. -/
 private theorem pendingTail_processPendingDepositsAtFork {config : Config}
@@ -692,13 +683,22 @@ private theorem finalized_epochTrace {config : Config} {checks : SignatureChecks
 
 /-- The output finalized bound suffices to preserve the tail through an epoch. -/
 private theorem pendingTail_processEpoch
+    -- A configuration, the signature checks, and the states before and after.
     {config : Config} {checks : SignatureChecks}
     {source after : BeaconState preset fork}
+    -- An epoch bound and a registry position.
     {boundEpoch : Epoch} {count : Nat}
+    -- The epoch processing takes `source` to `after`.
     (run : processEpoch config checks source = .ok after)
+    -- The bound is at most the current epoch of `source`.
     (boundary : boundEpoch ≤ getCurrentEpoch source)
+    -- The finalized epoch of `after` is at most the bound.
     (finalized : after.finalizedCheckpoint.epoch ≤ boundEpoch)
-    (finite : boundEpoch < FAR_FUTURE_EPOCH) (tail : PendingTail count boundEpoch source) :
+    -- The bound is below the far future epoch.
+    (finite : boundEpoch < FAR_FUTURE_EPOCH)
+    -- From the position on, each entry of `source` is eligible only after the bound, unactivated.
+    (tail : PendingTail count boundEpoch source) :
+    -- The same holds of `after`.
     PendingTail count boundEpoch after := by
   obtain ⟨ready, registered, beforeRegistry, registry, suffix⟩ := processEpoch_registryCut run
   obtain ⟨validators, slot⟩ := epochPrefix_kept beforeRegistry
@@ -725,16 +725,26 @@ private theorem advanceSlot_transport {config : Config} {checks : SignatureCheck
     P after := by
   obtain ⟨slotRun, result⟩ := advanceSlot_steps run
   apply finish slotRun.next slotRun.cached slotRun.epoched slotRun.cachedOk result
-  exact (epochIfLast_cases slotRun.epochedOk).imp And.right And.right
+  exact (processEpochIfLastSlot_cases slotRun.epochedOk).imp And.right And.right
 
 /-- The actual cache, optional epoch and slot increment preserve the pending suffix. -/
-private theorem pendingTail_advanceSlot {config : Config} {checks : SignatureChecks}
+private theorem pendingTail_advanceSlot
+    -- A configuration, the signature checks, and the states before and after.
+    {config : Config} {checks : SignatureChecks}
     {source after : BeaconState preset fork}
+    -- An epoch bound and a registry position.
     {boundEpoch : Epoch} {count : Nat}
+    -- One slot, with its cache, its optional epoch and its increment, takes `source` to `after`.
     (run : advanceSlot config checks source = .ok after)
+    -- The bound is at most the current epoch of `source`.
     (boundary : boundEpoch ≤ getCurrentEpoch source)
+    -- The finalized epoch of `after` is at most the bound.
     (finalized : after.finalizedCheckpoint.epoch ≤ boundEpoch)
-    (finite : boundEpoch < FAR_FUTURE_EPOCH) (tail : PendingTail count boundEpoch source) :
+    -- The bound is below the far future epoch.
+    (finite : boundEpoch < FAR_FUTURE_EPOCH)
+    -- From the position on, each entry of `source` is eligible only after the bound, unactivated.
+    (tail : PendingTail count boundEpoch source) :
+    -- The same holds of `after`.
     PendingTail count boundEpoch after := by
   apply advanceSlot_transport (PendingTail count boundEpoch) run
   intro next cached epoched cacheOk result epochStep
@@ -757,8 +767,7 @@ private theorem pendingTail_processSlots {config : Config} {checks : SignatureCh
     (finalized : after.finalizedCheckpoint.epoch ≤ boundEpoch)
     (finite : boundEpoch < FAR_FUTURE_EPOCH) (tail : PendingTail count boundEpoch source) :
     PendingTail count boundEpoch after := by
-  simp only [processSlots, bind_ok_iff, ensure_ok_iff] at run
-  obtain ⟨_, _, advanced⟩ := run
+  obtain ⟨_, advanced⟩ := processSlots_ok_iff.mp run
   let R := fun (s t : BeaconState preset fork) =>
     getCurrentEpoch s ≤ getCurrentEpoch t ∧
       (boundEpoch ≤ getCurrentEpoch s → t.finalizedCheckpoint.epoch ≤ boundEpoch →
@@ -776,22 +785,32 @@ private theorem pendingTail_processSlots {config : Config} {checks : SignatureCh
       pendingTail_advanceSlot ok low high finite held⟩
   exact (advanceSlots_invariant_of R refl trans step holds advanced).2.2.2 boundary finalized tail
 
-/-- A successful state transition transports its pre-slot input pending tail.
-
-The invariant and the finalized bound are inputs. -/
-private theorem pendingTail_stateTransition {config : Config} {checks : SignatureChecks}
+/-- A successful state transition transports its pre-slot input pending tail. -/
+private theorem pendingTail_stateTransition
+    -- A configuration, the signature checks, the engine, and the states before and after.
+    {config : Config} {checks : SignatureChecks}
     {engine : ExecutionEngine preset fork} {source after : BeaconState preset fork}
+    -- A signed block, whether to validate it, an epoch bound and a registry position.
     {signed : SignedBeaconBlock preset fork} {validate : Bool}
-    {boundary : Epoch} {count : Nat} (holds : Invariant source)
+    {boundary : Epoch} {count : Nat}
+    -- The invariant holds of `source`.
+    (holds : Invariant source)
+    -- The state transition takes `source` to `after`.
     (run : stateTransition config checks engine source signed validate = .ok after)
+    -- The bound is at most the current epoch of `source`.
     (low : boundary ≤ getCurrentEpoch source)
+    -- The finalized epoch of `after` is at most the bound.
     (finalized : after.finalizedCheckpoint.epoch ≤ boundary)
-    (finite : boundary < FAR_FUTURE_EPOCH) (tail : PendingTail count boundary source) :
+    -- The bound is below the far future epoch.
+    (finite : boundary < FAR_FUTURE_EPOCH)
+    -- From the position on, each entry of `source` is eligible only after the bound, unactivated.
+    (tail : PendingTail count boundary source) :
+    -- The same holds of `after`.
     PendingTail count boundary after := by
   obtain ⟨steps, rfl⟩ := stateTransition_steps run
   have advancedFinalized : steps.advanced.finalizedCheckpoint.epoch ≤ boundary := by
-    simpa only [(frame_processBlock steps.processedOk).finalized] using finalized
-  exact pendingTail_processBlock steps.processedOk finite
+    simpa only [(frame_processBlock steps.block.processedOk).finalized] using finalized
+  exact pendingTail_processBlock steps.block.processedOk finite
     (pendingTail_processSlots holds steps.advancedOk low advancedFinalized finite tail)
 
 /-- The second state follows the first without moving the current epoch back.

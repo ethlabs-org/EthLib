@@ -1,7 +1,7 @@
 import EthLib.Consensus.Proofs.Models.Stake
 
 /-!
-# Controls for the quorum credit of pq-orbit-swarm task 479
+# Controls for the quorum credit of the quorum credit
 
 `Models.stake_le_accountable_add_change_credited` credits each quorum's voters for their falls.
 

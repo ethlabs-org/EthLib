@@ -7,11 +7,11 @@ import EthLib.Consensus.Proofs.Transition.DepartureQueue.PreElectra
 /-!
 # The exited accountable keys at weight 1 in the a priori bound at PQ
 
-Task 488 charges each exited accountable key three times its stake.
+The withdrawal window charges each exited accountable key three times its stake.
 
 In the a priori bound the left quorum state's departures and the exits share the window's churns.
 
-So the bookings pay twice and the key once (pq-orbit-swarm task 490).
+So the bookings pay twice and the key once.
 -/
 
 @[expose] public section
@@ -46,7 +46,8 @@ theorem votingDrift_le_prefix {g : ForkedBeaconState preset} {fork : Fork} (pq :
     (post : Run config checks ⟨fork, u⟩ ⟨fork, y⟩)
     (high : Nat) (genesis : Genesis (config := config) (checks := checks) g)
     (caps : CapOrder preset)
-    (raised : .izar ≤ fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
@@ -154,7 +155,8 @@ theorem refStake_add_exited_le {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
     (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
@@ -270,7 +272,7 @@ theorem refStake_add_exited_le {g x a b : ForkedBeaconState preset}
     rw [empty, Finset.sum_empty]
     simp only [Models.stake, Finset.sum_empty] at leftLe rightLe
     omega
-  obtain ⟨k0, inX0⟩ := Finset.nonempty_iff_ne_empty.mpr empty
+  obtain ⟨k0, inX0⟩ := Finset.ne_empty_iff_nonempty.mp empty
   obtain ⟨-, old0, -⟩ := each k0 inX0
   have : Nonempty Validator := ⟨old0⟩
   have : Nonempty DepartureCharge := ⟨⟨0, 0, 0⟩⟩
@@ -447,7 +449,7 @@ The exited keys' booked prices count once, with `x`'s carry, and the exits `x` q
 
 The bookings that the left quorum state's boundary charge spends add twice the one-epoch term.
 
-The fall to the exit prices counts three times, as in task 488.
+The fall to the exit prices counts three times, as in the withdrawal window.
 
 The charges are those of `accountable_share_direct_net`. -/
 theorem accountable_unwithdrawn_share_one_net {g x a b : ForkedBeaconState preset}
@@ -455,7 +457,8 @@ theorem accountable_unwithdrawn_share_one_net {g x a b : ForkedBeaconState prese
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
     (possessed : shared.RegistrationsPossessed)
     (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
@@ -553,7 +556,8 @@ theorem accountable_unwithdrawn_share_one {g x a b : ForkedBeaconState preset}
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
     (possessed : shared.RegistrationsPossessed)
     (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)

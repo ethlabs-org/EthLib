@@ -77,15 +77,15 @@ theorem upgradeToIzar1880_exitEpoch_of_active {pre : BeaconState preset .hegota}
 
 An upgrade is due only at the epoch of the next fork, and only Heze's next fork is Izar. -/
 theorem processUpgrades_epoch_of_crossing {forked after : ForkedBeaconState preset}
-    (computed : processUpgrades config checks forked = .ok after) (early : forked.fork < .izar)
-    (late : .izar ≤ after.fork) :
+    (computed : processUpgrades config checks forked = .ok after) (early : forked.fork < .pq)
+    (late : .pq ≤ after.fork) :
     computeEpochAtSlot preset forked.state.slot = config.IZAR_FORK_EPOCH := by
   obtain ⟨-, crossed⟩ := processUpgrades_induction_due
     (property := fun s => s.state.slot = forked.state.slot ∧
-      (s.fork < .izar ∨ computeEpochAtSlot preset forked.state.slot = config.IZAR_FORK_EPOCH))
+      (s.fork < .pq ∨ computeEpochAtSlot preset forked.state.slot = config.IZAR_FORK_EPOCH))
     (fun {pre post} due ⟨slot, held⟩ stepOk => by
       refine ⟨(upgradeFrame_upgradeNext stepOk).slot.trans slot, ?_⟩
-      by_cases below : post.val.fork < .izar
+      by_cases below : post.val.fork < .pq
       · exact .inl below
       · -- An upgrade that reaches Izar from before it starts at Heze, whose next fork is Izar.
         right
@@ -96,11 +96,11 @@ theorem processUpgrades_epoch_of_crossing {forked after : ForkedBeaconState pres
         have start := fork_lt_pq_of_upgradeNext stepOk
         obtain ⟨fork, state⟩ := pre
         dsimp only at slot reached start preEarly
-        cases fork <;> simp only [Config.nextFork, Option.map_some, Option.map_none,
+        cases fork <;> simp only [Config.nextConsensusFork, Option.map_some, Option.map_none,
           Option.some.injEq, reduceCtorEq] at reached <;>
           first
-            | exact absurd (reached ▸ (by decide : _ < Fork.izar)) below
-            | (simp only [upgradeDue, Config.nextFork, Option.any_some, Bool.and_eq_true,
+            | exact absurd (reached ▸ (by decide : _ < Fork.pq)) below
+            | (simp only [upgradeDue, Config.nextConsensusFork, Option.any_some, Bool.and_eq_true,
                 beq_iff_eq] at due
                rw [← slot]
                exact due.2))
@@ -111,8 +111,8 @@ theorem processUpgrades_epoch_of_crossing {forked after : ForkedBeaconState pres
 
 /-- A slot step that crosses into Izar ends at the first slot of the Izar fork epoch. -/
 theorem advanceSlotAcross_epoch_of_crossing {middle last : ForkedBeaconState preset}
-    (ok : advanceSlotAcross config checks middle = .ok last) (early : middle.fork < .izar)
-    (late : .izar ≤ last.fork) : getCurrentEpoch last.state = config.IZAR_FORK_EPOCH := by
+    (ok : advanceSlotAcross config checks middle = .ok last) (early : middle.fork < .pq)
+    (late : .pq ≤ last.fork) : getCurrentEpoch last.state = config.IZAR_FORK_EPOCH := by
   obtain ⟨advanced, -, upgraded⟩ := bind_ok_iff.mp ok
   have epoch := processUpgrades_epoch_of_crossing upgraded early late
   simp only [getCurrentEpoch, processUpgrades_slot upgraded]
@@ -124,12 +124,12 @@ The slot step that crosses into Izar ends at the first slot of the fork epoch.
 
 No step moves the epoch back. -/
 theorem Run.izar_or_izarForkEpoch_le {x R : ForkedBeaconState preset} (run : Run config checks x R)
-    (pq : .izar ≤ R.fork) : .izar ≤ x.fork ∨ config.IZAR_FORK_EPOCH ≤ getCurrentEpoch R.state := by
+    (pq : .pq ≤ R.fork) : .pq ≤ x.fork ∨ config.IZAR_FORK_EPOCH ≤ getCurrentEpoch R.state := by
   induction run with
   | nil => exact .inl pq
   | @snoc middle last pre step ih =>
     have epochs := step.chainStep.currentEpoch_le
-    by_cases middlePq : .izar ≤ middle.fork
+    by_cases middlePq : .pq ≤ middle.fork
     · rcases ih middlePq with start | reached
       · exact .inl start
       · exact .inr (UInt64.le_trans reached epochs)
@@ -152,7 +152,7 @@ theorem Run.departureCharge_endpoint {x y : ForkedBeaconState preset}
     (run : Run config checks x y) {c : DepartureCharge} (member : c ∈ run.departureCharges) :
     ∃ w, y.state.validators.data[c.index]? = some w ∧ w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
       (w.exitEpoch.toNat = c.epoch ∨
-        (x.fork < .izar ∧ .izar ≤ y.fork ∧ config.IZAR_FORK_EPOCH.toNat < c.epoch ∧
+        (x.fork < .pq ∧ .pq ≤ y.fork ∧ config.IZAR_FORK_EPOCH.toNat < c.epoch ∧
           w.exitEpoch = config.IZAR_FORK_EPOCH)) := by
   induction run with
   | nil => simp [Run.departureCharges] at member
@@ -164,7 +164,7 @@ theorem Run.departureCharge_endpoint {x y : ForkedBeaconState preset}
       obtain ⟨w, read, life⟩ :=
         (RegistryLifecycleTo.chainStep step.chainStep).validators _ u found
       refine ⟨w, read, ?_⟩
-      by_cases crossing : middle.fork < .izar ∧ .izar ≤ last.fork
+      by_cases crossing : middle.fork < .pq ∧ .pq ≤ last.fork
       · rcases life.exitEpoch assigned with kept | ⟨late, lowered⟩
         · rw [kept]
           refine ⟨assigned, ?_⟩
@@ -186,7 +186,7 @@ theorem Run.departureCharge_endpoint {x y : ForkedBeaconState preset}
           · exact absurd (fell ▸ late) (UInt64.lt_irrefl _)
       · -- A step that does not cross the upgrade keeps each assigned exit.
         have life' : RegistryLifecycle middle.state last.state := by
-          by_cases pq : .izar ≤ middle.fork
+          by_cases pq : .pq ≤ middle.fork
           · exact (Run.nil.snoc step).registryLifecycle_of_pq pq
           · exact (Run.nil.snoc step).registryLifecycle
               (Nat.lt_of_not_le fun late => crossing ⟨Nat.lt_of_not_le pq, late⟩)
@@ -218,7 +218,7 @@ def Run.ChargesExact {x y : ForkedBeaconState preset} (run : Run config checks x
 
 /-- A run that does not cross the upgrade to Izar ends each charge at its epoch. -/
 theorem Run.chargesExact_of_noCrossing {x y : ForkedBeaconState preset}
-    (run : Run config checks x y) (noCrossing : y.fork < .izar ∨ .izar ≤ x.fork) (i : Nat) :
+    (run : Run config checks x y) (noCrossing : y.fork < .pq ∨ .pq ≤ x.fork) (i : Nat) :
     run.ChargesExact i := fun c member index => by
   obtain ⟨w, read, -, epoch⟩ := run.departureCharge_endpoint member
   rw [index] at read
@@ -235,7 +235,7 @@ A charge after `R` is from Izar on, where each assigned exit is kept.
 
 A lowered charge needs a front that crosses into Izar, so `R` has reached `IZAR_FORK_EPOCH`. -/
 theorem Run.chargesExact_of_active {x R y : ForkedBeaconState preset}
-    (front : Run config checks x R) (seg : Run config checks R y) (pq : .izar ≤ R.fork) {i : Nat}
+    (front : Run config checks x R) (seg : Run config checks R y) (pq : .pq ≤ R.fork) {i : Nat}
     (active : ∃ u, R.state.validators.data[i]? = some u ∧
       isActiveValidator u (getCurrentEpoch R.state) = true) :
     (front.append seg).ChargesExact i := fun c member index => by

@@ -141,10 +141,7 @@ theorem CollectedGroups.orbitSignatureCount_le {config : Config} {checks : Signa
     {body : BeaconBlockBody preset .pq}
     (collected : CollectedGroups config checks state singles attesterSlashings groups
       body.attestations.data)
-    (within : state.RegistryWithinLimit)
     (positions : 0 < preset.MAX_COMMITTEES_PER_SLOT.toNat)
-    (budget : preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ≤
-      preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat)
     (held : ∀ g ∈ groups, ∃ set, getAttestingSet state (by decide) g.1.target.epoch = .ok set)
     (slotEpoch : ∀ g ∈ groups, g.1.target.epoch = computeEpochAtSlot preset g.1.slot)
     (payload : ∀ g ∈ groups, g.1.index < 2) :
@@ -171,8 +168,7 @@ theorem CollectedGroups.orbitSignatureCount_le {config : Config} {checks : Signa
   | @cons g a gs as group _ ih =>
     have gIn := sub g (List.mem_cons_self ..)
     obtain ⟨set, setOk⟩ := held g gIn
-    obtain ⟨-, indicesOk, -⟩ := group.reads within positions budget
-      (collected.length_le g gIn) (slotEpoch g gIn) (payload g gIn)
+    obtain ⟨-, indicesOk, -⟩ := group.reads positions (slotEpoch g gIn) (payload g gIn)
     have dataEq : a.data = g.1 := group.1
     -- A member's orbit read is that of the set of the group's target epoch.
     have orbitEq : ∀ m ∈ g.2, isOrbitSingle state m = set.orbit.data.contains m.attesterIndex := by
@@ -219,7 +215,7 @@ theorem slashingSignatureCount_le_of_processBlock {fork : Base.Fork} {config : C
   simp only [hasValidSignatureCounts, Bool.and_eq_true, decide_eq_true_eq] at counts
   refine ⟨getAttesterSlashingSignatureCount_eq block.body ▸ counts.2, counts.1, ?_⟩
   -- From PQ the list of attester slashings has the limit `MAX_ATTESTER_SLASHINGS_PQ`.
-  have bound := block.body.attesterSlashings.bound
+  have bound := block.body.attesterSlashings.size_le_limit
   simpa [parameters, show fork ≥ .pq from pq] using bound
 
 /-- From PQ, the slashings of a block that a state accepts are within both signature caps. -/
@@ -318,22 +314,5 @@ theorem attestationBudget_floor_minimal {fork : Base.Fork} {config : Config}
       Preset.minimal.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK.toNat = 64 := by
     decide
   exact numbers ▸ floor
-
-/-- On minimal, two slots of the attesting set do not fit that floor.
-
-They need `2 × (CORE_SIZE + ORBIT_SIZE) / SLOTS_PER_EPOCH = 2 × 8192 / 8 = 2048`.
-
-The floor is `128 - 64 = 64`.
-
-Even the whole cap of 128 holds less than one such slot, 1024. -/
-theorem minimal_attestationFloor_lt_twoSlots :
-    Preset.minimal.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat -
-        Preset.minimal.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK.toNat <
-      2 * (Config.minimal.CORE_SIZE.toNat + Config.minimal.ORBIT_SIZE.toNat) /
-        Preset.minimal.SLOTS_PER_EPOCH.toNat ∧
-    Preset.minimal.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat <
-      (Config.minimal.CORE_SIZE.toNat + Config.minimal.ORBIT_SIZE.toNat) /
-        Preset.minimal.SLOTS_PER_EPOCH.toNat := by
-  decide
 
 end EthLib.Consensus

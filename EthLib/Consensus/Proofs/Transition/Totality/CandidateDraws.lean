@@ -231,6 +231,32 @@ theorem pqProposerCandidates_nonempty_of_processEpoch (pq : .pq ≤ fork)
 
 /-! ## The split of the draw premise -/
 
+/-- At least `SLOTS_PER_EPOCH` unslashed validators are active in `epoch`, 32 on mainnet. -/
+def EnoughActiveAt (state : BeaconState preset fork) (epoch : Epoch) : Prop :=
+  ∃ indices : List Nat, indices.Nodup ∧ preset.SLOTS_PER_EPOCH.toNat ≤ indices.length ∧
+    ∀ i ∈ indices, ∃ v : Validator, state.validators.data[i]? = some v ∧
+      isActiveValidator v epoch = true ∧ v.slashed = false
+
+/-- From PQ, the candidates to propose are at least the distinct live positions of an epoch. -/
+theorem length_le_size_pqProposerCandidates {fork : Fork} {state : BeaconState preset fork}
+    (pq : .pq ≤ fork) {epoch : Epoch} {candidates : Array ValidatorIndex}
+    (computed : pqProposerCandidates state pq epoch = .ok candidates) {indices : List Nat}
+    (nodup : indices.Nodup)
+    (each : ∀ i ∈ indices, ∃ v, state.validators.data[i]? = some v ∧
+      isActiveValidator v epoch = true ∧ v.slashed = false) :
+    indices.length ≤ candidates.size := by
+  have members := computed
+  simp only [pqProposerCandidates, bind_ok_iff, liftArith, mapError_ok_iff, pure, Except.pure,
+    Except.ok.injEq] at members
+  obtain ⟨values, converted, rfl⟩ := members
+  obtain ⟨small, rfl⟩ := mapM_ofNatChecked_eq_ok_iff.mp converted
+  simp only [List.size_toArray, List.length_map]
+  refine nodup.length_le_of_subset fun i member => ?_
+  obtain ⟨v, found, active, unslashed⟩ := each i member
+  refine List.mem_filterMap.mpr ⟨(v, i), ?_, ?_⟩
+  · exact List.mem_zipIdx_iff_getElem?.mpr (by simpa using found)
+  · simp [active, unslashed]
+
 /-- From PQ, the candidates of an epoch fill its slots: there are at least `SLOTS_PER_EPOCH`. -/
 def CandidatesFill (state : BeaconState preset fork) (epoch : Epoch) : Prop :=
   ∀ (pq : .pq ≤ fork) (candidates : Array ValidatorIndex),
@@ -269,7 +295,7 @@ structure EpochDrawsEndOfCandidates (config : Config) (checks : SignatureChecks)
   /-- Before PQ, from Altair, at a sync committee period, every key that the draw reads is valid.
 
   PQ draws no sync committee, and its key fields hold XMSS keys, which no BLS check accepts. -/
-  keys : .altair ≤ fork ∧ fork < .izar →
+  keys : .altair ≤ fork ∧ fork < .pq →
     (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 →
     ∀ ready, EpochTrace.run (EpochStage.action config checks) readyStages state = .ok ready →
       ∀ validator ∈ ready.validators.data,
@@ -406,18 +432,9 @@ theorem shuffledCommittee_size {indices : Array ValidatorIndex} {shuffled : Arra
     (computed : shuffledCommittee indices shuffled index count = .ok committee) :
     committee.size = indices.size * (index.toNat + 1) / count.toNat -
       indices.size * index.toNat / count.toNat := by
-  by_cases zero : count = 0
-  · simp [shuffledCommittee, zero, throw, throwThe, MonadExceptOf.throw, bind, Except.bind]
-      at computed
-  simp only [shuffledCommittee, zero, ↓reduceIte, bind, Except.bind, pure, Except.pure]
-    at computed
-  split at computed
-  · split at computed
-    · cases computed
-    · simp only [Except.ok.injEq] at computed
-      subst computed
-      simp
-  · cases computed
+  simp only [shuffledCommittee, bind_unit_ok_iff, ensure_ok_iff, map_ok_iff] at computed
+  obtain ⟨-, -, -, -, members, read, rfl⟩ := computed
+  simpa using mapM_ok_length read
 
 /-- The members of a slot's committees are not empty when their set fills the slots. -/
 theorem slotCommitteeMembersOf_ne_empty (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
@@ -537,7 +554,7 @@ theorem EpochDrawsEnd.of_candidates
   have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
   have low := drawEpoch_le_activityFixedEpoch lookahead state
   refine ⟨draws.keys,
-    fun during => absurd pq (Nat.not_le_of_lt (Nat.lt_trans during.2 (by decide))),
+    fun during => absurd pq (Nat.not_le_of_lt during.2),
     fun _ synced syncedOk capped few => ?_, fun during => absurd pq (Nat.not_le_of_lt during.2),
     fun _ updated updatedOk capped few room => ?_⟩
   · -- The stages before the draw keep the candidates, so the list it reads is not empty.
@@ -588,7 +605,7 @@ theorem orbitFillsSlots_mainnet :
     Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ Config.mainnet.ORBIT_SIZE.toNat := by
   decide
 
-/-- On minimal the orbit, 1024, is at least the 8 slots of an epoch. -/
+/-- On minimal the orbit, 32, is at least the 8 slots of an epoch. -/
 theorem orbitFillsSlots_minimal :
     Preset.minimal.SLOTS_PER_EPOCH.toNat ≤ Config.minimal.ORBIT_SIZE.toNat := by
   decide
@@ -607,7 +624,7 @@ def DrawsEndOfCandidates (config : Config) (checks : SignatureChecks)
     ∀ advanced, advanceSlot config checks reached.state = .ok advanced →
       ∀ upgrading, UpgradesPass config checks ⟨reached.fork, advanced⟩ upgrading →
         upgradeDue config upgrading = true → upgrading.fork ≠ .hegota →
-          upgrading.fork ≠ .izar → UpgradeDrawsEnd upgrading
+          upgrading.fork ≠ .pq → UpgradeDrawsEnd upgrading
 
 /-- At each epoch end of a run of slots, the candidates of the epoch it draws fill the slots. -/
 def CandidatesFillAtEnds (config : Config) (checks : SignatureChecks)
@@ -616,6 +633,47 @@ def CandidatesFillAtEnds (config : Config) (checks : SignatureChecks)
     (reached.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
       CandidatesFill reached.state
         (getCurrentEpoch reached.state + preset.MIN_SEED_LOOKAHEAD + 1)
+
+/-- From Izar, at each epoch end `E`, enough validators are active in the epoch it draws for.
+
+On mainnet these are 32 unslashed validators, active in `E + 2`.
+
+With `DrawsEndOfCandidates` this is sufficient for `DrawsEnd`, not necessary.
+
+`DrawsEnd` does not imply it.
+
+A proposer draw needs only one unslashed candidate.
+
+The draw of a payload committee needs a member of the committees of its slot.
+
+They come from the attesting set, which can keep slashed core members until they exit.
+
+So 32 attesters need not be 32 unslashed candidates.
+
+`DrawsEnd` also asks for its draws only where the stages and reads before them succeed.
+
+It asks only within its bounds on the balances and the registry too.
+
+The upgrade at `U` exits every validator with no registration, so those left are registered.
+
+An exit booked before the upgrade can take effect at `U + 2`.
+
+If all registered validators have one, the upgrade succeeds and the end of `U` finds no candidate.
+
+With a seed lookahead of 1, as on mainnet, `EnoughRegistered` covers only `U` and `U + 1`. -/
+def EnoughActiveAtEnds (config : Config) (checks : SignatureChecks)
+    (forked : ForkedBeaconState preset) (count : Nat) : Prop :=
+  ∀ steps < count, ∀ reached, advanceSlotsAcross config checks steps forked = .ok reached →
+    (reached.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 → .pq ≤ reached.fork →
+      EnoughActiveAt reached.state (getCurrentEpoch reached.state + preset.MIN_SEED_LOOKAHEAD + 1)
+
+/-- Enough active validators at each epoch end fill the slots with candidates. -/
+theorem EnoughActiveAtEnds.fill {forked : ForkedBeaconState preset} {count : Nat}
+    (enough : EnoughActiveAtEnds config checks forked count) :
+    CandidatesFillAtEnds config checks forked count :=
+  fun steps below reached reachedOk boundary pq _ computed =>
+    let ⟨_, nodup, many, each⟩ := enough steps below reached reachedOk boundary pq
+    many.trans (length_le_size_pqProposerCandidates pq computed nodup each)
 
 /-- **The draws of a run of slots end when the candidates fill the slots at each epoch end.**
 

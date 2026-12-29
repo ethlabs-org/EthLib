@@ -2,6 +2,7 @@ module
 
 public import EthLib.Serialization.Proofs.Ssz.Merkle.HelperUniqueness
 import EthLib.Base.Proofs.List
+import EthLib.Base.Proofs.Nat
 
 /-!
 The index checks of a multiproof, read one claim at a time.
@@ -13,26 +14,6 @@ A path is walked by halving until the root, and a claim is refused when one of i
 
 namespace EthLib.Serialization.Ssz
 
-/-- The level of an index halves away: one fewer level per halving, down to one. -/
-theorem log2_half (index : Nat) (two : 2 ≤ index) : Nat.log2 (index / 2) + 1 = Nat.log2 index := by
-  rw [Nat.log2_def index]
-  -- The definition takes one halving step whenever the index is at least two.
-  simp [two]
-
-/-- An index of zero or one sits on level zero. -/
-theorem log2_small (index : Nat) (small : index ≤ 1) : Nat.log2 index = 0 := by
-  rw [Nat.log2_def index]
-  -- The definition stops at once below two.
-  simp [show ¬ 2 ≤ index by omega]
-
-/-- An index of two or more has its level as its branch length. -/
-theorem gindexLength_of_two {index : Nat} (two : 2 ≤ index) : gindexLength index = .ok (Nat.log2 index) := by
-  -- Neither refusal applies: the index names a node, and that node is below the root.
-  have half := log2_half index two
-  simp only [gindexLength, gindexDepth, show ¬ index < 1 by omega, ite_false, bind, Except.bind]
-  simp only [show (Nat.log2 index == 0) = false by simp; omega]
-  rfl
-
 /-- An index and its ancestors below the root, the deepest first. -/
 def pathOf (index : Nat) : List Nat :=
   (List.range (Nat.log2 index)).map fun step => index >>> step
@@ -40,11 +21,11 @@ def pathOf (index : Nat) : List Nat :=
 /-- Zero and the root have no path below the root. -/
 theorem pathOf_small (index : Nat) (small : index ≤ 1) : pathOf index = [] := by
   -- Their level is zero, so the path has no step.
-  simp [pathOf, log2_small index small]
+  simp [pathOf, Base.log2_small index small]
 
 /-- An index of two or more starts its path, and its parent's path follows. -/
 theorem pathOf_cons (index : Nat) (two : 2 ≤ index) : pathOf index = index :: pathOf (index / 2) := by
-  have half := log2_half index two
+  have half := Base.log2_half index two
   rw [pathOf, ← half, List.range_succ_eq_map, List.map_cons, List.map_map, pathOf]
   -- One more shift is one halving first.
   congr 1
@@ -80,7 +61,8 @@ theorem rejectClaimPaths_cons (indices : List Nat) (claim : Nat) (rest : List Na
     simp [rejectClaimPaths, getPathIndices, gindexLength, gindexDepth, bind, Except.bind]
   by_cases one : claim = 1
   · subst one
-    simp [rejectClaimPaths, getPathIndices, gindexLength, gindexDepth, bind, Except.bind, log2_small 1]
+    simp [rejectClaimPaths, getPathIndices, gindexLength, gindexDepth, bind, Except.bind,
+      Base.log2_small 1]
   -- Past both refusals, the path is the claim followed by its strict ancestors.
   have two : 2 ≤ claim := by omega
   have path : getPathIndices claim = .ok (pathOf claim) := by
@@ -104,6 +86,19 @@ theorem rejectClaimPaths_append (indices : List Nat) :
     split
     · rfl
     exact rejectClaimPaths_append indices rest second
+
+/-- Each claim passes exactly when below the root, with nothing claimed strictly between the two. -/
+theorem rejectClaimPaths_eq_ok_iff (indices : List Nat) :
+    ∀ pending : List Nat, rejectClaimPaths indices pending = .ok () ↔
+      ∀ claim ∈ pending, 2 ≤ claim ∧
+        ∀ ancestor ∈ pathOf (claim / 2), ancestor ∉ indices
+  | [] => by simp [rejectClaimPaths]
+  | claim :: rest => by
+    rw [rejectClaimPaths_cons, List.forall_mem_cons, ← rejectClaimPaths_eq_ok_iff indices rest]
+    -- Each refusal of the first claim breaks one condition, and otherwise the rest decide.
+    repeat' split
+    all_goals simp_all
+    all_goals grind
 
 /-- A list keeps its length after removing duplicates exactly when it has none. -/
 theorem eraseDups_length_iff (indices : List Nat) : indices.eraseDups.length = indices.length ↔ indices.Nodup := by
@@ -135,5 +130,37 @@ theorem rejectRelated_eq (indices : List Nat) :
   · simp [rejectRelated, empty, nodup, scan]
   · simp [rejectRelated, empty, nodup, scan, bind, Except.bind, throw, throwThe,
       MonadExceptOf.throw]
+
+/-- A request passes exactly when nonempty, without repeats, and an antichain below the root. -/
+theorem rejectRelated_eq_ok_iff (indices : List Nat) :
+    rejectRelated indices = .ok () ↔
+      indices ≠ [] ∧ indices.Nodup ∧
+        ∀ claim ∈ indices, 2 ≤ claim ∧
+          ∀ ancestor ∈ pathOf (claim / 2), ancestor ∉ indices := by
+  rw [rejectRelated_eq, ← rejectClaimPaths_eq_ok_iff]
+  -- The first two refusals break the first two conditions, and the claim checks decide the rest.
+  repeat' split
+  all_goals simp_all
+
+/-- The index checks never report an incomplete reconstruction. -/
+theorem getHelperIndices_ne_proofIncomplete (indices : List Nat) :
+    getHelperIndices indices ≠ .error .proofIncomplete := by
+  -- Each path check rejects a bad index or a nested claim, or continues to the next claim.
+  have paths (rest : List Nat) : rejectClaimPaths indices rest ≠ .error .proofIncomplete := by
+    induction rest with
+    | nil => simp [rejectClaimPaths]
+    | cons claim rest ih =>
+      rw [rejectClaimPaths_cons]
+      repeat' split
+      all_goals simp [ih]
+  have valid : rejectRelated indices ≠ .error .proofIncomplete := by
+    rw [rejectRelated_eq]
+    split
+    · simp
+    split
+    · simp
+    exact paths indices
+  cases checked : rejectRelated indices <;>
+    simp_all [getHelperIndices, claimPositions, bind, Except.bind, pure, Except.pure]
 
 end EthLib.Serialization.Ssz

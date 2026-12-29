@@ -58,20 +58,24 @@ def embedKeyHash (g₂ Y : G₂) (pk x : G₁) : StateT (State F G₁ M) ProbCom
   match lookup x st.key.table with
   | some (_, s) =>
     pure (keyAnswer g₂ Y pk x s,
-      { st with key := ⟨st.key.table, st.key.signed, st.key.calls + 1⟩ })
+      { st with key :=
+        { table := st.key.table, signed := st.key.signed, calls := st.key.calls + 1 } })
   | none =>
     (fun s => (keyAnswer g₂ Y pk x s,
-      { st with key := ⟨st.key.table ++ [(x, s)], st.key.signed, st.key.calls + 1⟩ })) <$>
+      { st with key := { table := st.key.table ++ [(x, s)]
+                         signed := st.key.signed
+                         calls := st.key.calls + 1 } })) <$>
       ($ᵗ F)
 
 /-- The oracles of the reduction, for the honest key `pk` and the guess `j`. -/
 def embedImpl (g₂ X₂ Y : G₂) (pk : G₁) (j : ℕ) :
-    QueryImpl (Spec M G₁ G₂) (StateT (State F G₁ M) ProbComp)
-  | .inl n => fun st => (·, st) <$> (query (spec := unifSpec) n : ProbComp (Fin (n + 1)))
-  | .inr (.inl (.inl m)) => (onMsg (embedHashAt g₂ Y j m) : StateT (State F G₁ M) ProbComp G₂)
-  | .inr (.inl (.inr m)) =>
-    (onMsg (embedSignAt g₂ X₂ Y j m) : StateT (State F G₁ M) ProbComp G₂)
-  | .inr (.inr x) => (embedKeyHash g₂ Y pk x : StateT (State F G₁ M) ProbComp G₂)
+    QueryImpl (Spec M G₁ G₂) (StateT (State F G₁ M) ProbComp) where
+  toFun
+    | .inl n => fun st => (·, st) <$> (query (spec := unifSpec) n : ProbComp (Fin (n + 1)))
+    | .inr (.inl (.inl m)) => (onMsg (embedHashAt g₂ Y j m) : StateT (State F G₁ M) ProbComp G₂)
+    | .inr (.inl (.inr m)) =>
+      (onMsg (embedSignAt g₂ X₂ Y j m) : StateT (State F G₁ M) ProbComp G₂)
+    | .inr (.inr x) => (embedKeyHash g₂ Y pk x : StateT (State F G₁ M) ProbComp G₂)
 
 /-- The reduction's answer: the extraction step, when the forged message is at position `j`.
 
@@ -114,7 +118,10 @@ The scalar of every key other than `pk` is divided by `z`.
 
 This is meant for `z ≠ 0`; at `z = 0` those scalars become 0. -/
 def projectState (pk : G₁) (j : ℕ) (z : F) (st : State F G₁ M) : State F G₁ M :=
-  ⟨shiftState z j st.msg, ⟨scaleKeys pk z⁻¹ st.key.table, st.key.signed, st.key.calls⟩⟩
+  { msg := shiftState z j st.msg
+    key := { table := scaleKeys pk z⁻¹ st.key.table
+             signed := st.key.signed
+             calls := st.key.calls } }
 
 omit [SampleableType F] in
 /-- The scaling keeps every position, and scales the scalar of a key other than `pk`. -/

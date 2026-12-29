@@ -49,9 +49,17 @@ def enrForkId (config : Config) (genesisValidatorsRoot : Root) (epoch : Epoch) :
   let digest ← computeForkDigest config genesisValidatorsRoot epoch
   match config.nextDigestEpoch epoch with
   -- With a next fork at epoch `f`, the next version is the fork version at `f`, and the epoch `f`.
-  | some next => return ⟨digest, config.computeForkVersion next, next⟩
+  | some next =>
+    return {
+      forkDigest := digest
+      nextForkVersion := config.computeForkVersion next
+      nextForkEpoch := next }
   -- With none, the next version is the fork version at `e`, and the epoch `FAR_FUTURE_EPOCH`.
-  | none => return ⟨digest, config.computeForkVersion epoch, FAR_FUTURE_EPOCH⟩
+  | none =>
+    return {
+      forkDigest := digest
+      nextForkVersion := config.computeForkVersion epoch
+      nextForkEpoch := FAR_FUTURE_EPOCH }
 
 /-- The `nfd` value that a node writes at an epoch: the digest of the next fork. -/
 def nextForkDigest (config : Config) (genesisValidatorsRoot : Root) (epoch : Epoch) :
@@ -67,7 +75,9 @@ def bootnodeForkId (config : Config) : Except Err EnrForkId := do
   -- The fork digest of `GENESIS_EPOCH`, under a root of 32 zero bytes.
   let digest ← computeForkDigest config (Vector.replicate 32 0) GENESIS_EPOCH
   -- No fork is planned: the next version is `GENESIS_FORK_VERSION`, at `FAR_FUTURE_EPOCH`.
-  return ⟨digest, config.GENESIS_FORK_VERSION, FAR_FUTURE_EPOCH⟩
+  return { forkDigest := digest
+           nextForkVersion := config.GENESIS_FORK_VERSION
+           nextForkEpoch := FAR_FUTURE_EPOCH }
 
 /-- Whether a node writes the Fulu entries `cgc` and `nfd` at an epoch.
 
@@ -79,22 +89,26 @@ That case differs only at the far future epoch, or when a fork after Fulu is pla
 -/
 def writesFuluEntries (config : Config) (epoch : Epoch) : Bool :=
   -- `FULU_FORK_EPOCH` is not `FAR_FUTURE_EPOCH`, or the fork at the epoch is from Fulu.
-  config.FULU_FORK_EPOCH ≠ FAR_FUTURE_EPOCH || .fusaka ≤ config.forkAtEpoch epoch
+  config.FULU_FORK_EPOCH ≠ FAR_FUTURE_EPOCH || .fusaka ≤ config.consensusForkAtEpoch epoch
 
 /-- The consensus entries of a node at an epoch, as pairs in key order for a new record.
 
 The node gives its attestation subnets, its sync committee subnets and its custody group count.
 
 The subnets are written even when no bit is set, which the sources allow. -/
-def consensusPairs {count : UInt64} (config : Config) (genesisValidatorsRoot : Root)
-    (epoch : Epoch) (attnets : Attnets count) (syncnets : Syncnets) (cgc : UInt64) :
+def consensusPairs (config : Config) (genesisValidatorsRoot : Root) (epoch : Epoch)
+    (attnets : Attnets config.ATTESTATION_SUBNET_COUNT) (syncnets : Syncnets) (cgc : UInt64) :
     Except Err (List (ByteArray × Serialization.Rlp.Item)) := do
   -- The fork `F` at the epoch `e`.
-  let fork := config.forkAtEpoch epoch
+  let fork := config.consensusForkAtEpoch epoch
   let key (k : ConsensusKey) := k.name.toUTF8
   -- The `eth2` value is the SSZ encoding of the fork ID at `e`.
   let eth2 ← SszType.serialize (← enrForkId config genesisValidatorsRoot epoch)
   -- The subnets are their SSZ encodings, as bit vectors.
+  --
+  -- The attestation subnets have one bit for each subnet of the configuration.
+  --
+  -- A reader on the same network expects a bit vector of that length.
   let attnets ← SszType.serialize attnets
   let syncnets ← SszType.serialize syncnets
   -- A fork digest is four bytes, which are its SSZ encoding.

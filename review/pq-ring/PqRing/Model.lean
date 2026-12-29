@@ -10,36 +10,32 @@ import Mathlib.Data.List.Dedup
 /-!
 # The PQ attesting-set ring (core + orbit), from the spec branch
 
-This file translates the ring of consensus-specs `pq-fast/gloas-min-ring` at [48c8fb1c7].
+This model follows the historical ring at consensus-specs 48c8fb1c7.
 
 It does so line for line, on the PQ state of this branch.
 
-It began as a sketch of the core and orbit ring design, which is not public.
+For the Izar core and orbit rules see ethereum/consensus-specs PR 6044.
 
 Below, `beacon-chain.md`, `fork.md`, `fork-choice.md` and `weak-subjectivity.md` name files.
 
 They are the files of `specs/_features/pq` at 48c8fb1c7.
 
-The `[New in PQ:…]` and `[Modified in PQ:…]` tags below are those of `pq-orbit` 21ca930a0.
+The `[New in PQ:…]` and `[Modified in PQ:…]` tags below are those of PQ draft 21ca930a0.
 
 A docstring that names 48c8fb1c7 quotes the tag at that commit.
 
-Ring lanes state their properties against these names.
+The ring proofs use these names.
 
 They do so in their own files under `review/pq-ring/PqRing/`.
 
-A rename needs an integrator ruling.
-
 The code mirror of these functions in `EthLib.Consensus` uses the same names.
-
-That mirror is R5, on `work/fradamt/pq-ring`.
 
 ## How the model sits on the b002504af model
 
 - `RingState` wraps `BeaconState preset .pq` with the two new fields of the spec.
   They are `attesting_sets` and `core_entry_balance`.
   The wrapped state now holds its own copies of both fields.
-  No ring reader reads the beacon state's copies after EthLib's `upgradeToPq`.
+  No ring reader reads the beacon state's copies after EthLib's `upgradeToIzar1880`.
   That call itself reads its sets to redraw the PTC.
 - `getActiveValidatorIndices` is the spec's modified `get_active_validator_indices`.
   Every churn limit and the weak subjectivity period read the attesting set's total through it.
@@ -78,14 +74,13 @@ The model does not yet place it in the epoch schedule of `EthLib.Consensus.Trans
   Implementations should wait until the justified checkpoint is at or after the upgrade.
   It is in fork-choice.md and fork.md (0272625d3), as advice, not a rule.
 - `apply_pending_deposit` (838e0dff4: register a new key, else exit, in one branch).
-  The ring lanes read EthLib's `applyPendingDeposit` on the ring mirror.
+  The ring proofs read EthLib's `applyPendingDeposit` on the ring mirror.
 - The store-reading functions of fork-choice.md.
   They include `get_attestation_score`, `is_head_weak`, `get_node_support_between_slots`.
   They also include `get_equivocation_score`.
   Each keeps a validator only if it is in `getForkChoiceIndices`.
   The model gives that with the store's epoch as an argument.
 
-[48c8fb1c7]: https://github.com/ethlabs-org/consensus-specs/tree/48c8fb1c7/specs/_features/pq
 -/
 
 namespace EthLib.Consensus.Ring
@@ -120,10 +115,12 @@ def RingConfig.Valid (rc : RingConfig) : Prop :=
 
 /-- The mainnet ring configuration: `CORE_SIZE = 7 * 2^10` and `ORBIT_SIZE = 2^10`.
 
-These are 7,168 and 1,024, the values of configs/mainnet.yaml at pq-orbit fb56b74f1. -/
+These are 7,168 and 1,024, the values of configs/mainnet.yaml at PQ draft fb56b74f1. -/
 def RingConfig.mainnet : RingConfig := ⟨7168, 2 ^ 10⟩
 
-/-- The minimal ring configuration (configs/minimal.yaml), the same as mainnet. -/
+/-- The minimal ring configuration of configs/minimal.yaml at that commit, the same as mainnet.
+
+`Config.minimal` follows the current specification, with 224 and 32. -/
 def RingConfig.minimal : RingConfig := ⟨7168, 2 ^ 10⟩
 
 /-- The mainnet ring configuration meets the spec's requirement: 7168 + 1024 ≤ 16384. -/
@@ -284,9 +281,9 @@ def getBaseRewardPerIncrement (s : RingState preset) : Except RingError Gwei := 
 /-- `get_exit_churn_limit` (Gloas, EIP-8061), over the attesting set's total. -/
 def getExitChurnLimit (config : Config) (s : RingState preset) : Except RingError Gwei := do
   let total ← getTotalActiveBalance s
-  return roundToIncrement preset
+  arith (roundToIncrement preset
     (max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA
-      (← arith (divChecked total config.CHURN_LIMIT_QUOTIENT_GLOAS)))
+      (← arith (divChecked total config.CHURN_LIMIT_QUOTIENT_GLOAS))))
 
 /-- `get_activation_churn_limit` (Gloas, EIP-8061), over the attesting set's total. -/
 def getActivationChurnLimit (config : Config) (s : RingState preset) : Except RingError Gwei := do
@@ -296,7 +293,8 @@ def getActivationChurnLimit (config : Config) (s : RingState preset) : Except Ri
 def getConsolidationChurnLimit (config : Config) (s : RingState preset) :
     Except RingError Gwei := do
   let total ← getTotalActiveBalance s
-  return roundToIncrement preset (← arith (divChecked total config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT))
+  arith (roundToIncrement preset
+    (← arith (divChecked total config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT)))
 
 /-- `get_core_entry_churn_limit`: half the consolidation churn.
 
@@ -598,8 +596,10 @@ def getFlagIndexDeltas (s : RingState preset) (flagIndex : Fin PARTICIPATION_FLA
   let stake ← getTotalActiveStake s
   let zeros : Array Gwei := Array.replicate size 0
   let eligible ← getEligibleValidatorIndices s
-  transition (eligible.foldlM (addFlagDelta s.beacon flagIndex (markIndices size participating) stake
-    (participatingBalance / increment) activeIncrements) (zeros, zeros))
+  let deltas ← transition (eligible.foldlM
+    (addFlagDelta s.beacon flagIndex (markIndices size participating) stake
+      (participatingBalance / increment) activeIncrements) { rewards := zeros, penalties := zeros })
+  return (deltas.rewards, deltas.penalties)
 
 /-- `get_inactivity_penalty_deltas` (Bellatrix): the penalties of eligible validators.
 
@@ -636,13 +636,14 @@ It does nothing at the genesis epoch.
 
 Otherwise it applies each list of deltas in turn, by increasing index, reward then penalty.
 
-`pq-orbit` 21ca930a0 leaves it unmodified and scales the orbit in `get_flag_index_deltas`. -/
+PQ draft 21ca930a0 leaves it unmodified and scales the orbit in `get_flag_index_deltas`. -/
 def processRewardsAndPenalties (config : Config) (s : RingState preset) :
     Except RingError (RingState preset) := do
   if getCurrentEpoch s.beacon = GENESIS_EPOCH then return s
   let deltas ← getRewardsAndPenaltiesDeltas config s
   let beacon ← transition (deltas.foldlM
-    (fun beacon (rewards, penalties) => applyAllDeltas beacon (rewards.toArray, penalties.toArray))
+    (fun beacon (rewards, penalties) => applyAllDeltas beacon
+      { rewards := rewards.toArray, penalties := penalties.toArray })
     s.beacon)
   return { s with beacon }
 
@@ -734,10 +735,12 @@ def computeExitEpochAndUpdateChurn (config : Config) (s : RingState preset) (exi
     Except RingError (RingState preset × Epoch) := do
   let firstEpoch ← arith (computeActivationExitEpoch preset (getCurrentEpoch s.beacon))
   let perEpochChurn ← getExitChurnLimit config s
-  let (epoch, left) ← arith (churnQueue (s.beacon.earliestExitEpoch (by decide)) firstEpoch
-    perEpochChurn (s.beacon.exitBalanceToConsume (by decide)) exitBalance)
+  let queue ← arith (placeInChurnQueue
+    { epoch := s.beacon.earliestExitEpoch (by decide)
+      churnLeft := s.beacon.exitBalanceToConsume (by decide) } firstEpoch perEpochChurn exitBalance)
   return ({ s with beacon := { s.beacon with
-    exitBalanceToConsume := fun _ => left, earliestExitEpoch := fun _ => epoch } }, epoch)
+    exitBalanceToConsume := fun _ => queue.churnLeft
+    earliestExitEpoch := fun _ => queue.epoch } }, queue.epoch)
 
 /-- `initiate_validator_exit` [Modified in PQ:EIP8530] starts an exit at the exit queue's epoch.
 
@@ -800,9 +803,9 @@ The spec takes as source the state of the head's ancestor at `slot`.
 
 If that state is from an earlier epoch, it is processed to the start of the slot's epoch.
 
-The model has no ring store, so lanes take that choice of source as a named hypothesis.
+The model has no ring store, so the proofs take that choice of source as a named hypothesis.
 
-The code mirror (R5) discharges it. -/
+The library discharges it. -/
 def getSlotCommitteeOf (source : RingState preset) (slot : Slot) :
     Except RingError (Std.TreeSet ValidatorIndex) := do
   let count ← getCommitteeCountPerSlot source (computeEpochAtSlot preset slot)
@@ -949,7 +952,7 @@ def computeValidators (config : Config) (pre : BeaconState preset .hegota) :
 It gives the builders of the filtered Heze state their XMSS keys.
 
 A registered one keeps its epochs; any other one is withdrawable at the upgrade epoch, or sooner. -/
-def computeBuilders (pre : BeaconState preset .hegota) : Builders .izar :=
+def computeBuilders (pre : BeaconState preset .hegota) : Builders .pq :=
   EthLib.Consensus.computeBuilders pre
 
 /-- `compute_builder_pending_withdrawals` [New in PQ:EIP8530] (fork.md), as EthLib computes it.
@@ -969,80 +972,5 @@ Those of unregistered builders are cleared, by the test of `computeBuilderPendin
 def computeBuilderPendingPayments (pre : BeaconState preset .hegota) :
     Except RingError (BuilderPendingPayments preset) :=
   transition (EthLib.Consensus.computeBuilderPendingPayments pre)
-
-/-- `upgrade_to_izar` (izar fork.md at b73d7584e), line for line.
-
-It first drops the validator and builder registrations last written after the finalized slot.
-
-That is EthLib's `removeUnfinalizedPqRegistrations` (fork.md:353–359 at ab9d310cc).
-
-Every reader below reads the filtered state, as EthLib's `upgradeToIzar` does.
-
-From pq-orbit dcf80de99 nothing is merged before `compute_validators`.
-
-It builds the Izar state with the ring's `compute_validators`, and carries the departure queues.
-
-The other fields come from EthLib's `upgradeToIzar` on the Heze state.
-
-That call can fail where the spec does not: it draws the proposer lookahead of the upgrade.
-
-The ring's validators, builders and builder payments are written over its own. -/
-def upgradeToIzarRing (config : Config) (pre : BeaconState preset .hegota) :
-    Except RingError (BeaconState preset .izar) := do
-  -- `epoch = heze.get_current_epoch(pre)` comes first.
-  --
-  -- It fails for `SLOTS_PER_EPOCH = 0`.
-  --
-  -- The finalized slot of the filter comes next, and fails when it overflows 64 bits.
-  let _ ← arith do
-    let _ ← divChecked pre.slot preset.SLOTS_PER_EPOCH
-    computeStartSlotAtEpoch preset pre.finalizedCheckpoint.epoch
-  -- Only finalized validator and builder registrations count (fork.md:353–359 at ab9d310cc).
-  let filtered := removeUnfinalizedPqRegistrations pre
-  let validators ← computeValidators config filtered
-  -- The builders that did not register exit (as in EIP-8530).
-  let builders := computeBuilders filtered
-  let payments ← computeBuilderPendingPayments filtered
-  let builderWithdrawals ← computeBuilderPendingWithdrawals filtered
-  let base ← transition (upgradeToIzar config pre)
-  -- The departure queues carry over from the filtered Heze state (fork.md at 1747ff569).
-  return { base with
-    validators := .ofData validators fun before => absurd before (by decide)
-    builders := fun _ => builders
-    builderPendingPayments := fun _ => payments
-    builderPendingWithdrawals := fun _ => builderWithdrawals }
-
-/-- `upgrade_to_pq` (pq fork.md at b73d7584e), on the Izar state that `upgradeToIzarRing` made.
-
-It carries every field of the Izar state, and moves the fork version to PQ.
-
-It writes the attesting sets of the upgrade epoch and the next, and draws the proposer lookahead.
-
-The carried fields come from EthLib's `upgradeToPq` on the Izar state.
-
-That call builds EthLib's attesting sets, then draws the proposers and the payload committees.
-
-So it can fail where the spec does not: see the note above.
-
-The ring's own sets and lookahead are written over it.
-
-The window of payload timeliness committees comes from it, drawn on EthLib's sets.
-
-PQ-FORK records that mirror gap.
-
-It is in the entry "The upgrade redraws the PTC of the upgrade epoch and the next".
-
-No ring reader reads the attesting sets it writes into the beacon state after the call. -/
-def upgradeToPqRing (config : Config) (rc : RingConfig) (pre : BeaconState preset .izar) :
-    Except RingError (RingState preset) := do
-  let base ← transition (upgradeToPq config pre)
-  -- The lookahead is drawn below, on the ring's sets.
-  let post : BeaconState preset .pq := { base with
-    proposerLookahead := fun _ => Vector.replicate _ 0 }
-  -- The attesting sets of the upgrade epoch and the next.
-  let s ← upgradeAttestingSets rc post
-  -- The proposers of the upgrade epoch and the next.
-  let lookahead ← initializeProposerLookahead s
-  return { s with beacon := { s.beacon with proposerLookahead := fun _ => lookahead } }
 
 end EthLib.Consensus.Ring

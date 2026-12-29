@@ -1,0 +1,6 @@
+preset: minimal
+fork: izar
+runner: sanity
+handler: slots
+suite: pyspec_tests
+case: consolidation_from_core_ranks_target_into_core

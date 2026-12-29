@@ -62,7 +62,7 @@ private theorem StoredKept.entry {epoch : Epoch} {j : Nat}
     obtain ⟨_, _, exit⟩ := ok
     obtain ⟨w, found, ⟨_, rfl⟩ | ⟨_, queued, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok exit
     · exact .same rfl
-    have eq := (exitQueue_validators queue).1
+    have eq := (exitEpochAndUpdateChurnAtFork_validators queue).1
     rw [setValidator_eq_setValidatorAt] at set
     exact (StoredKept.same eq).trans (.write (by rw [eq]; exact getValidator_eq_ok_iff.mp found)
       set (old := w) rfl)
@@ -121,14 +121,15 @@ private theorem StoredKept.epoch (pq : .pq ≤ fork)
 theorem slot_max_eq (pq : .pq ≤ fork) (ok : advanceSlot config checks s = .ok t)
     (i : Nat) (v : Validator) (found : s.validators.data[i]? = some v) :
     ∃ w, t.validators.data[i]? = some w ∧
-      withdrawalMaxEffectiveBalance preset fork w =
-        withdrawalMaxEffectiveBalance preset fork v := by
-  obtain ⟨_, _, _, -, cache, epoch, rfl⟩ := advanceSlot_ok ok
+      maxEffectiveBalanceAtFork preset fork w =
+        maxEffectiveBalanceAtFork preset fork v := by
+  obtain ⟨run, rfl⟩ := advanceSlot_steps ok
+  obtain ⟨_, _, _, cache, _, epoch⟩ := run
   obtain ⟨_, rfl⟩ := processSlot_ok cache
-  rcases epochIfLast_cases epoch with ⟨-, processed⟩ | ⟨-, rfl⟩
+  rcases processEpochIfLastSlot_cases epoch with ⟨-, processed⟩ | ⟨-, rfl⟩
   · obtain ⟨w, read, same⟩ := StoredKept.epoch pq processed i v found
-    have izar : .izar ≤ fork := Nat.le_trans (by decide) pq
-    exact ⟨w, read, by simp [withdrawalMaxEffectiveBalance, izar, same]⟩
+    have izar : .pq ≤ fork := Nat.le_trans (by decide) pq
+    exact ⟨w, read, by simp [maxEffectiveBalanceAtFork, izar, same]⟩
   · exact ⟨v, found, rfl⟩
 
 end EthLib.Consensus.StakeFall

@@ -88,11 +88,12 @@ theorem decodeNetwork_encodeNetwork {fork : Fork} {w : NetworkBlobTransaction} {
   · exact nomatch h
   rename_i payload hPayload
   cases h
-  have hList : (typedBytes 3 payload).data.toList = 3 :: payload.data.toList := by
-    simp [typedBytes]
+  have hList : (typedBytes .blob payload).data.toList = 3 :: payload.data.toList := by
+    simp [typedBytes, TxType.toByte]
   unfold decodeNetwork
   rw [hList]
-  simp only [hFork, and_self, ↓reduceIte, Array.toArray_toList]
+  simp only [show (3 : UInt8) = TxType.blob.toByte from rfl, hFork, and_self, ↓reduceIte,
+    Array.toArray_toList]
   rw [show (⟨payload.data⟩ : ByteArray) = payload from rfl,
     Serialization.Rlp.decode_encode _ _ hPayload]
   exact NetworkBlobTransaction.ofItem_toItem fork w
@@ -117,7 +118,7 @@ theorem encodeNetwork_of_decodeNetwork {fork : Fork} {bytes : ByteArray}
       Except.map, Except.ok.injEq]
     apply ByteArray.ext
     rw [← Array.toList_inj, hbytes]
-    simp [typedBytes]
+    simp [typedBytes, TxType.toByte]
   · exact nomatch h
 
 /-- Bytes decode to a network form exactly when they encode it and the fork is Dencun or later. -/
@@ -173,17 +174,21 @@ theorem firstHashMismatch_eq_none_iff {hashes : List VersionedHash}
     firstHashMismatch hashes commitments = none ↔ hashesMatch hashes commitments = true := by
   simp [hashesMatch]
 
-/--
-A mismatch that the search finds is real, and it is the first one.
-
-The two hashes are those of the commitment and of the versioned hash at that index.
--/
+/-- A mismatch that the search finds is real, and it is the first one. -/
 theorem firstHashMismatch_eq_some {hashes : List VersionedHash}
+    -- The commitments, an index and two versioned hashes.
     {commitments : List KZGCommitment} {index : Nat} {expected actual : VersionedHash}
+    -- The search finds a mismatch at `index`, with the hashes `expected` and `actual`.
     (h : firstHashMismatch hashes commitments = some (index, expected, actual)) :
+    -- The index is less than the length of each list.
     ∃ (hh : index < hashes.length) (hc : index < commitments.length),
-      expected = kzgCommitmentToVersionedHash commitments[index] ∧ actual = hashes[index] ∧
+      -- The hash `expected` is that of the commitment at the index.
+      expected = kzgCommitmentToVersionedHash commitments[index] ∧
+      -- The hash `actual` is the versioned hash at the index.
+      actual = hashes[index] ∧
+        -- The two hashes differ.
         expected ≠ actual ∧
+        -- Each commitment before the index hashes to the versioned hash at its position.
         ∀ (j : Nat) (hj : j < index),
           kzgCommitmentToVersionedHash (commitments[j]'(by omega)) = hashes[j]'(by omega) := by
   induction hashes generalizing commitments index with
@@ -321,8 +326,8 @@ theorem validateElided_eq_ok_iff (w : NetworkBlobTransaction) :
     cases hc : (w.commitments.length == w.tx.blobVersionedHashes.length &&
       w.proofs.length == proofCount .fusaka w.tx.blobVersionedHashes.length) <;>
     cases hm : firstHashMismatch w.tx.blobVersionedHashes w.commitments <;>
-    simp_all [bind, Except.bind, pure, Except.pure, throw, throwThe, MonadExceptOf.throw] <;>
-    split <;> simp
+    simp_all [bind, Except.bind, pure, Except.pure, throw, throwThe, MonadExceptOf.throw]
+  split <;> simp
 
 /-- The check of the elided form rejects a form that holds blobs. -/
 theorem validateElided_of_blobs_ne_nil {w : NetworkBlobTransaction} (hb : w.blobs ≠ []) :

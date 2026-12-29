@@ -39,7 +39,7 @@ abbrev BodyEntry := Bytes32 × Option Nat × String × List ByteArray ×
 /-- A field of a stored body, which must be given exactly when the block's fork has it. -/
 def storeField {α : Type} {f fork : Fork} (what : String) (x : Option α) :
     Result (Since f fork α) :=
-  toResult none ((Json.since what x).mapError fun
+  toResult none ((Json.sinceOfOption what x).mapError fun
     | .invalidParams reason => UnreadArgument.mk s!"store: {reason}"
     | e => UnreadArgument.mk s!"store: {reprStr e}")
 
@@ -111,16 +111,18 @@ def payloadBodiesOf (args : List BodyEntry × Nat × Nat × PyValue) : Result Py
       let bodies ← toResult "engine error" (getPayloadBodiesByHashV1 store hashes)
       pure (payloadBodiesV1Json bodies)
     | 1, true =>
-      let (start, count) ← toResult "engine error" (bodiesByRangeParams params)
-      let bodies ← toResult "engine error" (getPayloadBodiesByRangeV1 store start count)
+      let range ← toResult "engine error" (bodiesByRangeParams params)
+      let bodies ←
+        toResult "engine error" (getPayloadBodiesByRangeV1 store range.start range.count)
       pure (payloadBodiesV1Json bodies)
     | _, false =>
       let hashes ← toResult "engine error" (bodiesByHashParams params)
       let bodies ← toResult "engine error" (getPayloadBodiesByHashV2 store hashes)
       pure (payloadBodiesV2Json bodies)
     | _, true =>
-      let (start, count) ← toResult "engine error" (bodiesByRangeParams params)
-      let bodies ← toResult "engine error" (getPayloadBodiesByRangeV2 store start count)
+      let range ← toResult "engine error" (bodiesByRangeParams params)
+      let bodies ←
+        toResult "engine error" (getPayloadBodiesByRangeV2 store range.start range.count)
       pure (payloadBodiesV2Json bodies)
   -- The result is the JSON answer, as a Python value.
   return .ofJson answer

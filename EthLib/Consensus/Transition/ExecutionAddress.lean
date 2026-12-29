@@ -8,8 +8,10 @@ public import EthLib.Consensus.Transition.BuilderRequests
 
 From Izar a validator holds an execution address in place of withdrawal credentials.
 
-The upgrade takes the address that `0x01` or `0x02` credentials name, and gives every other
-validator the zero address (izar/fork.md).
+The upgrade takes the address that `0x01` or `0x02` credentials name.
+
+It gives every other validator the zero address (izar/fork.md).
+
 `upgradeExecutionAddress` in `Transition.IzarValidators` defines that conversion.
 
 A deposit for a new validator takes the last 20 bytes of its credentials (izar/beacon-chain.md).
@@ -19,8 +21,11 @@ Withdrawals pay the execution address, and only a nonzero one.
 
 A withdrawal or consolidation request must name the validator's execution address as its source.
 
-So the balance of a validator with the zero address stays frozen, provided that no request
-has the zero address as its source; the specification does not exclude one.
+So the balance of a validator with the zero address stays frozen.
+
+This needs that no request has the zero address as its source.
+
+The specification does not exclude one.
 -/
 
 @[expose] public section
@@ -43,7 +48,7 @@ def hasExecutionAddress (validator : Validator) : Bool :=
 
 From Izar it is the execution address, and before it the last 20 bytes of the credentials. -/
 def withdrawalAddress (fork : Base.Fork) (validator : Validator) : ExecutionAddress :=
-  if .izar ≤ fork then validator.executionAddress
+  if .pq ≤ fork then validator.executionAddress
   else credentialAddress validator.withdrawalCredentials
 
 /-- Whether an execution-layer request from `source` may act for a validator at a fork.
@@ -53,7 +58,7 @@ From Izar the source must be its execution address (beacon-chain.md:4041, :4205,
 Before it, from Electra, its credentials must have the prefix `0x01` or `0x02` and name the source. -/
 def isAuthorizedRequestSource (fork : Base.Fork) (validator : Validator)
     (source : ExecutionAddress) : Bool :=
-  if .izar ≤ fork then validator.executionAddress == source
+  if .pq ≤ fork then validator.executionAddress == source
   else hasExecutionWithdrawalCredential validator &&
     credentialAddress validator.withdrawalCredentials == source
 

@@ -20,8 +20,11 @@ variable {preset : Preset} {fork : Fork} {s t : BeaconState preset fork}
 
 /-- Charge the opening surplus even at the old cap. The ledger books only later credits.
 
-`level` is the balance identity of `StakeFall.run_level` up to the update. The endpoint
-may use any cap. No cap order or change count enters the bound. -/
+`level` is the balance identity of `StakeFall.run_level` up to the update.
+
+The endpoint may use any cap.
+
+No cap order or change count enters the bound. -/
 theorem rise_of_ledger {i : Nat} {v : Validator} {opening effective credits debits up : Nat}
     (found : s.validators.data[i]? = some v)
     (level : ∀ b, s.balances.data[i]? = some b → opening + credits = b.toNat + debits)

@@ -65,10 +65,13 @@ where
   termination_by child.slot.toNat
   decreasing_by exact UInt64.lt_iff_toNat_lt.mp _lower
 
-/-- From Gloas: the checks of a signed envelope on its topic. -/
-def validateExecutionPayloadEnvelope (config : Config) (checks : SignatureChecks)
+/-- From Gloas: the checks of a signed envelope, with the highest gas limit of a payload given.
+
+A node at a fork boundary finds that limit across the forks, and the other checks read one store. -/
+def validateExecutionPayloadEnvelopeWith (config : Config) (checks : SignatureChecks)
     (blockHashOf : BlockHashOf preset fork) (seen : Seen) (store : Store preset fork)
     (gloas : .glamsterdam ≤ fork)
+    (maxPayloadGasLimit : BeaconBlock preset fork → Except ForkChoiceError UInt64)
     (signed : SignedExecutionPayloadEnvelope preset fork) :
     Except ForkChoiceError ValidationResult :=
   let envelope := signed.message
@@ -119,7 +122,7 @@ def validateExecutionPayloadEnvelope (config : Config) (checks : SignatureChecks
   -- A transaction uses at least `MIN_TRANSACTION_GAS`.
   --
   -- The limit is the highest one after the parent payload, which can exceed the payload's own.
-  let maxGasLimit ← store.getMaxPayloadGasLimit gloas block
+  let maxGasLimit ← maxPayloadGasLimit block
   let maxTransactions ← (divChecked maxGasLimit config.MIN_TRANSACTION_GAS).mapError .arith
   (rejectUnless (payload.transactions.data.size ≤ maxTransactions.toNat)
     "too many transactions").andThenM fun _ =>
@@ -149,6 +152,15 @@ def validateExecutionPayloadEnvelope (config : Config) (checks : SignatureChecks
     (verifyExecutionPayloadEnvelopeSignature config checks state gloas signed).mapError .transition
   return rejectUnless valid "invalid envelope signature"
 
+/-- From Gloas: the checks of a signed envelope on its topic. -/
+def validateExecutionPayloadEnvelope (config : Config) (checks : SignatureChecks)
+    (blockHashOf : BlockHashOf preset fork) (seen : Seen) (store : Store preset fork)
+    (gloas : .glamsterdam ≤ fork)
+    (signed : SignedExecutionPayloadEnvelope preset fork) :
+    Except ForkChoiceError ValidationResult :=
+  validateExecutionPayloadEnvelopeWith config checks blockHashOf seen store gloas
+    (store.getMaxPayloadGasLimit gloas) signed
+
 /-- The keys after a valid envelope: its block root and its builder.
 
 The gas limit of its payload is kept too, by the hash of the payload. -/
@@ -169,11 +181,11 @@ It is `GLOAS_FORK_EPOCH`, and from Izar `IZAR_FORK_EPOCH` (izar p2p:358-360 at 9
 
 PQ does not modify the check, so it reads `IZAR_FORK_EPOCH` too. -/
 def payloadAttestationEpochFloor (config : Config) (fork : Fork) : Epoch :=
-  if .izar ≤ fork then config.IZAR_FORK_EPOCH else config.GLOAS_FORK_EPOCH
+  if .pq ≤ fork then config.IZAR_FORK_EPOCH else config.GLOAS_FORK_EPOCH
 
 /-- The reason that a payload attestation from before its epoch floor is rejected with. -/
 def payloadAttestationEpochReason (fork : Fork) : String :=
-  if .izar ≤ fork then "payload attestation's slot is pre-izar"
+  if .pq ≤ fork then "payload attestation's slot is pre-izar"
   else "payload attestation's slot is pre-gloas"
 
 /-- From Gloas: the checks of a vote of the payload timeliness committee, at a time in ms. -/
@@ -205,10 +217,11 @@ def validatePayloadAttestationMessage (config : Config) (checks : SignatureCheck
   -- IGNORE unless the block is at the slot of the vote.
   (ignoreUnless (block.slot == data.slot)
     "payload attestation's block is not at the assigned slot").andThenM fun _ => do
-  -- REJECT unless the index names a validator of the state after the head.
+  -- The networking specification reads the state after the head, §Global topics.
   --
-  -- From PQ that state is read through `getHeadState` (spec 476f6dc50).
+  -- From PQ that state is read through `getHeadState`.
   let state ← store.getHeadState config
+  -- REJECT unless the index names a validator of the state after the head.
   match state.validators.data[index.toNat]? with
   | none => return .reject "validator index out of range"
   | some validator => do

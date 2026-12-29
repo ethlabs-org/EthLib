@@ -26,7 +26,9 @@ Its own losses are its penalties at the end of an epoch and its partial withdraw
 
 What a slashing takes is a debit.
 
-`Run.movePath` puts these amounts on a path of `PinMoveBand`, one end for each epoch end.
+From PQ, `followed` puts the moves of a present validator on a path of `PinMoveBand`.
+
+The path has one end for each epoch end.
 -/
 
 @[expose] public section
@@ -48,13 +50,13 @@ def stepEvents {x y : ForkedBeaconState preset} (step : Step config checks x y) 
 def stepGain (i : ℕ) {x y : ForkedBeaconState preset} (step : Step config checks x y) : ℕ :=
   match step with
   | .slot _ => credits i ((stepEvents step).filter fun e => decide (e.source = .rewards))
-  | .block .. => 0
+  | .block (fork := _fork) .. => 0
 
 /-- Every other credit of a step to validator `i`. A block counts what the balance gains in all. -/
 def stepShared (i : ℕ) {x y : ForkedBeaconState preset} (step : Step config checks x y) : ℕ :=
   match step with
   | .slot _ => credits i ((stepEvents step).filter fun e => decide (e.source ≠ .rewards))
-  | .block .. => actualBalanceAt y i - actualBalanceAt x i
+  | .block (fork := _fork) .. => actualBalanceAt y i - actualBalanceAt x i
 
 /-- What a step takes from validator `i` without a slashing. -/
 def stepLoss (i : ℕ) {x y : ForkedBeaconState preset} (step : Step config checks x y) : ℕ :=
@@ -297,7 +299,7 @@ theorem step_balance {g x m n : ForkedBeaconState preset} {i last : ℕ}
         min (actualBalanceAt n i) (capAt x i) + stepLoss i step + stepDebit i step := by
   obtain ⟨events, eventsOk⟩ := step.balanceEvents_ok_any_fork
   have forkM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps run.chainSteps)
-  have izar : .izar ≤ x.fork := Nat.le_trans (by decide) pq
+  have izar : .pq ≤ x.fork := Nat.le_trans (by decide) pq
   have same : stepEvents step = events := by simp [stepEvents, eventsOk]
   have grows := UInt64.le_iff_toNat_le.mp
     (currentEpoch_le_of_chainSteps (Run.nil.snoc step).chainSteps)
@@ -342,7 +344,7 @@ theorem Followed.step {g x m z : ForkedBeaconState preset} {i last : ℕ}
       z.state.RegistryWithinLimit) :
     Followed (pre.snoc step) i := by
   have forkM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
-  have izar : .izar ≤ x.fork := Nat.le_trans (by decide) pq
+  have izar : .pq ≤ x.fork := Nat.le_trans (by decide) pq
   have insideM := Nat.lt_of_lt_of_le inside (registryGrows_of_chainSteps pre.chainSteps)
   have grows := currentEpoch_le_of_chainSteps (Run.nil.snoc step).chainSteps
   have start := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)

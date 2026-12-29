@@ -4,6 +4,8 @@ public import EthLib.Base.Proofs.Base64
 public import EthLib.Networking.Enr.Record
 public import EthLib.Serialization.Proofs.Rlp.Codec
 import EthLib.Base.Proofs.CodeInjective
+import EthLib.Base.Proofs.ListChain
+import EthLib.Serialization.Proofs.Rlp.Bound
 
 /-!
 # Proofs: the decoder of node records
@@ -12,7 +14,7 @@ Every record that the decoder accepts came from its own encoding.
 
 So a record has one accepted encoding.
 
-The same holds for its text form.
+The same holds for its text form, which has at most 404 characters.
 -/
 
 @[expose] public section
@@ -38,36 +40,44 @@ theorem size_le_of_decode {bytes : ByteArray} {r : Enr} (h : decode bytes = .ok 
   rw [decode_tooLarge bytes hlt] at h
   cases h
 
-/-- Keys whose check succeeds strictly increase, each before every later one. -/
-theorem pairwise_of_checkKeys :
-    (pairs : List (ByteArray × Item)) → checkKeys pairs = .ok () →
-      pairs.Pairwise (fun p q => keyLt p.1 q.1)
-  | [], _ => .nil
-  | [_], _ => List.pairwise_singleton _ _
-  | p :: q :: rest, h => by
-    unfold checkKeys at h
+/-- The check of the keys succeeds exactly when each key comes before the next. -/
+theorem checkKeys_eq_ok_iff (pairs : List (ByteArray × Item)) :
+    checkKeys pairs = .ok () ↔ isChain (fun p q => decide (keyLt p.1 q.1)) pairs = true := by
+  rw [← findChainBreak?_eq_none_iff]
+  unfold checkKeys
+  split
+  · split <;> simp_all [throw, throwThe, MonadExcept.throw, MonadExceptOf.throw]
+  · simp_all [pure, Except.pure]
+
+/-- The check of the keys fails exactly at the first pair out of order. -/
+theorem checkKeys_eq_error_iff (pairs : List (ByteArray × Item)) (e : EnrError) :
+    checkKeys pairs = .error e ↔ ∃ i p q,
+      -- The search finds the first pair of keys out of order.
+      findChainBreak? (fun p q => decide (keyLt p.1 q.1)) pairs = some (i, p, q) ∧
+      -- A repeated key when the two keys are equal, and the two keys out of order otherwise.
+      e = if p.1 = q.1 then .repeatedKey q.1 else .unsortedKeys p.1 q.1 := by
+  unfold checkKeys
+  constructor
+  · intro h
     split at h
-    · rename_i hpq
-      have hrest := pairwise_of_checkKeys (q :: rest) h
-      refine List.Pairwise.cons ?_ hrest
-      intro s hs
-      rcases List.mem_cons.mp hs with rfl | hs
-      · exact hpq
-      -- A later key comes after `q`, which comes after `p`.
-      · exact List.lt_trans hpq (List.rel_of_pairwise_cons hrest hs)
-    · split at h <;> cases h
+    · rename_i found
+      refine ⟨_, _, _, found, ?_⟩
+      split at h <;> rename_i same <;> cases h <;> simp [same]
+    · cases h
+  · rintro ⟨i, p, q, found, rfl⟩
+    simp only [found]
+    split <;> rfl
+
+/-- Keys whose check succeeds strictly increase, each before every later one. -/
+theorem pairwise_of_checkKeys (pairs : List (ByteArray × Item)) (h : checkKeys pairs = .ok ()) :
+    pairs.Pairwise (fun p q => keyLt p.1 q.1) :=
+  (isChain_decide_iff_pairwise (R := fun (p q : ByteArray × Item) => keyLt p.1 q.1)
+    fun _ _ _ => List.lt_trans).mp ((checkKeys_eq_ok_iff pairs).mp h)
 
 /-- Strictly increasing keys pass the check. -/
-theorem checkKeys_of_pairwise :
-    (pairs : List (ByteArray × Item)) → pairs.Pairwise (fun p q => keyLt p.1 q.1) →
-      checkKeys pairs = .ok ()
-  | [], _ => rfl
-  | [_], _ => rfl
-  | p :: q :: rest, h => by
-    have hpq : keyLt p.1 q.1 := List.rel_of_pairwise_cons h List.mem_cons_self
-    unfold checkKeys
-    rw [ite_eq_left hpq]
-    exact checkKeys_of_pairwise (q :: rest) (List.Pairwise.of_cons h)
+theorem checkKeys_of_pairwise (pairs : List (ByteArray × Item))
+    (h : pairs.Pairwise (fun p q => keyLt p.1 q.1)) : checkKeys pairs = .ok () :=
+  (checkKeys_eq_ok_iff pairs).mpr (isChain_decide_of_pairwise h)
 
 /-- A decoded record passed both checks on its pairs: the order of the keys, and the key `id`. -/
 theorem checks_of_decode {bytes : ByteArray} {r : Enr} (h : decode bytes = .ok r) :
@@ -240,9 +250,12 @@ theorem decode_eq_ok_iff (bytes : ByteArray) (r : Enr) :
   ⟨fun h => ⟨encode_of_decode h, size_le_of_decode h, pairwise_of_decode h, has_id_of_decode h⟩,
     fun ⟨he, hs, hk, hid⟩ => decode_encode r bytes he hs hk hid⟩
 
-/-- A text that reads as a record is the text form of that record. -/
-theorem toText_of_fromText {text : String} {r : Enr} (h : fromText text = .ok r) :
-    r.toText = .ok text := by
+/-- A text that reads as a record is `enr:`, then the base64 of bytes that decode to the record. -/
+private theorem decode_of_fromText {text : String} {r : Enr}
+    -- The text reads as a record.
+    (h : fromText text = .ok r) :
+    -- Some bytes decode to the record, and the text is `enr:`, then their base64.
+    ∃ bytes, decode bytes = .ok r ∧ text = String.ofList TEXT_PREFIX ++ Base64.encode bytes := by
   unfold fromText at h
   split at h
   · rename_i rest htext
@@ -250,13 +263,126 @@ theorem toText_of_fromText {text : String} {r : Enr} (h : fromText text = .ok r)
     | error e => simp [hb, Except.mapError, bind, Except.bind] at h
     | ok bytes =>
       simp only [hb, Except.mapError, bind, Except.bind] at h
-      -- The bytes are the encoding of the record, and the characters are the base64 of the bytes.
+      -- The characters are the base64 of the bytes.
       have hl := Base64.encodeList_decodeList rest bytes hb
-      simp only [Enr.toText, encode_of_decode h, bind, Except.bind, pure, Except.pure,
-        Except.ok.injEq]
-      apply String.toList_injective
+      refine ⟨_, h, String.toList_injective ?_⟩
       simp [Base64.encode, TEXT_PREFIX, hl, htext]
   · simp [throw, throwThe, MonadExceptOf.throw] at h
+
+/-- A text that reads as a record is the text form of that record. -/
+theorem toText_of_fromText {text : String} {r : Enr} (h : fromText text = .ok r) :
+    r.toText = .ok text := by
+  obtain ⟨bytes, hd, rfl⟩ := decode_of_fromText h
+  simp [Enr.toText, encode_of_decode hd, bind, Except.bind, pure, Except.pure]
+
+/-! ## Text length -/
+
+/-- The text of a record has the 4 characters of `enr:`, then 4 per 3 encoded bytes, rounded up.
+
+Unpadded base64 writes 6 bits per character. -/
+theorem length_toText {r : Enr} {text : String} {bytes : ByteArray}
+    -- The record encodes to these bytes.
+    (he : r.encode = .ok bytes)
+    -- The text form of the record is this string.
+    (ht : r.toText = .ok text) :
+    -- The text length is the prefix length plus the unpadded base64 length of the encoding.
+    text.length = TEXT_PREFIX.length + (4 * bytes.size + 2) / 3 := by
+  simp only [Enr.toText, he, bind, Except.bind, pure, Except.pure, Except.ok.injEq] at ht
+  rw [← ht]
+  simp only [String.length_append, String.length_ofList, Base64.encode,
+    Base64.length_encodeList, Array.length_toList]
+  rfl
+
+/-- Every text that reads as a record has at most 404 characters.
+
+An encoding of at most 300 bytes ([EIP-778, §RLP Encoding][rlp]) gives `4 + (4 * 300 + 2) / 3`.
+
+The 4 is `enr:`, and unpadded base64 ([EIP-778, §Text Encoding][text]) writes the rest.
+
+[rlp]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-778.md#rlp-encoding
+[text]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-778.md#text-encoding -/
+theorem length_le_of_fromText {text : String} {r : Enr}
+    -- The text reads as a record.
+    (accepted : fromText text = .ok r) :
+    -- The text has at most 404 characters.
+    text.length ≤ 404 := by
+  -- The decoder reads base64 only without padding, the form that EIP-778 recommends.
+  obtain ⟨bytes, hd, -⟩ := decode_of_fromText accepted
+  have hlen := length_toText (encode_of_decode hd) (toText_of_fromText accepted)
+  have hs := size_le_of_decode hd
+  simp only [TEXT_PREFIX, MAX_RECORD_SIZE, List.length_cons, List.length_nil] at hlen hs
+  omega
+
+/-- A record of 300 bytes: a signature of 287 bytes, the sequence number 0 and the pair `id = v4`.
+
+Its list payload has 297 bytes: 290 for the signature, 1 for `seq = 0`, 3 each for `id` and `v4`.
+
+A prefix of 3 bytes brings the record to 300. -/
+private def boundaryRecord : Enr :=
+  { signature := ByteArray.mk (Array.replicate 287 0)
+    seq := 0
+    pairs := [(KEY_ID, .bytes (ByteArray.mk #[0x76, 0x34]))] }
+
+/-- That record encodes to exactly 300 bytes, the largest size that the decoder accepts. -/
+private theorem boundaryRecord_encode :
+    -- The record encodes, and its encoding has 300 bytes.
+    ∃ bytes, boundaryRecord.encode = .ok bytes ∧ bytes.size = MAX_RECORD_SIZE := by
+  have hsig : boundaryRecord.signature.size = 287 := by simp [boundaryRecord, ByteArray.size]
+  have hlow : isSingleLowByte boundaryRecord.signature = false := by
+    unfold isSingleLowByte
+    simp [hsig]
+  unfold Enr.encode
+  -- The record encodes: no payload comes near the `2^64` bytes at which the encoder fails.
+  obtain ⟨e, he⟩ := encode_exists_ok_of_size_bound
+    (.list (.bytes boundaryRecord.signature :: Codec.toItem boundaryRecord.seq ::
+      flatten boundaryRecord.pairs)) (by
+      simp only [Item.leafByteCount, Item.leafByteCountList, Item.nodeCount,
+        Item.nodeCountList, hsig]
+      simp only [boundaryRecord, flatten, Item.leafByteCount, Item.leafByteCountList,
+        Item.nodeCount, Item.nodeCountList]
+      decide)
+  refine ⟨e, he, ?_⟩
+  -- The encoding is a list prefix, then the encodings of the four items.
+  obtain ⟨payload, pre, hJoin, hPre, rfl⟩ := encode_list_ok _ e he
+  obtain ⟨e1, t1, h1, hj1, rfl⟩ := joinEncodings_cons_ok _ _ _ hJoin
+  obtain ⟨e2, t2, h2, hj2, rfl⟩ := joinEncodings_cons_ok _ _ _ hj1
+  obtain ⟨e3, t3, h3, hj3, rfl⟩ := joinEncodings_cons_ok _ _ _ hj2
+  obtain ⟨e4, t4, h4, hj4, rfl⟩ := joinEncodings_cons_ok _ _ _ hj3
+  have s1 := encode_bytes_size _ _ h1
+  rw [hlow, hsig] at s1
+  have s2 := encode_bytes_size _ _ h2
+  have s3 := encode_bytes_size _ _ h3
+  have s4 := encode_bytes_size _ _ h4
+  simp only [boundaryRecord, flatten, joinEncodings, Except.ok.injEq] at hj4 s2 s3 s4
+  subst hj4
+  have sp := lengthPrefix_size _ _ _ hPre
+  simp only [ByteArray.size_append] at sp ⊢
+  -- The signature takes 3 bytes of prefix, the sequence number 1, and `id` and `v4` 3 each.
+  have v1 : e1.size = 290 := by rw [s1]; rfl
+  have v2 : e2.size = 1 := by rw [s2]; rfl
+  have v3 : e3.size = 3 := by rw [s3]; rfl
+  have v4 : e4.size = 3 := by rw [s4]; rfl
+  rw [v1, v2, v3, v4] at sp ⊢
+  rw [sp]
+  rfl
+
+/-- Some text that reads as a record has exactly 404 characters, so the bound of 404 is reached.
+
+The decoder checks no signature, so an all-zero one of 287 bytes is enough. -/
+theorem exists_fromText_length_404 :
+    ∃ text r, fromText text = .ok r ∧ text.length = 404 := by
+  obtain ⟨bytes, he, hs⟩ := boundaryRecord_encode
+  have ht : boundaryRecord.toText = .ok (String.ofList TEXT_PREFIX ++ Base64.encode bytes) := by
+    simp [Enr.toText, he, bind, Except.bind, pure, Except.pure]
+  -- The record has one pair, with the key `id`.
+  have hk : boundaryRecord.pairs.Pairwise (fun p q => keyLt p.1 q.1) :=
+    List.pairwise_singleton _ _
+  have hid : ∃ value, (KEY_ID, value) ∈ boundaryRecord.pairs :=
+    ⟨.bytes (ByteArray.mk #[0x76, 0x34]), List.mem_singleton.mpr rfl⟩
+  refine ⟨_, boundaryRecord,
+    fromText_toText boundaryRecord _ bytes he ht (Nat.le_of_eq hs) hk hid, ?_⟩
+  rw [length_toText he ht, hs]
+  rfl
 
 /-! ## Error codes -/
 

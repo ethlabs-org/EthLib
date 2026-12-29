@@ -6,8 +6,6 @@ import EthLib.Consensus.Proofs.Transition.Totality.PtcWindow
 
 This is the control for the PTC draw of the PQ-FORK section "Fork-aware draw contracts".
 
-It is written for pq-orbit-swarm task 358.
-
 It reuses the mainnet-preset states of `DrawSyncControl` and queries the draw for epoch 5.
 
 Its registry is 32 copies of `electraV`, active, unslashed and at the Electra cap.
@@ -60,7 +58,7 @@ theorem heze_ends : PtcDrawsEnd heze32 5 := by
     simp only [data, registry, Array.mem_replicate] at member
     rw [member.2]
     decide
-  refine PtcDrawsEnd.of_atCap (by unfold DrawFits; decide)
+  refine PtcDrawsEnd.of_atCap (drawFits_presets _).1
     (fun validator member => Nat.le_of_eq (capped validator member))
     (PtcDrawable.full_of_active_atCap (fun pq => absurd pq (by decide))
       (fun pq => absurd pq (by decide)) (by decide) (by decide +kernel)

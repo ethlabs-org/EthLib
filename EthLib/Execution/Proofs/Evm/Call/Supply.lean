@@ -1,6 +1,6 @@
 module
 
-public import EthLib.Execution.Proofs.Evm.Call.Parent
+public import EthLib.Execution.Proofs.Evm.Call.BlockState
 public import EthLib.Execution.Proofs.Evm.Call.ToDelete
 public import EthLib.Execution.Proofs.State.Supply
 
@@ -18,7 +18,7 @@ From Glamsterdam, it never does: the account keeps its balance, by [EIP-8246][e8
 The deletions at the end of a transaction are not part of a message, so they are not covered here.
 
 [e6780]: https://eips.ethereum.org/EIPS/eip-6780#specification
-[e8246]: https://eips.ethereum.org/EIPS/eip-8246#specification
+[e8246]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8246.md#specification
 -/
 
 @[expose] public section
@@ -94,45 +94,38 @@ theorem supply_selfdestructTransfer {tx tx' : TransactionState}
     (h : selfdestructTransfer fork tx originator beneficiary = .ok tx') :
     tx'.supply + selfdestructBurn fork tx originator beneficiary = tx.supply := by
   have h0 : (0 : U256).toNat = 0 := rfl
-  unfold selfdestructTransfer at h
-  split at h
-  · rename_i hdencun
-    obtain ⟨mid, hm, h⟩ := Base.bind_ok_iff.mp h
+  rcases selfdestructTransfer_eq_ok h with
+    ⟨hdencun, mid, hm, ⟨hburn, h⟩ | ⟨hburn, rfl⟩⟩ | ⟨hdencun, mid, hm, h⟩
+  · -- An account created here and its own beneficiary loses the balance it gets back.
     have moved := TransactionState.supply_moveEther hm
     have created := TransactionState.createdAccounts_moveEther hm
-    split at h
-    · -- An account created here and its own beneficiary loses the balance it gets back.
-      rename_i hburn
-      have hs := TransactionState.supply_setAccountBalance h
-      rw [h0] at hs
-      by_cases same : originator = beneficiary
-      · subst same
-        have balance := (TransactionState.moveEther_self hm).1
-        simp only [selfdestructBurn, true_and, created ▸ hburn, or_true, ↓reduceIte]
-        unfold TransactionState.balanceOf at hs ⊢
-        rw [balance] at hs
-        omega
-      · obtain ⟨-, -, balance, -⟩ := TransactionState.moveEther_eq_ok same hm
-        have hb : mid.balanceOf originator = 0 := by
-          unfold TransactionState.balanceOf
-          rw [balance, BitVec.sub_self]
-          rfl
-        simp only [selfdestructBurn, same, false_and, ↓reduceIte]
-        omega
-    · rename_i hburn
-      cases h
-      have notBurn : ¬(originator = beneficiary ∧
-          (fork < .dencun ∨ (fork < .glamsterdam ∧ originator ∈ tx.createdAccounts))) := by
-        rintro ⟨-, hlt | hcreated⟩
-        · exact Nat.not_lt_of_ge hdencun hlt
-        · exact hburn (created ▸ hcreated)
-      simp only [selfdestructBurn, notBurn, ↓reduceIte, Nat.add_zero]
-      exact moved
+    have hs := TransactionState.supply_setAccountBalance h
+    rw [h0] at hs
+    by_cases same : originator = beneficiary
+    · subst same
+      have balance := (TransactionState.moveEther_self hm).1
+      simp only [selfdestructBurn, true_and, created ▸ hburn, or_true, ↓reduceIte]
+      unfold TransactionState.balanceOf at hs ⊢
+      rw [balance] at hs
+      omega
+    · obtain ⟨-, -, balance, -⟩ := TransactionState.moveEther_eq_ok same hm
+      have hb : mid.balanceOf originator = 0 := by
+        unfold TransactionState.balanceOf
+        rw [balance, BitVec.sub_self]
+        rfl
+      simp only [selfdestructBurn, same, false_and, ↓reduceIte]
+      omega
+  · have created := TransactionState.createdAccounts_moveEther hm
+    have notBurn : ¬(originator = beneficiary ∧
+        (fork < .dencun ∨ (fork < .glamsterdam ∧ originator ∈ tx.createdAccounts))) := by
+      rintro ⟨-, hlt | hcreated⟩
+      · exact Nat.not_lt_of_ge hdencun hlt
+      · exact hburn (created ▸ hcreated)
+    simp only [selfdestructBurn, notBurn, ↓reduceIte, Nat.add_zero]
+    exact TransactionState.supply_moveEther hm
   · -- Before Cancun, the balance goes to the beneficiary, then the account is set to 0.
     --
     -- So an account that is its own beneficiary loses its balance.
-    rename_i hdencun
-    obtain ⟨mid, hm, h⟩ := Base.bind_ok_iff.mp h
     have added := TransactionState.supply_createEther hm
     have hs := TransactionState.supply_setAccountBalance h
     have balance := (TransactionState.getAccount_createEther hm originator).1
@@ -172,26 +165,20 @@ theorem balanceOf_selfdestructTransfer_eq_zero {state after : TransactionState}
     unfold TransactionState.balanceOf
     rw [read]
     rfl
-  unfold selfdestructTransfer at h
-  split at h
-  · rename_i hdencun
-    obtain ⟨mid, moved, h⟩ := Base.bind_ok_iff.mp h
-    split at h
-    · exact setZero h
-    · rename_i notCreated
-      cases h
-      apply False.elim
-      apply nonzero
-      unfold selfdestructBurn
-      split
-      · rename_i condition
-        rcases condition.2 with early | created
-        · exact False.elim (Nat.not_lt_of_ge hdencun early)
-        · exact False.elim (notCreated
-            (TransactionState.createdAccounts_moveEther moved ▸ created))
-      · rfl
-  · obtain ⟨mid, _, h⟩ := Base.bind_ok_iff.mp h
-    exact setZero h
+  rcases selfdestructTransfer_eq_ok h with
+    ⟨hdencun, mid, moved, ⟨-, h⟩ | ⟨notCreated, rfl⟩⟩ | ⟨-, mid, -, h⟩
+  · exact setZero h
+  · apply False.elim
+    apply nonzero
+    unfold selfdestructBurn
+    split
+    · rename_i condition
+      rcases condition.2 with early | created
+      · exact False.elim (Nat.not_lt_of_ge hdencun early)
+      · exact False.elim (notCreated
+          (TransactionState.createdAccounts_moveEther moved ▸ created))
+    · rfl
+  · exact setZero h
 
 /-- A burn of SELFDESTRUCT above 0 is from an account to itself, at a fork before Glamsterdam. -/
 theorem of_selfdestructBurn_ne_zero {tx : TransactionState} {originator beneficiary : Address}
@@ -236,18 +223,16 @@ omit [GasMeter Meter] in
 theorem supplyLe_finishSelfdestruct {beneficiary : Address} {refund : Nat}
     {evm after : Evm fork Meter} (h : finishSelfdestruct fork beneficiary refund evm = .ok after) :
     SupplyLe fork evm.state after.state := by
-  obtain ⟨-, st, hst, rfl⟩ := finishSelfdestruct_eq_ok h
-  exact supplyLe_selfdestructTransfer hst
+  obtain ⟨run, rfl⟩ := finishSelfdestruct_steps h
+  exact supplyLe_selfdestructTransfer run.stateOk
 
 /-- A successful preparation of a creation keeps the supply exactly. -/
 theorem supply_prepareCreation {tx tx' : TransactionState} {address : Address}
     (h : prepareCreation fork tx address = .ok tx') : tx'.supply = tx.supply := by
-  unfold prepareCreation at h
-  split at h
-  · rw [TransactionState.supply_incrementNonce (Base.mapError_ok_iff.mp h),
+  rcases prepareCreation_eq_ok h with ⟨-, h⟩ | ⟨-, rfl⟩
+  · rw [TransactionState.supply_incrementNonce h,
       TransactionState.supply_markAccountCreated, TransactionState.supply_destroyStorage]
-  · cases h
-    rw [TransactionState.supply_markAccountCreated, TransactionState.supply_destroyStorage]
+  · rw [TransactionState.supply_markAccountCreated, TransactionState.supply_destroyStorage]
 
 /-- A successful preparation of a creation keeps the supply. -/
 theorem supplyLe_prepareCreation {tx tx' : TransactionState} {address : Address}
@@ -257,10 +242,8 @@ theorem supplyLe_prepareCreation {tx tx' : TransactionState} {address : Address}
 /-- The state that a message starts its frame from has the supply of the state it is sent from. -/
 theorem supply_startState (message : Message fork) (state : TransactionState) :
     (startState fork message state).supply = state.supply := by
-  unfold startState
-  split
+  rcases startState_cases message state with ⟨-, hs⟩ | ⟨-, hs⟩ <;> rw [hs]
   · exact TransactionState.supply_touchAccount _ _
-  · rfl
 
 /-- The state that a message enters has the supply of the state it is sent from.
 
@@ -278,7 +261,8 @@ theorem supply_entered {message : Message fork} {state entry : TransactionState}
 
 The first case is a creation that fails, and rolls back to the snapshot. -/
 theorem supply_depositCode {snapshot : TransactionState} {evm after : Evm fork Meter}
-    (hp : evm.state.parent = snapshot.parent) (h : depositCode fork snapshot evm = .ok after) :
+    (hp : evm.state.blockState = snapshot.blockState)
+      (h : depositCode fork snapshot evm = .ok after) :
     after.state.supply = snapshot.supply ∨ after.state.supply = evm.state.supply := by
   rcases (depositCode_cases h).2.2 with hs | hs | hs
   · rw [hs]
@@ -292,7 +276,7 @@ theorem supply_depositCode {snapshot : TransactionState} {evm after : Evm fork M
 
 The frame at the end of the init code must be in this relation to that state, with its block. -/
 theorem supplyLe_depositCode {snapshot : TransactionState} {evm after : Evm fork Meter}
-    (hle : SupplyLe fork snapshot evm.state) (hp : evm.state.parent = snapshot.parent)
+    (hle : SupplyLe fork snapshot evm.state) (hp : evm.state.blockState = snapshot.blockState)
     (h : depositCode fork snapshot evm = .ok after) : SupplyLe fork snapshot after.state := by
   have created : CreatedLe snapshot after.state :=
     fun x hx => (createdAccounts_depositCode h).1 ▸ hle.2.1 x hx
@@ -322,6 +306,21 @@ theorem stepRules_supplyLe :
       (TransactionState.createdAccounts_modifyState h)
   incorporate h := by rw [state_incorporateChild]; exact h
 
+omit [GasMeter Meter] in
+/-- Each write of a step other than SELFDESTRUCT keeps the balance of every address. -/
+theorem frameStepRules_balanceOf :
+    FrameStepRules fork (fun a b : Evm fork Meter =>
+      ∀ address, b.state.balanceOf address = a.state.balanceOf address) where
+  trans hab hbc address := (hbc address).trans (hab address)
+  static h address :=
+    TransactionState.balanceOf_eq_of_getAccountOptional (h.state address List.not_mem_nil).1
+  sstore _ _ _ _ h _ :=
+    TransactionState.balanceOf_eq_of_getAccountOptional
+      (TransactionState.getAccountOptional_setStorage h)
+  tstore _ _ _ _ _ := rfl
+  log _ hs _ _ _ _ := by rw [hs]
+  incrementNonce _ _ _ h := TransactionState.balanceOf_incrementNonce h
+
 /-- Each write of a step other than SELFDESTRUCT keeps the supply exactly. -/
 theorem ordinaryStepRules_supply :
     OrdinaryStepRules fork (fun a b : Evm fork Meter => b.state.supply = a.state.supply) where
@@ -339,40 +338,47 @@ theorem ordinaryStepRules_supply :
 
 It keeps it exactly from Glamsterdam, and from Cancun when the end state has no created account.
 
-It also keeps the block of the state.
-
 The proof is by strong induction on the gas of the message, for calls and creations together. -/
-theorem processMessage_supplyLe [LawfulGasMeter Meter] (n : Nat) :
+theorem processMessage_supplyLe [LawfulGasMeter Meter]
+    -- The gas of the message.
+    (n : Nat) :
+    -- A successful call with gas `n` is considered.
     (∀ (message : Message fork) (state : TransactionState) (substate : Substate) (meter : Meter)
       (held : GasMeter.gasHeld meter ≤ message.gas), message.gas = n →
       ∀ ended, processMessage fork message state substate meter held = .ok ended →
-        SupplyLe fork state ended.val.state ∧ ended.val.state.parent = state.parent) ∧
+        -- The supply does not rise, created accounts stay, and it stays when no step can burn.
+        SupplyLe fork state ended.val.state ∧
+          -- The block of the state stays.
+          ended.val.state.blockState = state.blockState) ∧
+    -- A successful creation with gas `n` is considered.
     (∀ (message : Message fork) (state : TransactionState) (substate : Substate) (meter : Meter)
       (held : GasMeter.gasHeld meter ≤ message.gas), message.gas = n →
       ∀ ended, processCreateMessage fork message state substate meter held = .ok ended →
-        SupplyLe fork state ended.val.state ∧ ended.val.state.parent = state.parent) :=
-  (stepRules_supplyLe (fork := fork) (Meter := Meter)).and stepRules_parent
+        -- The supply does not rise, created accounts stay, and it stays when no step can burn.
+        SupplyLe fork state ended.val.state ∧
+          -- The block of the state stays.
+          ended.val.state.blockState = state.blockState) :=
+  (stepRules_supplyLe (fork := fork) (Meter := Meter)).and stepRules_blockState
     |>.processMessage
     (M := fun _ state _ _ ended =>
-      SupplyLe fork state ended.state ∧ ended.state.parent = state.parent)
+      SupplyLe fork state ended.state ∧ ended.state.blockState = state.blockState)
     (fun {message state state1 _ _ _ ended} hentry hrun => by
-      have h1 : SupplyLe fork state state1 ∧ state1.parent = state.parent :=
+      have h1 : SupplyLe fork state state1 ∧ state1.blockState = state.blockState :=
         ⟨SupplyLe.of_eq (supply_entered hentry) (createdAccounts_entered hentry),
-          parent_entered hentry⟩
+          blockState_entered hentry⟩
       obtain ⟨hle, hpar⟩ := hrun
-      have hp : ended.state.parent = state.parent := hpar.trans h1.2
-      refine ⟨?_, (parent_rollbackOnError state ended).trans hp⟩
+      have hp : ended.state.blockState = state.blockState := hpar.trans h1.2
+      refine ⟨?_, (blockState_rollbackOnError state ended).trans hp⟩
       -- A frame that fails rolls back to its snapshot, which gives back the supply of its start.
-      unfold rollbackOnError
-      split
+      rcases rollbackOnError_cases state ended with ⟨-, hr⟩ | ⟨-, hr⟩ <;> rw [hr]
       · exact SupplyLe.of_supply_eq (TransactionState.supply_restoreTxState hp)
           fun x hx => (h1.1.trans hle).2.1 x hx
       · exact h1.1.trans hle)
     (fun hp hm hd =>
       -- Preparing a creation keeps the supply, and the deposit of code keeps or lowers it.
       ⟨supplyLe_depositCode ((supplyLe_prepareCreation hp).trans hm.1)
-          (hm.2.trans (parent_prepareCreation hp)) hd,
-        (parent_depositCode hd).trans (hm.2.trans (parent_prepareCreation hp))⟩)
+          (hm.2.trans (blockState_prepareCreation hp)) hd,
+        (blockState_depositCode hd).trans (hm.2.trans (blockState_prepareCreation hp))⟩)
     (fun h => h) n
 
 /-- A call that returns a frame keeps or lowers the supply, at every fork.

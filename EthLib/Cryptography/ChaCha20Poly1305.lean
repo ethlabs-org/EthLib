@@ -2,6 +2,7 @@ module
 
 public import EthLib.Base.Bytes
 public import EthLib.Base.ByteOrder
+public import EthLib.Base.Nat
 public import EthLib.Base.Word32
 
 /-!
@@ -130,19 +131,19 @@ def block (key : Key) (counter : UInt32) (nonce : Nonce) : Vector UInt8 64 :=
 def keyStream (key : Key) (counter : UInt32) (nonce : Nonce) (blocks : Nat) : ByteArray :=
   -- §2.4.1: key stream block `j` is the ChaCha20 block of the key, `counter + j` and the nonce.
   (List.range blocks).foldl (fun bytes i =>
-    bytes ++ packBytes (block key (counter + UInt32.ofNat i) nonce)) .empty
+    bytes ++ bytesOfVector (block key (counter + UInt32.ofNat i) nonce)) .empty
 
 /-- Encrypt or decrypt, rejecting counter wrap, RFC 8439 §§2.4 and 2.8. -/
 def crypt (key : Key) (counter : UInt32) (nonce : Nonce) (input : ByteArray) :
     Except ChaCha20Poly1305Error ByteArray :=
   -- §2.3 limits one nonce to `2^32` blocks, so a run past the counter `2^32 - 1` is rejected.
-  if counter.toNat + (input.size + 63) / 64 > 2 ^ 32 then
+  if counter.toNat + input.size.ceilDiv 64 > 2 ^ 32 then
     .error (.counterExhausted counter.toNat input.size)
   else
     -- §2.4.1: the output is the input XOR the key stream, one block per started 64 bytes.
     --
     -- The XOR stops at the end of the input, so the last block is truncated as in §2.4.1.
-    .ok (xorByteArray input (keyStream key counter nonce ((input.size + 63) / 64)))
+    .ok (xorByteArray input (keyStream key counter nonce (input.size.ceilDiv 64)))
 
 /-- Clamp the low half of a Poly1305 key, RFC 8439 §2.5. -/
 def clampR (key : Key) : Nat :=
@@ -155,7 +156,7 @@ def clampR (key : Key) : Nat :=
 /-- Accumulate 16-byte blocks with their appended one bit, RFC 8439 §2.5. -/
 def poly1305Accumulator (r : Nat) (message : ByteArray) : Nat :=
   -- §2.5.1: from `a = 0`, with `p = 2^130 - 5`, one step per started 16 bytes of the message.
-  (List.range ((message.size + 15) / 16)).foldl (fun acc i =>
+  (List.range (message.size.ceilDiv 16)).foldl (fun acc i =>
     let chunk := message.extract (16 * i) (16 * i + 16)
     -- `n` is chunk `i` of up to 16 bytes, then the byte `0x01`, read as a little-endian number.
     --
@@ -193,7 +194,7 @@ def macData (aad ciphertext : ByteArray) : ByteArray :=
   --
   -- Then come the byte lengths of the AAD and of the ciphertext, as 8 little-endian bytes each.
   aad ++ pad16 aad ++ ciphertext ++ pad16 ciphertext ++
-    packBytes (ByteOrder.toLE 8 aad.size) ++ packBytes (ByteOrder.toLE 8 ciphertext.size)
+    bytesOfVector (ByteOrder.toLE 8 aad.size) ++ bytesOfVector (ByteOrder.toLE 8 ciphertext.size)
 
 /-- AEAD admits at most `2^32 - 1` blocks and `2^64 - 1` AAD bytes, RFC 8439 §2.8. -/
 def checkLengths (aadLength textLength : Nat) : Except ChaCha20Poly1305Error Unit :=

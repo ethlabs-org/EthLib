@@ -11,7 +11,7 @@ public import EthLib.Consensus.Proofs.DirectSafety.KeySplit
 
 A validator cannot withdraw for `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` epochs after an active epoch.
 
-So each accountable vote bounds its position's withdrawable epoch (pq-orbit-swarm task 481).
+So each accountable vote bounds its position's withdrawable epoch.
 
 That is a bound on the withdrawable epoch, not a guarantee that a slashing is included.
 
@@ -39,7 +39,8 @@ theorem withdrawable_of_active {g y : ForkedBeaconState preset} (run : Run confi
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     {i : Nat} {v : Validator} (found : y.state.validators.data[i]? = some v) {e : Epoch}
     (active : isActiveValidator v e = true)
-    (fell : .izar ≤ y.fork → v.exitEpoch ≠ config.IZAR_FORK_EPOCH) :
+    -- Exclude exits assigned at the upgrade itself.
+    (fell : .pq ≤ y.fork → v.exitEpoch ≠ config.IZAR_FORK_EPOCH) :
     e.toNat + 1 + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤ v.withdrawableEpoch.toNat ∨
       v.withdrawableEpoch = FAR_FUTURE_EPOCH := by
   simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active
@@ -69,7 +70,6 @@ theorem withdrawable_of_active {g y : ForkedBeaconState preset} (run : Run confi
         exact absurd (UInt64.toNat_inj.mp (by rw [farVal]; omega)) far
       · exact absurd atFork (fell pq)
       · exact absurd before.1 entered
-
 
 /-- A vote's position cannot withdraw before the delay after its target, at a run's end.
 
@@ -178,7 +178,6 @@ theorem accountable_slashable_after_vote (window : RingWindow preset) (caps : Ca
   · exact .inr (.inl evidence)
   · exact .inr (.inr evidence)
 
-
 /-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
 
 No such ring is expected on mainnet, and this says nothing about a real core.
@@ -189,7 +188,9 @@ At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodR
 
 The direct reading keeps 23.33% accountable while its weighted observed terms fit a room.
 
-The room is `3 · C / 10` less the fixed charges, which `2 · maxTailBalanceCharges` must fit.
+The room is `3 · C / 10` less the fixed charges.
+
+Twice the larger tail balance charges must fit in it.
 
 It is about 3,368,139 ETH at W = 860 and 1,615,051 ETH at W = 967.
 

@@ -2,7 +2,7 @@
 
 # Rules of the method and of its configuration.
 #
-# ethereum/execution-apis, src/engine/paris.md, commit 32fae20be73cdecc8881559682f533ec371e17d3.
+# ethereum/execution-apis, src/engine/paris.md, commit 074c220c6a19b89f5c75642c23a44e036c35a60c.
 # ethereum/EIPs, EIPS/eip-3675.md, commit edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d.
 
 import copy
@@ -71,6 +71,16 @@ def test_block_number_zero() -> None:
     """A consensus node may send 0 as the terminal block number."""
     params = _params()
     params[0]["terminalBlockNumber"] = "0x0"
+    result = engine.exchange_transition_configuration(0, ZERO_HASH, 1, METHOD, params)
+    assert result == EXAMPLE.result
+
+
+def test_uppercase_hex() -> None:
+    """A hash and numbers in uppercase hex decode, as the Engine encoding allows."""
+    params = _params()
+    params[0]["terminalTotalDifficulty"] = "0x" + format(MAINNET_TTD, "X")
+    params[0]["terminalBlockHash"] = "0x" + "AB" * 32
+    params[0]["terminalBlockNumber"] = "0xABC"
     result = engine.exchange_transition_configuration(0, ZERO_HASH, 1, METHOD, params)
     assert result == EXAMPLE.result
 

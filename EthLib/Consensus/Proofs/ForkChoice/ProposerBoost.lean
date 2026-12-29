@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.ForkChoice.PayloadGhost
+import EthLib.Consensus.Proofs.ForkChoice.PayloadReveal
 
 /-!
 # Proofs: the proposer boost makes its block the head
@@ -11,10 +12,14 @@ Then the head descends from that block; from Gloas, on the payload-status nodes 
 
 From Gloas the boost must apply, and the block must build on the parent's payload node that wins.
 
+From Gloas, votes that outweigh all conflicts plus the boost put a block on the head's chain.
+
+From Gloas, votes on or below the rival payload node of a previous-slot parent do not count.
+
 The boost is Buterin's [mitigation of balancing attacks][mitigation], "Proposed solution", step 3.
 
 [mitigation]: https://notes.ethereum.org/@vbuterin/lmd_ghost_mitigation
-[EIP-7732]: https://eips.ethereum.org/EIPS/eip-7732#fork-choice-changes
+[EIP-7732]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7732.md#fork-choice-changes
 -/
 
 @[expose] public section
@@ -66,6 +71,7 @@ theorem stakeAgainst_eq_zero {lower : store.ParentsBelow} {root : Root}
   · exact notChain chain
   · exact notSubtree subtree
 
+-- Each known block with a known parent sits at a later slot than its parent.
 variable (lower : store.ParentsBelow)
 
 /-- A root in the subtree of a block that no held block builds on is the root of that block. -/
@@ -80,21 +86,30 @@ theorem eq_of_ancestor_of_leaf {root other : Root}
   · obtain ⟨block, childFound, parent⟩ := blockTree_isChild_iff.mp hc
     exact leaf child block childFound parent
 
-/-- Before Gloas, the boost keeps the head in the subtree of a viable boosted block.
-
-The conflicting votes must weigh less than the score of the boost.
-
-Each known block must sit at a later slot than its known parent.
-
-The validators that count, their stakes and the score come from the justified state. -/
-theorem ancestor_getHead_of_boost {nodes : List ForkChoiceNode} {head : ForkChoiceNode}
-    {root : Root} {score : Gwei} (before : fork < .glamsterdam)
+/-- Before Gloas, the boost keeps the head in the subtree of a viable boosted block. -/
+theorem ancestor_getHead_of_boost
+    -- The viable nodes, the head, the boosted root and the score of the boost.
+    {nodes : List ForkChoiceNode} {head : ForkChoiceNode}
+    {root : Root} {score : Gwei}
+    -- The fork is before Gloas.
+    (before : fork < .glamsterdam)
+    -- The justified state `state` gives the validators that count and their stakes.
     (justifiedState : store.checkpointState store.justifiedCheckpoint = .ok state)
-    (tree : store.getFilteredNodeTree config = .ok nodes) (viable : ⟨root, .pending⟩ ∈ nodes)
-    (boosted : store.proposerBoostRoot = root) (nonzero : root ≠ Vector.replicate 32 0)
+    -- The viable nodes are `nodes`.
+    (tree : store.getFilteredNodeTree config = .ok nodes)
+    -- The pending node of the block is among the viable nodes.
+    (viable : { root } ∈ nodes)
+    -- The boost goes to the block.
+    (boosted : store.proposerBoostRoot = root)
+    -- The root of the block is not zero, so the boost applies.
+    (nonzero : root ≠ Vector.replicate 32 0)
+    -- The score of the boost is `score`, computed on the justified state.
     (proposerScore : store.getProposerScore config = .ok score)
+    -- The conflicting votes weigh less than the score of the boost.
     (light : store.stakeAgainst lower state root < score.toNat)
+    -- The head of the store is `head`.
     (found : store.getHead config = .ok head) :
+    -- The head is in the subtree of the block.
     (blockTree lower).Ancestor (some root) (some head.root) := by
   -- The model boosts the block, with the proposer score as the stake of the boost.
   have boostedRoot : store.boostedRoot = some (some root) := by
@@ -115,24 +130,34 @@ theorem ancestor_getHead_of_boost {nodes : List ForkChoiceNode} {head : ForkChoi
   rwa [← boostedRoot, ← scoreEq, getHead_eq_ghost_withBoost lower before justifiedState tree
     found] at model
 
-/-- Before Gloas, the boost makes a viable boosted block the head when no block builds on it.
-
-Each known block must sit at a later slot than its known parent.
-
-The validators that count, their stakes and the score come from the justified state. -/
-theorem getHead_eq_of_boost {nodes : List ForkChoiceNode} {head : ForkChoiceNode}
-    {root : Root} {score : Gwei} (before : fork < .glamsterdam)
+/-- Before Gloas, the boost makes a viable boosted block the head when no block builds on it. -/
+theorem getHead_eq_of_boost
+    -- The nodes, the head, the boosted root and the boost score, in a store with parents below.
+    {nodes : List ForkChoiceNode} {head : ForkChoiceNode}
+    {root : Root} {score : Gwei}
+    -- The fork is before Gloas.
+    (before : fork < .glamsterdam)
+    -- The justified state is `state`: the validators that count and their stakes come from it.
     (justifiedState : store.checkpointState store.justifiedCheckpoint = .ok state)
-    (tree : store.getFilteredNodeTree config = .ok nodes) (viable : ⟨root, .pending⟩ ∈ nodes)
-    (boosted : store.proposerBoostRoot = root) (nonzero : root ≠ Vector.replicate 32 0)
+    -- The nodes that lead to a viable leaf are `nodes`.
+    (tree : store.getFilteredNodeTree config = .ok nodes)
+    -- The pending node of the block at `root` is among them.
+    (viable : { root } ∈ nodes)
+    -- The store boosts the block at `root`.
+    (boosted : store.proposerBoostRoot = root)
+    -- That root is not the zero root, which stands for no boosted block.
+    (nonzero : root ≠ Vector.replicate 32 0)
+    -- The score of the boost is `score`, computed from the justified state.
     (proposerScore : store.getProposerScore config = .ok score)
     -- The conflicting votes must weigh less than the score of the boost.
     (light : store.stakeAgainst lower state root < score.toNat)
     -- No block of the store builds on the boosted block, viable or not.
     (leaf : ∀ (child : Root) (block : BeaconBlock preset fork), store.blocks[child]? = some block →
       block.parentRoot ≠ root)
+    -- The head of the store is `head`.
     (found : store.getHead config = .ok head) :
-    head = ⟨root, .pending⟩ := by
+    -- Then the head is the pending node of the boosted block.
+    head = { root } := by
   have sameRoot := eq_of_ancestor_of_leaf lower leaf (ancestor_getHead_of_boost lower before
     justifiedState tree viable boosted nonzero proposerScore light found)
   have headPending := getHead_pending before found
@@ -172,6 +197,193 @@ theorem stakeAgainstNode_eq_zero {lower : store.ParentsBelow} {root : Root}
   · exact notChain chain
   · exact notSubtree subtree
 
+variable (store) in
+open scoped Classical in
+/-- The stake of the latest votes at or below a base block that conflict with a block.
+
+A vote counts when it supports the pending node of the base or a node below it.
+
+The other conditions are those of the stake of all conflicting votes. -/
+noncomputable def stakeAgainstNodeBelow (lower : store.ParentsBelow)
+    (state : BeaconState preset fork) (base root : Root) : ℕ :=
+  stake (balanceAt state)
+    {i ∈ conflicting (nodeTree lower) (forkVoters state) (store.latestNode ·.toUInt64)
+        (some root, none)
+      | ∃ node, store.latestNode i.toUInt64 = some node ∧
+        (nodeTree lower).Ancestor (some base, none) node}
+
+/-- The conflicts below a base are among all conflicts. -/
+theorem stakeAgainstNodeBelow_le {lower : store.ParentsBelow} {base root : Root} :
+    store.stakeAgainstNodeBelow lower state base root ≤
+      store.stakeAgainstNode lower state root := by
+  classical
+  exact stake_mono (Finset.filter_subset _ _)
+
+variable (store) in
+open scoped Classical in
+/-- From Gloas, the stake that conflicts with the pending node of a block, off the rival node.
+
+The rival node is the payload node of the parent that the block does not build on.
+
+A vote on the rival or below it does not count; every other conflicting vote does.
+
+It is meaningful when the store holds the block and a parent of the previous slot. -/
+noncomputable def stakeAgainstNodeOffRival (lower : store.ParentsBelow)
+    (state : BeaconState preset fork) (root : Root) : ℕ :=
+  stake (balanceAt state)
+    {i ∈ conflicting (nodeTree lower) (forkVoters state) (store.latestNode ·.toUInt64)
+        (some root, none)
+      | ¬ ∃ node, store.latestNode i.toUInt64 = some node ∧ (nodeTree lower).Ancestor
+        ((blockTree lower).parent (some root), some (!store.buildsOnFull (some root))) node}
+
+/-- The conflicts off the rival node are among all conflicts. -/
+theorem stakeAgainstNodeOffRival_le {lower : store.ParentsBelow} {root : Root} :
+    store.stakeAgainstNodeOffRival lower state root ≤
+      store.stakeAgainstNode lower state root := by
+  classical
+  exact stake_mono (Finset.filter_subset _ _)
+
+/-- The head descends from a viable block whose votes beat the conflicts below a base and the boost.
+
+The head must descend from the base, and the block from the base too. -/
+theorem isAncestor_getHead_of_stakeAgainstNodeBelow_add_lt_of_gloas
+    -- The viable nodes, the head, the base, the block at `root` and the current slot.
+    {nodes : List ForkChoiceNode} {head : ForkChoiceNode}
+    {root base : Root} {block : BeaconBlock preset fork} {current : Slot}
+    -- The fork is Gloas or later.
+    (gloas : .glamsterdam ≤ fork)
+    -- The justified state determines which validators count and their effective balances.
+    (stateOk : store.getCheckpointState config store.justifiedCheckpoint = .ok state)
+    -- The store computes its viable nodes.
+    (tree : store.getFilteredNodeTree config = .ok nodes)
+    -- At least one node of the block is viable.
+    {status : PayloadStatus} (viable : { root, payloadStatus := status } ∈ nodes)
+    -- The store holds the block at this root.
+    (known : store.blocks[root]? = some block)
+    -- The block is the base or descends from it.
+    (above : (nodeTree lower).Ancestor (some base, none) (some root, none))
+    -- The store is at slot `current`.
+    (currentOk : store.getCurrentSlot config = .ok current)
+    -- The block is from an earlier slot.
+    (after : block.slot < current)
+    -- The voters for the block count for fork choice in the justified state.
+    --
+    -- Before PQ they are active and unslashed, and from PQ unslashed members of the core.
+    {backers : Finset ℕ} (active : backers ⊆ forkVoters state)
+    -- Their latest votes count for its pending node or a node below it.
+    (support : ∀ i ∈ backers, ∃ node, store.latestNode i.toUInt64 = some node ∧
+      (nodeTree lower).Ancestor (some root, none) node)
+    -- They outweigh the conflicting votes below the base even if a rival gets the boost.
+    (margin : store.stakeAgainstNodeBelow lower state base root +
+      store.boostScoreOfGloas config gloas < stake (balanceAt state) backers)
+    -- The head walk succeeds.
+    (headOk : store.getHead config = .ok head)
+    -- The head descends from the base.
+    (through : store.isAncestor head { root := base } = .ok true) :
+    -- The walk reaches the pending node before it decides on the payload.
+    store.isAncestor head { root } = .ok true := by
+  classical
+  -- The path from the justified node to any viable node of the block includes its pending node.
+  have closed := filterNodeTree_closed (T := nodeTree lower) (·.toModel) tree
+    fun _ _ _ ok _ mem => isChild_of_mem_getNodeChildren gloas ok mem
+  obtain ⟨below, between⟩ := closed _ viable
+  have rootBelow := BlockTree.payloadTree_ancestor_fst below
+  obtain ⟨m, pendingIn, same⟩ := between (some root, none)
+    (BlockTree.payloadTree_ancestor_none_of rootBelow)
+    (BlockTree.payloadTree_ancestor_none_of (.refl _))
+  have pending : m = { root } := ForkChoiceNode.toModel_injective same.symm
+  subst m
+  have notEmpty : ¬ (.glamsterdam ≤ fork ∧ nodes.isEmpty = true) :=
+    fun ⟨_, empty⟩ => List.ne_nil_of_mem viable (List.isEmpty_iff.mp empty)
+  simp only [getHead, tree, notEmpty, ↓reduceIte, bind, Except.bind] at headOk
+  have justifiedAbove := (closed _ pendingIn).1
+  obtain ⟨_, baseKnown⟩ := held_of_isAncestor through
+  -- The walk passes the lower of the justified block and the base, both on the block's chain.
+  obtain ⟨start, fromJustified, fromBase, toRoot, walk⟩ : ∃ start : ForkChoiceNode,
+      (nodeTree lower).Ancestor (some store.justifiedCheckpoint.root, none) start.toModel ∧
+      (nodeTree lower).Ancestor (some base, none) start.toModel ∧
+      (nodeTree lower).Ancestor start.toModel (some root, none) ∧
+      store.getHeadFrom config (store.justifiedTally config) nodes start = .ok head := by
+    rcases justifiedAbove.total above with first | second
+    · exact ⟨{ root := base }, first, .refl _, above, getHeadFrom_of_visited lower gloas
+        ((isAncestor_iff_of_gloas (lower := lower) gloas baseKnown through).mp rfl) headOk first⟩
+    · exact ⟨{ root := store.justifiedCheckpoint.root }, .refl _, second, justifiedAbove, headOk⟩
+  refine isAncestor_getHeadFrom_of_sibling_bound lower gloas tree stateOk pendingIn
+    fromJustified toRoot ?_ ?_ walk
+  · -- A full or empty node on the path to the pending node is from a strictly earlier slot.
+    intro n nIn _ above
+    obtain ⟨-, ⟨nBlock, nFound⟩, -⟩ := filterNodeTree_mem tree n nIn
+    have heights := above.height_le
+    rw [nodeTree_height, nodeTree_height] at heights
+    simp only [blockTree_height_of nFound, blockTree_height_of known, ↓reduceIte] at heights
+    have slotLt := UInt64.lt_iff_toNat_lt.mp after
+    have fits := current.toNat_lt
+    refine isPreviousSlotPayloadDecision_eq_false nFound currentOk ?_ ?_
+    · split at heights <;> omega
+    split at heights
+    · exact .inl ‹_›
+    · exact .inr (by omega)
+  intro p _ c _ d _ fromStart cChild dChild toward other
+  -- Each vote at or below the pending node counts for the child on the path to it.
+  have onPath : stake (balanceAt state) backers ≤
+      weight (forkVoters state) (balanceAt state) (nodeView lower nodes) c.toModel := by
+    refine stake_mono fun i hi => ?_
+    obtain ⟨node, latest, under⟩ := support i hi
+    exact Finset.mem_filter.mpr ⟨active hi, node, latest, toward.trans under⟩
+  -- Every vote for a sibling is below the base and conflicts with the pending node.
+  have offPath : weight (forkVoters state) (balanceAt state) (nodeView lower nodes) d.toModel ≤
+      store.stakeAgainstNodeBelow lower state base root := by
+    refine stake_mono fun i hi => ?_
+    obtain ⟨member, m, latest, below⟩ := Finset.mem_filter.mp hi
+    exact Finset.mem_filter.mpr ⟨Finset.mem_filter.mpr ⟨member, m, latest,
+      fun up => dChild.disjoint cChild other (below.trans up) toward,
+      fun down => dChild.disjoint cChild other below (toward.trans down)⟩, m, latest,
+      ((fromBase.trans fromStart).trans dChild.ancestor).trans below⟩
+  -- The sibling can gain at most the boost.
+  rw [weight_withBoost, weight_withBoost]
+  constructor <;> split_ifs <;> omega
+
+/-- The head descends from a viable block whose votes outweigh all conflicts and the boost. -/
+theorem isAncestor_getHead_of_stakeAgainstNode_add_lt_of_gloas
+    -- The viable nodes, the head, the block at `root` and the current slot.
+    {nodes : List ForkChoiceNode} {head : ForkChoiceNode}
+    {root : Root} {block : BeaconBlock preset fork} {current : Slot}
+    -- The fork is Gloas or later.
+    (gloas : .glamsterdam ≤ fork)
+    -- The justified state determines which validators count and their effective balances.
+    (stateOk : store.getCheckpointState config store.justifiedCheckpoint = .ok state)
+    -- The store computes its viable nodes.
+    (tree : store.getFilteredNodeTree config = .ok nodes)
+    -- At least one node of the block is viable.
+    {status : PayloadStatus} (viable : { root, payloadStatus := status } ∈ nodes)
+    -- The store holds the block at this root.
+    (known : store.blocks[root]? = some block)
+    -- The store is at slot `current`.
+    (currentOk : store.getCurrentSlot config = .ok current)
+    -- The block is from an earlier slot.
+    (after : block.slot < current)
+    -- The voters for the block count for fork choice in the justified state.
+    --
+    -- Before PQ they are active and unslashed, and from PQ unslashed members of the core.
+    {backers : Finset ℕ} (active : backers ⊆ forkVoters state)
+    -- Their latest votes count for its pending node or a node below it.
+    (support : ∀ i ∈ backers, ∃ node, store.latestNode i.toUInt64 = some node ∧
+      (nodeTree lower).Ancestor (some root, none) node)
+    -- They outweigh all conflicting votes even if a rival gets the boost.
+    (margin : store.stakeAgainstNode lower state root + store.boostScoreOfGloas config gloas <
+      stake (balanceAt state) backers)
+    -- The head walk succeeds.
+    (headOk : store.getHead config = .ok head) :
+    -- The walk reaches the pending node before it decides on the payload.
+    store.isAncestor head { root } = .ok true := by
+  -- The base is the justified block, where every head walk starts.
+  exact isAncestor_getHead_of_stakeAgainstNodeBelow_add_lt_of_gloas lower gloas stateOk tree viable
+    known (BlockTree.payloadTree_ancestor_none_of
+      (filterNodeTree_root_ancestor lower tree _ viable))
+    currentOk after active support
+    ((Nat.add_le_add_right stakeAgainstNodeBelow_le _).trans_lt margin) headOk
+    (isAncestor_getHead headOk)
+
 /-- A payload decision of the previous slot is a node of a held block of the slot before the clock.
 
 It is the empty or the full node of that block. -/
@@ -200,37 +412,53 @@ theorem isPreviousSlotPayloadDecision_eq_true {node : ForkChoiceNode}
   refine ⟨fun pending => by simp [pending] at status, block, next, rfl, nextOk, ?_⟩
   simp [same]
 
-/-- From Gloas, the boost keeps the head in the subtree of a viable boosted block of the slot.
-
-The conflicting votes must weigh less than the score of the boost.
-
-Each known block must sit at a later slot than its known parent.
-
-The validators that count, their stakes and the score come from the justified state. -/
-theorem ancestor_getHead_of_boost_of_gloas {nodes : List ForkChoiceNode} {head : ForkChoiceNode}
-    {root : Root} {block : BeaconBlock preset fork} {score : Gwei} (gloas : .glamsterdam ≤ fork)
+/-- From Gloas, the boost keeps the head under a viable boosted block if each sibling loses. -/
+private theorem ancestor_getHead_of_boost_of_siblings_of_gloas
+    -- The nodes, the head, the boosted root, its block and the boost score, with parents below.
+    {nodes : List ForkChoiceNode} {head : ForkChoiceNode}
+    {root : Root} {block : BeaconBlock preset fork} {score : Gwei}
+    -- The fork is Gloas or later.
+    (gloas : .glamsterdam ≤ fork)
+    -- The justified state is `state`: the validators that count and their stakes come from it.
     (justifiedState : store.getCheckpointState config store.justifiedCheckpoint = .ok state)
-    (tree : store.getFilteredNodeTree config = .ok nodes) (viable : ⟨root, .pending⟩ ∈ nodes)
+    -- The nodes that lead to a viable leaf are `nodes`.
+    (tree : store.getFilteredNodeTree config = .ok nodes)
+    -- The pending node of the block at `root` is among them.
+    (viable : { root } ∈ nodes)
+    -- The store boosts the block at `root`.
     (boosted : store.proposerBoostRoot = root)
     -- The boost applies, which from Gloas also asks the parent of the block.
     (applies : store.shouldApplyProposerBoost config gloas = .ok true)
+    -- The score of the boost is `score`, computed from the justified state.
     (proposerScore : store.getProposerScore config = .ok score)
-    -- The boosted block is of the current slot, as in every store that the handlers build.
+    -- The store holds the boosted block `block`.
     (found : store.blocks[root]? = some block)
+    -- The boosted block is of the current slot, as in every store that the handlers build.
     (current : store.getCurrentSlot config = .ok block.slot)
     -- An assumption on the proposer: it built on the node of the parent that the store extends.
-    --
-    -- That asks something only of a parent from the previous slot.
-    --
-    -- There a tiebreaker chooses between the empty and the full node of the parent.
-    (decided : ∀ parent extend, store.blocks[block.parentRoot]? = some parent →
+    (decided :
+      -- It holds for every parent and `extend`; a tiebreaker picks a previous-slot parent's node.
+      ∀ parent extend,
+      -- The store holds the parent `parent` of the block.
+      store.blocks[block.parentRoot]? = some parent →
+      -- The store answers `extend` on its payload, which it does only for a previous-slot parent.
       store.shouldExtendPayload config gloas block.parentRoot = .ok extend →
+      -- Then the block builds on the full node of the parent exactly when `extend` holds.
       extend = (parentPayloadStatus block parent == .full))
-    -- The conflicting votes must weigh less than the score of the boost.
-    --
-    -- They count votes for the other node of a parent from the previous slot, which weighs 0.
-    (light : store.stakeAgainstNode lower state root < score.toNat)
+    -- The score of the boost is positive.
+    (positive : 0 < score.toNat)
+    -- Each sibling of a child towards `root`, unless a previous-slot decision, weighs less.
+    (sibling : ∀ {p c d : ForkChoiceNode}, (nodeTree lower).IsChild c.toModel p.toModel →
+      (nodeTree lower).IsChild d.toModel p.toModel → d.toModel ≠ c.toModel →
+      (nodeTree lower).Ancestor c.toModel (some root, none) →
+      store.isPreviousSlotPayloadDecision config d = .ok false →
+      weight (forkVoters state).insertNone (boostStake (balanceAt state) score.toNat)
+          ((nodeView lower nodes).withBoost (some (some root, none))) d.toModel <
+        weight (forkVoters state).insertNone (boostStake (balanceAt state) score.toNat)
+          ((nodeView lower nodes).withBoost (some (some root, none))) c.toModel)
+    -- The head of the store is `head`.
     (headOk : store.getHead config = .ok head) :
+    -- Then the head descends from the boosted block, or is it, in the tree of blocks.
     (blockTree lower).Ancestor (some root) (some head.root) := by
   have tallied := justifiedTally_of_state justifiedState
   have closed := filterNodeTree_closed (T := nodeTree lower) (·.toModel) tree
@@ -261,7 +489,7 @@ theorem ancestor_getHead_of_boost_of_gloas {nodes : List ForkChoiceNode} {head :
   | false =>
     -- Off a payload decision, the child towards the block holds the boost.
     --
-    -- Every other child holds only conflicting votes, or is a decision that weighs nothing.
+    -- Every other child loses, or is a decision that weighs nothing.
     have cValue := getWeight_eq_weight_withBoost_of_gloas (lower := lower) gloas cDecision
       tallied cFound nodes cWeight
     rw [boostedNode, scoreEq] at cValue
@@ -274,15 +502,13 @@ theorem ancestor_getHead_of_boost_of_gloas {nodes : List ForkChoiceNode} {head :
     | true =>
       rw [getWeight_of_payloadDecision gloas dDecision, Except.ok.injEq] at dWeight
       rw [← dWeight, UInt64.toNat_zero, weight_withBoost, ite_eq_left ⟨_, rfl, toward⟩]
-      exact Nat.lt_of_le_of_lt (Nat.zero_le _) (Nat.lt_of_le_of_lt (Nat.zero_le _) light)
-        |>.trans_le (Nat.le_add_left _ _)
+      exact Nat.lt_of_lt_of_le positive (Nat.le_add_left _ _)
     | false =>
       have dValue := getWeight_eq_weight_withBoost_of_gloas (lower := lower) gloas dDecision
         tallied dFound nodes dWeight
       rw [boostedNode, scoreEq] at dValue
       rw [dValue]
-      exact weight_withBoost_lt_of_conflicting cChild dChild other toward
-        (G := nodeView lower nodes) light
+      exact sibling cChild dChild other toward dDecision
   | true =>
   -- A decision towards the block is a node of a block from the slot before the block.
   obtain ⟨cNotPending, cHeld, next, cHeldFound, nextOk, nowOk⟩ :=
@@ -372,33 +598,224 @@ theorem ancestor_getHead_of_boost_of_gloas {nodes : List ForkChoiceNode} {head :
   cases cStatus <;> cases dStatus <;> simp_all [tiebreaker, getPayloadStatusTiebreaker, bind,
     Except.bind, pure, Except.pure] <;> rw [← cTie, ← dTie] <;> decide
 
-/-- From Gloas, the boost makes the root of a viable boosted block of the slot the head's root.
-
-No held block may build on the boosted block.
-
-Each known block must sit at a later slot than its known parent. -/
-theorem getHead_root_eq_of_boost_of_gloas {nodes : List ForkChoiceNode} {head : ForkChoiceNode}
-    {root : Root} {block : BeaconBlock preset fork} {score : Gwei} (gloas : .glamsterdam ≤ fork)
+/-- From Gloas, the boost keeps the head in the subtree of a viable boosted block of the slot. -/
+theorem ancestor_getHead_of_boost_of_gloas
+    -- The nodes, the head, the boosted root, its block and the boost score, with parents below.
+    {nodes : List ForkChoiceNode} {head : ForkChoiceNode}
+    {root : Root} {block : BeaconBlock preset fork} {score : Gwei}
+    -- The fork is Gloas or later.
+    (gloas : .glamsterdam ≤ fork)
+    -- The justified state is `state`: the validators that count and their stakes come from it.
     (justifiedState : store.getCheckpointState config store.justifiedCheckpoint = .ok state)
-    (tree : store.getFilteredNodeTree config = .ok nodes) (viable : ⟨root, .pending⟩ ∈ nodes)
+    -- The nodes that lead to a viable leaf are `nodes`.
+    (tree : store.getFilteredNodeTree config = .ok nodes)
+    -- The pending node of the block at `root` is among them.
+    (viable : { root } ∈ nodes)
+    -- The store boosts the block at `root`.
     (boosted : store.proposerBoostRoot = root)
+    -- The boost applies, which from Gloas also asks the parent of the block.
     (applies : store.shouldApplyProposerBoost config gloas = .ok true)
+    -- The score of the boost is `score`, computed from the justified state.
     (proposerScore : store.getProposerScore config = .ok score)
+    -- The store holds the boosted block `block`.
     (found : store.blocks[root]? = some block)
+    -- The boosted block is of the current slot, as in every store that the handlers build.
     (current : store.getCurrentSlot config = .ok block.slot)
     -- An assumption on the proposer: it built on the node of the parent that the store extends.
-    (decided : ∀ parent extend, store.blocks[block.parentRoot]? = some parent →
+    (decided :
+      -- It holds for every parent and `extend`; a tiebreaker picks a previous-slot parent's node.
+      ∀ parent extend,
+      -- The store holds the parent `parent` of the block.
+      store.blocks[block.parentRoot]? = some parent →
+      -- The store answers `extend` on its payload, which it does only for a previous-slot parent.
       store.shouldExtendPayload config gloas block.parentRoot = .ok extend →
+      -- Then the block builds on the full node of the parent exactly when `extend` holds.
+      extend = (parentPayloadStatus block parent == .full))
+    -- The conflicting votes must weigh less than the score of the boost.
+    (light :
+      -- The conflicting stake is below the score; a previous-slot parent's other node weighs 0.
+      store.stakeAgainstNode lower state root < score.toNat)
+    -- The head of the store is `head`.
+    (headOk : store.getHead config = .ok head) :
+    -- Then the head descends from the boosted block, or is it, in the tree of blocks.
+    (blockTree lower).Ancestor (some root) (some head.root) :=
+  ancestor_getHead_of_boost_of_siblings_of_gloas lower gloas justifiedState tree viable boosted
+    applies proposerScore found current decided ((Nat.zero_le _).trans_lt light)
+    (fun cChild dChild other toward _ =>
+      weight_withBoost_lt_of_conflicting cChild dChild other toward (G := nodeView lower nodes)
+        light)
+    headOk
+
+/-- From Gloas, the boost makes the root of a viable boosted block of the slot the head's root. -/
+theorem getHead_root_eq_of_boost_of_gloas
+    -- The nodes, the head, the boosted root, its block and the boost score, with parents below.
+    {nodes : List ForkChoiceNode} {head : ForkChoiceNode}
+    {root : Root} {block : BeaconBlock preset fork} {score : Gwei}
+    -- The fork is Gloas or later.
+    (gloas : .glamsterdam ≤ fork)
+    -- The justified state is `state`: the validators that count and their stakes come from it.
+    (justifiedState : store.getCheckpointState config store.justifiedCheckpoint = .ok state)
+    -- The nodes that lead to a viable leaf are `nodes`.
+    (tree : store.getFilteredNodeTree config = .ok nodes)
+    -- The pending node of the block at `root` is among them.
+    (viable : { root } ∈ nodes)
+    -- The store boosts the block at `root`.
+    (boosted : store.proposerBoostRoot = root)
+    -- The boost applies, which from Gloas also asks the parent of the block.
+    (applies : store.shouldApplyProposerBoost config gloas = .ok true)
+    -- The score of the boost is `score`, computed from the justified state.
+    (proposerScore : store.getProposerScore config = .ok score)
+    -- The store holds the boosted block `block`.
+    (found : store.blocks[root]? = some block)
+    -- The boosted block is of the current slot.
+    (current : store.getCurrentSlot config = .ok block.slot)
+    -- An assumption on the proposer: it built on the node of the parent that the store extends.
+    (decided : ∀ parent extend,
+      -- The store holds the parent `parent` of the block.
+      store.blocks[block.parentRoot]? = some parent →
+      -- The store answers `extend` on its payload, which it does only for a previous-slot parent.
+      store.shouldExtendPayload config gloas block.parentRoot = .ok extend →
+      -- Then the block builds on the full node of the parent exactly when `extend` holds.
       extend = (parentPayloadStatus block parent == .full))
     -- The conflicting votes must weigh less than the score of the boost.
     (light : store.stakeAgainstNode lower state root < score.toNat)
     -- No block of the store builds on the boosted block, viable or not.
     (leaf : ∀ (child : Root) (block : BeaconBlock preset fork), store.blocks[child]? = some block →
       block.parentRoot ≠ root)
+    -- The head of the store is `head`.
     (headOk : store.getHead config = .ok head) :
+    -- Then the head is a node of the boosted block.
     head.root = root :=
   eq_of_ancestor_of_leaf lower leaf (ancestor_getHead_of_boost_of_gloas lower gloas
     justifiedState tree viable boosted applies proposerScore found current decided light headOk)
+
+/-! ## Votes on the rival payload node of a previous-slot parent -/
+
+/-- A boosted Gloas block keeps the head in its subtree, whatever the votes under the rival node.
+
+The parent must be of the previous slot, where the rival payload node weighs zero. -/
+theorem ancestor_getHead_of_boost_off_rival_of_gloas
+    -- The nodes, the head, the boosted root, its block, its parent and the boost score.
+    {nodes : List ForkChoiceNode} {head : ForkChoiceNode}
+    {root : Root} {block parent : BeaconBlock preset fork} {score : Gwei}
+    -- The fork is Gloas or later.
+    (gloas : .glamsterdam ≤ fork)
+    -- The justified state is `state`: the validators that count and their stakes come from it.
+    (justifiedState : store.getCheckpointState config store.justifiedCheckpoint = .ok state)
+    -- The nodes that lead to a viable leaf are `nodes`.
+    (tree : store.getFilteredNodeTree config = .ok nodes)
+    -- The pending node of the block at `root` is among them.
+    (viable : { root } ∈ nodes)
+    -- The store boosts the block at `root`.
+    (boosted : store.proposerBoostRoot = root)
+    -- The boost applies, which from Gloas also asks the parent of the block.
+    (applies : store.shouldApplyProposerBoost config gloas = .ok true)
+    -- The score of the boost is `score`, computed from the justified state.
+    (proposerScore : store.getProposerScore config = .ok score)
+    -- The store holds the boosted block `block`.
+    (found : store.blocks[root]? = some block)
+    -- The store holds the parent `parent` of the boosted block.
+    (parentFound : store.blocks[block.parentRoot]? = some parent)
+    -- The parent is from the slot immediately before `block`.
+    (previous : Uint64.addChecked parent.slot 1 = .ok block.slot)
+    -- The boosted block is of the current slot.
+    (current : store.getCurrentSlot config = .ok block.slot)
+    -- An assumption on the proposer: it built on the node of the parent that the store extends.
+    (decided : ∀ extend, store.shouldExtendPayload config gloas block.parentRoot = .ok extend →
+      extend = (parentPayloadStatus block parent == .full))
+    -- Conflicting votes outside the parent's rival payload subtree weigh less than the boost.
+    (light : store.stakeAgainstNodeOffRival lower state root < score.toNat)
+    -- The head of the store is `head`.
+    (headOk : store.getHead config = .ok head) :
+    -- Then the head descends from the boosted block, or is it, in the tree of blocks.
+    (blockTree lower).Ancestor (some root) (some head.root) := by
+  have built : store.buildsOnFull (some root) = (parentPayloadStatus block parent == .full) := by
+    simp [buildsOnFull, found, parentFound]
+  unfold stakeAgainstNodeOffRival at light
+  rw [blockTree_parent_of found, built] at light
+  -- The boosted block hangs under one payload node of its parent; the rival is the other one.
+  have up : (nodeTree lower).parent (some root, none) = (some block.parentRoot,
+      some (parentPayloadStatus block parent == .full)) := nodeTree_parent_of found parentFound
+  have near : (nodeTree lower).Ancestor (some block.parentRoot, none) (some root, none) :=
+    (BlockTree.payloadTree_ancestor_none_of (.refl _)).trans ⟨1, up⟩
+  have rival : ¬ (nodeTree lower).Ancestor (some block.parentRoot,
+      some (!(parentPayloadStatus block parent == .full))) (some root, none) := fun h => by
+    have hc : (nodeTree lower).IsChild (some block.parentRoot,
+        some (parentPayloadStatus block parent == .full)) (some block.parentRoot, none) :=
+      BlockTree.payloadTree_isChild_some.mpr rfl
+    have hd : (nodeTree lower).IsChild (some block.parentRoot,
+        some (!(parentPayloadStatus block parent == .full))) (some block.parentRoot, none) :=
+      BlockTree.payloadTree_isChild_some.mpr rfl
+    exact hc.disjoint hd (by simp) ⟨1, up⟩ h
+  refine ancestor_getHead_of_boost_of_siblings_of_gloas lower gloas justifiedState tree viable
+    boosted applies proposerScore found current (fun p extend held answer => ?_)
+    ((Nat.zero_le _).trans_lt light) (fun {_ _ d} cChild dChild other toward dDecision => ?_)
+    headOk
+  · rw [parentFound, Option.some.injEq] at held
+    exact held ▸ decided extend answer
+  -- A sibling off a payload decision is not the rival, which is a decision of the previous slot.
+  refine weight_withBoost_lt_of_conflicting_off cChild dChild other toward
+    (G := nodeView lower nodes) ?_ light near rival
+  intro same
+  have dp := congrArg Prod.fst same
+  simp only [ForkChoiceNode.toModel, Option.some.injEq] at dp
+  have dNot : d.payloadStatus ≠ .pending := fun h => by
+    simp [ForkChoiceNode.toModel, h, PayloadStatus.toStatus] at same
+  have decision := isPreviousSlotPayloadDecision_of_previous (dp ▸ parentFound) previous current
+    dNot
+  rw [decision] at dDecision
+  cases dDecision
+
+/-- A boosted leaf of the slot has the head's root iff it builds on the extended parent node.
+
+The parent must be of the previous slot and its extended node viable.
+
+Votes on or below the rival payload node need not weigh less than the boost. -/
+theorem getHead_root_eq_iff_of_boost_off_rival_of_gloas
+    -- The nodes, the head, the boosted root, its block, its parent, the boost score and `extend`.
+    {nodes : List ForkChoiceNode} {head : ForkChoiceNode} {root : Root}
+    {block parent : BeaconBlock preset fork} {score : Gwei} {extend : Bool}
+    -- The fork is Gloas or later.
+    (gloas : .glamsterdam ≤ fork)
+    -- The justified state is `state`: the validators that count and their stakes come from it.
+    (justifiedState : store.getCheckpointState config store.justifiedCheckpoint = .ok state)
+    -- The nodes that lead to a viable leaf are `nodes`.
+    (tree : store.getFilteredNodeTree config = .ok nodes)
+    -- The pending node of the block at `root` is among them.
+    (viable : { root } ∈ nodes)
+    -- The store boosts the block at `root`.
+    (boosted : store.proposerBoostRoot = root)
+    -- The boost applies, which from Gloas also asks the parent of the block.
+    (applies : store.shouldApplyProposerBoost config gloas = .ok true)
+    -- The score of the boost is `score`, computed from the justified state.
+    (proposerScore : store.getProposerScore config = .ok score)
+    -- The store holds the boosted block `block`.
+    (found : store.blocks[root]? = some block)
+    -- The store holds the parent `parent` of the boosted block.
+    (parentFound : store.blocks[block.parentRoot]? = some parent)
+    -- The parent is from the slot immediately before `block`.
+    (previous : Uint64.addChecked parent.slot 1 = .ok block.slot)
+    -- The boosted block is of the current slot.
+    (current : store.getCurrentSlot config = .ok block.slot)
+    -- No block of the store builds on the boosted block.
+    (leaf : ∀ (child : Root) (b : BeaconBlock preset fork), store.blocks[child]? = some b →
+      b.parentRoot ≠ root)
+    -- The store answers `extend` on the payload of the parent.
+    (extendOk : store.shouldExtendPayload config gloas block.parentRoot = .ok extend)
+    -- The payload node of the parent that the store extends is among the viable nodes.
+    (extended : { root := block.parentRoot, payloadStatus := if extend then .full else .empty } ∈
+      nodes)
+    -- Conflicting votes outside the parent's rival payload subtree weigh less than the boost.
+    (light : store.stakeAgainstNodeOffRival lower state root < score.toNat)
+    -- The head of the store is `head`.
+    (headOk : store.getHead config = .ok head) :
+    -- Then the head's root is `root` exactly when `block` builds on the extended parent node.
+    head.root = root ↔ extend = (parentPayloadStatus block parent == .full) :=
+  ⟨extend_eq_parentPayloadStatus_of_getHead lower gloas tree found parentFound previous current
+    extendOk extended headOk, fun agrees =>
+      eq_of_ancestor_of_leaf lower leaf (ancestor_getHead_of_boost_off_rival_of_gloas lower gloas
+        justifiedState tree viable boosted applies proposerScore found parentFound previous current
+        (fun _ answer => (Except.ok.inj (answer.symm.trans extendOk)).trans agrees) light headOk)⟩
 
 end Store
 

@@ -5,7 +5,7 @@ import EthLib.Consensus.DepositPubkey
 /-!
 # Control: the exits of legacy validators at the Izar upgrade
 
-Controls for `initiate_legacy_validator_exits` in izar/fork.md at ethlabs-org/consensus-specs 1880af939.
+Controls for `initiate_legacy_validator_exits` in izar/fork.md at df787fc2e.
 
 That commit has no test of its own for the rule, so every expected value is worked out by hand from it.
 

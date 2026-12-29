@@ -2,8 +2,11 @@ module
 
 public import EthLib.Base.Proofs.MapM
 public import EthLib.Execution.State.Root
+public import EthLib.Execution.State.Tracker
 public import EthLib.Execution.Proofs.Trie.Binding
 import EthLib.Execution.Proofs.State.Account
+import EthLib.Execution.Proofs.Trie.Total
+import EthLib.Serialization.Proofs.Rlp.Scalar
 
 /-!
 # Proofs: the state and storage roots
@@ -15,6 +18,8 @@ They also show that each root binds the words or the accounts under it.
 A 32-byte hash of byte strings has collisions, so no theorem can rule one out.
 
 The theorems give no bound on the cost of finding one.
+
+Two states with the same accounts and words have the same root, whatever codes they hold.
 -/
 
 @[expose] public section
@@ -22,6 +27,7 @@ The theorems give no bound on the cost of finding one.
 namespace EthLib.Execution.State
 
 open EthLib.Base
+open EthLib.Cryptography.Hash (IsCollision)
 open EthLib.Execution.Trie
 open EthLib.Serialization.Rlp
 
@@ -30,7 +36,8 @@ open EthLib.Serialization.Rlp
 /-- The storage root, with a plain hash. -/
 theorem storageRoot_eq (hash : ByteArray → Hash32) (storage : Std.ExtTreeMap Bytes32 U256) :
     storageRoot hash storage =
-      (storageEntries storage).mapError .rlp >>= fun entries => root hash ⟨true, entries⟩ := by
+      (storageEntries storage).mapError .rlp >>= fun entries =>
+        root hash { secured := true, data := entries } := by
   simp only [storageRoot, storageRootM, ExceptT.run, exceptT_id_bind, exceptT_id_monadLift,
     except_bind_eq]
   rfl
@@ -51,25 +58,65 @@ theorem stateEntries_eq (hash : ByteArray → Hash32) (state : State) :
 /-- The state root, with a plain hash. -/
 theorem stateRoot_eq (hash : ByteArray → Hash32) (state : State) :
     stateRoot hash state =
-      stateEntries hash state >>= fun entries => root hash ⟨true, entries⟩ := by
+      stateEntries hash state >>= fun entries =>
+        root hash { secured := true, data := entries } := by
   simp only [stateRoot, stateRootM, stateEntries, ExceptT.run, exceptT_id_bind, except_bind_eq]
   rfl
+
+/-! ## States that read the same -/
+
+/-- The storage map of an address, read at a key with 0 for no entry, gives the state's word. -/
+theorem getD_storage (state : State) (address : Address) (key : Bytes32) :
+    (state.storage.getD address ∅).getD key 0 = state.getStorage address key := by
+  unfold State.getStorage StorageMap.slot
+  rw [Std.ExtTreeMap.getD_eq_getD_getElem?, Std.ExtTreeMap.getD_eq_getD_getElem?]
+  cases state.storage[address]? <;> simp
+
+/-- Two storages with the same word at every key have the same storage root.
+
+A key that is not set has the word 0. -/
+theorem storageRoot_congr (hash : ByteArray → Hash32)
+    {storage1 storage2 : Std.ExtTreeMap Bytes32 U256}
+    (words : ∀ key : Bytes32, storage1.getD key 0 = storage2.getD key 0) :
+    storageRoot hash storage1 = storageRoot hash storage2 := by
+  -- The trie leaves a zero word out, and the two storages hold the same nonzero words.
+  have nonzero : storage1.filter (fun _ value => value != 0) =
+      storage2.filter (fun _ value => value != 0) := by
+    apply Std.ExtTreeMap.ext_getElem?
+    intro key
+    have word := words key
+    simp only [Std.ExtTreeMap.getD_eq_getD_getElem?] at word
+    simp only [Std.ExtTreeMap.getElem?_filter]
+    cases h1 : storage1[key]? <;> cases h2 : storage2[key]? <;> simp_all [Option.filter_some]
+  simp only [storageRoot_eq, storageEntries, nonzero]
+
+/-- Two states with the same accounts and the same words at each of them have the same state root.
+
+Their codes may differ, and so may their words at an address with no account. -/
+theorem stateRoot_congr (hash : ByteArray → Hash32) {state1 state2 : State}
+    -- Each address has the same account in both states, or none in both.
+    (accounts : ∀ address : Address, state1.accounts[address]? = state2.accounts[address]?)
+    -- At each address with an account, every key has the same word in both, 0 when it is not set.
+    (words : ∀ address ∈ state1.accounts, ∀ key : Bytes32,
+      (state1.storage.getD address ∅).getD key 0 = (state2.storage.getD address ∅).getD key 0) :
+    -- The two computations give the same root, or fail with the same error.
+    stateRoot hash state1 = stateRoot hash state2 := by
+  have entries : stateEntries hash state1 = stateEntries hash state2 := by
+    rw [stateEntries_eq, stateEntries_eq, ← Std.ExtTreeMap.ext_getElem? accounts]
+    refine mapM_congr fun entry member => ?_
+    have held : entry.1 ∈ state1.accounts := Std.ExtTreeMap.mem_iff_isSome_getElem?.mpr
+      (Option.isSome_of_mem (Std.ExtTreeMap.mem_toList_iff_getElem?_eq_some.mp member))
+    rw [storageRoot_congr hash (words entry.1 held)]
+  rw [stateRoot_eq, stateRoot_eq, entries]
 
 /-! ## Zero words and the empty state -/
 
 /-- Setting a key to the word zero gives the storage root of removing the key. -/
 theorem storageRoot_insert_zero (hash : ByteArray → Hash32)
     (storage : Std.ExtTreeMap Bytes32 U256) (key : Bytes32) :
-    storageRoot hash (storage.insert key 0) = storageRoot hash (storage.erase key) := by
-  -- The trie leaves a zero word out, and the two storages hold the same nonzero words.
-  have hfilter : (storage.insert key 0).filter (fun _ value => value != 0) =
-      (storage.erase key).filter (fun _ value => value != 0) := by
-    apply Std.ExtTreeMap.ext_getElem?
-    intro other
-    simp only [Std.ExtTreeMap.getElem?_filter, Std.ExtTreeMap.getElem?_insert,
-      Std.ExtTreeMap.getElem?_erase]
-    split <;> simp [Option.filter_some]
-  simp only [storageRoot_eq, storageEntries, hfilter]
+    storageRoot hash (storage.insert key 0) = storageRoot hash (storage.erase key) :=
+  storageRoot_congr hash fun other => by
+    simp only [Std.ExtTreeMap.getD_insert, Std.ExtTreeMap.getD_erase]
 
 /-- The empty storage has the root of the empty trie, the hash of `0x80`. -/
 theorem storageRoot_empty (hash : ByteArray → Hash32) :
@@ -82,7 +129,7 @@ theorem storageRoot_empty (hash : ByteArray → Hash32) :
 theorem stateRoot_empty (hash : ByteArray → Hash32)
     (storage : Std.ExtTreeMap Address (Std.ExtTreeMap Bytes32 U256))
     (code : Std.ExtTreeMap Hash32 ByteArray) :
-    stateRoot hash ⟨∅, storage, code⟩ = .ok (hash ⟨#[0x80]⟩) := by
+    stateRoot hash { accounts := ∅, storage, code } = .ok (hash ⟨#[0x80]⟩) := by
   simp [stateRoot_eq, stateEntries_eq, bind, Except.bind, pure, Except.pure]
   rfl
 
@@ -144,7 +191,7 @@ Otherwise the search over their keys returns two keys with one hash. -/
 theorem storageRoot_perm (hash : ByteArray → Hash32) {storage : Std.ExtTreeMap Bytes32 U256}
     {entries data : List (ByteArray × ByteArray)} (hentries : storageEntries storage = .ok entries)
     (hperm : entries.Perm data) :
-    storageRoot hash storage = root hash ⟨true, data⟩ ∨
+    storageRoot hash storage = root hash { secured := true, data } ∨
       ∃ pair, findKeyCollision hash (entries.map Prod.fst) = some pair ∧ IsCollision hash pair := by
   have hroot : storageRoot hash storage = root hash ⟨true, entries⟩ := by
     simp [storageRoot_eq, hentries, Except.mapError, bind, Except.bind]
@@ -157,7 +204,7 @@ Otherwise the search over their keys returns two keys with one hash. -/
 theorem stateRoot_perm (hash : ByteArray → Hash32) {state : State}
     {entries data : List (ByteArray × ByteArray)} (hentries : stateEntries hash state = .ok entries)
     (hperm : entries.Perm data) :
-    stateRoot hash state = root hash ⟨true, data⟩ ∨
+    stateRoot hash state = root hash { secured := true, data } ∨
       ∃ pair, findKeyCollision hash (entries.map Prod.fst) = some pair ∧ IsCollision hash pair := by
   have hroot : stateRoot hash state = root hash ⟨true, entries⟩ := by
     simp [stateRoot_eq, hentries, bind, Except.bind]
@@ -168,17 +215,25 @@ theorem stateRoot_perm (hash : ByteArray → Hash32) {state : State}
 
 /-- Two secured tries with distinct keys and one root agree on a key when the search finds none. -/
 private theorem find_eq_of_findSecuredCollision (hash : ByteArray → Hash32)
+    -- Let there be two entry lists, a root `root'` and a key `key`.
     {entries₁ entries₂ : List (ByteArray × ByteArray)} {root' : Hash32} {key : ByteArray}
-    (hnodup₁ : (entries₁.map Prod.fst).Nodup) (hnodup₂ : (entries₂.map Prod.fst).Nodup)
-    (hroot₁ : root hash ⟨true, entries₁⟩ = .ok root')
-    (hroot₂ : root hash ⟨true, entries₂⟩ = .ok root')
+    -- The keys of the first entry list are distinct.
+    (hnodup₁ : (entries₁.map Prod.fst).Nodup)
+    -- The keys of the second entry list are distinct.
+    (hnodup₂ : (entries₂.map Prod.fst).Nodup)
+    -- The secured trie of the first list has the root `root'`.
+    (hroot₁ : root hash { secured := true, data := entries₁ } = .ok root')
+    -- The secured trie of the second list has the same root.
+    (hroot₂ : root hash { secured := true, data := entries₂ } = .ok root')
+    -- The search for a collision at `key` in the two lists finds none.
     (hnone : findSecuredCollision hash entries₁ entries₂ key = none) :
+    -- The two lists hold the same value, or none, under `key`.
     (entries₁.find? fun entry => entry.1 = key).map Prod.snd =
       (entries₂.find? fun entry => entry.1 = key).map Prod.snd := by
   have hsame : ∀ entries : List (ByteArray × ByteArray),
-      (entries.find? fun entry => sameBytes entry.1 key) =
+      (entries.find? fun entry => entry.1 == key) =
         entries.find? fun entry => entry.1 = key := fun entries =>
-    find?_congr entries fun entry _ => by rw [Bool.eq_iff_iff, sameBytes_iff, decide_eq_true_iff]
+    find?_congr entries fun entry _ => by rw [Bool.eq_iff_iff, beq_iff_eq, decide_eq_true_iff]
   rcases root_binding_secured hash hroot₁ hroot₂ hnodup₁ hnodup₂ key with hval | ⟨_, hf, -⟩
   · rwa [hsame, hsame] at hval
   · simp [hnone] at hf
@@ -187,7 +242,8 @@ private theorem find_eq_of_findSecuredCollision (hash : ByteArray → Hash32)
 theorem storageRoot_eq_ok_iff {hash : ByteArray → Hash32}
     {storage : Std.ExtTreeMap Bytes32 U256} {root' : Hash32} :
     storageRoot hash storage = .ok root' ↔
-      ∃ entries, storageEntries storage = .ok entries ∧ root hash ⟨true, entries⟩ = .ok root' := by
+      ∃ entries, storageEntries storage = .ok entries ∧
+          root hash { secured := true, data := entries } = .ok root' := by
   rw [storageRoot_eq]
   cases storageEntries storage <;> simp [Except.mapError, bind, Except.bind]
 
@@ -342,21 +398,30 @@ theorem storageRoot_binding (hash : ByteArray → Hash32)
 /-- A state has a root exactly when its entries have that root, as a secured trie. -/
 theorem stateRoot_eq_ok_iff {hash : ByteArray → Hash32} {state : State} {root' : Hash32} :
     stateRoot hash state = .ok root' ↔
-      ∃ entries, stateEntries hash state = .ok entries ∧ root hash ⟨true, entries⟩ = .ok root' := by
+      ∃ entries, stateEntries hash state = .ok entries ∧
+          root hash { secured := true, data := entries } = .ok root' := by
   rw [stateRoot_eq]
   cases stateEntries hash state <;> simp [bind, Except.bind]
 
-/-- The state entry of an address holds the encoding of its account and storage root.
-
-No entry holds an address without an account. -/
+/-- The state entry of an address holds the encoding of its account and storage root. -/
 theorem find_stateEntries {hash : ByteArray → Hash32} {state : State}
-    {entries : List (ByteArray × ByteArray)} (h : stateEntries hash state = .ok entries)
+    -- Let `entries` be a list of entries.
+    {entries : List (ByteArray × ByteArray)}
+    -- The entries of the state trie of `state` are `entries`.
+    (h : stateEntries hash state = .ok entries)
+    -- The entry of the address `address` is read.
     (address : Address) :
+    -- The outcome depends on the value of the entries under the address.
     match (entries.find? fun entry => entry.1 = ⟨address.toArray⟩).map Prod.snd with
+    -- With a value, the three facts below hold for some account and storage root.
     | some bytes =>
+      -- The state has that account at the address.
       ∃ account storageHash, state.accounts[address]? = some account ∧
+        -- The storage at the address has a storage root.
         storageRoot hash (state.storage.getD address ∅) = .ok storageHash ∧
+        -- The value is the encoding of the account with that storage root.
         encodeAccount account storageHash = .ok bytes
+    -- With no value, the state has no account at the address.
     | none => state.accounts[address]? = none := by
   rw [stateEntries_eq] at h
   cases hfind : entries.find? fun entry => entry.1 = ⟨address.toArray⟩ with
@@ -394,15 +459,20 @@ theorem find_stateEntries {hash : ByteArray → Hash32} {state : State}
           subst hstep
           exact absurd (List.find?_eq_none.mp hfind _ hentry_mem) (by simp)
 
-/-- Two state entry lists with the same value at an address give the address the same account.
-
-When the address has an account, the two lists also give it one storage root. -/
+/-- Two state entry lists with the same value at an address give the address the same account. -/
 private theorem account_and_storageRoot_of_find_eq {hash : ByteArray → Hash32}
+    -- Let there be two states, their entry lists and an address.
     {state₁ state₂ : State} {entries₁ entries₂ : List (ByteArray × ByteArray)} {address : Address}
-    (h₁ : stateEntries hash state₁ = .ok entries₁) (h₂ : stateEntries hash state₂ = .ok entries₂)
+    -- The entries of the state trie of the first state are `entries₁`.
+    (h₁ : stateEntries hash state₁ = .ok entries₁)
+    -- The entries of the state trie of the second state are `entries₂`.
+    (h₂ : stateEntries hash state₂ = .ok entries₂)
+    -- The two lists hold the same value, or none, under the address.
     (heq : (entries₁.find? fun entry => entry.1 = ⟨address.toArray⟩).map Prod.snd =
       (entries₂.find? fun entry => entry.1 = ⟨address.toArray⟩).map Prod.snd) :
+    -- The two states give the address the same account, or none.
     state₁.accounts[address]? = state₂.accounts[address]? ∧
+      -- When the address has an account, the two storages there have one storage root.
       (address ∈ state₁.accounts → ∃ storageHash,
         storageRoot hash (state₁.storage.getD address ∅) = .ok storageHash ∧
         storageRoot hash (state₂.storage.getD address ∅) = .ok storageHash) := by
@@ -482,21 +552,23 @@ theorem findStateCollision_self (hash : ByteArray → Hash32) (state : State) :
     · rfl
   · rfl
 
-/-- Binding of the state root: two states with one state root give every address the same account.
-
-At every address that has an account, the two states also give every key the same word.
-
-An unset key has the word `0`.
+/-- Binding of the state root: two states with one root agree on every account and its storage.
 
 Otherwise the search over the two states returns a collision of the hash. -/
 theorem stateRoot_binding (hash : ByteArray → Hash32) {state₁ state₂ : State} {root' : Hash32}
+    -- The first state has the state root `root'`.
     (hroot₁ : stateRoot hash state₁ = .ok root')
+    -- The second state has the same state root.
     (hroot₂ : stateRoot hash state₂ = .ok root') :
+    -- Either the next two facts hold at every address.
     (∀ address : Address,
+        -- The two states give the address the same account, or none.
         state₁.accounts[address]? = state₂.accounts[address]? ∧
+        -- At an address with an account, they give every key the same word, `0` when unset.
         (address ∈ state₁.accounts → ∀ key : Bytes32,
           (state₁.storage.getD address ∅).getD key 0 =
             (state₂.storage.getD address ∅).getD key 0)) ∨
+      -- Or the search over the two states returns a collision of the hash.
       ∃ pair, findStateCollision hash state₁ state₂ = some pair ∧ IsCollision hash pair := by
   cases hsearch : findStateCollision hash state₁ state₂ with
   | some pair => exact .inr ⟨pair, rfl, findStateCollision_valid hash hsearch⟩
@@ -551,5 +623,79 @@ theorem stateRoot_binding (hash : ByteArray → Hash32) {state₁ state₂ : Sta
     have hn₂ : address ∉ state₂.accounts := fun h => hmem_keys (.inr h)
     rw [Std.ExtTreeMap.getElem?_eq_none hn₁, Std.ExtTreeMap.getElem?_eq_none hn₂]
     exact ⟨rfl, fun h => absurd h hn₁⟩
+
+/-! ## Existence of the roots
+
+The keys and RLP values of [Yellow Paper §4.1][yp] meet the size bounds for trie construction.
+
+The byte bounds come from the RLP of [Yellow Paper Appendix B][rlp].
+
+[yp]: https://github.com/ethereum/yellowpaper/blob/efc5f9a1f356cba376c978eedb63cb0363c2aa85/Paper.tex#L257-L300
+[rlp]: https://github.com/ethereum/yellowpaper/blob/efc5f9a1f356cba376c978eedb63cb0363c2aa85/Paper.tex#L1578-L1625
+-/
+
+/-- Short keys and short nonempty encodings suffice, whatever the number of entries. -/
+private theorem root_exists_of_mapM {α ε : Type} (hash : ByteArray → Hash32) (xs : List α)
+    (f : α → Except ε (ByteArray × ByteArray))
+    (each : ∀ x ∈ xs, ∃ entry, f x = .ok entry ∧
+      entry.1.size < 2 ^ 32 ∧ 0 < entry.2.size ∧ entry.2.size < 2 ^ 32) :
+    ∃ digest entries, xs.mapM f = .ok entries ∧
+      root hash { secured := true, data := entries } = .ok digest := by
+  obtain ⟨entries, made, bounds⟩ := mapM_exists_ok_forall xs each
+  obtain ⟨digest, hroot⟩ := (root_exists_ok_iff hash { secured := true, data := entries }
+    (fun entry h => ⟨(bounds entry h).1, (bounds entry h).2.2⟩)).mpr
+    (fun entry h => Nat.ne_of_gt (bounds entry h).2.1)
+  exact ⟨digest, entries, made, hroot⟩
+
+/-- Every storage map has a root, for any hash function. -/
+theorem storageRoot_exists_ok (hash : ByteArray → Hash32) (storage : Std.ExtTreeMap Bytes32 U256) :
+    ∃ digest, storageRoot hash storage = .ok digest := by
+  simp only [storageRoot_eq_ok_iff, storageEntries]
+  apply root_exists_of_mapM
+  rintro ⟨key, word⟩ _
+  -- Every word that reaches the trie has a nonempty encoding of at most 33 bytes.
+  obtain ⟨bytes, encoded, bound⟩ := encode_scalar_exists_ok _ word.isLt
+  refine ⟨(⟨key.toArray⟩, bytes), ?_, by simp [ByteArray.size], one_le_encode_size _ _ encoded,
+    Nat.lt_of_le_of_lt bound (by decide)⟩
+  change Codec.encode word = .ok bytes at encoded
+  simp only [encoded]
+  rfl
+
+/-- Every account has an RLP encoding, of at most 141 bytes.
+
+Each of the four fields takes at most 33 bytes: a prefix byte and at most 32 bytes.
+
+The list prefix takes at most 9 bytes, the bound for any list: a byte and a length below `2^64`.
+-/
+theorem encodeAccount_exists_ok (account : Account) (storageHash : Hash32) :
+    ∃ bytes, encodeAccount account storageHash = .ok bytes ∧ bytes.size ≤ 4 * 33 + 9 := by
+  have hash_encodes (h : Hash32) : ∃ e, Codec.encode h = .ok e ∧ e.size ≤ 33 := by
+    have size : (⟨h.toArray⟩ : ByteArray).size = 32 := h.size_toArray
+    obtain ⟨e, he, -, short⟩ := encode_bytes_exists_ok ⟨h.toArray⟩ (by omega)
+    exact ⟨e, he, by have := short (by omega); omega⟩
+  apply encode_list_exists_ok_of_size_le 33 [Codec.toItem account.nonce,
+    Codec.toItem account.balance, Codec.toItem storageHash, Codec.toItem account.codeHash]
+  · intro item member
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+    rcases member with rfl | rfl | rfl | rfl
+    · exact encode_scalar_exists_ok _ (by have := account.nonce.toNat_lt; omega)
+    · exact encode_scalar_exists_ok _ account.balance.isLt
+    · exact hash_encodes _
+    · exact hash_encodes _
+  · simp
+
+/-- Every state has a root, for any hash function. -/
+theorem stateRoot_exists_ok (hash : ByteArray → Hash32) (state : State) :
+    ∃ digest, stateRoot hash state = .ok digest := by
+  simp only [stateRoot_eq_ok_iff, stateEntries_eq]
+  apply root_exists_of_mapM
+  rintro ⟨address, account⟩ _
+  -- The state trie stores the account with its storage root, even for empty storage.
+  obtain ⟨storageHash, hroot⟩ := storageRoot_exists_ok hash (state.storage.getD address ∅)
+  obtain ⟨bytes, encoded, bound⟩ := encodeAccount_exists_ok account storageHash
+  refine ⟨(⟨address.toArray⟩, bytes), ?_, by simp [ByteArray.size], one_le_encode_size _ _ encoded,
+    Nat.lt_of_le_of_lt bound (by decide)⟩
+  simp only [hroot, ok_bind, encoded, mapError_ok_bind]
+  rfl
 
 end EthLib.Execution.State

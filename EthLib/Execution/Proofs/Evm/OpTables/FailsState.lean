@@ -3,6 +3,8 @@ module
 public import EthLib.Execution.Proofs.Evm.Instructions.AccountData
 public import EthLib.Execution.Proofs.Evm.OpTables.FailsStack
 public import EthLib.Execution.Proofs.Evm.OpTables.FailsMemory
+import EthLib.Execution.Proofs.Evm.Gas.Prices
+import EthLib.Execution.Proofs.Evm.Instructions.Errors
 
 /-!
 # Proofs: the errors of the instructions that read accounts, use storage or log follow the tables
@@ -10,13 +12,15 @@ public import EthLib.Execution.Proofs.Evm.OpTables.FailsMemory
 Each one fails on a stack error only when the stack is too short or would grow too high.
 
 A read of the state that aborts the run comes only once the instruction has taken its words.
+
+Below its price, an instruction that reads an account does not abort the run.
 -/
 
 @[expose] public section
 
 namespace EthLib.Execution.Evm
 
-open EthLib.Base (Address Fork U256)
+open EthLib.Base (Address ErrorsMeet Fork U256)
 open GasCosts
 
 variable {fork : Fork} {Meter : Type} [GasMeter Meter]
@@ -50,7 +54,7 @@ theorem extcodesizeStep_fails {evm : Evm fork Meter} {e : EvmError}
     (chargeGas_moves h2)).trans (recordAccountRead_moves _ (Base.toAddressMasked word))
   dsimp only at h
   rcases Base.bind_eq_error h with h | ⟨_, -, h⟩
-  · exact .of_aborts m (by omega) (aborts_of_accountCode h)
+  · exact .of_aborts m (by omega) (aborts_of_getAccountCode h)
   rcases Base.bind_eq_error h with h | ⟨_, -, h⟩
   · exact .push m h
   · cases h
@@ -77,7 +81,7 @@ theorem extcodecopyStep_fails {evm : Evm fork Meter} {e : EvmError}
     (recordAccountRead_moves _ (Base.toAddressMasked word))
   dsimp only at h
   rcases Base.bind_eq_error h with h | ⟨_, -, h⟩
-  · exact .of_aborts m (by omega) (aborts_of_accountCode h)
+  · exact .of_aborts m (by omega) (aborts_of_getAccountCode h)
   · cases h
 
 /-- EXTCODEHASH fails by its tables. -/
@@ -98,9 +102,9 @@ theorem accountStep_fails {op : Op} {f : Evm fork Meter → Except EvmError (Evm
     {evm : Evm fork Meter} {takes leaves : Nat} {immediate : UInt8} {e : EvmError}
     (hf : accountStep fork op = some f) (hw : op.stackWords immediate = some (takes, leaves))
     (h : f evm = .error e) : FailsByTables takes leaves evm e := by
-  cases op <;> simp only [accountStep, Option.some.injEq, reduceCtorEq] at hf <;>
+  cases op <;> simp only [accountStep, reduceCtorEq] at hf <;>
     simp only [Op.stackWords, Option.some.injEq, Prod.mk.injEq] at hw <;> obtain ⟨rfl, rfl⟩ := hw
-  all_goals (repeat' split at hf) <;> (try simp only [Option.some.injEq] at hf) <;> (try subst hf)
+  all_goals (try split at hf) <;> cases hf
   case balance => exact balanceStep_fails h
   case extcodesize => exact extcodesizeStep_fails h
   case extcodecopy => exact extcodecopyStep_fails h
@@ -108,7 +112,61 @@ theorem accountStep_fails {op : Op} {f : Evm fork Meter → Except EvmError (Evm
   case selfbalance.isTrue =>
     dsimp only at h
     exact .of_stack (b := recordAccountRead evm evm.message.currentTarget) rfl (readFrame_fails h)
-  all_goals cases hf
+
+/-- After an access, a charge of at least the price fails when the frame held less than it. -/
+private theorem chargeGas_access_ne_ok {evm before after : Evm fork Meter} {address : Address}
+    {paid price amount : Nat}
+    -- The steps from `before` to `evm`, such as pops, kept or lowered the gas held.
+    (hheld : GasMeter.gasHeld evm.gas + paid ≤ GasMeter.gasHeld before.gas)
+    (hgas : GasMeter.gasHeld before.gas < price) (hle : price ≤ amount) :
+    chargeGas (accessAddress evm address).2 amount ≠ .ok after := by
+  -- The access keeps the gas.
+  have := (accessAddress_moves evm address).gas
+  exact chargeGas_ne_ok_of_gasHeld_lt (by omega)
+
+/-- With a lawful meter, an instruction that reads an account cannot abort below its price.
+
+With gas for the price, EXTCODESIZE and EXTCODECOPY abort when the state lacks the code. -/
+theorem errorsMeet_accountStep_of_gasHeld_lt {op : Op}
+    {f : Evm fork Meter → Except EvmError (Evm fork Meter)} {evm : Evm fork Meter}
+    (hf : accountStep fork op = some f)
+    (hgas : GasMeter.gasHeld evm.gas < op.constantGas fork) :
+    ErrorsMeet (·.aborts = false) (f evm) := by
+  cases op <;> simp only [accountStep, reduceCtorEq] at hf <;> (try split at hf) <;> cases hf
+  -- SELFBALANCE charges and pushes its word.
+  case selfbalance.isTrue => exact errorsMeet_readFrame _ _ _
+  all_goals
+    intro e h
+    simp only [Op.constantGas] at hgas
+  -- The other four pop, access the account and charge before they read the state.
+  case balance | extcodesize | extcodehash.isTrue =>
+    rcases Base.bind_eq_error h with h | ⟨_, h1, h⟩
+    · exact errorsMeet_popWord _ e h
+    rcases Base.bind_eq_error h with h | ⟨_, h2, -⟩
+    · exact errorsMeet_chargeGas _ _ e h
+    -- The constant price assumes a warm account, and a cold one never costs less.
+    exact (chargeGas_access_ne_ok (popWord_moves h1).gas hgas (by first
+      | exact balanceCost_le fork _
+      | exact externalBaseCost_le fork _
+      | exact extcodehashCost_le fork _) h2).elim
+  case extcodecopy =>
+    rcases Base.bind_eq_error h with h | ⟨⟨_, e1⟩, h1, h⟩
+    · exact errorsMeet_popWord _ e h
+    rcases Base.bind_eq_error h with h | ⟨⟨_, e2⟩, h2, h⟩
+    · exact errorsMeet_popWord _ e h
+    rcases Base.bind_eq_error h with h | ⟨⟨_, e3⟩, h3, h⟩
+    · exact errorsMeet_popWord _ e h
+    rcases Base.bind_eq_error h with h | ⟨⟨_, e4⟩, h4, h⟩
+    · exact errorsMeet_popWord _ e h
+    rcases Base.bind_eq_error h with h | ⟨_, h5, -⟩
+    · exact errorsMeet_chargeGasAndMemory _ _ _ e h
+    -- The charge of gas and memory charges the price, the copy and the growth together.
+    obtain ⟨_, hc, -⟩ := Base.bind_ok_iff.mp h5
+    have m := ((((popWord_moves h1).trans (popWord_moves h2)).trans (popWord_moves h3)).trans
+      (popWord_moves h4)).gas
+    exact (chargeGas_access_ne_ok m hgas
+      (Nat.le_trans (Nat.le_trans (externalBaseCost_le fork _) (Nat.le_add_right _ _))
+        (Nat.le_add_right _ _)) hc).elim
 
 /-! ## Storage -/
 
@@ -242,33 +300,24 @@ theorem instruction_fails {op : Op} {run : Evm fork Meter → Except EvmError (E
     (hrun : instruction fork op = some run)
     (hw : op.stackWords (immediateByte evm.code evm.pc) = some (takes, leaves))
     (h : run evm = .error e) : FailsByTables takes leaves evm e := by
-  unfold instruction at hrun
-  rcases orElse_eq_some hrun with hf | hrun
+  apply instruction_cases hrun <;> intro hf
   · exact stackOnlyStep_fails hf hw h
-  rcases orElse_eq_some hrun with hf | hrun
   · exact controlFlowStep_fails hf hw h
-  rcases orElse_eq_some hrun with hf | hrun
   · exact memoryDataStep_fails hf hw h
-  rcases orElse_eq_some hrun with hf | hrun
   · exact returnOpStep_fails hf hw h
-  rcases orElse_eq_some hrun with hf | hrun
   · exact environmentStep_fails hf hw h
-  rcases orElse_eq_some hrun with hf | hrun
   · exact accountStep_fails hf hw h
-  rcases orElse_eq_some hrun with hf | hrun
   · cases op <;> simp only [storageStep, Option.some.injEq, reduceCtorEq] at hf <;> subst hf <;>
       simp only [Op.stackWords, Option.some.injEq, Prod.mk.injEq] at hw <;>
       obtain ⟨rfl, rfl⟩ := hw
     · exact sloadStep_fails h
     · exact sstoreStep_fails h
-  rcases orElse_eq_some hrun with hf | hrun
   · cases op <;> simp only [transientStorageStep, reduceCtorEq] at hf <;> split at hf <;>
-      simp only [Option.some.injEq, reduceCtorEq] at hf <;> subst hf <;>
+      cases hf <;>
       simp only [Op.stackWords, Option.some.injEq, Prod.mk.injEq] at hw <;>
       obtain ⟨rfl, rfl⟩ := hw
     · exact tloadStep_fails h
     · exact tstoreStep_fails h
-  rcases orElse_eq_some hrun with hf | hf
   · cases op <;> simp only [logOpStep, Option.some.injEq, reduceCtorEq] at hf
     subst hf
     simp only [Op.stackWords, Option.some.injEq, Prod.mk.injEq] at hw

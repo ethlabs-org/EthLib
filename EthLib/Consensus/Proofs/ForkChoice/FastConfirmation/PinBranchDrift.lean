@@ -21,7 +21,7 @@ import EthLib.Consensus.Proofs.Transition.ActiveKept
 /-!
 # The PQ pin's rises and falls at one branch end, and its drift key by key
 
-The drift of the pin splits into one term per key (pq-orbit-swarm task 324).
+The drift of the pin splits into one term per key.
 
 At one epoch end the keys rise by at most the end's kept rise.
 
@@ -110,21 +110,6 @@ private theorem le_attesterScaleAt (pq : .pq ≤ fork) {state : BeaconState pres
     · exact (Nat.le_max_right _ _).trans (hit.trans (Nat.le_max_right _ _))
   exact (le_ceil_mul positive).trans (Nat.mul_le_mul_right _ factor)
 
-/-- From PQ, a run inside one epoch keeps the size of the registry: a PQ block appends none. -/
-theorem size_of_same_epoch {x y : ForkedBeaconState preset} (tail : Run config checks x y)
-    (pq : .pq ≤ x.fork) (same : getCurrentEpoch y.state = getCurrentEpoch x.state) :
-    y.state.validators.data.size = x.state.validators.data.size := by
-  refine Run.induction_of_same_epoch
-    (fun z _ => z.state.validators.data.size = x.state.validators.data.size) rfl ?_ ?_ tail same
-  · intro _ _ _ _ _ _ ok pre prior
-    obtain ⟨run, rfl⟩ := applySignedBlock_steps ok
-    exact (processBlock_validators_size (Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps))
-      run.processedOk).trans prior
-  · intro _ _ _ _ _ _ lastEq cachedOk _ prior
-    subst lastEq
-    obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
-    exact prior
-
 /-- A riser of the pin is active at some epoch from the state's on, up to the window's end.
 
 The state's epoch is below the largest epoch, so its successor does not wrap. -/
@@ -188,9 +173,7 @@ theorem pinEndRise_le_keptRise {g y : ForkedBeaconState preset}
   have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
   have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
   have capella : .shapella ≤ fork := Nat.le_trans (by decide) pq
-  have izar : .izar ≤ fork := Nat.le_trans (by decide) pq
-  have notEarly : ¬ fork < .pq := Nat.not_lt.mpr pq
-  have notIzar : ¬ fork < .izar := fun izar => notEarly (Nat.lt_trans izar (by decide))
+  have notIzar : ¬ fork < .pq := Nat.not_lt.mpr pq
   have genesisBefore : g.fork < .pq := by rw [genesis.phase0]; decide
   have wfS : AttestingSetsWellFormed start :=
     AttestingSetsWellFormed.of_run_of_lt window.seedRoom history genesisBefore
@@ -216,9 +199,10 @@ theorem pinEndRise_le_keptRise {g y : ForkedBeaconState preset}
   have bound := effectiveRise_le_pq_risers_inside genesis history toZ (toZ.snoc (Step.slot ok))
     caps withdrawDelay bands hysteresis (fun run same _ => by
       show _ ≤ _
-      rw [size_of_same_epoch run pq same, ← size_of_same_epoch toZ pq zEpoch]
+      rw [run.validators_size_of_same_epoch pq same,
+        ← toZ.validators_size_of_same_epoch pq zEpoch]
       exact within) altair (fun _ => window.seedRoom) (fun _ => delays) (fun _ => order) zEpoch
-    next (.of_izar_le izar) toZ ok .nil rfl (congrArg UInt64.toNat zEpoch) next
+    next (.of_izar_le pq) toZ ok .nil rfl (congrArg UInt64.toNat zEpoch) next
     (n := z.slot.toNat - (getCurrentEpoch z).toNat * preset.SLOTS_PER_EPOCH.toNat + 1)
     debitedKeys keys (scale := pinOrbitScaleAt z) (attesterScale := attesterScaleAt z) orbitFit
     (fun _ _ _ which read _ member => le_attesterScaleAt pq which read member)
@@ -240,10 +224,10 @@ theorem pinEndRise_le_keptRise {g y : ForkedBeaconState preset}
     fun i => Nat.max_eq_right (one_le_pinOrbitScaleAt z i)
   have maxAttester : ∀ i, max 1 (attesterScaleAt z i) = attesterScaleAt z i :=
     fun i => Nat.max_eq_right (one_le_attesterScaleAt z i)
-  simp only [Nat.add_zero, pq, altair, electra, capella, izar, notIzar, and_false, ↓reduceIte,
+  simp only [Nat.add_zero, pq, altair, electra, capella, notIzar, and_false, ↓reduceIte,
     ↓reduceDIte, maxOrbit, maxAttester, capMaxAt, Nat.zero_mul, Nat.mul_zero] at bound
   unfold pinEndGainLoss reserveGainLoss reserveCredit
-  simp (config := { zetaDelta := true }) only [pq, altair, electra, capella, izar,
+  simp (config := { zetaDelta := true }) only [pq, altair, electra, capella,
     notIzar, and_false, ↓reduceIte, ↓reduceDIte, Nat.zero_mul, Nat.mul_zero, Nat.add_zero]
   exact bound
 
@@ -284,7 +268,7 @@ theorem pinEndFall_le_falls {g z' y : ForkedBeaconState preset}
       (pinEndGainLoss config z anc windowEnd).falls := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
   have notEarly : ¬ fork < .pq := Nat.not_lt.mpr pq
-  have notIzar : ¬ fork < .izar := fun izar => notEarly (Nat.lt_trans izar (by decide))
+  have notIzar : ¬ fork < .pq := notEarly
   have edge := Run.nil.snoc (Step.slot ok)
   have growsZ' := registryGrows_of_chainSteps edge.chainSteps
   have withinZ : z.RegistryWithinLimit := within
@@ -308,9 +292,10 @@ theorem pinEndFall_le_falls {g z' y : ForkedBeaconState preset}
   unfold pinEndGainLoss reserveGainLoss
   extract_lets epoch inc slots p positions validator effective actual cap capMax current before
     recent slashed baseTotal base seatReward seats sync depositChurn credit penalty syncProposer
-    proposerCredit whistleblower depositCredit due dueStake proposers depositRecipients recipients
-    nP debited transfers depositGain slashBack syncP blockDeposits creditedP creditMax joining
-    crossing headroom keptRise gain partials fall syncPMax whistleblowerP maskBudget falls' loss
+    proposerCredit includerCredit whistleblower depositCredit due dueStake proposers
+    depositRecipients recipients nP debited transfers depositGain slashBack syncP blockDeposits
+    creditedP creditMax joining crossing headroom keptRise gain partials fall syncPMax
+    whistleblowerP maskBudget falls' loss
   show _ ≤ falls'
   have fallsEq : falls' = ∑ i ∈ positions with pinUpcomingAt z windowEnd i = true, fall i := rfl
   have syncZero : ∀ i, syncP i = 0 := by
@@ -384,7 +369,7 @@ def stepEndPart (config : Config) (anc : BeaconState preset fork) (windowEnd : E
           windowEnd)
       else 0
     else 0
-  | _, _, .block .. => 0
+  | _, _, .block (fork := _fork) .. => 0
 
 /-- One part of the pin-only end reserve, summed over the epoch ends that a run crosses. -/
 def runEndPart (config : Config) (anc : BeaconState preset fork) (windowEnd : Epoch)
@@ -403,7 +388,7 @@ theorem effectiveAt_of_same_epoch {x y : ForkedBeaconState preset} (tail : Run c
     effectiveAt y i = effectiveAt x i := by
   by_cases inside : i < x.state.validators.data.size
   · exact tail.effectiveKept_of_same_epoch same i inside
-  · have size := size_of_same_epoch tail pq same
+  · have size := tail.validators_size_of_same_epoch (Nat.le_trans (by decide) pq) same
     simp only [effectiveAt, Array.getElem?_eq_none (show x.state.validators.data.size ≤ i by omega),
       Array.getElem?_eq_none (show y.state.validators.data.size ≤ i by omega), Option.map_none,
       Option.getD_none]
@@ -456,47 +441,13 @@ theorem active_of_coreSetAt (pq : .pq ≤ fork) {state : BeaconState preset fork
     exact isActiveAt_eq_true_iff.mpr ⟨w, found, wf.active pq _ set read v inMembers w found⟩
   · simp at member
 
-/-- Upgrades that cross into PQ run at the first slot of the PQ fork epoch.
-
-This is the private `processUpgrades_epoch_of_crossing` of `QuorumDrift.lean`, restated here. -/
-private theorem upgrades_epoch_of_crossing {forked after : ForkedBeaconState preset}
-    (computed : processUpgrades config checks forked = .ok after) (early : forked.fork < .pq)
-    (late : .pq ≤ after.fork) :
-    computeEpochAtSlot preset forked.state.slot = config.IZAR_FORK_EPOCH := by
-  obtain ⟨-, crossed⟩ := processUpgrades_induction_due
-    (property := fun s => s.state.slot = forked.state.slot ∧
-      (s.fork < .pq ∨ computeEpochAtSlot preset forked.state.slot = config.IZAR_FORK_EPOCH))
-    (fun {pre post} due ⟨slot, held⟩ stepOk => by
-      refine ⟨(upgradeFrame_upgradeNext stepOk).slot.trans slot, ?_⟩
-      by_cases below : post.val.fork < .pq
-      · exact .inl below
-      · -- An upgrade that reaches PQ starts at Heze, whose next fork is PQ.
-        right
-        have reached := upgradeNext_fork stepOk
-        have start := fork_lt_pq_of_upgradeNext stepOk
-        obtain ⟨fork, state⟩ := pre
-        dsimp only at slot reached start
-        cases fork <;> simp only [Config.nextFork, Option.map_some, Option.map_none,
-          Option.some.injEq, reduceCtorEq] at reached <;>
-          first
-            | exact absurd (reached ▸ (by decide : _ < Fork.pq)) below
-            | (simp only [upgradeDue, Config.nextFork, Option.any_some, Bool.and_eq_true,
-                beq_iff_eq] at due
-               rw [← slot]
-               exact due.2))
-    ⟨rfl, .inl early⟩ computed
-  rcases crossed with below | epoch
-  · exact absurd late (Nat.not_le_of_lt below)
-  · exact epoch
-
-/-- From PQ after its fork epoch, a run from genesis passes the first state of its last epoch.
+/-- From PQ, a run from genesis passes the first state of its last epoch.
 
 That state is right after the epoch transition, so the bands of hysteresis hold there. -/
 theorem boundary_of_run {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (bands : preset.IncrementWithinUpwardBand) (caps : CapOrder preset)
     (activation : ActivationWithinMaxEffective preset) :
     ∀ {x : ForkedBeaconState preset}, Run config checks g x → .pq ≤ x.fork →
-      config.IZAR_FORK_EPOCH < getCurrentEpoch x.state →
       ∃ b : BeaconState preset x.fork, b.slot % preset.SLOTS_PER_EPOCH = 0 ∧
         getCurrentEpoch b = getCurrentEpoch x.state ∧ Hysteresis b ∧
         Nonempty (Run config checks g ⟨x.fork, b⟩) ∧
@@ -504,10 +455,10 @@ theorem boundary_of_run {g : ForkedBeaconState preset} (genesis : Genesis config
   intro x run
   induction run with
   | nil =>
-    intro pq _
+    intro pq
     exact absurd (Nat.lt_of_lt_of_le genesis.before (Nat.le_trans (by decide) pq)) (Nat.lt_irrefl _)
   | @snoc middle last pre step ih =>
-    intro pq settled
+    intro pq
     cases step with
     | slot ok =>
       by_cases first : last.state.slot % preset.SLOTS_PER_EPOCH = 0
@@ -525,8 +476,7 @@ theorem boundary_of_run {g : ForkedBeaconState preset} (genesis : Genesis config
           simp [notFirst]
         obtain ⟨_, _, -, kept⟩ := advanceSlotAcross_of_same_epoch ok same
         have keptFork : last.fork = middle.fork := by rw [kept]
-        obtain ⟨b, slotB, epoch, banded, toB, ⟨rest⟩⟩ :=
-          ih (keptFork ▸ pq) (same ▸ settled)
+        obtain ⟨b, slotB, epoch, banded, toB, ⟨rest⟩⟩ := ih (keptFork ▸ pq)
         have extended := rest.snoc (.slot ok)
         have epochLast := epoch.trans same.symm
         subst kept
@@ -534,8 +484,7 @@ theorem boundary_of_run {g : ForkedBeaconState preset} (genesis : Genesis config
     | block engine signed due ok =>
       obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
       have kept := processBlock_slot blockRun.processedOk
-      obtain ⟨b, slotB, epoch, banded, toB, ⟨rest⟩⟩ :=
-        ih pq (by simpa only [getCurrentEpoch, kept] using settled)
+      obtain ⟨b, slotB, epoch, banded, toB, ⟨rest⟩⟩ := ih pq
       exact ⟨b, slotB, epoch.trans (by simp only [getCurrentEpoch, kept]), banded, toB,
         ⟨rest.snoc (.block engine signed due ok)⟩⟩
 

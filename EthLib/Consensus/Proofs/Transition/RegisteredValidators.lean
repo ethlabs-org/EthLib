@@ -47,13 +47,13 @@ theorem Run.heze_compounding_balance_le {g : ForkedBeaconState preset}
   -- Genesis caps each balance, so it is within its bound; before PQ the bound is the cap.
   have bound :=
     (Internal.CapStep.run run caps
-      fun _ late => absurd late (by show ¬Fork.izar ≤ Fork.hegota; decide)).1.capped
+      fun _ late => absurd late (by show ¬Fork.pq ≤ Fork.hegota; decide)).1.capped
     (fun izar => absurd (genesis.phase0 ▸ izar) (by decide))
     (fun u member => UInt64.le_trans (genesis.effectiveBalance_capped u member)
-      (withdrawalMaxEffectiveBalance_le_capBoundAt fun izar =>
+      (maxEffectiveBalanceAtFork_le_capBoundAt fun izar =>
         absurd (genesis.phase0 ▸ izar) (by decide))) v mem
-  rw [capBoundAt_of_lt_izar (show Fork.hegota < .izar by decide)] at bound
-  simpa [withdrawalMaxEffectiveBalance, show Fork.pectra ≤ .hegota by decide,
-    show ¬Fork.izar ≤ .hegota by decide, getMaxEffectiveBalance, compound] using bound
+  rw [capBoundAt_of_lt_izar (show Fork.hegota < .pq by decide)] at bound
+  simpa [maxEffectiveBalanceAtFork, show Fork.pectra ≤ .hegota by decide,
+    show ¬Fork.pq ≤ .hegota by decide, getMaxEffectiveBalance, compound] using bound
 
 end EthLib.Consensus

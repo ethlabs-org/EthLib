@@ -215,7 +215,7 @@ Then the run's updates up to the epoch before `L`'s form a `PinBranchLedger`.
 Its budget is the split's `core_entry_balance`, and one `coreEntryChurnCap` for each update. -/
 theorem Run.pinBranchLedger_of_genesis (caps : CapOrder preset)
     -- From Izar the run's balances are within Izar's maximum only if that is at least Electra's.
-    (raised : .izar ≤ fork →
+    (raised : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (window : RingWindow preset)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) (pq : .pq ≤ fork)
@@ -516,7 +516,7 @@ Each credit is in the core that its update reads, which the run's state at that 
 Its budget is three times `MAX_EFFECTIVE_BALANCE_IZAR`, and `depth` times `coreEntryChurnCap`. -/
 theorem Run.pinRunBranchLedger_of_genesis (caps : CapOrder preset)
     -- From Izar the run's balances are within Izar's maximum only if that is at least Electra's.
-    (raised : .izar ≤ fork →
+    (raised : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (window : RingWindow preset)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) (pq : .pq ≤ fork)
@@ -806,7 +806,7 @@ Each branch from the split takes the updates of `Run.pinRunBranchLedger_of_genes
 A branch ends by the epoch after the call's, so before `pinDepth` epochs from the split. -/
 theorem pinRunLedgerLaw_of_genesis (caps : CapOrder preset)
     -- From Izar the run's balances are within Izar's maximum only if that is at least Electra's.
-    (raised : .izar ≤ fork →
+    (raised : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (window : RingWindow preset)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {g : ForkedBeaconState preset}
@@ -827,7 +827,7 @@ Each branch from the split takes the updates of `Run.pinBranchLedger_of_genesis`
 At depth 4 the branch ends at most three epochs after the split. -/
 theorem pinCoreLedgerLaw_of_genesis (caps : CapOrder preset)
     -- From Izar the run's balances are within Izar's maximum only if that is at least Electra's.
-    (raised : .izar ≤ fork →
+    (raised : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (window : RingWindow preset)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {g : ForkedBeaconState preset}

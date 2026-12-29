@@ -31,7 +31,7 @@ Deneb rewards a timely target at any inclusion delay, as [EIP-7045] specifies.
 From Gloas the head flag also needs the payload vote to match the state, as [EIP-7732] specifies.
 
 [EIP-7045]: https://eips.ethereum.org/EIPS/eip-7045#specification
-[EIP-7732]: https://eips.ethereum.org/EIPS/eip-7732#state-transition
+[EIP-7732]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7732.md#state-transition
 -/
 
 @[expose] public section
@@ -42,17 +42,23 @@ open Base Uint64 Serialization.Ssz
 
 variable {preset : Preset} {fork : Base.Fork}
 
-/-- The byte that holds only the flag at an index below 8. -/
+/-- The byte that holds only the flag at an index below 8.
+
+An index of 8 or more names no flag, and its byte is that of the index modulo 8. -/
 def flagBit (flagIndex : UInt64) : ParticipationFlags :=
   -- `2^i` for the flag index `i`.
   1 <<< flagIndex.toUInt8
 
-/-- From Altair: the flags with the flag at an index set. -/
+/-- From Altair: the flags with the flag at an index set.
+
+The index must be below 8. -/
 def addFlag (flags : ParticipationFlags) (flagIndex : UInt64) : ParticipationFlags :=
   -- The bitwise OR of the flags with `2^i`.
   flags ||| flagBit flagIndex
 
-/-- From Altair: whether the flag at an index is set. -/
+/-- From Altair: whether the flag at an index is set.
+
+The index must be below 8. -/
 def hasFlag (flags : ParticipationFlags) (flagIndex : UInt64) : Bool :=
   -- The bitwise AND of the flags with `2^i` is `2^i`.
   flags &&& flagBit flagIndex == flagBit flagIndex
@@ -70,27 +76,28 @@ def getIndexForNewValidator (state : BeaconState preset fork) :
 When the index is the size of the list, the entry is added at its end.
 
 An index past the size is an error, and so is an append to a full list. -/
-def setOrAppendList {switch : Base.Fork} {α : Type} {limit : Nat}
-    (list : ForkList switch fork α limit) (index : UInt64) (value : α) :
-    Except AccessorError (ForkList switch fork α limit) :=
+def setOrAppendList {switch : Base.Fork} {α : Type} {limit : Nat} {progressive : Option Nat}
+    (list : ForkList switch fork α limit progressive) (index : UInt64) (value : α) :
+    Except AccessorError (ForkList switch fork α limit progressive) :=
   -- An index equal to the length appends.
   if index.toNat = list.data.size then appendWithinLimit list value
   -- An index below it replaces the entry.
   else if inside : index.toNat < list.data.size then
-    .ok ⟨list.data.set index.toNat value inside, fun before => by simpa using list.bound before⟩
+    .ok ⟨list.data.set index.toNat value inside, by simpa using list.bound⟩
   else .error (.indexOutOfRange index)
 
 /-- From Altair: a rooted list with the entry at an index set, or added at its end.
 
 The rules and the errors are those of a plain list, and the tree is rehashed along one path. -/
 def setOrAppendRooted {switch : Base.Fork} {α : Type} {codec : SszType α} {limit : Nat}
-    (list : RootedForkList switch fork α limit) (index : UInt64) (value : α) :
-    Except AccessorError (RootedForkList switch fork α limit) :=
-  -- An index equal to the length appends, within the limit of the list.
+    {progressive : Option Nat} (list : RootedForkList switch fork α limit progressive)
+    (index : UInt64) (value : α) :
+    Except AccessorError (RootedForkList switch fork α limit progressive) :=
+  -- An index equal to the length appends, within the limit of the list at the fork.
   if index.toNat = list.data.size then
-    if fits : fork < switch → list.data.size + 1 ≤ limit then
-      .ok (list.push value fun before => fits before)
-    else .error (.listFull limit)
+    if fits : withinBound (forkLimit switch fork limit progressive) (list.data.size + 1) then
+      .ok (list.push value fits)
+    else .error (.listFull ((forkLimit switch fork limit progressive).getD 0))
   -- An index below it replaces the entry.
   else if inside : index.toNat < list.data.size then .ok (list.set index.toNat value inside)
   else .error (.indexOutOfRange index)
@@ -108,13 +115,15 @@ def getBaseRewardPerIncrement (preset : Preset) (totalActiveBalance : Gwei) :
 /-- The base reward of a validator, under the total active balance of the state.
 
 The caller reads the total from the state once, and passes it for every validator.
+
+From Altair an increment of 0 is an error, and a total of 0 is one at every fork.
 -/
 def getBaseReward (state : BeaconState preset fork) (totalActiveBalance : Gwei)
     (index : ValidatorIndex) : Except AccessorError Gwei := do
   let effectiveBalance := (← getValidator state index).effectiveBalance
   -- From Altair: the base reward per increment, times the whole increments of effective balance.
   if .altair ≤ fork then
-    let increments := effectiveBalance / preset.EFFECTIVE_BALANCE_INCREMENT
+    let increments ← liftArith (divChecked effectiveBalance preset.EFFECTIVE_BALANCE_INCREMENT)
     liftArith (mulChecked increments (← getBaseRewardPerIncrement preset totalActiveBalance))
   else
     -- Before Altair: `b * BASE_REWARD_FACTOR / isqrt(total)`, with `b` the effective balance.
@@ -127,6 +136,8 @@ def getBaseReward (state : BeaconState preset fork) (totalActiveBalance : Gwei)
 /-- From Altair: the validators active in a recent epoch, not slashed, with a flag set for it.
 
 The epoch must be the previous or the current epoch.
+
+The flag index must be below 8 when a validator is active in the epoch.
 
 The validators come as a set, in increasing order. -/
 def getUnslashedParticipatingIndices (state : BeaconState preset fork) (altair : .altair ≤ fork)
@@ -142,6 +153,8 @@ def getUnslashedParticipatingIndices (state : BeaconState preset fork) (altair :
     -- The validators active in the epoch whose flag is set and who are not slashed.
     let read ← (← getActiveValidatorIndicesChecked state epoch).mapM fun index => do
       let some flags := participation[index.toNat]? | throw (.indexOutOfRange index)
+      -- The flag `2^i` fits a byte only for `i < 8`, so a larger index fails after this read.
+      if 8 ≤ flagIndex then throw (.flagIndexOutOfRange flagIndex)
       return (index, hasFlag flags flagIndex && !(← getValidator state index).slashed)
     return (read.filter (·.2)).map (·.1)
   else throw (.epochNotRecent epoch previous current)
@@ -172,9 +185,7 @@ def payloadMatches (state : BeaconState preset fork) (gloas : .glamsterdam ≤ f
   -- The bit read is that of the parent slot of the block being processed.
   --
   -- A vote that can earn the head flag names the head at its slot, which is that parent.
-  let position := (parentSlot % preset.SLOTS_PER_HISTORICAL_ROOT).toNat
-  let some available := (state.executionPayloadAvailability gloas).bits[position]?
-    | throw (.bitOutOfRange position)
+  let available ← readCircular (state.executionPayloadAvailability gloas).bits parentSlot
   return data.index == if available then 1 else 0
 
 /-- The Boolean equality of two checkpoints, with the roots compared through their lists. -/
@@ -217,6 +228,8 @@ def getAttestationParticipationFlagIndices (state : BeaconState preset fork)
   have := checkpointDecEq data.source justified
   if data.source = justified then
     -- A timely source: an inclusion delay of at most `isqrt(SLOTS_PER_EPOCH)`.
+    --
+    -- The Altair beacon chain specification sets this bound, §Beacon state accessors.
     return (if inclusionDelay ≤ integerSquareroot preset.SLOTS_PER_EPOCH then
         [TIMELY_SOURCE_FLAG_INDEX] else []) ++
       -- A timely target: a matching target, before Deneb within `SLOTS_PER_EPOCH` of delay.

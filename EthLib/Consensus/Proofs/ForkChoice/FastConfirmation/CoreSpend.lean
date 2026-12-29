@@ -5,7 +5,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreChain
 /-!
 # Proofs: from PQ, how fast any holder can gain core stake
 
-From pq-orbit 5f07d0fe8 each core update spends its carry and its churn on two things.
+From PQ draft 5f07d0fe8 each core update spends its carry and its churn on two things.
 
 They are the effective balance it admits and twice the effective balance it displaces.
 
@@ -59,7 +59,8 @@ theorem Run.coreSpend_of_genesis {config : Config} {checks : SignatureChecks}
     (caps : CapOrder preset) (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     (three : preset.ATTESTING_SET_EPOCHS = 3) (pq : .pq ≤ fork) {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g)
-    (order : .izar ≤ fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (order : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     {source state : BeaconState preset fork}
     (pre : Run config checks g ⟨fork, source⟩)

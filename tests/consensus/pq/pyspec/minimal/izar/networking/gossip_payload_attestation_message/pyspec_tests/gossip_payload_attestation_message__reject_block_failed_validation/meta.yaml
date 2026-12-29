@@ -1,0 +1,11 @@
+topic: payload_attestation_message
+blocks:
+- {block: 
+    block_0x8f1ce20566d7878edda70edfc926aee9597d43b35cc355edd3cdf6b765d24cb5}
+- {block: 
+    block_0xc225690405471ed9d49f29770736ab3f6ae64bbf4699dd89c84885839e6cd108, 
+    failed: true}
+messages:
+- {current_time_ms: 6100, message: 
+    payload_attestation_message_0xf350bb1fdb58dc47e8cb378b349989499b9607cbadf08ef7d38c45863cb8492b,
+  expected: reject, reason: payload attestation's block failed validation}

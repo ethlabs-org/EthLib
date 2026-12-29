@@ -114,8 +114,8 @@ Heze drops a step, as [EIP-8015] specifies.
 Fulu and Gloas add steps, as [EIP-7917] and [EIP-7732] specify.
 
 [EIP-7917]: https://eips.ethereum.org/EIPS/eip-7917#specification
-[EIP-7732]: https://eips.ethereum.org/EIPS/eip-7732#state-transition
-[EIP-8015]: https://eips.ethereum.org/EIPS/eip-8015#validation-changes
+[EIP-7732]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7732.md#state-transition
+[EIP-8015]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8015.md#validation-changes
 -/
 def processEpochAltair (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (altair : .altair ≤ fork) :
@@ -145,7 +145,7 @@ def processEpochAltair (config : Config) (checks : SignatureChecks)
     else processHistoricalRootsUpdate state (Nat.lt_of_not_le capella)
   -- Then the rotation of the participation flags and the update of the sync committees.
   let state := processParticipationFlagUpdates state altair
-  let state ← if before : fork < .izar then processSyncCommitteeUpdates state ⟨altair, before⟩
+  let state ← if before : fork < .pq then processSyncCommitteeUpdates state ⟨altair, before⟩
     else pure state
   -- From Fulu, the lookahead of proposers moves on, as EIP-7917 specifies.
   let state ← (if fulu : .fusaka ≤ fork then liftAccessor (processProposerLookahead state fulu)
@@ -153,8 +153,6 @@ def processEpochAltair (config : Config) (checks : SignatureChecks)
   -- From PQ, the attesting set of epoch `current + MIN_SEED_LOOKAHEAD + 1` is fixed.
   --
   -- It is fixed before the window of payload committees reads it.
-  --
-  -- WIP mirror of pq-fast/gloas-min-ring 0272625d3.
   let state ← if pq : .pq ≤ fork then liftAccessor (processAttestingSetUpdate config state pq)
     else pure state
   -- From Gloas, the window of payload committees moves on, as EIP-7732 specifies.
@@ -188,7 +186,7 @@ def processEpoch (config : Config) (checks : SignatureChecks) (state : BeaconSta
     processParticipationRecordUpdates state phase0
 
 /-- The state after the epoch transition, if a slot is the last of its epoch. -/
-def epochIfLast (config : Config) (checks : SignatureChecks) (next : Slot)
+def processEpochIfLastSlot (config : Config) (checks : SignatureChecks) (next : Slot)
     (state : BeaconState preset fork) : Except TransitionError (BeaconState preset fork) :=
   -- The epoch transition runs when `(s + 1) mod SLOTS_PER_EPOCH = 0`, for the slot `s`.
   if next % preset.SLOTS_PER_EPOCH = 0 then processEpoch config checks state else pure state
@@ -201,7 +199,7 @@ def advanceSlot (config : Config) (checks : SignatureChecks) (state : BeaconStat
   -- The slot is cached.
   let state ← processSlot state
   -- The last slot of an epoch runs the epoch transition.
-  let state ← epochIfLast config checks next state
+  let state ← processEpochIfLastSlot config checks next state
   -- The slot moves on to `s + 1`.
   return { state with slot := next }
 
@@ -249,8 +247,8 @@ Gloas adds the payload of the parent block, as [EIP-7732] specifies.
 
 Heze drops the deposit vote, as [EIP-8015] specifies.
 
-[EIP-7732]: https://eips.ethereum.org/EIPS/eip-7732#state-transition
-[EIP-8015]: https://eips.ethereum.org/EIPS/eip-8015#validation-changes
+[EIP-7732]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7732.md#state-transition
+[EIP-8015]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8015.md#validation-changes
 -/
 def stateBeforeOperations (config : Config) (checks : SignatureChecks)
     (engine : ExecutionEngine preset fork) (state : BeaconState preset fork)
@@ -288,7 +286,7 @@ def processBlockAltair (config : Config) (checks : SignatureChecks)
   -- Then the operations.
   let state ← processOperations config checks state block.body parentSlot
   -- The sync aggregate comes last.
-  if before : fork < .izar then
+  if before : fork < .pq then
     processSyncAggregate config checks state ⟨altair, before⟩
       (block.body.syncAggregate ⟨altair, before⟩)
   else return state

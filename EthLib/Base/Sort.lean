@@ -9,7 +9,7 @@ Lean core's `List.merge` recurses well-foundedly on a lexicographic order of its
 
 The kernel cannot unfold that recursion, so `decide +kernel` gets stuck on any sort of two items.
 
-That blocked every PQ epoch boundary in the kernel (pq-orbit-swarm task 443).
+That blocked every PQ epoch boundary in the kernel.
 
 `Base.merge` recurses structurally on a fuel of the two lengths.
 

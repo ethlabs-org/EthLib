@@ -3,7 +3,7 @@ import KernelControls.LeakWitnessRoots
 /-!
 # The header stage of the block of slot 98 in the leaking-run witness
 
-Checked in the kernel for pq-orbit-swarm task 442.
+Checked in the kernel for the leaking run.
 
 The header stage hashes the body of the block, and that hash ran out of 30 GiB in the kernel.
 

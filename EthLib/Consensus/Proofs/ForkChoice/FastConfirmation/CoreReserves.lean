@@ -11,22 +11,19 @@ import Batteries.Data.UInt
 /-!
 # Proofs: the core run reserves of the near window, from a run from genesis
 
-From PQ the near window charges three reserves at each update input (`UpdateInputWithin`).
+From PQ the near window charges two reserves at each update input (`UpdateInputWithin`).
 
-They are the opening `core_entry_balance`, the core entry churn and the departed core stake.
+They are the opening `core_entry_balance` and the core entry churn.
 
 A source that a run from genesis reaches meets each of them at a fixed bound:
 - the opening balance is at most `3 * MAX_EFFECTIVE_BALANCE_IZAR`;
-- the churn is at most `coreEntryChurnCap`, read at a set of `CORE_SIZE + ORBIT_SIZE` at the cap;
-- the departed stake is at most a full core, `CORE_SIZE` times `MAX_EFFECTIVE_BALANCE_IZAR`.
+- the churn is at most `coreEntryChurnCap`, read at a set of `CORE_SIZE + ORBIT_SIZE` at the cap.
 
-From pq-orbit 5f07d0fe8 the update keeps less than a waiting entrant's cost.
+From PQ draft 5f07d0fe8 the update keeps less than a waiting entrant's cost.
 
 That cost is an effective balance, plus twice another for a displacement.
 
 In a leak the update keeps the budget unchanged.
-
-The departed bound is the whole core, since one block can slash many core validators.
 -/
 
 @[expose] public section
@@ -48,7 +45,7 @@ From Izar its stored maxima must be within Izar's cap, which the step reads (`st
 The upgrade to PQ writes a zero budget. -/
 theorem Step.coreEntryWithin (caps : CapOrder preset) {x y : ForkedBeaconState preset}
     (step : Step config checks x y)
-    (stored : .izar ≤ x.fork → ∀ v ∈ x.state.validators.data,
+    (stored : .pq ≤ x.fork → ∀ v ∈ x.state.validators.data,
       v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (capped : EffectiveBalancesCapped x.state)
     (within : CoreEntryWithin x.state) : CoreEntryWithin y.state := by
@@ -89,14 +86,14 @@ A run that reaches Izar needs Izar's cap to be at least Electra's (`order`).
 The step then reads stored maxima that Izar's cap bounds, and that bound needs `order`. -/
 theorem Run.coreEntryWithin (caps : CapOrder preset) {g x : ForkedBeaconState preset}
     (genesis : Genesis config checks g)
-    (order : .izar ≤ x.fork →
+    (order : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (run : Run config checks g x) :
     CoreEntryWithin x.state := by
   induction run with
   | nil => exact .of_lt (by rw [genesis.phase0]; decide) _
   | @snoc a b pre step held =>
-    have orderA : .izar ≤ a.fork → preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤
+    have orderA : .pq ≤ a.fork → preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤
         preset.MAX_EFFECTIVE_BALANCE_IZAR :=
       fun izar => order (Nat.le_trans izar step.chainStep.fork_le)
     exact step.coreEntryWithin caps (pre.shaped genesis caps orderA).storedBound
@@ -115,7 +112,7 @@ variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureCh
 /-- An update input of a source that a run from genesis reaches has capped effective balances. -/
 theorem UpdateInputWithin.capped (caps : CapOrder preset) {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g)
-    (order : .izar ≤ fork →
+    (order : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     {source update : BeaconState preset fork}
     (pre : Run config checks g ⟨fork, source⟩)
@@ -128,7 +125,7 @@ theorem UpdateInputWithin.capped (caps : CapOrder preset) {g : ForkedBeaconState
   have cappedCached : EffectiveBalancesCapped slotRun.cached := by
     rw [cachedEq]
     exact capped
-  have storedCached : .izar ≤ fork → ∀ v ∈ slotRun.cached.validators.data,
+  have storedCached : .pq ≤ fork → ∀ v ∈ slotRun.cached.validators.data,
       v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR := by
     rw [cachedEq]
     exact ((pre.append run).shaped genesis caps order).storedBound
@@ -139,7 +136,7 @@ theorem UpdateInputWithin.capped (caps : CapOrder preset) {g : ForkedBeaconState
 The stages before the update keep the budget that the slot started with. -/
 theorem UpdateInputWithin.coreEntryWithin (caps : CapOrder preset) {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g)
-    (order : .izar ≤ fork →
+    (order : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     {source update : BeaconState preset fork}
     (pre : Run config checks g ⟨fork, source⟩)
@@ -170,7 +167,7 @@ theorem balanceAt_le_pq (caps : CapOrder preset) (pq : .pq ≤ fork)
 -/
 theorem runCoreOpeningWithin_of_run (caps : CapOrder preset) {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g)
-    (order : .izar ≤ fork →
+    (order : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     {source : BeaconState preset fork}
     (pre : Run config checks g ⟨fork, source⟩) :
@@ -179,7 +176,7 @@ theorem runCoreOpeningWithin_of_run (caps : CapOrder preset) {g : ForkedBeaconSt
 
 /-- The core entry churn of a set of `CORE_SIZE + ORBIT_SIZE` members at the PQ cap.
 
-From pq-orbit 5f07d0fe8 `get_core_entry_churn_limit` is the exit churn.
+From PQ draft 5f07d0fe8 `get_core_entry_churn_limit` is the exit churn.
 
 That is the larger of `MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA` and a share of the total active balance.
 
@@ -200,7 +197,7 @@ abbrev coreEntryChurnCap (config : Config) (preset : Preset) : ℕ :=
 Before PQ the churn reads every active validator, and no bound of this form holds. -/
 theorem runCoreChurnWithin_of_run (caps : CapOrder preset) (pq : .pq ≤ fork)
     {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
-    (order : .izar ≤ fork →
+    (order : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     {source : BeaconState preset fork} (pre : Run config checks g ⟨fork, source⟩) :
     RunCoreChurnWithin config checks source (coreEntryChurnCap config preset) := by
@@ -208,7 +205,7 @@ theorem runCoreChurnWithin_of_run (caps : CapOrder preset) (pq : .pq ≤ fork)
   have sized := input.sized (pre.attestingSetsSized_of_lt (by rw [genesis.phase0]; decide))
   have capped := input.capped caps genesis order pre
   -- The churn is the exit churn: the total active balance over the quotient, rounded.
-  obtain ⟨total, totalOk, -, rfl⟩ := getExitChurnLimit_ok_iff.mp computed
+  obtain ⟨total, totalOk, -, rounded⟩ := getExitChurnLimit_ok_iff.mp computed
   -- From PQ the total active balance reads the attesting set of the current epoch.
   obtain ⟨indices, checked, totalOk⟩ := bind_ok_iff.mp totalOk
   simp only [getActiveValidatorIndicesChecked, pq, ↓reduceDIte, bind_ok_iff, pure, Except.pure,
@@ -235,40 +232,8 @@ theorem runCoreChurnWithin_of_run (caps : CapOrder preset) (pq : .pq ≤ fork)
     rw [totalEq]
     exact max_le_max (Nat.le_refl _) weight
   -- Rounding down to an increment keeps the order.
-  rw [toNat_roundToIncrement, coreEntryChurnCap, UInt64.toNat_max, UInt64.toNat_div]
+  rw [toNat_roundToIncrement rounded, coreEntryChurnCap, UInt64.toNat_max, UInt64.toNat_div]
   refine (Nat.sub_le _ _).trans (max_le_max (Nat.le_refl _) ?_)
   exact Nat.div_le_div_right totalLe
-
-/-- `RunCoreDepartedWithin` at a full core's stake, for a source reached from genesis.
-
-A full core weighs `CORE_SIZE` times `MAX_EFFECTIVE_BALANCE_IZAR`.
-
-The departed validators are members of the core that the update reads.
-
-That core has at most `CORE_SIZE` members. -/
-theorem runCoreDepartedWithin_of_run (caps : CapOrder preset) {g : ForkedBeaconState preset}
-    (genesis : Genesis config checks g)
-    (order : .izar ≤ fork →
-      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
-    {source : BeaconState preset fork}
-    (pre : Run config checks g ⟨fork, source⟩) :
-    RunCoreDepartedWithin config checks source
-      (config.CORE_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) := by
-  intro update input pq previous readOk
-  have sized := input.sized (pre.attestingSetsSized_of_lt (by rw [genesis.phase0]; decide))
-  have capped := input.capped caps genesis order pre
-  have count : (previous.core.data.toList.toFinset.filter
-      (leftCandidates update (getCurrentEpoch update + 2) · = true)).card ≤
-        config.CORE_SIZE.toNat := by
-    have := Finset.card_filter_le previous.core.data.toList.toFinset
-      (leftCandidates update (getCurrentEpoch update + 2) · = true)
-    have := List.toFinset_card_le previous.core.data.toList
-    have := (sized pq _ _ readOk).1
-    simp only [Array.length_toList] at *
-    omega
-  refine (Finset.sum_le_card_nsmul _ _ preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat
-    fun index _ => ?_).trans (Nat.mul_le_mul_right _ count)
-  rw [effectiveBalanceNat_eq_balanceAt]
-  exact balanceAt_le_pq caps pq capped index.toNat
 
 end EthLib.Consensus.Models.Network

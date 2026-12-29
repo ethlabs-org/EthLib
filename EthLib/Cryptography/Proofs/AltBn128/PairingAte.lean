@@ -30,16 +30,6 @@ open scoped Fin.CommRing
 
 namespace Ate
 
-set_option maxRecDepth 8000 in
-/-- The kernel computes `pi(P2) = p P2` on the twist, with `p` reduced modulo `q`. -/
-theorem frobenius_generator :
-    AltBn128.frobenius Point2.generator =
-      Point2.mulNat (Fp.modulus % Fr.modulus) Point2.generator := by
-  -- The inverse that ends the scalar product is taken by the Euclidean algorithm.
-  unfold Point2.mulNat Fp2.inv
-  rw [instFieldOps_eq_euclidOps]
-  decide +kernel
-
 /-- The `p`-th power map fixes the coefficients of `y^2 = x^3 + 3` over `Fp12`. -/
 theorem ambientCurve_map : ambientCurve.map primeFrobenius = ambientCurve := by
   refine WeierstrassCurve.ext ?_ ?_ ?_ ?_ ?_ <;> simp [ShortWeierstrass.curve, map_ofNat]
@@ -90,7 +80,7 @@ theorem zsmul_ne_zero_of_mem {R : ambientCurve.Point} (hR : R ∈ g2Subgroup) (h
 /-- On the untwist of `P2`, the Frobenius map acts as `p`. -/
 theorem frobenius_g2Point : frobenius g2Point = (Fp.modulus : ℤ) • g2Point := by
   rw [frobenius_eq_frobeniusHom, g2Point, ← (untwist_frobenius Point2.isOnCurve_generator).2,
-    frobenius_generator, Point2.toPoint_mulNat _ Point2.isOnCurve_generator,
+    Point2.frobenius_generator, Point2.toPoint_mulNat _ Point2.isOnCurve_generator,
     map_nsmul, ← g2Point, ← natCast_zsmul]
   exact zsmul_eq_of_modEq (AddSubgroup.mem_zmultiples _) (by decide +kernel)
 
@@ -410,10 +400,6 @@ theorem pairingBilinear : PairingBilinear := by
   have hP : Ate.frobenius (g1Hom Point.generator.toPoint) = g1Hom Point.generator.toPoint :=
     frobenius_g1Hom _
   have hQ : g2Point ∈ g2Subgroup := AddSubgroup.mem_zmultiples _
-  have hG0 : g2Point ≠ 0 := fun h => by
-    have h' := addOrderOf_g2Point
-    rw [h, addOrderOf_zero] at h'
-    exact absurd h' (by decide)
   have hPc := Point.isOnCurve_mulNat a.val hg1
   have hPp := Point.toPoint_mulNat a.val hg1
   have hQc := Point2.isOnCurve_mulNat b.val hg2
@@ -424,12 +410,6 @@ theorem pairingBilinear : PairingBilinear := by
       rw [← Point.toPoint_eq_zero hPc, hPp, ZMod.val_zero, zero_nsmul]
     rw [hi, ZMod.val_zero, zero_mul, pow_zero]
     rfl
-  by_cases hb : b = 0
-  · subst hb
-    have hi : Point2.mulNat (0 : ZMod Fr.modulus).val Point2.generator = .infinity := by
-      rw [← Point2.toPoint_eq_zero hQc, hQp, ZMod.val_zero, zero_nsmul]
-    rw [hi, ZMod.val_zero, mul_zero, pow_zero]
-    cases Point.mulNat a.val Point.generator <;> rfl
   obtain ⟨xp, yp, hxy⟩ : ∃ xp yp, Point.mulNat a.val Point.generator = .affine xp yp := by
     cases h : Point.mulNat a.val Point.generator with
     | infinity =>
@@ -440,8 +420,6 @@ theorem pairingBilinear : PairingBilinear := by
   have hQ' : untwist (Point2.mulNat b.val Point2.generator).toPoint = b.val • g2Point := by
     rw [hQp, map_nsmul]
     rfl
-  have hQ0 : b.val • g2Point ≠ 0 := fun h =>
-    hb (val_eq_zero_of_nsmul addOrderOf_g2Point b h)
   have hgg : pairing Point.generator Point2.generator =
       ateValue (g1Hom Point.generator.toPoint) g2Point :=
     pairing_eq_ateValue (xp := 1) (yp := 2) hg1 hg2 hQ

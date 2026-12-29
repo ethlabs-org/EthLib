@@ -1,4 +1,4 @@
-# Whistleblower reward candidates from PQ on the free seat (pq-orbit-swarm task 327)
+# Whistleblower reward candidates from PQ on the free seat
 
 Output of `pin_allowance.py candidates`. ETH, exact to the Gwei, shape (a) with option (i).
 Each cell is `landed → candidate`; ⇄ marks a sign change. Only the whistleblower term of

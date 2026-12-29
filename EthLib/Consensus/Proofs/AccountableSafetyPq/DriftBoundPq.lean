@@ -262,7 +262,7 @@ noncomputable def riseChargesAt (x u : ForkedBeaconState preset) (S : Finset BLS
     (events : List (BalanceEvent preset)) : Nat :=
   ∑ k ∈ S, (StakeFall.credits (keyPosition u.state k) events + StakeFall.windowTerm preset +
     openingSurplusAt x (keyPosition u.state k) +
-      (if .izar ≤ x.fork then 0 else
+      (if .pq ≤ x.fork then 0 else
         min (StakeFall.capAt u (keyPosition u.state k) - StakeFall.capAt x (keyPosition u.state k))
           (effectiveAt u (keyPosition u.state k))))
 
@@ -312,11 +312,11 @@ noncomputable def coreBalanceBudget (x : ForkedBeaconState preset) (_high : Nat)
   2 * (StakeFall.windowTerm preset * (refKeys x.state).card + openingDeficit x +
     openingSweepExcess x)
 
-/-- The law on every prefix of a tail from PQ (pq-orbit-swarm task 381).
+/-- The law on every prefix of a tail from PQ.
 
 The balance drift fits `balance x high` and the balance charges the tail observes.
 
-The charges stay observed until pq-orbit-swarm task 459 prices them a priori. -/
+The charges stay observed until the penalty bound prices them a priori. -/
 def CoreBalanceLaw (balance : ForkedBeaconState preset → Nat → Nat) : Prop :=
   ∀ {g x u : ForkedBeaconState preset}
   (shared : Run config checks g x) (tail : Run config checks x u) (high : Nat),

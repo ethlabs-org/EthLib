@@ -1,9 +1,9 @@
-# The per-block whistleblower bound on the PQ pin (pq-orbit-swarm task 327)
+# The per-block whistleblower bound on the PQ pin
 
 Output of `pin_allowance.py block-bound`. ETH, exact to the Gwei, maximum-count, steady.
 A PQ block slashes at most 80 keys and credits at most 160.000000000 ETH; a full-epoch end at most 5,120.000000000 ETH.
 Before: `active stake / WHISTLEBLOWER_REWARD_QUOTIENT`. After: the smaller of that and the per-block bound.
-(b) is today's allowance; (a)+(i) is task 324's ruled shape with the pin-only orbit scale.
+(b) is today's allowance; (a)+(i) is the reserve split's ruled shape with the pin-only orbit scale.
 
 | Row | Shape | d | Whistleblower before | after | Slack 80% before | after | Slack 90% before | after | Status change |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---|

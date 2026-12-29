@@ -53,16 +53,18 @@ Gloas removes the commitments, the header and the branch, and adds the slot and 
 
 Gloas also makes the column and its proofs progressive lists, as [EIP-7688] specifies.
 
-[EIP-7688]: https://eips.ethereum.org/EIPS/eip-7688#specification -/
+[EIP-7688]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7688.md#specification -/
 structure DataColumnSidecar (preset : Preset) (fork : Fork) where
   /-- The index of the column. -/
   index : ColumnIndex
   /-- The cell of each blob in the column, in the order of the blobs. -/
-  column : LimitedForkList .glamsterdam fork Cell preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat
+  column : ForkList .glamsterdam fork Cell preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat
+    (some preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat)
   /-- Before Gloas: the commitments to all the blobs of the block. -/
   kzgCommitments : Until .glamsterdam fork (BlobKZGCommitments preset fork)
   /-- The proof of each cell of the column. -/
-  kzgProofs : LimitedForkList .glamsterdam fork KZGProof preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat
+  kzgProofs : ForkList .glamsterdam fork KZGProof preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat
+    (some preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat)
   /-- Before Gloas: the header of the block, signed by its proposer. -/
   signedBlockHeader : Until .glamsterdam fork (SignedBeaconBlockHeader fork)
   /-- Before Gloas: the branch from the commitments up to the body root, nearest node first. -/
@@ -87,8 +89,14 @@ instance {preset : Preset} {fork : Fork} : SszType (DataColumnSidecar preset for
       s.kzgCommitmentsInclusionProof, s.slot, s.beaconBlockRoot))
     (fun (index, column, kzgCommitments, kzgProofs, signedBlockHeader,
         kzgCommitmentsInclusionProof, slot, beaconBlockRoot) =>
-      ⟨index, column, kzgCommitments, kzgProofs, signedBlockHeader, kzgCommitmentsInclusionProof,
-        slot, beaconBlockRoot⟩)
+      { index
+        column
+        kzgCommitments
+        kzgProofs
+        signedBlockHeader
+        kzgCommitmentsInclusionProof
+        slot
+        beaconBlockRoot })
 
 end DataColumnSidecar
 
@@ -107,7 +115,7 @@ structure MatrixEntry where
 instance : SszType MatrixEntry :=
   .container ["cell", "kzg_proof", "column_index", "row_index"]
     (fun e => (e.cell, e.kzgProof, e.columnIndex, e.rowIndex))
-    (fun (cell, kzgProof, columnIndex, rowIndex) => ⟨cell, kzgProof, columnIndex, rowIndex⟩)
+    (fun (cell, kzgProof, columnIndex, rowIndex) => { cell, kzgProof, columnIndex, rowIndex })
 
 /-- A request for some columns of one block: the root of the block and the column indices. -/
 structure DataColumnsByRootIdentifier (preset : Preset) where
@@ -119,7 +127,7 @@ structure DataColumnsByRootIdentifier (preset : Preset) where
 
 instance {preset : Preset} : SszType (DataColumnsByRootIdentifier preset) :=
   .container ["block_root", "columns"] (fun i => (i.blockRoot, i.columns))
-    (fun (blockRoot, columns) => ⟨blockRoot, columns⟩)
+    (fun (blockRoot, columns) => { blockRoot, columns })
 
 /-- The generalized index of the list of blob commitments, in the tree of a block body. -/
 def blobKzgCommitmentsGindex (preset : Preset) (fork : Fork) : Except Err Nat :=
@@ -197,7 +205,7 @@ Heze keeps the sidecar of Gloas, so the size reads the layout of Gloas.
 
 It is the largest 64-bit integer when the size does not fit. -/
 def computeMaxDataColumnSidecarSize (preset : Preset) (config : Config) : UInt64 :=
-  -- Let `m` be the largest blob limit, among that of Electra and those of the schedule.
+  -- Let `m` be the largest blob limit, among that of Electra and those of the blob schedule.
   --
   -- The size is that of a sidecar with `m` cells and `m` proofs.
   --
@@ -259,19 +267,25 @@ def isDataColumnSidecarOfBlock (preset : Preset) {fork : Fork}
       verifyDataColumnSidecarInclusionProof preset beforeGloas sidecar
   else true
 
-/-- The largest number of column sidecars in one request: every column of the most blocks. -/
-def computeMaxRequestDataColumnSidecars (preset : Preset) (config : Config) : UInt64 :=
-  -- `MAX_REQUEST_BLOCKS_DENEB * NUMBER_OF_COLUMNS`.
-  config.MAX_REQUEST_BLOCKS_DENEB * preset.NUMBER_OF_COLUMNS
+/-- The largest number of column sidecars in one request: every column of the most blocks.
+
+It is the exact product, in natural numbers.
+
+As a 64-bit integer the product fails from `2^64` on, so it has no value there.
+
+Here the limit stays the exact product, a value that the 64-bit rule does not have. -/
+def computeMaxRequestDataColumnSidecars (preset : Preset) (config : Config) : Nat :=
+  -- `MAX_REQUEST_BLOCKS_DENEB * NUMBER_OF_COLUMNS`, in natural numbers.
+  config.MAX_REQUEST_BLOCKS_DENEB.toNat * preset.NUMBER_OF_COLUMNS.toNat
 
 /-- The entries of one row: each cell with its proof, in the order of the columns.
 
 The row stops at the shorter of the two arrays; an extended blob gives 128 of each. -/
-def matrixRow (row : RowIndex) (cells : Array Cell) (proofs : Array KZGProof) :
+def matrixRowOfCells (row : RowIndex) (cells : Array Cell) (proofs : Array KZGProof) :
     List MatrixEntry :=
   -- Cell `i` and proof `i` form the entry of column `i` in the row.
   (cells.toList.zip proofs.toList).zipIdx.map fun ((cell, proof), column) =>
-    ⟨cell, proof, column.toUInt64, row⟩
+    { cell, kzgProof := proof, columnIndex := column.toUInt64, rowIndex := row }
 
 /-- The row of one blob: the cells and proofs of its extended blob. -/
 def computeMatrixRow (setup : TrustedSetup) (blob : Blob) (row : Nat) :
@@ -279,7 +293,7 @@ def computeMatrixRow (setup : TrustedSetup) (blob : Blob) (row : Nat) :
   -- The cells and the proofs of the extended blob.
   let (cells, proofs) ← computeCellsAndKzgProofs setup blob
   -- Cell `i` and proof `i` form the entry of column `i` in the row.
-  return matrixRow row.toUInt64 cells proofs
+  return matrixRowOfCells row.toUInt64 cells proofs
 
 /-- The matrix of a list of blobs: the cells and proofs of each extended blob, row after row. -/
 def computeMatrix (setup : TrustedSetup) (blobs : List Blob) :
@@ -300,7 +314,7 @@ def recoverMatrixRow (setup : TrustedSetup) (partialMatrix : List MatrixEntry) (
   let (cells, proofs) ← recoverCellsAndKzgProofs setup
     (entries.map (·.columnIndex.toNat)).toArray (entries.map (·.cell)).toArray
   -- Cell `i` and proof `i` form the entry of column `i` in the row.
-  return matrixRow row.toUInt64 cells proofs
+  return matrixRowOfCells row.toUInt64 cells proofs
 
 /-- The full matrix of `count` rows, recovered from some of its entries.
 
@@ -347,16 +361,21 @@ def getDataColumnSidecars (preset : Preset) {fork : Fork}
       match proofs[column]? with
       | some proof => pure proof
       | none => throw (.count preset.NUMBER_OF_COLUMNS.toNat proofs.size)
-    -- The column and its proofs are lists with a limit at every fork.
+    -- The column and its proofs are lists with a limit, progressive from Gloas.
     let limit := preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat
     if cellsBound : cells.toArray.size ≤ limit then
       if proofsBound : proofs.toArray.size ≤ limit then
         -- Before Gloas the sidecar carries the signed header, the commitments and their branch.
         --
         -- From Gloas it carries the slot and the root of the block, as EIP-7732 specifies.
-        return ⟨column.toUInt64, ⟨cells.toArray, cellsBound⟩, kzgCommitments,
-          ⟨proofs.toArray, proofsBound⟩, signedBlockHeader, kzgCommitmentsInclusionProof,
-          slot, beaconBlockRoot⟩
+        return { index := column.toUInt64
+                 column := .ofSszList ⟨cells.toArray, cellsBound⟩
+                 kzgCommitments
+                 kzgProofs := .ofSszList ⟨proofs.toArray, proofsBound⟩
+                 signedBlockHeader
+                 kzgCommitmentsInclusionProof
+                 slot
+                 beaconBlockRoot }
     -- More than `MAX_BLOB_COMMITMENTS_PER_BLOCK` cells or proofs is an error.
     throw (.count limit (max cells.length proofs.length))
 
@@ -408,9 +427,10 @@ def getDataColumnSidecarsFromColumnSidecar {preset : Preset} {fork : Fork}
 
 From Gloas the bitlist is progressive, as [EIP-7688] specifies.
 
-[EIP-7688]: https://eips.ethereum.org/EIPS/eip-7688#specification -/
+[EIP-7688]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7688.md#specification -/
 abbrev CellsBitList (preset : Preset) (fork : Fork) :=
-  LimitedForkBitlist .glamsterdam fork preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat
+  ForkBitlist .glamsterdam fork preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat
+    (some preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat)
 
 /-- At Fulu: what all the columns of a block share, to check their cells. -/
 structure PartialDataColumnHeader (preset : Preset) (fork : Fork) where
@@ -425,7 +445,8 @@ structure PartialDataColumnHeader (preset : Preset) (fork : Fork) where
 instance {preset : Preset} {fork : Fork} : SszType (PartialDataColumnHeader preset fork) :=
   .container ["kzg_commitments", "signed_block_header", "kzg_commitments_inclusion_proof"]
     (fun h => (h.kzgCommitments, h.signedBlockHeader, h.kzgCommitmentsInclusionProof))
-    (fun (kzgCommitments, signedBlockHeader, branch) => ⟨kzgCommitments, signedBlockHeader, branch⟩)
+    (fun (kzgCommitments, signedBlockHeader, branch) =>
+      { kzgCommitments, signedBlockHeader, kzgCommitmentsInclusionProof := branch })
 
 /-- From Fulu: some cells of one column, those that the bitmap marks, with their proofs.
 
@@ -440,9 +461,11 @@ structure PartialDataColumnSidecar (preset : Preset) (fork : Fork) where
   /-- Bit `i` is set when the cell of blob `i` is present. -/
   cellsPresentBitmap : CellsBitList preset fork
   /-- The cells that are present, in the order of their blobs. -/
-  partialColumn : LimitedForkList .glamsterdam fork Cell preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat
+  partialColumn : ForkList .glamsterdam fork Cell preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat
+    (some preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat)
   /-- The proof of each cell that is present. -/
-  kzgProofs : LimitedForkList .glamsterdam fork KZGProof preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat
+  kzgProofs : ForkList .glamsterdam fork KZGProof preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat
+    (some preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat)
   /-- Before Gloas: the header of the block, or nothing. -/
   header : Until .glamsterdam fork (SszList (PartialDataColumnHeader preset fork) 1)
 
@@ -456,7 +479,8 @@ def names (fork : Fork) : List String :=
 instance {preset : Preset} {fork : Fork} : SszType (PartialDataColumnSidecar preset fork) :=
   .container (names fork)
     (fun s => (s.cellsPresentBitmap, s.partialColumn, s.kzgProofs, s.header))
-    (fun (bitmap, cells, proofs, header) => ⟨bitmap, cells, proofs, header⟩)
+    (fun (bitmap, cells, proofs, header) =>
+      { cellsPresentBitmap := bitmap, partialColumn := cells, kzgProofs := proofs, header })
 
 /-- The headers that a partial sidecar carries: at most one before Gloas, and none from Gloas. -/
 def headers {preset : Preset} {fork : Fork} (sidecar : PartialDataColumnSidecar preset fork) :
@@ -474,7 +498,7 @@ Later forks keep the partial sidecar of Gloas, so the size reads the layout of G
 
 It is the largest 64-bit integer when the size does not fit. -/
 def computeMaxPartialDataColumnSidecarSize (preset : Preset) (config : Config) : UInt64 :=
-  -- Let `m` be the largest blob limit, among that of Electra and those of the schedule.
+  -- Let `m` be the largest blob limit, among that of Electra and those of the blob schedule.
   --
   -- The size is that of a sidecar with a bitmap of length `m`, `m` cells and `m` proofs.
   --
@@ -502,7 +526,7 @@ structure PartialDataColumnPartsMetadata (preset : Preset) (fork : Fork) where
 
 instance {preset : Preset} {fork : Fork} : SszType (PartialDataColumnPartsMetadata preset fork) :=
   .container ["available", "requests"] (fun m => (m.available, m.requests))
-    (fun (available, requests) => ⟨available, requests⟩)
+    (fun (available, requests) => { available, requests })
 
 /-- From Fulu: the group of the partial messages of one block, named by the root of the block.
 
@@ -521,7 +545,7 @@ def names (fork : Fork) : List String :=
 
 instance {fork : Fork} : SszType (PartialDataColumnGroupID fork) :=
   .container (names fork) (fun g => (g.beaconBlockRoot, g.slot))
-    (fun (beaconBlockRoot, slot) => ⟨beaconBlockRoot, slot⟩)
+    (fun (beaconBlockRoot, slot) => { beaconBlockRoot, slot })
 
 /-- The version byte of a gossip group ID at a fork: 0 before Gloas, and 1 from Gloas. -/
 def version (fork : Fork) : UInt8 :=

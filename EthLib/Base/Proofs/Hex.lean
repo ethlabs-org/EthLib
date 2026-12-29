@@ -86,14 +86,13 @@ private theorem hexDigitChar_toUpper_val (digit : Fin 16) :
   revert digit
   decide
 
-/-- A character that decodes is the lowercase digit of its value.
-
-When uppercase is allowed, it may also be the uppercase form of that digit.
-
-So the decoder accepts no character outside the digits of the letter case it is given. -/
+/-- A decoded character is the lowercase digit of its value, or uppercase if allowed. -/
 theorem hexValue?_eq_some {c : Char} {upper : Bool} {n : UInt8}
+    -- The character `c` reads as the value `n`, with uppercase allowed when `upper` holds.
     (read : hexValue? c upper = some n) :
+    -- Then `n` is the value of some digit below 16.
     ∃ digit : Fin 16, digit.val.toUInt8 = n ∧
+      -- The character is that digit in lowercase, or in uppercase when uppercase is allowed.
       (c = hexDigitChar digit ∨ upper = true ∧ c = (hexDigitChar digit).toUpper) := by
   have e0 : ('0' : Char).val.toNat = 48 := rfl
   have e9 : ('9' : Char).val.toNat = 57 := rfl
@@ -157,15 +156,18 @@ theorem hexBytesFrom?_map_toUpper :
   | high :: low :: rest, out => by
     simp only [List.map_cons, hexBytesFrom?, hexValue?_toUpper, hexBytesFrom?_map_toUpper rest]
 
-/-- Decoding succeeds exactly on pairs of hex digits, and appends the byte of each pair.
-
-Byte `i` is sixteen times the digit at `2 i` plus the digit at `2 i + 1`. -/
+/-- Decoding succeeds exactly on pairs of hex digits, and appends the byte of each pair. -/
 theorem hexBytesFrom?_eq_some_iff :
+    -- The digits `cs`, the bytes `out` and the result `r` are any.
     ∀ {cs : List Char} {out r : ByteArray},
+      -- Decoding the digits `cs` onto the bytes `out` gives `r` exactly when the rest holds.
       hexBytesFrom? cs out = some r ↔
+        -- Some bytes `xs` take two digits each, and `r` is `out` followed by them.
         ∃ xs : List UInt8, cs.length = 2 * xs.length ∧ r = out ++ ⟨xs.toArray⟩ ∧
+          -- Byte `i` reads its digits at `2 i` and `2 i + 1`, in either letter case.
           ∀ (i : Nat) (hi : i < xs.length), ∃ u v : UInt8,
             cs[2 * i]?.bind (hexValue? ·) = some u ∧ cs[2 * i + 1]?.bind (hexValue? ·) = some v ∧
+              -- The byte is sixteen times its first digit plus its second.
               xs[i] = 16 * u + v
   | [], out, r => by
     simp only [hexBytesFrom?, Option.some.injEq, List.length_nil]
@@ -248,5 +250,120 @@ theorem hexBytesFrom?_flatMap (bytes : List UInt8) (out : ByteArray) :
 theorem hexBytes?_flatMap (bytes : List UInt8) :
     hexBytes? (bytes.flatMap byteHexDigits) = some ⟨bytes.toArray⟩ := by
   simp [hexBytes?, hexBytesFrom?_flatMap]
+
+/-- A character is its lowered form, or the raised form of its lowered form. -/
+theorem _root_.Char.eq_toLower_or_eq_toUpper_toLower (c : Char) :
+    c = c.toLower ∨ c = c.toLower.toUpper := by
+  have ea : 'a'.val.toNat = 97 := rfl
+  have ez : 'z'.val.toNat = 122 := rfl
+  have eA : 'A'.val.toNat = 65 := rfl
+  have eZ : 'Z'.val.toNat = 90 := rfl
+  by_cases h : c.val ≥ 'A'.val ∧ c.val ≤ 'Z'.val
+  · have hn : 65 ≤ c.val.toNat ∧ c.val.toNat ≤ 90 := by
+      simpa only [ge_iff_le, UInt32.le_iff_toNat_le, eA, eZ] using h
+    have hl : c.toLower.val.toNat = c.val.toNat + 32 := by
+      simp only [Char.toLower, h, and_self, ↓reduceDIte, UInt32.toNat_add, UInt32.toNat_sub]
+      omega
+    have hL : 'a'.val ≤ c.toLower.val ∧ c.toLower.val ≤ 'z'.val := by
+      simp only [UInt32.le_iff_toNat_le, ea, ez]
+      omega
+    refine .inr (Char.ext (UInt32.toNat_inj.mp ?_))
+    simp only [Char.toUpper, hL, and_self, ↓reduceDIte, UInt32.toNat_add, UInt32.toNat_sub]
+    omega
+  · exact .inl (by simp only [Char.toLower, h, ↓reduceDIte])
+
+/-- A character that lowers to `d` is `d`, or `d` raised. -/
+theorem _root_.Char.eq_or_eq_toUpper_of_toLower_eq {c d : Char} (h : c.toLower = d) :
+    c = d ∨ c = d.toUpper := by
+  rcases Char.eq_toLower_or_eq_toUpper_toLower c with h' | h' <;> rw [h] at h'
+  · exact .inl h'
+  · exact .inr h'
+
+/-- Each lowercase digit stays itself when lowered. -/
+private theorem toLower_hexDigitChar (d : Fin 16) : (hexDigitChar d).toLower = hexDigitChar d := by
+  revert d; decide
+
+/-- Each digit lowers back from uppercase. -/
+private theorem toLower_toUpper_hexDigitChar (d : Fin 16) :
+    (hexDigitChar d).toUpper.toLower = hexDigitChar d := by
+  revert d; decide
+
+/-- The byte of two digits writes those two digits. -/
+theorem byteHexDigits_mul_add (u v : Fin 16) :
+    byteHexDigits (16 * u.val.toUInt8 + v.val.toUInt8) = [hexDigitChar u, hexDigitChar v] := by
+  revert u v; decide
+
+/-- A character that reads as a digit lowers to the lowercase digit of its value. -/
+private theorem toLower_of_hexValue? {c : Char} {upper : Bool} {n : UInt8}
+    (h : hexValue? c upper = some n) :
+    ∃ digit : Fin 16, digit.val.toUInt8 = n ∧ c.toLower = hexDigitChar digit := by
+  obtain ⟨digit, hn, hc⟩ := hexValue?_eq_some h
+  refine ⟨digit, hn, ?_⟩
+  rcases hc with rfl | ⟨-, rfl⟩
+  · exact toLower_hexDigitChar digit
+  · exact toLower_toUpper_hexDigitChar digit
+
+/-- Accepted digits, lowered, are the lowercase digits of the bytes that they append. -/
+theorem map_toLower_of_hexBytesFrom? {cs : List Char} {out r : ByteArray}
+    (h : hexBytesFrom? cs out = some r) : ∃ xs : List UInt8, r = out ++ ⟨xs.toArray⟩ ∧
+      cs.map Char.toLower = xs.flatMap byteHexDigits := by
+  induction cs, out using hexBytesFrom?.induct generalizing r with
+  | case1 out =>
+    simp only [hexBytesFrom?, Option.some.injEq] at h
+    subst h
+    exact ⟨[], by apply ByteArray.ext; simp, rfl⟩
+  | case2 => simp [hexBytesFrom?] at h
+  | case3 high low rest out ih =>
+    simp only [hexBytesFrom?, Option.bind_eq_bind] at h
+    obtain ⟨u, hu, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨v, hv, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨xs, hr, hmap⟩ := ih u v h
+    obtain ⟨du, rfl, hhigh⟩ := toLower_of_hexValue? hu
+    obtain ⟨dv, rfl, hlow⟩ := toLower_of_hexValue? hv
+    refine ⟨(16 * du.val.toUInt8 + dv.val.toUInt8) :: xs, ?_, ?_⟩
+    · rw [hr]
+      apply ByteArray.ext
+      simp
+    · simp [hhigh, hlow, hmap, byteHexDigits_mul_add]
+
+/-- A lowered character is never an uppercase hex letter. -/
+private theorem not_upperHexLetter_toLower (c : Char) : ¬ ('A' ≤ c.toLower ∧ c.toLower ≤ 'F') := by
+  have eA : 'A'.val.toNat = 65 := rfl
+  have eF : 'F'.val.toNat = 70 := rfl
+  have eZ : 'Z'.val.toNat = 90 := rfl
+  have ea : 'a'.val.toNat = 97 := rfl
+  simp only [Char.le_def, UInt32.le_iff_toNat_le, eA, eF]
+  unfold Char.toLower
+  split
+  -- An uppercase letter lowers to 97 or more.
+  · rename_i h
+    simp only [ge_iff_le, UInt32.le_iff_toNat_le, eA, eZ] at h
+    simp only [UInt32.toNat_add, UInt32.toNat_sub, eA, ea]
+    omega
+  -- Any other character stays itself, outside A to Z.
+  · rename_i h
+    simp only [ge_iff_le, UInt32.le_iff_toNat_le, eA, eZ] at h
+    omega
+
+/-- A hex digit has the same value in lowercase, whether or not the reader takes uppercase. -/
+theorem hexValue?_toLower (c : Char) (upper : Bool) : hexValue? c.toLower upper = hexValue? c := by
+  -- The case flag only matters for an uppercase letter, which a lowered character is not.
+  have flag : hexValue? c.toLower upper = hexValue? c.toLower := by
+    cases upper
+    · simp [hexValue?, not_upperHexLetter_toLower]
+    · rfl
+  rw [flag]
+  rcases Char.eq_toLower_or_eq_toUpper_toLower c with h | h
+  · rw [← h]
+  · exact (hexValue?_toUpper c.toLower).symm.trans (congrArg (hexValue? ·) h.symm)
+
+/-- Pairs of digits decode to the same bytes with every digit in lowercase. -/
+theorem hexBytesFrom?_map_toLower :
+    ∀ (digits : List Char) (out : ByteArray),
+      hexBytesFrom? (digits.map Char.toLower) out = hexBytesFrom? digits out
+  | [], _ => rfl
+  | [_], _ => rfl
+  | high :: low :: rest, out => by
+    simp only [List.map_cons, hexBytesFrom?, hexValue?_toLower, hexBytesFrom?_map_toLower rest]
 
 end EthLib.Base

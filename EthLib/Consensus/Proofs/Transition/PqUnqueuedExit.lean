@@ -44,7 +44,7 @@ def ExitBeforeEntry (config : Config) (v : Validator) : Prop :=
     (v.slashed = true → v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
       v.withdrawableEpoch.toNat)
 
-/-- A validator whose exit Izar or PQ assigned outside the exit queue.
+/-- A validator whose exit Izar assigned outside the exit queue.
 
 Either it has no activation: the new validator of a legacy deposit exits at once.
 

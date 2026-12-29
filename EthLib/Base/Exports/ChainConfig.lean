@@ -1,7 +1,6 @@
 module
 
 public import EthLib.Base.ChainConfig
-public import EthLib.Base.ExecutionConfig
 public import EthLib.Base.Hex
 public import EthLib.Base.Uint64
 public import EthLib.Base.Exports.PyValue
@@ -87,10 +86,10 @@ def activationOfJson (j : Json) : Result (Fork × Activation) := do
 
 /-- One blob schedule: `block` or `time`, a number, the target, the maximum and the update fraction.
 
-A fork name in front gives the fork that the schedule belongs to.
+A fork name in front gives the fork that the blob schedule belongs to.
 
-The three numbers must meet the bounds of a schedule, so the target and maximum stay in 64 bits. -/
-def blobScheduleOfJson (j : Json) : Result (Option Fork × Activation × BlobSchedule) := do
+The three numbers must meet the bounds of a blob schedule, so target and maximum stay in 64 bits. -/
+def blobScheduleOfJson (j : Json) : Result BlobScheduleActivation := do
   let (fork, kind, n, target, max, fraction) ← match j with
     | .arr #[.str kind, n, target, max, fraction] => pure (none, kind, n, target, max, fraction)
     | .arr #[.str name, .str kind, n, target, max, fraction] =>
@@ -100,10 +99,11 @@ def blobScheduleOfJson (j : Json) : Result (Option Fork × Activation × BlobSch
   let some max := max.getNat?.toOption | rejectArgument none "a blob schedule has no maximum"
   let some fraction := fraction.getNat?.toOption
     | rejectArgument none "a blob schedule has no fraction"
-  let some schedule := BlobSchedule.ofNat? target max fraction
-    | rejectArgument none ("a blob schedule needs target ≤ max, 0 < max, " ++
-        "0 < update fraction and a blob gas of max below 2^64")
-  return (fork, ← activationOf kind n, schedule)
+  -- A blob schedule out of bounds names the first bound it breaks.
+  let blobSchedule ← match BlobSchedule.ofNat target max fraction with
+    | .ok blobSchedule => pure blobSchedule
+    | .error reason => rejectArgument none s!"a blob schedule breaks a bound: {reprStr reason}"
+  return { fork, activation := ← activationOf kind n, blobSchedule }
 
 /-- The deposit contract address of a configuration: `0x` and forty hex digits. -/
 def depositContractOfJson (j : Json) : Result Address := do
@@ -127,9 +127,11 @@ The deposit contract address must be given, since no address is right for every 
 
 No fork by block number may come after a fork by timestamp in the timeline, as EIP-6122 requires.
 
+The forks, each listed once, and the blob schedules must activate in the order listed.
+
 The chain ID is a 64-bit number, so a larger one is rejected rather than reduced. -/
 def configOfJson (j : Json) : Result ChainConfig := do
-  -- The keys of the JSON are the chain ID, the deposit contract, the activations and the schedules.
+  -- The JSON keys are the chain ID, the deposit contract, the activations and the blob schedules.
   let some chainId := (j.getObjValAs? Nat "chainId").toOption
     | rejectArgument none "config: no chainId"
   let some chainId := Uint64.ofNat? chainId
@@ -139,14 +141,25 @@ def configOfJson (j : Json) : Result ChainConfig := do
     | rejectArgument none "config: no activations"
   let activations ← activations.toList.mapM activationOfJson
   -- EIP-6122 puts forks by time after forks by block, so none comes before a fork by block.
-  unless activationsOrdered activations do
+  --
+  -- The order check below implies this one, which gives the more specific message.
+  unless blockForksPrecedeTimeForks activations do
     rejectArgument none "config: a fork by block comes after a fork by time"
-  let schedules ← match j.getObjValD "blobSchedules" with
+  let blobSchedules ← match j.getObjValD "blobSchedules" with
     | .arr entries => entries.toList.mapM blobScheduleOfJson
     | .null => pure []
     | _ => rejectArgument none "config: blobSchedules is not an array"
-  return { chainId, depositContractAddress := depositContractAddress,
-            activations := activations, blobSchedules := schedules }
+  let config : ChainConfig := {
+    chainId, depositContractAddress := depositContractAddress,
+    activations := activations, blobSchedules := blobSchedules }
+  -- The forks must be listed in timeline order, each once, with activations that never decrease.
+  --
+  -- The blob schedules must activate in the order listed, since the last one reached holds.
+  --
+  -- The reader of a configuration file checks the same order on the configuration it builds.
+  unless decide config.Ordered do
+    rejectArgument none "config: activations or blob schedules are not ordered"
+  return config
 
 /-- The configuration of a chain that EthLib holds, by its name. -/
 def namedConfigOf : String → Result ChainConfig
@@ -170,11 +183,12 @@ def configJsonOf (config : ChainConfig) : Json :=
     -- Each activation is its fork's name, its kind and its number.
     ("activations", .arr (config.activations.map fun (fork, a) =>
       Json.arr (.str fork.name :: activationJson a).toArray).toArray),
-    -- Each schedule is its fork's name if it has one, its activation and its three numbers.
-    ("blobSchedules", .arr (config.blobSchedules.map fun (fork, a, s) =>
-      Json.arr ((fork.map fun f => Json.str f.name).toList ++ activationJson a ++
-        [Lean.toJson s.target.toNat, Lean.toJson s.max.toNat,
-          Lean.toJson s.baseFeeUpdateFraction]).toArray).toArray)]
+    -- Each blob schedule is its fork's name if it has one, its activation and its three numbers.
+    ("blobSchedules", .arr (config.blobSchedules.map fun entry =>
+      Json.arr ((entry.fork.map fun f => Json.str f.name).toList ++
+        activationJson entry.activation ++
+        [Lean.toJson entry.blobSchedule.target.toNat, Lean.toJson entry.blobSchedule.max.toNat,
+          Lean.toJson entry.blobSchedule.baseFeeUpdateFraction]).toArray).toArray)]
 
 /-- The configuration of a chain that EthLib holds, as a `dict`. -/
 def chainConfigValue (name : String) : Result PyValue := do
@@ -201,9 +215,10 @@ The arguments are the configuration as a `dict`, the block number and the timest
 def activeForkExport (args : PyValue) : Result PyValue := pyExport activeForkOf args
 
 /-- A refused configuration file reaches Python with its code and its printed error. -/
-instance : ExportError ExecutionConfig.ConfigError where
-  code := ExecutionConfig.ConfigError.code
-  message := reprStr
+instance : ExportError File.Error where
+  code := File.Error.code
+  -- One line, however long: the default width would break the error with its arguments.
+  message e := (repr e).pretty 1000
 
 /-- A base configuration given as JSON, merged with the keys of a configuration file.
 
@@ -213,11 +228,11 @@ def executionConfigOf (base file : PyValue) : Result ChainConfig := do
   -- A client configuration file crosses as the `dict` of its JSON.
   --
   -- EIP-7840 and EIP-7892 shape that JSON.
-  toResult "execution config" (ExecutionConfig.readExecutionConfig base file.toJson)
+  toResult "execution config" (File.read base file.toJson)
 
 /-- The blob schedule of a chain at a block, from a base configuration and a configuration file.
 
-It is the target, the maximum and the update fraction, if the chain sets a schedule there. -/
+It is the target, the maximum and the update fraction, if the chain sets a blob schedule there. -/
 def executionBlobScheduleOf (args : PyValue × PyValue × UInt64 × UInt64) :
     Result (Option (UInt64 × UInt64 × Nat)) := do
   let (base, file, number, timestamp) := args
@@ -239,10 +254,10 @@ A configuration that a file cannot hold whole is refused, so the export loses no
 The check reads the file back onto the forks by block number, and compares. -/
 def writeExecutionConfigOf (config : PyValue) : Result PyValue := do
   let config ← configOfJson config.toJson
-  let file := ExecutionConfig.writeExecutionConfig config
+  let file := File.write config
   let blocks := { config with
     activations := config.activations.filter (·.2 matches .block _), blobSchedules := [] }
-  unless (ExecutionConfig.readExecutionConfig blocks file).toOption == some config do
+  unless (File.read blocks file).toOption == some config do
     rejectArgument none "config: a configuration file cannot hold it whole"
   return .ofJson file
 

@@ -5,7 +5,7 @@ public import EthLib.Consensus.Proofs.CoreDisplacement
 /-!
 # Proofs: the ranked core update, unfolded
 
-`compute_core_indices_and_update_churn` (pq-orbit 5f07d0fe8) returns early in a leak.
+`compute_core_indices_and_update_churn` (PQ draft 5f07d0fe8) returns early in a leak.
 
 It does so when its retained core is not empty.
 

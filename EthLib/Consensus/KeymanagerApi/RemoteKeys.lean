@@ -35,21 +35,16 @@ def listRemoteKeysJson (keys : List SignerDefinition) : Json :=
 
 /-- The call `GET /eth/v1/remotekeys`, with HTTP 200, which leaves the state as it was. -/
 def getRemoteKeys (state : KeyState) : Response × KeyState :=
-  (⟨200, listRemoteKeysJson (listRemoteKeys state)⟩, state)
+  ({ status := 200, body := listRemoteKeysJson (listRemoteKeys state) }, state)
 
 /-! ## Importing -/
-
-/-- Whether a key is known to the client: held locally, or a remote key. -/
-def KeyState.isKnown (state : KeyState) (pubkey : BLSPubkey) : Bool :=
-  -- The source: already known to the client; EthLib reads a key held locally as known too.
-  state.isActive pubkey || state.remoteKeys.any (·.pubkey == pubkey)
 
 /-- A request to import remote keys, from its object. -/
 def readImportRemoteKeysRequest (document : Json) :
     Except KeymanagerError (List ImportRemoteSignerDefinition) :=
   -- The schema of the request body: a required array of remote keys to import.
   requiredField "" "remote_keys"
-    (fun path value => ofProtection (Interchange.readArray path
+    (fun path value => liftProtectionError (Interchange.readArray path
       (fun path value => match readImportRemoteSignerDefinition path value with
         | .ok definition => .ok definition
         | .error _ => .error (.field path)) value)) document
@@ -90,7 +85,7 @@ def deleteRemoteKey (state : KeyState) (pubkey : BLSPubkey) : DeleteStatus × Ke
   if state.remoteKeys.any (fun key => key.pubkey == pubkey && key.readonly == some true) then
     (.error "the key is read-only", state)
   -- The source: a remote key known to the client is removed, with status deleted.
-  else if state.remoteKeys.any (·.pubkey == pubkey) then
+  else if state.isRemote pubkey then
     (.deleted, { state with remoteKeys := state.remoteKeys.filter (·.pubkey != pubkey) })
   -- The source: any other key gets status not found.
   --
@@ -116,7 +111,7 @@ def postRemoteKeys (state : KeyState) (body : Json) : Response × KeyState :=
   | .ok definitions =>
     let (statuses, state) := importRemoteKeys state definitions
     -- The source: HTTP 200, with the statuses under data.
-    (⟨200, importResponseJson statuses⟩, state)
+    ({ status := 200, body := importResponseJson statuses }, state)
 
 /-- The call `DELETE /eth/v1/remotekeys` on the body of a request, and the state after it.
 
@@ -128,6 +123,7 @@ def deleteRemoteKeysCall (state : KeyState) (body : Json) : Response × KeyState
   | .ok request =>
     let (statuses, state) := deleteRemoteKeys state request.pubkeys
     -- The source: HTTP 200, with the statuses under data; it should never be 404.
-    (⟨200, Json.mkObj [("data", .arr (statuses.map deleteStatusJson).toArray)]⟩, state)
+    ({ status := 200, body := Json.mkObj [("data", .arr (statuses.map deleteStatusJson).toArray)] },
+        state)
 
 end EthLib.Consensus.KeymanagerApi

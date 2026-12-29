@@ -26,13 +26,15 @@ Ported from the ring model at aa6657bd7.
 
 - `scaleOrbitDeltas_ok_iff`: the pass reads the previous epoch's set itself.
   Assume that read and an orbit without duplicates.
-  Then the pass succeeds exactly when every orbit index resolves to a validator, and each
-  unslashed orbit index is inside both arrays with `d * C < 2^64` for its two deltas `d`.
-  It returns `scaledAtUnslashed`: each unslashed orbit entry becomes `d * C / K`, and every
-  other entry stays, slashed members included.
+  Then the pass succeeds exactly when two conditions hold.
+  Every orbit index resolves to a validator.
+  Each unslashed orbit index is inside both arrays with `d * C < 2^64` for its two deltas `d`.
+  It returns `scaledAtUnslashed`.
+  Each unslashed orbit entry becomes `d * C / K`.
+  Every other entry stays, slashed members included.
   `scaleOrbitDeltas_ok` and `scaleOrbitDeltas_eq_of_ok` are its two directions.
-- `scaledAt` scales every orbit entry. It is a pure array function, and the issuance bounds
-  below are stated on it.
+- `scaledAt` scales every orbit entry.
+  It is a pure array function, and the issuance bounds below are stated on it.
 - `fit_of_lt`: `C < 2^26` and `d < 2^38` give `d * C < 2^64`.
 - `length_le_of_nodup`: take distinct indices inside the registry.
   Then `C` is at most the registry size.
@@ -126,22 +128,27 @@ It succeeds exactly when each step's condition holds on the start's entries.
 
 It then returns the start rewritten at those indices. -/
 private theorem foldlM_rewrite_iff {ε : Type}
-    (g : Array Gwei × Array Gwei → ValidatorIndex → Except ε (Array Gwei × Array Gwei))
+    (g : RewardsAndPenalties → ValidatorIndex → Except ε RewardsAndPenalties)
     (f : Gwei → Gwei) (fit : Gwei → Prop) (resolves : ValidatorIndex → Prop)
     (scales : ValidatorIndex → Bool)
     -- A step needs `resolves i`, and when `i` scales, both entries inside and fitting.
     -- It rewrites both entries when `i` scales, and keeps both arrays otherwise.
-    (step : ∀ (r p : Array Gwei) (i : ValidatorIndex) (out : Array Gwei × Array Gwei),
-      g (r, p) i = .ok out ↔ resolves i ∧
+    (step : ∀ (r p : Array Gwei) (i : ValidatorIndex) (out : RewardsAndPenalties),
+      g { rewards := r, penalties := p } i = .ok out ↔ resolves i ∧
         (scales i → i.toNat < r.size ∧ i.toNat < p.size ∧ fit r[i.toNat]! ∧ fit p[i.toNat]!) ∧
-        out = if scales i then (r.setIfInBounds i.toNat (f r[i.toNat]!),
-          p.setIfInBounds i.toNat (f p[i.toNat]!)) else (r, p)) :
-    ∀ (l : List ValidatorIndex) (r p : Array Gwei) (out : Array Gwei × Array Gwei), l.Nodup →
-      (l.foldlM g (r, p) = .ok out ↔ (∀ i ∈ l, resolves i) ∧
+        out = if scales i then
+          { rewards := r.setIfInBounds i.toNat (f r[i.toNat]!)
+            penalties := p.setIfInBounds i.toNat (f p[i.toNat]!) }
+        else { rewards := r, penalties := p }) :
+    -- Take a list with no repeated index, two arrays and a result.
+    ∀ (l : List ValidatorIndex) (r p : Array Gwei) (out : RewardsAndPenalties), l.Nodup →
+      (l.foldlM g { rewards := r, penalties := p } = .ok out ↔ (∀ i ∈ l, resolves i) ∧
         (∀ i ∈ l, scales i → i.toNat < r.size ∧ i.toNat < p.size ∧ fit r[i.toNat]! ∧
           fit p[i.toNat]!) ∧
-        out = (r.mapIdx fun j d => if j ∈ (l.filter scales).map (·.toNat) then f d else d,
-          p.mapIdx fun j d => if j ∈ (l.filter scales).map (·.toNat) then f d else d))
+        out =
+          { rewards := r.mapIdx fun j d => if j ∈ (l.filter scales).map (·.toNat) then f d else d
+            penalties :=
+              p.mapIdx fun j d => if j ∈ (l.filter scales).map (·.toNat) then f d else d })
   | [], r, p, out, _ => by
     have keep : ∀ a : Array Gwei, (a.mapIdx fun _ d => d) = a := fun a =>
       Array.ext (by simp) fun j _ _ => by simp
@@ -159,7 +166,7 @@ private theorem foldlM_rewrite_iff {ε : Type}
       exact apart i' member.1 same.symm
     have later := foldlM_rewrite_iff g f fit resolves scales step rest
     rw [List.foldlM_cons]
-    cases stepped : g (r, p) i with
+    cases stepped : g { rewards := r, penalties := p } i with
     | error e =>
       simp only [bind, Except.bind, reduceCtorEq, false_iff, not_and]
       intro resolved cond
@@ -194,8 +201,11 @@ private theorem foldlM_rewrite_iff {ε : Type}
           rw [read r _ i' member, read p _ i' member]
           exact cond i' member scaled
 
-/-- Given the read of the previous epoch's set and a distinct orbit, the orbit scaling of a
-flag succeeds exactly when every orbit index resolves and each unslashed one fits.
+/-- Assume the read of the previous epoch's set and a distinct orbit.
+
+Then the orbit scaling of a flag succeeds exactly when two conditions hold.
+
+Every orbit index resolves, and each unslashed one fits.
 
 It then returns the arrays scaled at the unslashed orbit indices only.
 
@@ -203,8 +213,9 @@ So says PQ `process_rewards_and_penalties` at 1880af939, izar/beacon-chain.md:19
 theorem scaleOrbitDeltas_ok_iff (state : BeaconState preset fork) (pq : .pq ≤ fork)
     (set : AttestingSet preset) (rewards penalties : Array Gwei)
     (read : getAttestingSet state pq (getPreviousEpoch state) = .ok set)
-    (nodup : set.orbit.data.toList.Nodup) {out : Array Gwei × Array Gwei} :
-    scaleOrbitDeltas state pq (rewards, penalties) = .ok out ↔
+    (nodup : set.orbit.data.toList.Nodup) {out : RewardsAndPenalties} :
+    -- The scaling succeeds with `out` exactly when the parts below hold.
+    scaleOrbitDeltas state pq { rewards, penalties } = .ok out ↔
       -- Every orbit index resolves to a validator of the registry.
       (∀ i ∈ set.orbit.data, i.toNat < state.validators.data.size) ∧
       -- Each unslashed orbit index is inside both arrays, and both its deltas times `C` fit.
@@ -213,7 +224,8 @@ theorem scaleOrbitDeltas_ok_iff (state : BeaconState preset fork) (pq : .pq ≤ 
         (rewards[i.toNat]!).toNat * set.orbitCandidateCount.toNat < 2 ^ 64 ∧
         (penalties[i.toNat]!).toNat * set.orbitCandidateCount.toNat < 2 ^ 64) ∧
       -- Each unslashed orbit entry becomes `d * C / K`; slashed members and others stay.
-      out = (set.scaledAtUnslashed state rewards, set.scaledAtUnslashed state penalties) := by
+      out = { rewards := set.scaledAtUnslashed state rewards
+              penalties := set.scaledAtUnslashed state penalties } := by
   -- The pass reads the previous epoch's set itself.
   simp only [scaleOrbitDeltas, liftAccessor, read, Except.mapError, bind, Except.bind,
     ← Array.foldlM_toList]
@@ -285,15 +297,22 @@ Each unslashed orbit entry becomes `d * C / K`, and every other entry stays.
 The premises are those of `scaleOrbitDeltas_ok_iff`, split. -/
 theorem scaleOrbitDeltas_ok (state : BeaconState preset fork) (pq : .pq ≤ fork)
     (set : AttestingSet preset) (rewards penalties : Array Gwei)
+    -- The attesting set of the previous epoch is `set`.
     (read : getAttestingSet state pq (getPreviousEpoch state) = .ok set)
+    -- The orbit has no repeated member.
     (nodup : set.orbit.data.toList.Nodup)
+    -- Every orbit index resolves to a validator of the registry.
     (resolves : ∀ i ∈ set.orbit.data, i.toNat < state.validators.data.size)
+    -- Each unslashed orbit index is inside both arrays.
     (inside : ∀ i ∈ set.unslashedOrbit state, i.toNat < rewards.size ∧ i.toNat < penalties.size)
+    -- At each such index, both deltas times the candidate count fit 64 bits.
     (fits : ∀ i ∈ set.unslashedOrbit state,
       (rewards[i.toNat]!).toNat * set.orbitCandidateCount.toNat < 2 ^ 64 ∧
         (penalties[i.toNat]!).toNat * set.orbitCandidateCount.toNat < 2 ^ 64) :
-    scaleOrbitDeltas state pq (rewards, penalties) =
-      .ok (set.scaledAtUnslashed state rewards, set.scaledAtUnslashed state penalties) :=
+    -- The scaling succeeds, and scales both arrays at the unslashed orbit indices.
+    scaleOrbitDeltas state pq { rewards, penalties } =
+      .ok { rewards := set.scaledAtUnslashed state rewards
+            penalties := set.scaledAtUnslashed state penalties } :=
   (scaleOrbitDeltas_ok_iff state pq set rewards penalties read nodup).mpr
     ⟨resolves, fun i member => ⟨(inside i member).1, (inside i member).2, (fits i member).1,
       (fits i member).2⟩, rfl⟩
@@ -305,13 +324,22 @@ It also gives that every orbit index resolves to a validator.
 Its checked products give `d * C < 2^64` for each unslashed orbit delta. -/
 theorem scaleOrbitDeltas_eq_of_ok (state : BeaconState preset fork) (pq : .pq ≤ fork)
     (set : AttestingSet preset) (rewards penalties : Array Gwei)
+    -- The attesting set of the previous epoch is `set`.
     (read : getAttestingSet state pq (getPreviousEpoch state) = .ok set)
-    (nodup : set.orbit.data.toList.Nodup) {out : Array Gwei × Array Gwei}
-    (ok : scaleOrbitDeltas state pq (rewards, penalties) = .ok out) :
-    out = (set.scaledAtUnslashed state rewards, set.scaledAtUnslashed state penalties) ∧
+    -- The orbit has no repeated member.
+    (nodup : set.orbit.data.toList.Nodup) {out : RewardsAndPenalties}
+    -- The scaling succeeds with `out`.
+    (ok : scaleOrbitDeltas state pq { rewards, penalties } = .ok out) :
+    -- The result has both arrays scaled at the unslashed orbit indices.
+    out = { rewards := set.scaledAtUnslashed state rewards
+            penalties := set.scaledAtUnslashed state penalties } ∧
+      -- Every orbit index resolves to a validator of the registry.
       (∀ i ∈ set.orbit.data, i.toNat < state.validators.data.size) ∧
+      -- Each unslashed orbit index is inside both arrays.
       ∀ i ∈ set.unslashedOrbit state, i.toNat < rewards.size ∧ i.toNat < penalties.size ∧
+        -- Its reward times the candidate count fits 64 bits.
         (rewards[i.toNat]!).toNat * set.orbitCandidateCount.toNat < 2 ^ 64 ∧
+        -- So does its penalty.
         (penalties[i.toNat]!).toNat * set.orbitCandidateCount.toNat < 2 ^ 64 :=
   have facts := (scaleOrbitDeltas_ok_iff state pq set rewards penalties read nodup).mp ok
   ⟨facts.2.2, facts.1, facts.2.1⟩

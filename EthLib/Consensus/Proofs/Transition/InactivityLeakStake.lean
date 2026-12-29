@@ -37,39 +37,29 @@ open Base Uint64 Models
 
 variable {preset : Preset} {fork : Base.Fork} {state : BeaconState preset fork}
 
-/-- Before PQ, the voters hold two thirds of the active balance when the absent stake is small.
-
-That happens once a leak brings the effective balance of each absent validator low enough.
-
-From PQ the active balance is the core and the orbit, while justification counts the core.
-
-There `twoThirds_of_coreBalance_le` is the form to use.
-
-Twice the active balance is then at most three times the balance of the voters. -/
-theorem twoThirds_of_effectiveBalance_le {voters : List ValidatorIndex} {absents : List Nat}
-    -- The registry must stay within its limit, so that each position is its own index.
-    {threshold : Nat} {total voterTotal : Gwei} (within : state.RegistryWithinLimit)
+/-- The active stake is at most the voters' stake plus the absent count times a threshold. -/
+theorem activeStake_le_of_effectiveBalance_le {voters : List ValidatorIndex}
+    {absents : List Nat} {threshold : Nat}
+    -- Assume the registry stays within its limit, so that each position is its own index.
+    (within : state.RegistryWithinLimit)
     -- The state is before PQ, where the active balance counts every active validator.
     (before : fork < .pq)
-    -- The active balance counts the effective balance of each active validator.
-    (active : getTotalActiveBalance state = .ok total)
-    (voting : getTotalBalance state voters = .ok voterTotal)
-    -- Each active validator is a voter or an absent validator.
+    -- Assume each active validator is a voter or an absent validator.
     (covered : ∀ j (inside : j < state.validators.data.size),
       isActiveValidator state.validators.data[j] (getCurrentEpoch state) = true →
         j.toUInt64 ∈ voters ∨ j ∈ absents)
-    -- Each absent validator has an effective balance at most a threshold.
+    -- Assume each absent validator has an effective balance at most the threshold.
     (low : ∀ j ∈ absents, ∀ inside : j < state.validators.data.size,
-      state.validators.data[j].effectiveBalance.toNat ≤ threshold)
-    -- Their number times twice the threshold is at most the balance of the voters.
-    (strong : 2 * absents.length * threshold ≤ voterTotal.toNat) :
-    2 * total.toNat ≤ 3 * voterTotal.toNat := by
+      state.validators.data[j].effectiveBalance.toNat ≤ threshold) :
+    -- The active stake is at most the voters' stake plus the absent count times the threshold.
+    stake (fun index => balanceAt state index.toNat)
+        (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset ≤
+      stake (fun index => balanceAt state index.toNat) voters.toFinset +
+        absents.length * threshold := by
   classical
   -- Before PQ no attesting set is read.
   have inRange := AttestingSetsInRange.of_lt before state
   have activeSets : AttestingSetsActive state := fun pq => absurd pq (Nat.not_le_of_lt before)
-  obtain ⟨-, -, activeEq⟩ := getTotalBalance_ok_iff_stake.mp (getTotalActiveBalance_ok active)
-  obtain ⟨-, -, voterEq⟩ := getTotalBalance_ok_iff_stake.mp voting
   set weight : ValidatorIndex → ℕ := fun index => balanceAt state index.toNat with hweight
   set absentSet : Finset ValidatorIndex :=
     ((absents.filter (· < state.validators.data.size)).toFinset).image Nat.toUInt64 with habsent
@@ -101,9 +91,37 @@ theorem twoThirds_of_effectiveBalance_le {voters : List ValidatorIndex} {absents
     · refine Nat.mul_le_mul_right _ ((Finset.card_image_le).trans ?_)
       exact (List.toFinset_card_le _).trans (List.length_filter_le _ _)
   -- The active stake is at most the stake of the voters plus the absent stake.
-  have bound : stake weight (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset ≤
-      stake weight voters.toFinset + absents.length * threshold :=
-    (stake_mono subset).trans ((stake_union_le _ _).trans (Nat.add_le_add_left absentLe _))
+  exact (stake_mono subset).trans ((stake_union_le _ _).trans (Nat.add_le_add_left absentLe _))
+
+/-- Before PQ, the voters hold two thirds of the active balance when the absent stake is small.
+
+From PQ the active balance is the core and the orbit, while justification counts the core.
+
+There `twoThirds_of_coreBalance_le` is the form to use. -/
+theorem twoThirds_of_effectiveBalance_le {voters : List ValidatorIndex} {absents : List Nat}
+    -- The registry must stay within its limit, so that each position is its own index.
+    {threshold : Nat} {total voterTotal : Gwei} (within : state.RegistryWithinLimit)
+    -- The state is before PQ, where the active balance counts every active validator.
+    (before : fork < .pq)
+    -- The active balance counts the effective balance of each active validator.
+    (active : getTotalActiveBalance state = .ok total)
+    -- The total balance of the voters is `voterTotal`, and the voters need not be active.
+    (voting : getTotalBalance state voters = .ok voterTotal)
+    -- Each active validator is a voter or an absent validator.
+    (covered : ∀ j (inside : j < state.validators.data.size),
+      isActiveValidator state.validators.data[j] (getCurrentEpoch state) = true →
+        j.toUInt64 ∈ voters ∨ j ∈ absents)
+    -- Each absent validator has an effective balance at most a threshold.
+    (low : ∀ j ∈ absents, ∀ inside : j < state.validators.data.size,
+      -- A long enough leak brings each such effective balance that low.
+      state.validators.data[j].effectiveBalance.toNat ≤ threshold)
+    -- Their number times twice the threshold is at most the balance of the voters.
+    (strong : 2 * absents.length * threshold ≤ voterTotal.toNat) :
+    -- Twice the active balance is then at most three times the balance of the voters.
+    2 * total.toNat ≤ 3 * voterTotal.toNat := by
+  obtain ⟨-, -, activeEq⟩ := getTotalBalance_ok_iff_stake.mp (getTotalActiveBalance_ok active)
+  obtain ⟨-, -, voterEq⟩ := getTotalBalance_ok_iff_stake.mp voting
+  have bound := activeStake_le_of_effectiveBalance_le within before covered low
   -- So once twice that bound is at most the balance of the voters, they hold two thirds.
   rw [Nat.mul_assoc] at strong
   rw [activeEq]
@@ -111,33 +129,35 @@ theorem twoThirds_of_effectiveBalance_le {voters : List ValidatorIndex} {absents
   simp only [Nat.max_def] at strong ⊢
   split_ifs at strong ⊢ <;> omega
 
-/-- Before PQ, after a number of leak epochs, the voters hold two thirds of the active balance.
-
-Each absent validator follows a trace of the leak, as in the bound on its effective balance.
-
-The traces are assumptions, not derived from the state transition. -/
-theorem twoThirds_of_leak {voters : List ValidatorIndex} {absents : List Nat}
-    {total voterTotal : Gwei} {balance settled effective : Nat → Nat → Gwei}
+/-- Before PQ, after a number of leak epochs, the voters hold two thirds of the active balance. -/
+theorem twoThirds_of_leak
+    -- The voters are meant to be the unslashed attesters of the target, but any list works.
+    {voters : List ValidatorIndex} {absents : List Nat}
+    {total voterTotal : Gwei}
+    -- Each absent validator follows traces of the leak, as in the bound on its effective balance.
+    {balance settled effective : Nat → Nat → Gwei}
+    -- The traces are assumptions, not derived from the state transition.
     {score : Nat → Nat → Nat} {largest : Nat → Gwei}
     {bias divisor start threshold epochs : Nat}
-    -- The bias and the divisor must be positive.
-    (biasPos : 0 < bias) (divisorPos : 0 < divisor)
+    -- The bias must be positive.
+    (biasPos : 0 < bias)
+    -- The divisor must be positive.
+    (divisorPos : 0 < divisor)
     -- The increment must be positive and at most the upward band, as on mainnet.
     (bands : preset.IncrementWithinUpwardBand)
     -- The registry must stay within its limit.
-    --
-    -- Each total balance is at least one increment, as in the justification test.
     (within : state.RegistryWithinLimit)
     -- The state is before PQ, where the active balance counts every active validator.
     (before : fork < .pq)
+    -- The total active balance is `total`, at least one increment as in the justification test.
     (active : getTotalActiveBalance state = .ok total)
-    -- The voters are meant to be the unslashed attesters of the target, but any list works.
-    --
-    -- The voters need not be active, so their balance may count inactive validators.
+    -- The voters' total `voterTotal`, also at least one increment, may count inactive validators.
     (voting : getTotalBalance state voters = .ok voterTotal)
     -- Each active validator of the final state is a voter or an absent validator.
     (covered : ∀ j (inside : j < state.validators.data.size),
+      -- Suppose `j` is active, as one in the exit queue still is with a fallen effective balance.
       isActiveValidator state.validators.data[j] (getCurrentEpoch state) = true →
+        -- Then validator `j` is a voter or an absent validator.
         j.toUInt64 ∈ voters ∨ j ∈ absents)
     -- The effective balance of an absent validator in the final state is the last one of its trace.
     (final : ∀ j ∈ absents, ∀ inside : j < state.validators.data.size,
@@ -148,12 +168,16 @@ theorem twoThirds_of_leak {voters : List ValidatorIndex} {absents : List Nat}
     (largestAligned : ∀ j ∈ absents, largest j % preset.EFFECTIVE_BALANCE_INCREMENT = 0)
     -- The threshold is a whole number of increments.
     (thresholdAligned : threshold % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0)
+    -- Each absent validator starts in one of the two cases below.
     (startAbove : ∀ j ∈ absents,
-      (balance j 0).toNat ≤ (effective j 0).toNat + preset.upwardBand ∨ largest j ≤ effective j 0)
+      -- At the start, its balance is at most its effective balance plus the upward band.
+      (balance j 0).toNat ≤ (effective j 0).toNat + preset.upwardBand ∨
+      -- Otherwise its effective balance is at least its largest effective balance.
+      largest j ≤ effective j 0)
     -- The balance of each absent validator never rises.
-    --
-    -- Within an epoch, the settled balance is at most the balance.
-    (stays : ∀ j ∈ absents, ∀ t < epochs, (settled j t).toNat ≤ (balance j t).toNat)
+    (stays : ∀ j ∈ absents, ∀ t < epochs,
+      -- Within an epoch, the settled balance is at most the balance.
+      (settled j t).toNat ≤ (balance j t).toNat)
     -- While an absent effective balance is above the threshold, each epoch is a leak epoch for it.
     (scored : ∀ j ∈ absents, ∀ t < epochs, threshold < (effective j t).toNat →
       score j (t + 1) = score j t + bias)
@@ -161,35 +185,28 @@ theorem twoThirds_of_leak {voters : List ValidatorIndex} {absents : List Nat}
     (penalized : ∀ j ∈ absents, ∀ t < epochs, threshold < (effective j t).toNat →
       (settled j t).toNat ≤
         (balance j t).toNat - (effective j t).toNat * (score j t + bias) / divisor)
+    -- In every epoch of the traces the effective balance is updated from the settled balance.
     (updated : ∀ j ∈ absents, ∀ t < epochs, updatedEffectiveBalance preset (largest j)
       (settled j t) (effective j t) = .ok (effective j (t + 1)))
     -- Nor does its balance rise from the settled balance to the next epoch.
     (between : ∀ j ∈ absents, ∀ t < epochs, (balance j (t + 1)).toNat ≤ (settled j t).toNat)
     -- Its balance starts at most at a bound, the same for all.
     (bounded : ∀ j ∈ absents, (balance j 0).toNat ≤ start)
-    -- Take twice the number of absent validators times the threshold.
-    --
-    -- That product is at most the balance of the voters.
+    -- Twice the number of absent validators times the threshold is at most the voters' balance.
     (strong : 2 * absents.length * threshold ≤ voterTotal.toNat)
     -- With an increment, the threshold exceeds the downward band.
     (wide : preset.downwardBand < threshold + preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
-    -- The leak lasts at least a bound on its epochs.
-    --
-    -- The bound depends on the start bound, threshold, bias, divisor and preset.
-    --
-    -- On mainnet from Bellatrix, a threshold of 16 ETH takes at most 5,488 epochs from 32 ETH.
-    --
-    -- The bound does not wait for the ejection, whose exit queue can be long.
-    --
-    -- A validator in that queue still counts, but its effective balance has fallen.
-    --
-    -- The second term of Equation 6, the ejection at epoch 4,685, assumes an immediate exit.
+    -- The leak lasts at least a bound without the ejection, immediate at epoch 4,685 in Equation 6.
     (long : leakEpochs (threshold + preset.EFFECTIVE_BALANCE_INCREMENT.toNat) bias divisor
+      -- The amount is the start bound plus the downward band and one, less the bound's floor.
       (start + preset.downwardBand + 1 - (threshold + preset.EFFECTIVE_BALANCE_INCREMENT.toNat)) ≤
+        -- On mainnet from Bellatrix, a threshold of 16 ETH takes at most 5,488 epochs from 32 ETH.
+        --
+        -- The bias: Altair beacon chain specification, §Configs, Inactivity penalties.
+        --
+        -- The quotient: Bellatrix beacon chain specification, §Presets, Rewards and penalties.
         epochs) :
-    -- After that many epochs or more, take twice the active balance.
-    --
-    -- It is at most three times the balance of the voters.
+    -- After that many epochs or more, twice the active balance is at most thrice the voters'.
     2 * total.toNat ≤ 3 * voterTotal.toNat := by
   refine twoThirds_of_effectiveBalance_le (threshold := threshold) within before
     active voting covered

@@ -33,10 +33,11 @@ Take keys with no exit at a PQ split, each of which gets one on a run to `last`.
 
 Each exit lands after the split's epoch plus the seed lookahead, and by `last`'s epoch.
 
-Then the amounts their bookings charge fit two caps of Izar and a churn per epoch past that
-lookahead.
+Then the booking charges fit the following sum.
 
-They also fit, once, what the queues of the finalized state `fin` carry above the PQ churns.
+- Two caps of Izar.
+- A churn per epoch past that lookahead.
+- Once, what the queues of the finalized state `fin` carry above the PQ churns.
 
 Each booking is a departure charge on the run, `PinPostBooked`.
 
@@ -48,7 +49,7 @@ An exit outside the queues would be at the PQ fork epoch, at or before the split
 theorem Run.pinPostBookings_le {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (caps : CapOrder preset) (order : ExitChurnOrder config)
     -- From Izar the cap of Izar is at least that of Electra.
-    (izarCap : .izar ≤ fork →
+    (izarCap : .pq ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (fits : (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
       preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat ≤ 2 * 10 ^ 17)
@@ -124,7 +125,7 @@ theorem Run.pinPostBookings_le {g : ForkedBeaconState preset} (genesis : Genesis
     · omega
   by_cases emptyPost : post = ∅
   · exact ⟨fun _ => 0, by simp [emptyPost, PinPostBooked], by simp [emptyPost, stake]⟩
-  obtain ⟨v0, inPost0⟩ := Finset.nonempty_iff_ne_empty.mpr emptyPost
+  obtain ⟨v0, inPost0⟩ := Finset.ne_empty_iff_nonempty.mp emptyPost
   obtain ⟨x0, -⟩ := pick v0 inPost0
   have : Nonempty (IndexedDepartureCall preset config) := ⟨x0⟩
   choose! call callIn callIndex callAfter callWithin callAmount callCharge using pick
@@ -196,7 +197,7 @@ A key displaced and not admitted spends `2` on the displacement.
 
 Either rest is below the `5` at which `pinDeepCoreCharge` weighs B's departures.
 
-So `PinDeepBalanceDriftWithin` states the repricing on its own. -/
+So the `drift` premise of `quorum_outside_lt_of_deep_pin` states the repricing on its own. -/
 theorem bookingRepricing_exceeds_falls (d e : ℕ) :
     (2 + PinDeepGeneric.fallExtraB d e : ℤ) - -PinJoint.weightB false false -
         1 * PinJoint.bit true < 5 ∧

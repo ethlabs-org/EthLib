@@ -5,13 +5,13 @@ public import EthLib.Consensus.Proofs.AccountableSafetyPq.DirectShareJoint
 import EthLib.Consensus.Proofs.Transition.FinalizedEpoch
 
 /-!
-# Proofs: refill rises once, on task 512's exact split
+# Proofs: refill rises once, on the two sides of the boundary
 
 A recent key's partial is real stake only when a later credit refills it.
 
 So every recent key takes its credit form at weight 1; the boundary's extra copies keep the minimum.
 
-That discharges two labels of the capped W = 860 row and leaves two observed run terms: task 515.
+That discharges two labels of the capped W = 860 row and leaves two observed run terms.
 -/
 
 @[expose] public section
@@ -30,7 +30,8 @@ A slashing event credits at most one whistleblower share per position it newly s
 theorem Run.slashingCredits_eq_zero {g x y : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     {high : Nat}
     {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events)
@@ -105,7 +106,8 @@ The tail's consolidation credit pool and block rewards stay observed. -/
 theorem Run.balanceChargesMinNoPartials_le_refill {g x u : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x u) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (unique : PubkeysDistinct x.state)
@@ -168,7 +170,7 @@ The floor is 34,000,000 ETH and the uplift is 10 at every split state.
 
 The starting scores and newly slashed count are zero, with at most 7,168 / 14,336 keys.
 
-`B` is the observed boundary minimum before its two extra copies, as in task 512.
+`B` is the observed boundary minimum before its two extra copies, as in the boundary split.
 
 `D` is the remaining observed price at its headline weights, listed in PQ-FORK. -/
 
@@ -352,7 +354,8 @@ theorem derivedDrift_le_coreDriftJointMin {balance : ForkedBeaconState preset �
     {g x y : ForkedBeaconState preset} (shared : Run config checks g x)
     (tail : Run config checks x y) (high : Nat)
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (ring : RingWindow preset) (order : ExitChurnOrder config) (fits : RingStakeFits config preset)
     (bands : preset.IncrementWithinUpwardBand) (delays : config.UpgradeDelayFits)
@@ -393,7 +396,8 @@ theorem accountableDriftBoundPqJointMin {g x a b : ForkedBeaconState preset}
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
     (possessed : shared.RegistrationsPossessed)
     (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
@@ -477,7 +481,8 @@ theorem accountable_share_direct_jointMin {g x a b : ForkedBeaconState preset}
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
     (possessed : shared.RegistrationsPossessed)
     (caps : CapOrder preset)
-    (raised : .izar ≤ x.fork →
+    -- The Izar balance cap covers every balance allowed at Electra.
+    (raised : .pq ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)

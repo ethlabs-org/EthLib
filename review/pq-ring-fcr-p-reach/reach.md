@@ -1,4 +1,4 @@
-# The partial-due term by reach (pq-orbit-swarm task 332)
+# The partial-due term by reach
 
 Output of `reach.py`. ETH, exact to the Gwei.
 
@@ -6,7 +6,7 @@ Output of `reach.py`. ETH, exact to the Gwei.
 
 Reward rise per end: 1,048.310854172 ETH. carry = 0, landed = 0.
 
-| d | Share | Cap form | Min form, mainnet (256 ETH) | Min form, minimal cap (128 ETH) | No due term (task 333) |
+| d | Share | Cap form | Min form, mainnet (256 ETH) | Min form, minimal cap (128 ETH) | No due term |
 |---:|---|---:|---:|---:|---:|
 | 4 | 80% | −876,661.049246700 | −345,531.037684440 | −339,771.037684440 | −286,837.049246700 |
 | 4 | 90% | −581,797.049246700 | −50,667.037684440 | −44,907.037684440 | 8,026.950753300 |

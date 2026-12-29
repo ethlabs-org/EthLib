@@ -180,7 +180,7 @@ def headState : Except ForkChoiceError (BeaconState preset fork) := do
 
 /-- From Izar, the head state that the block and slashing gossip checks start from.
 
-It is `get_head_state` at pq-orbit 9950691c4, in Izar's form and in PQ's.
+It is `get_head_state` at PQ draft 9950691c4, in Izar's form and in PQ's.
 
 At Izar, a head state from before `IZAR_FORK_EPOCH` is read at that epoch, at the head's root.
 
@@ -224,7 +224,7 @@ def isValidSignatureAtEpoch {α : Type} [Serialization.Ssz.SszType α] (config :
     (signature : Cryptography.Bls.BLSSignature) : Except ForkChoiceError Bool := do
   -- The key signed the signing root of the object under the domain at the epoch.
   let signingRoot ← signingRootAtEpoch config state domainType epoch object
-  return checks.verify pubkey (packBytes signingRoot) signature
+  return checks.verify pubkey (bytesOfVector signingRoot) signature
 
 /-- Whether a key signed an object under a domain type, at the epoch of a slot. -/
 def isValidSignatureAtSlot {α : Type} [Serialization.Ssz.SszType α] (config : Config)
@@ -241,23 +241,23 @@ The signer has a BLS key and a leanXMSS key, and the fork reads one of them. -/
 def isValidForkSignatureAtEpoch {α : Type} [Serialization.Ssz.SszType α] (config : Config)
     (checks : SignatureChecks) (state : BeaconState preset fork) (domainType : DomainType)
     (epoch : Epoch) (object : α) (pubkey : Cryptography.Bls.BLSPubkey) (index : ValidatorIndex)
-    (signature : Until .izar fork Cryptography.Bls.BLSSignature)
-    (xmssSignature : Since .izar fork XMSSSignature) : Except ForkChoiceError Bool := do
+    (signature : Until .pq fork Cryptography.Bls.BLSSignature)
+    (xmssSignature : Since .pq fork XMSSSignature) : Except ForkChoiceError Bool := do
   -- The signer signed the signing root of the object under the domain at the epoch.
   --
   -- The signature is BLS before Izar, and leanXMSS from Izar.
   let signingRoot ← signingRootAtEpoch config state domainType epoch object
-  return if izar : .izar ≤ fork then checks.xmssVerify
+  return if izar : .pq ≤ fork then checks.xmssVerify
     (getValidatorXmssPubkey state (Nat.le_trans (by decide) izar) index)
     (pqSigningMessage signingRoot) (xmssSignature izar)
-    else checks.verify pubkey (packBytes signingRoot) (signature (Nat.lt_of_not_le izar))
+    else checks.verify pubkey (bytesOfVector signingRoot) (signature (Nat.lt_of_not_le izar))
 
 /-- Whether a signer signed an object under a domain type, at the epoch of a slot. -/
 def isValidForkSignatureAtSlot {α : Type} [Serialization.Ssz.SszType α] (config : Config)
     (checks : SignatureChecks) (state : BeaconState preset fork) (domainType : DomainType)
     (slot : Slot) (object : α) (pubkey : Cryptography.Bls.BLSPubkey) (index : ValidatorIndex)
-    (signature : Until .izar fork Cryptography.Bls.BLSSignature)
-    (xmssSignature : Since .izar fork XMSSSignature) : Except ForkChoiceError Bool :=
+    (signature : Until .pq fork Cryptography.Bls.BLSSignature)
+    (xmssSignature : Since .pq fork XMSSSignature) : Except ForkChoiceError Bool :=
   -- The check at the epoch of the slot.
   isValidForkSignatureAtEpoch config checks state domainType (computeEpochAtSlot preset slot)
     object pubkey index signature xmssSignature

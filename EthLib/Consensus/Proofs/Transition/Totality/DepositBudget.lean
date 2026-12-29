@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.Transition.Totality.ChainRun
 public import EthLib.Consensus.Proofs.Transition.Trace
+import EthLib.Consensus.Proofs.Transition.RootLinks
 
 /-!
 # Proofs: a run within a deposit budget keeps the effective balances within the budget
@@ -29,42 +30,39 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
 /-! ## The deposit budget of a run -/
 
-/-- What the blocks of a run spend: their deposits in Gwei and their load. -/
-def Run.blockSpent {x : ForkedBeaconState preset} :
-    {y : ForkedBeaconState preset} → Run config checks x y → ChainSpend
-  | _, .nil => 0
-  | _, .snoc run (.slot _) => run.blockSpent
-  | _, .snoc run (.block _ signed _ _) => run.blockSpent + blockSpend signed.message.body
-
-/-- Each block body of a run is within the limits. -/
-def Run.BlocksBounded (limits : BlockLimits) {x : ForkedBeaconState preset} :
-    {y : ForkedBeaconState preset} → Run config checks x y → Prop
-  | _, .nil => True
-  | _, .snoc run (.slot _) => run.BlocksBounded limits
-  | _, .snoc run (.block _ signed _ _) =>
-    run.BlocksBounded limits ∧ BlockBounded limits signed.message.body
+/-- A run with one more step is within the limits when the run and the step are. -/
+theorem Run.blocksBounded_snoc {limits : BlockLimits} {x m y : ForkedBeaconState preset}
+    {run : Run config checks x m} {step : Step config checks m y} :
+    (run.snoc step).BlocksBounded limits ↔
+      run.BlocksBounded limits ∧ step.BlockBounded limits := by
+  constructor
+  · intro held
+    exact ⟨fun other member => held other (.earlier member step), held step (.last run step)⟩
+  · rintro ⟨before, here⟩ _ _ _ member
+    cases member with
+    | last => exact here
+    | earlier member => exact before _ member
 
 /-- The deposit budget of a run: each block body is within the limits.
 
 What the blocks spend together is within the allowance. -/
 def Run.DepositBudget {x y : ForkedBeaconState preset} (run : Run config checks x y)
     (limits : BlockLimits) (allowance : ChainSpend) : Prop :=
-  run.BlocksBounded limits ∧ run.blockSpent ≤ allowance
+  run.BlocksBounded limits ∧ run.spent ≤ allowance
 
 /-! ## The signers at the end of each epoch -/
 
-/-- At the end of an epoch before PQ, the signers hold at most the active balance. -/
-def SignersAtEnd (forked : ForkedBeaconState preset) : Prop :=
-  (forked.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
-    ∀ cached, processSlot forked.state = .ok cached → forked.fork < .pq →
-      SignersWithinActive cached
-
-/-- Each slot of the run that ends an epoch before PQ has its signers within the active balance. -/
-def Run.SignersAtEnds {x : ForkedBeaconState preset} :
-    {y : ForkedBeaconState preset} → Run config checks x y → Prop
-  | _, .nil => True
-  | _, @Run.snoc _ _ _ _ m _ run (.slot _) => run.SignersAtEnds ∧ SignersAtEnd m
-  | _, .snoc run (.block ..) => run.SignersAtEnds
+/-- A run with one more step has its signers within the active balance when both parts do. -/
+theorem Run.signersAtEnds_snoc {x m y : ForkedBeaconState preset}
+    {run : Run config checks x m} {step : Step config checks m y} :
+    (run.snoc step).SignersAtEnds ↔ run.SignersAtEnds ∧ step.SignersAtEnd := by
+  constructor
+  · intro held
+    exact ⟨fun other member => held other (.earlier member step), held step (.last run step)⟩
+  · rintro ⟨before, here⟩ _ _ _ member
+    cases member with
+    | last => exact here
+    | earlier member => exact before _ member
 
 /-! ## A run as a chain of blocks -/
 
@@ -81,13 +79,21 @@ The run starts at a consensus fork, at the slot of its latest block header.
 
 Each block body is within the limits; the signers hold at most the active balance at epoch ends. -/
 theorem Run.chainReaches {limits : BlockLimits} {budget : Nat} {x : ForkedBeaconState preset}
+    -- The state `x` is at a consensus fork.
     (consensus : x.fork.consensus = x.fork)
+    -- The slot of `x` is that of its latest block header.
     (fresh : x.state.latestBlockHeader.slot = x.state.slot) :
+    -- Take a run from `x` to a state `y` before PQ.
     ∀ {y : ForkedBeaconState preset} (run : Run config checks x y), y.fork < .pq →
+      -- Its blocks are within the limits, and its signers within the active balance at epoch ends.
       run.BlocksBounded limits → run.SignersAtEnds →
-      ∃ count u k, ChainReaches config checks limits budget 0 0 x count run.blockSpent u ∧
+      -- A chain of blocks reaches a state `u` from `x`, and spends what the run spends.
+      ∃ count u k, ChainReaches config checks limits budget 0 0 x count run.spent u ∧
+        -- The slot of `u` is that of its latest block header.
         u.state.latestBlockHeader.slot = u.state.slot ∧
+        -- The advance of `u` by `k` slots, with the upgrades on the way, gives `y`.
         advanceSlotsAcross config checks k u = .ok y ∧
+        -- On those slots, the signers hold at most the active balance at each epoch end.
         EthLib.Consensus.SignersAtEnds config checks u k := by
   intro y run
   induction run with
@@ -96,19 +102,21 @@ theorem Run.chainReaches {limits : BlockLimits} {budget : Nat} {x : ForkedBeacon
     exact ⟨0, x, 0, .start, fresh, rfl, fun _ below => absurd below (Nat.not_lt_zero _)⟩
   | @snoc m _ run step ih =>
     intro early bounded signers
+    have ⟨boundedBefore, blockBounded⟩ := Run.blocksBounded_snoc.mp bounded
+    have ⟨signersBefore, signersHere⟩ := Run.signersAtEnds_snoc.mp signers
     cases step with
     | slot ok =>
       have mEarly : m.fork < .pq :=
         Nat.lt_of_le_of_lt (fork_le_of_chainSteps (.single (ChainStep.slot ok))) early
-      obtain ⟨count, u, k, reach, header, adv, sig⟩ := ih mEarly bounded signers.1
+      obtain ⟨count, u, k, reach, header, adv, sig⟩ := ih mEarly boundedBefore signersBefore
       refine ⟨count, u, k + 1, reach, header, advanceSlotsAcross_succ_of_ok k adv ok, ?_⟩
       intro steps below r rOk
       rcases Nat.lt_succ_iff_lt_or_eq.mp below with lt | rfl
       · exact sig steps lt r rOk
       · obtain rfl := Except.ok.inj (adv.symm.trans rOk)
-        exact signers.2
+        exact signersHere
     | @block fork before after engine signed due okBlock =>
-      obtain ⟨count, u, k, reach, header, adv, sig⟩ := ih early bounded.1 signers
+      obtain ⟨count, u, k, reach, header, adv, sig⟩ := ih early boundedBefore signersBefore
       obtain ⟨blockRun, afterEq⟩ := applySignedBlock_steps okBlock
       obtain ⟨atSlot, newer, -⟩ := processBlock_parentRoot blockRun.processedOk
       cases k with
@@ -138,7 +146,7 @@ theorem Run.chainReaches {limits : BlockLimits} {budget : Nat} {x : ForkedBeacon
           exact okBlock
         refine ⟨count + 1, ⟨_, after⟩, 0, ?_, headerSlot_of_applySignedBlock okBlock, rfl,
           fun _ below => absurd below (Nat.not_lt_zero _)⟩
-        exact ChainReaches.block reach bounded.2 (by rw [diff]; exact sig)
+        exact ChainReaches.block reach blockBounded (by rw [diff]; exact sig)
           (fun steps below r rOk _ _ _ pq => absurd pq (Nat.not_le_of_lt
             (fork_lt_pq_of_prefix (by omega) rOk adv early)))
           (fun pq => absurd pq (Nat.not_le_of_lt early)) computed
@@ -165,7 +173,7 @@ theorem Run.effectiveBalanceSum_le_of_depositBudget {start : RunStart} {step : B
     (holds : ChainHolds config start step budget startEpoch 0 x.state)
     (run : Run config checks x y) (early : y.fork < .pq)
     -- A run that reaches Izar makes the upgrade to Izar, which needs the delays to fit.
-    (delays : .izar ≤ y.fork → config.UpgradeDelayFits)
+    (delays : .pq ≤ y.fork → config.UpgradeDelayFits)
     (within : y.state.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs)
     (budgeted : run.DepositBudget limits step.allowance)
     (signers : run.SignersAtEnds) :
@@ -174,12 +182,12 @@ theorem Run.effectiveBalanceSum_le_of_depositBudget {start : RunStart} {step : B
     run.chainReaches (budget := budget) consensus fresh early budgeted.1 signers
   have uLe : u.fork ≤ y.fork := fork_le_of_chainSteps (advanceSlotsAcross_chainSteps adv)
   -- The run ends at a consensus fork, and Izar is not one, so it ends before Izar.
-  have beforeIzar : y.fork < .izar := by
+  have beforeIzar : y.fork < .pq := by
     have atConsensus := run.consensus consensus
-    have below : ∀ f : Fork, f.consensus = f → f < .pq → f < .izar := by
+    have below : ∀ f : Fork, f.consensus = f → f < .pq → f < .pq := by
       intro f; cases f <;> decide
     exact below _ atConsensus early
-  have uBefore : u.fork < .izar := Nat.lt_of_le_of_lt uLe beforeIzar
+  have uBefore : u.fork < .pq := Nat.lt_of_le_of_lt uLe beforeIzar
   have slotY := advanceSlotsAcross_slot k adv
   have holdsU := ChainHolds.of_chainReaches conditions fits
     (fun f le => covers f (Nat.le_trans le uLe)) inclusion conditions.run.withdrawable
@@ -217,7 +225,7 @@ def ReachedWithinDepositBudget (config : Config) (budget : Nat) {fork : Fork}
     (∀ f, f ≤ fork → step.Covers preset limits start budget epochs f) ∧
     x.fork.consensus = x.fork ∧ x.state.latestBlockHeader.slot = x.state.slot ∧
     ChainHolds config start step budget startEpoch 0 x.state ∧
-    fork < .pq ∧ (.izar ≤ fork → config.UpgradeDelayFits) ∧
+    fork < .pq ∧ (.pq ≤ fork → config.UpgradeDelayFits) ∧
     state.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs ∧
     run.DepositBudget limits step.allowance ∧ run.SignersAtEnds
 

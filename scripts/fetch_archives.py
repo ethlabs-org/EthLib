@@ -3,12 +3,15 @@
 import argparse
 import contextlib
 import fcntl  # POSIX only: the suites run on Linux and macOS, as CI does.
+import functools
 import hashlib
 import json
 import os
 import shutil
+import stat
 import sys
 import tarfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -115,6 +118,21 @@ def _receive(archive: Archive, part: Path) -> tuple[int, str]:
     return size, h.hexdigest()
 
 
+def _receive_with_retry(archive: Archive, part: Path) -> tuple[int, str]:
+    """Give a busy host two chances to recover from HTTP 503."""
+    # A host at its connection limit can refuse a whole batch of concurrent downloads.
+    for delay in (1, 2):
+        try:
+            return _receive(archive, part)
+        except urllib.error.HTTPError as error:
+            # A 503 that names its own delay fails at once, never retrying sooner than asked.
+            if error.code != 503 or error.headers.get("Retry-After") is not None:
+                raise
+            error.close()
+        time.sleep(delay)
+    return _receive(archive, part)
+
+
 def _download(archive: Archive, cache: Path) -> Path:
     """The file `<sha256><suffix>` of the cache, checked against the pin."""
     path = cache / (archive.sha256 + _suffix(archive))
@@ -122,7 +140,7 @@ def _download(archive: Archive, cache: Path) -> Path:
         return path
     part = path.with_suffix(".part")
     try:
-        size, digest = _receive(archive, part)
+        size, digest = _receive_with_retry(archive, part)
     except TimeoutError as error:
         raise ArchiveError(f"{archive.url}: no answer within {TIMEOUT} seconds") from error
     except urllib.error.URLError as error:
@@ -200,6 +218,24 @@ def _read_names(path: Path) -> list[str]:
     return names
 
 
+def _write_names(path: Path, names: list[str], *, indent: int | None = None) -> None:
+    """Replace a cache index only once the new list has been written and closed."""
+    # The caller holds the archive's lock, so no other process writes this staging file.
+    # A file that a killed run left is removed first, so the new one takes the umask's mode.
+    part = path.with_name(f"{path.name}.part")
+    part.unlink(missing_ok=True)
+    try:
+        with part.open("x", encoding="utf-8") as out:
+            json.dump(names, out, indent=indent)
+        # The old in-place write kept the mode of an existing index, so the copy keeps it too.
+        if path.exists():
+            part.chmod(stat.S_IMODE(path.stat().st_mode))
+        part.replace(path)
+    except BaseException:
+        part.unlink(missing_ok=True)
+        raise
+
+
 def members(archive: Archive, cache: Path) -> list[str]:
     """The paths of the archive's regular files, listed once and then kept in the cache."""
     listing = cache / f"{archive.sha256}.members.json"
@@ -209,8 +245,36 @@ def members(archive: Archive, cache: Path) -> list[str]:
         source = _download(archive, cache)
         paths = (_member_path(name) for name, kind, _ in _entries(archive, source) if kind == FILE)
         names = sorted(path.as_posix() for path in paths if path is not None)
-        listing.write_text(json.dumps(names), encoding="utf-8")
+        _write_names(listing, names)
     return names
+
+
+def _missing_paths(
+    target: Path, prefixes: list[PurePosixPath], finished: set[PurePosixPath]
+) -> set[PurePosixPath]:
+    """The requested paths that still need a search of the archive."""
+
+    @functools.cache
+    def names(directory: PurePosixPath) -> set[str]:
+        try:
+            return set(os.listdir(target / directory))
+        except (FileNotFoundError, NotADirectoryError):
+            return set()
+
+    def unpacked(path: PurePosixPath) -> bool:
+        if path in finished:
+            return (target / path).exists()
+        parent = next((p for p in path.parents if p in finished), None)
+        if parent is None:
+            return False
+        # Archive names distinguish case even when the file system does not.
+        for name in path.relative_to(parent).parts:
+            if name not in names(parent):
+                return False
+            parent /= name
+        return True
+
+    return {p for p in prefixes if not unpacked(p)}
 
 
 def unpack(archive: Archive, cache: Path, paths: list[str]) -> Path:
@@ -228,7 +292,7 @@ def unpack(archive: Archive, cache: Path, paths: list[str]) -> Path:
         record = target / UNPACKED
         done = set(_read_names(record)) if record.is_file() else set()
         finished = {PurePosixPath(d) for d in done}
-        missing = {p for p in prefixes if not _prefixes_of(p, finished)}
+        missing = _missing_paths(target, prefixes, finished)
         if not missing:
             return target
         source = _download(archive, cache)
@@ -253,9 +317,7 @@ def unpack(archive: Archive, cache: Path, paths: list[str]) -> Path:
                 raise ArchiveError(f"{archive.name}: {name} is not a file or a directory")
         # The pass read the whole archive, so each matched path is complete even when another fails.
         target.mkdir(parents=True, exist_ok=True)
-        record.write_text(
-            json.dumps(sorted(done | {p.as_posix() for p in matched}), indent=1), encoding="utf-8"
-        )
+        _write_names(record, sorted(done | {p.as_posix() for p in matched}), indent=1)
         if unmatched := sorted(p.as_posix() for p in missing - matched):
             raise ArchiveError(f"{archive.name}: no member under {', '.join(unmatched)}")
     return target

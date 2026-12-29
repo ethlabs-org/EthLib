@@ -1,7 +1,7 @@
-"""Price pq-orbit-swarm task 331's joint allocation on the free seat at depth 4."""
+"""Price the joint allocation on the free seat at depth 4."""
 
 # `python3 joint.py > joint.md` writes the committed output.
-# On the capped ring of pq-orbit c49bb00df, at the sizes of pq-orbit fb56b74f1:
+# On the capped ring of PQ draft c49bb00df, at the sizes of PQ draft fb56b74f1:
 # `PIN_CAP=2048 PIN_CORE=7168 PIN_ORBIT=1024 python3 joint.py > joint_electra.md`.
 # It reads the shared split of `../pq-ring-fcr-p-allowance/pin_allowance.py` unchanged.
 # Every amount is an exact integer in Gwei, printed in ETH.
@@ -88,7 +88,7 @@ def rows():
 def main():
     """Print the tables."""
     out = [
-        "# Task 331's joint allocation on the free seat at depth 4",
+        "# The joint allocation on the free seat at depth 4",
         "",
         "Output of `joint.py`. ETH, exact to the Gwei, maximum-count, steady.",
         "",
